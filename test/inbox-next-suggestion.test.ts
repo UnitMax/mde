@@ -26,6 +26,22 @@ describe('cleaning the model\'s guess', () => {
     for (const answer of ['NONE', 'none.', '  ', '""', 'User:']) expect(cleanSuggestion(answer)).toBeNull()
   })
 
+  it('drops requests to switch the harness mode, including a switch bundled with implementation', () => {
+    for (const answer of [
+      'Next message: “Switch to Build mode.”',
+      'Please switch me out of plan mode to start implementation.',
+      'Could you switch from Plan mode to Build mode and implement the plan?',
+    ]) expect(cleanSuggestion(answer)).toBeNull()
+  })
+
+  it('keeps sendable follow-ups about modes and the plan', () => {
+    for (const answer of [
+      'What changes in Build mode?',
+      'Switch to build mode in the compiler test fixture.',
+      'Add rollback steps to the plan.',
+    ]) expect(cleanSuggestion(answer)).toBe(answer)
+  })
+
   it('cuts a long guess at a word', () => {
     const long = `${'word '.repeat(80)}end`
     const cleaned = cleanSuggestion(long)!

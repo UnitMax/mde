@@ -10,6 +10,9 @@ export const SUGGEST_PREAMBLE = [
   'given everything above. Write it exactly as the user would type it: in the user\'s own voice and language, as an instruction',
   'or question to the assistant, at most 20 words, one line, no quotes, no labels, no explanation.',
   'Prefer a concrete next step that follows from the last reply (for example running the tests, committing, or fixing what was found).',
+  'The user selects the agent or mode (such as Plan or Build) in the app. A chat message cannot change it.',
+  'If the next step requires that selection, reply with exactly NONE. Do not suggest asking for the switch,',
+  'claiming it has happened, or starting work that depends on it. A follow-up question about the plan is fine.',
   'If there is no obvious next message, reply with exactly NONE.',
   'Do not call any tools and do not take any actions.',
 ].join(' ')
@@ -23,6 +26,9 @@ export const SUGGESTION_MAX_LENGTH = 240
 /** Labels a model puts in front of the message despite being asked not to. */
 const LABEL = /^(?:\*\*)?(?:user|you|me|next(?:\s+(?:user\s+)?(?:message|prompt))?|suggested(?:\s+(?:next\s+)?(?:message|prompt))?|suggestion|prompt|message)(?:\*\*)?\s*[:：](?:\*\*)?\s*/i
 const QUOTES: ReadonlyArray<readonly [string, string]> = [['"', '"'], ["'", "'"], ['“', '”'], ['‘', '’'], ['`', '`'], ['«', '»'], ['„', '“']]
+
+// Catch common mode-switch requests even when the model ignores the prompt.
+const MODE_SWITCH_REQUEST = /^(?:(?:can|could|would) you )?(?:please )?(?:switch|change) (?:me |us )?(?:to|into|out of|from) (?:the )?(?:plan|planning|build) mode(?:[.!?,]|$| (?:and|to|so|please)\b)/i
 
 /**
  * Makes the model's answer into the message to suggest: its first nonempty line, without a label, quotes or a list
@@ -40,7 +46,7 @@ export function cleanSuggestion(answer: string): string | null {
     if (text.startsWith('**') && text.endsWith('**') && text.length > 4) text = text.slice(2, -2).trim()
     if (text === before) break
   }
-  if (!text || /^none[.!]?$/i.test(text)) return null
+  if (!text || /^none[.!]?$/i.test(text) || MODE_SWITCH_REQUEST.test(text)) return null
   if (text.length > SUGGESTION_MAX_LENGTH) {
     const cut = text.slice(0, SUGGESTION_MAX_LENGTH)
     const space = cut.lastIndexOf(' ')

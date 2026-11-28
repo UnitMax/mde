@@ -1703,7 +1703,9 @@ same `generate` route as a side question (`InboxChatService.suggest`, `chat:sugg
 the conversation, emits no session events (verified live with OpenCode 2.2.6: the thread does not flip to
 working, so no done sound or toast) and uses the thread's current model; `SUGGEST_PREAMBLE` in
 `src/main/inbox/suggestion.ts` asks for one line in the person's voice, or `NONE`, and `cleanSuggestion` strips
-labels, quotes and list markers and cuts it at 240 characters. A turn is suggested after only when the
+labels, quotes and list markers and cuts it at 240 characters. When the next step requires the user to select
+another agent or mode in the app, the model is asked to return `NONE`. The cleaner also discards common
+English requests to switch Plan or Build mode. A turn is suggested after only when the
 conversation ends with a finished step without an error and nothing is pending: no permission or question
 card, no held message, no staged revert (`suggestionTurn` in `lib/next-suggestion.ts`). Each turn is asked
 about at most once, including after a failure, which shows nothing; the guess is kept in memory per thread
