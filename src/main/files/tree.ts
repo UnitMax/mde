@@ -314,6 +314,48 @@ export async function readSessionFile(
   return readNativeFile(session, relativePath)
 }
 
+/**
+ * A folder MDE reaches only through a command, such as a sandbox's checkout inside its container: `run` executes an
+ * argv there (no shell in between) and returns text. `root` is the folder's absolute POSIX path there.
+ */
+export interface CommandFolder {
+  root: string
+  run(argv: string[], options?: { maxBuffer?: number }): Promise<{ stdout: string; stderr: string; code: number }>
+}
+
+/** Lists one directory of a command folder, as for WSL: `find` that follows no link below the folder. */
+export async function listCommandFolder(folder: CommandFolder, relativePath: string): Promise<FileTreeListResponse> {
+  if (!isSafeRelativePath(relativePath)) throw new Error('Invalid folder path.')
+  if (!isPlainAbsolutePath(folder.root)) throw new Error('Folder not found.')
+  const result = await folder.run(['find', '-H', joinWslPath(folder.root, relativePath), '-mindepth', '1', '-maxdepth', '1', '-printf', '%y\t%f\n'])
+  if (result.code !== 0 && !result.stdout.trim()) {
+    const detail = result.stderr.trim().split('\n')[0]
+    throw new Error(detail ? `Could not list folder: ${detail}` : 'Could not list folder.')
+  }
+  return finishListing(relativePath, parseFindOutput(result.stdout))
+}
+
+/** The WSL read script with the content as base64, since a command folder's output is text. */
+export const READ_BASE64_FILE_SCRIPT = READ_WSL_FILE_SCRIPT.replace(
+  'exec head -c "$limit" <&3',
+  'head -c "$limit" <&3 | base64 -w 0',
+)
+
+/** Reads one file of a command folder for the viewer, with the same containment checks as for WSL. */
+export async function readCommandFolderFile(folder: CommandFolder, relativePath: string): Promise<FileReadResponse> {
+  if (!relativePath || !isSafeRelativePath(relativePath)) throw new Error('Invalid file path.')
+  if (!isPlainAbsolutePath(folder.root)) throw new Error('Folder not found.')
+  const result = await folder.run(
+    ['bash', '-c', READ_BASE64_FILE_SCRIPT, 'mde-read', folder.root, joinWslPath(folder.root, relativePath), String(MAX_FILE_VIEW_BYTES)],
+    { maxBuffer: Math.ceil(MAX_FILE_VIEW_BYTES / 3) * 4 + 64 * 1024 },
+  )
+  if (result.code !== 0) throw new Error(WSL_READ_ERRORS[result.code] ?? 'Could not read file.')
+  const newline = result.stdout.indexOf('\n')
+  const size = newline === -1 ? Number.NaN : Number(result.stdout.slice(0, newline))
+  if (!Number.isSafeInteger(size) || size < 0) throw new Error('Could not read file.')
+  return fileResponse(relativePath, size, size > MAX_FILE_VIEW_BYTES ? null : Buffer.from(result.stdout.slice(newline + 1).trim(), 'base64'))
+}
+
 /** Reads a binary attachment with the viewer's same root containment checks. */
 export async function readSessionAttachment(session: DirectoryContext, path: string): Promise<Buffer> {
   const limit = 20 * 1024 * 1024

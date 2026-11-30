@@ -199,7 +199,7 @@ import {
 } from './inbox/changes'
 import { terminalSessionResolver } from './inbox/terminal'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession, type InboxTerminalConfiguration, type InboxTerminalSettings } from '@shared/inbox-terminal'
-import { isSafeRelativePath, isWithinRoot, listSessionDirectory, readSessionFile, treeFolderPath } from './files/tree'
+import { isSafeRelativePath, isWithinRoot, listCommandFolder, listSessionDirectory, readCommandFolderFile, readSessionFile, treeFolderPath, type CommandFolder } from './files/tree'
 import {
   createTodoProject,
   createTodoTask,
@@ -1175,13 +1175,26 @@ export function registerIpcHandlers(
     }
   )
 
+  /** A sandbox thread's folder is inside its container: the tree and viewer read it there, with the same checks. */
+  const sandboxFiles = async (root: FileRoot): Promise<CommandFolder | null> => {
+    // Without sandboxes (a build or test without them) a sandbox thread's ID resolves to nothing, as before.
+    if (!root.sessionId || !inbox.sandboxes) return null
+    const thread = inboxRecorder.list().find((item) => item.id === root.sessionId)
+    if (thread?.target.kind !== 'sandbox') return null
+    return inbox.sandboxes.manager.files(thread.target.sandbox)
+  }
+
   handle<FilesListRequest, FileTreeListResponse>(IpcChannels.filesList, async (req) => {
     if (!isFileRoot(req) || typeof req.path !== 'string') throw new Error('Invalid file request.')
+    const sandbox = await sandboxFiles(req)
+    if (sandbox) return listCommandFolder(sandbox, req.path)
     return listSessionDirectory(await fileRoot(req), req.path)
   })
 
   handle<FilesReadRequest, FileReadResponse>(IpcChannels.filesRead, async (req) => {
     if (!isFileRoot(req) || typeof req.path !== 'string') throw new Error('Invalid file request.')
+    const sandbox = await sandboxFiles(req)
+    if (sandbox) return readCommandFolderFile(sandbox, req.path)
     return readSessionFile(await fileRoot(req), req.path)
   })
 }

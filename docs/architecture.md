@@ -845,8 +845,10 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   graph run Git there: `SandboxManager.gitRunner` is `docker exec -u 1000 -w /workspace[/<folder>] <agent> git …`
   with the same safety options and environment as any checkout (`createExecGitRunner`), and `changes.ts` takes a
   `GitPlace` that is either a folder or such a sandbox. It does not start a stopped sandbox (the view says to start
-  it), and Fetch is refused there. The file tree still reads only folders on this computer, so it is empty for a
-  sandbox thread.
+  it), and Fetch is refused there. The Files tree and viewer read the same folder through `SandboxManager.files`
+  (`listCommandFolder`, `readCommandFolderFile` in `files/tree.ts`): the WSL `find` listing and contained read
+  script, run in the container, with the content as base64. Their right-click menu offers only Open and Open beside
+  the chat there.
 - **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
   out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working

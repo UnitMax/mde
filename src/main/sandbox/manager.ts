@@ -19,6 +19,7 @@ import {
 } from '@shared/sandbox'
 import { createExecGitRunner, readGitRefs, type GitCommandRunner } from '../git'
 import type { SpawnPriority } from '../spawn-limiter'
+import type { CommandFolder } from '../files/tree'
 import { writeTextAtomic } from '../store/atomic-json'
 import type { SandboxHost } from './host'
 import {
@@ -90,6 +91,11 @@ const DOCKER_TIMEOUT_MS = 120_000
 const BUILD_TIMEOUT_MS = 30 * 60_000
 const MAX_EVENTS = 500
 const SANDBOX_ID = /^sbx[0-9a-f]{12}$/
+
+/** The project folder inside the sandbox: its checkout, or the folder of it the project is. */
+function sandboxFolder(record: SandboxRecord): string {
+  return record.prefix ? `/workspace/${record.prefix}` : '/workspace'
+}
 
 function hostKey(host: HostTarget): string {
   return host.kind === 'wsl' ? `wsl:${host.distro}` : 'native'
@@ -356,7 +362,7 @@ export class SandboxManager {
     records.push(record)
     await this.persist()
     await this.endpoint(record.id)
-    return { record, directory: prefix ? `/workspace/${prefix}` : '/workspace' }
+    return { record, directory: sandboxFolder(record) }
   }
 
   private async gitIdentity(git: GitCommandRunner): Promise<{ name?: string; email?: string }> {
@@ -696,21 +702,30 @@ export class SandboxManager {
   }
 
   /**
-   * Git in the sandbox's checkout, for the Changes view and the Git graph: `docker exec` as the agent's user, in the
-   * project folder, with the same safety options as any checkout. Read-only use; refuses when the sandbox is not
-   * running rather than starting it, so looking does not start a sandbox.
+   * Runs an argv in the sandbox's agent container, as the agent's user, in the thread's project folder there. For
+   * looking only (Changes, Git graph, Files): it refuses when the sandbox is not running rather than starting it.
    */
+  private async inside(sandboxId: string, argv: string[], maxBuffer?: number): Promise<{ stdout: string; stderr: string; code: number }> {
+    const record = await this.record(sandboxId)
+    const names = sandboxNames(sandboxId)
+    const result = await this.dependencies.host.run(record.host, ['docker', 'exec', '-u', String(AGENT_UID), '-w', sandboxFolder(record), names.agent, ...argv], {
+      timeoutMs: 60_000,
+      maxBuffer: Math.max(maxBuffer ?? 0, 16 * 1024 * 1024),
+    })
+    if (result.code !== 0 && /is not running|No such container|Cannot connect to the Docker daemon/i.test(result.stderr)) {
+      throw new Error('The sandbox is not running. Start it to see its files and changes.')
+    }
+    return result
+  }
+
+  /** Git in the sandbox's checkout, with the same safety options as any checkout. */
   gitRunner(sandboxId: string, priority: SpawnPriority = 'interactive'): GitCommandRunner {
-    return createExecGitRunner(async (argv) => {
-      const record = await this.record(sandboxId)
-      const names = sandboxNames(sandboxId)
-      const directory = record.prefix ? `/workspace/${record.prefix}` : '/workspace'
-      const result = await this.docker(record.host, ['exec', '-u', String(AGENT_UID), '-w', directory, names.agent, ...argv], 60_000)
-      if (result.code !== 0 && /is not running|No such container|Cannot connect to the Docker daemon/i.test(result.stderr)) {
-        throw new Error('The sandbox is not running. Start it to see its changes.')
-      }
-      return result
-    }, priority)
+    return createExecGitRunner((argv) => this.inside(sandboxId, argv), priority)
+  }
+
+  /** The thread's project folder inside the sandbox, for the Files tree and viewer. */
+  async files(sandboxId: string): Promise<CommandFolder> {
+    return { root: sandboxFolder(await this.record(sandboxId)), run: (argv, options) => this.inside(sandboxId, argv, options?.maxBuffer) }
   }
 
   /** Starts the sandbox, or connects to it again when its containers kept running while MDE was closed. */

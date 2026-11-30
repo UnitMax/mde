@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { InboxFolder } from '@shared/types'
 import { createGitMutationRunner } from '../src/main/git'
+import { listCommandFolder, readCommandFolderFile } from '../src/main/files/tree'
 import { fetchInboxGit, readInboxGitChanges, readInboxGitDiff, readInboxGitGraph } from '../src/main/inbox/changes'
 import { targetSession } from '../src/main/opencode/service/discovery'
 import { defaultSandboxHost } from '../src/main/sandbox/host'
@@ -130,6 +131,10 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     const graph = await readInboxGitGraph(place, 50, 'all')
     expect(graph.available && graph.commits.length).toBeGreaterThan(0)
     await expect(fetchInboxGit(place)).rejects.toThrow(/sandbox/)
+    // The Files tree and viewer read the same folder inside the container.
+    const files = await manager.files(sandboxId)
+    expect((await listCommandFolder(files, '')).entries.map((entry) => entry.name)).toContain('result.txt')
+    expect((await readCommandFolderFile(files, 'result.txt')).content).toBe('made-in-sandbox\n')
   }, 120_000)
 
   it('brings the work back to the project as the sandbox branch', async () => {
