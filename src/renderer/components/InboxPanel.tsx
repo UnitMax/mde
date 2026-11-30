@@ -24,6 +24,7 @@ import {
 import type { InboxThread } from '@shared/types'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { InboxChangesBadge } from '@/components/inbox/InboxChanges'
+import { SandboxThreadLine } from '@/components/inbox/SandboxThreadLine'
 import { InboxDraftsSection } from '@/components/inbox/InboxDrafts'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
@@ -245,6 +246,7 @@ function InboxThreadRow({
   // The project's own name and icon; once it has been removed from the Inbox, the folder's name and the plain folder.
   const project = useInboxChat((state) => inboxThreadFolder(thread, state.folders))
   const titleIcons = useInboxView((state) => state.titleIcons)
+  const sandboxRows = useInboxView((state) => state.sandboxRows)
   const model = inboxModelLabel(thread.model)
   const showChanges = useInboxChanges((state) => state.sidebarChanges)
   const checkout = useInboxChanges((state) => state.entries[inboxChangesKey(thread.id)]?.value)
@@ -368,6 +370,7 @@ function InboxThreadRow({
                 </>
               )}
             </span>
+            {sandboxRows && thread.sandbox && <SandboxThreadLine thread={thread} indent={titleIcons} />}
             {(model || hasDraft || inboxStatusChip(thread)) && (
               <span className={cn('flex w-full min-w-0 items-center gap-1.5 text-[11px]', titleIcons && 'pl-5')}>
                 <span

@@ -182,6 +182,7 @@
     "src/renderer/lib/next-suggestion.ts",
     "src/renderer/store/inbox-mcp.ts",
     "src/renderer/store/sandbox-overview.ts",
+    "src/renderer/store/sandbox-status.ts",
     "src/renderer/lib/sandbox-network.ts",
     "src/renderer/store/inbox-saved-permissions.ts",
     "src/renderer/lib/saved-permissions.ts",

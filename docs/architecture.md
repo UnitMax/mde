@@ -805,6 +805,9 @@ renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and 
 beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from the Inbox
 toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
 
+- **Thread list.** A sandbox thread's row has a line with its stack, the sandbox's short name (as in its branch), a
+  status dot and the connections waiting for an answer (`SandboxThreadLine.tsx`; Inbox settings → Thread list →
+  Sandboxes, on by default). `store/sandbox-status.ts` reads `sandbox:list` once and then follows `sandbox:changed`.
 - **Overview.** `SandboxManager.list()` reads the records and asks Docker once per host (`docker ps -a`) about the
   containers, because they keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
   watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers

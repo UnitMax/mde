@@ -12,3 +12,22 @@ describe('sandboxStatusLabel', () => {
     expect(sandboxStatusLabel({ status: 'starting', containers: 'stopped' }).label).toBe('Starting')
   })
 })
+
+describe('the thread list sandbox switch', () => {
+  it('is on unless turned off', async () => {
+    const store = new Map<string, string>()
+    const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => { store.set(key, value) } }
+    const previous = (globalThis as { localStorage?: unknown }).localStorage
+    ;(globalThis as { localStorage?: unknown }).localStorage = storage
+    try {
+      const { getInboxSandboxRows, saveInboxSandboxRows } = await import('../src/renderer/lib/inbox-settings')
+      expect(getInboxSandboxRows()).toBe(true)
+      saveInboxSandboxRows(false)
+      expect(getInboxSandboxRows()).toBe(false)
+      saveInboxSandboxRows(true)
+      expect(getInboxSandboxRows()).toBe(true)
+    } finally {
+      ;(globalThis as { localStorage?: unknown }).localStorage = previous
+    }
+  })
+})

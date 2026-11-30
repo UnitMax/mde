@@ -635,7 +635,7 @@ describe('Inbox project icons in front of the titles', () => {
     expect(item.getAttribute('aria-checked')).toBe('false')
     expect(item.textContent).toContain('Project icons')
     const order = Array.from(document.body.querySelectorAll('[role="menuitemcheckbox"]')).map((entry) => entry.getAttribute('data-testid'))
-    expect(order).toEqual(['inbox-setting-changes', 'inbox-setting-working', 'inbox-setting-title-icons', 'inbox-setting-quick-switch', 'inbox-setting-next-suggestion'])
+    expect(order).toEqual(['inbox-setting-changes', 'inbox-setting-working', 'inbox-setting-sandbox-rows', 'inbox-setting-title-icons', 'inbox-setting-quick-switch', 'inbox-setting-next-suggestion'])
 
     await act(async () => item.click())
     expect(titleIcon('ses_a')).not.toBeNull()
