@@ -14,6 +14,8 @@ export interface PageDraft {
   /** The folder the draft was written for, which its worktree choice belongs to. */
   folderId?: string
   choice?: ChatDraftChoice
+  /** An existing sandbox of `folderId` to start the thread in, when the page was opened from the sandbox overview. */
+  sandbox?: string
 }
 
 interface InboxDraftsStore {
@@ -33,6 +35,8 @@ interface InboxDraftsStore {
    * and the page starts blank. False when there was nothing to set aside, and the page is as it was.
    */
   startFresh: () => Promise<boolean>
+  /** Opens the new-thread page on a project with one of its sandboxes chosen, setting aside what was typed. */
+  openInSandbox: (folderId: string, sandboxId: string) => Promise<void>
   /** Deletes a draft and the files saved with it. A refusal leaves it where it is. */
   remove: (id: string) => Promise<void>
 }
@@ -68,6 +72,13 @@ export const useInboxDrafts = create<InboxDraftsStore>((set, get) => ({
   leave: () => {
     set({ page: fresh() })
     void get().load()
+  },
+
+  openInSandbox: async (folderId, sandboxId) => {
+    await get().startFresh()
+    useInboxChat.getState().setComposer({ folderId })
+    set({ page: { ...get().page, folderId, sandbox: sandboxId } })
+    useWorkspace.getState().selectInboxThread(null)
   },
 
   startFresh: async () => {

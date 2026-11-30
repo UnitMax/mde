@@ -728,6 +728,16 @@ export class SandboxManager {
     return { root: sandboxFolder(await this.record(sandboxId)), run: (argv, options) => this.inside(sandboxId, argv, options?.maxBuffer) }
   }
 
+  /**
+   * An existing sandbox a new thread of the same project joins: its checkout's folder there. The thread's OpenCode
+   * session starts it when it is stopped (`endpoint`).
+   */
+  async join(sandboxId: string, folderId: string): Promise<{ record: SandboxRecord; directory: string }> {
+    const record = await this.record(sandboxId)
+    if (record.folderId !== folderId) throw new Error('This sandbox belongs to another project.')
+    return { record, directory: sandboxFolder(record) }
+  }
+
   /** Starts the sandbox, or connects to it again when its containers kept running while MDE was closed. */
   async start(sandboxId: string): Promise<void> {
     await this.endpoint(sandboxId)

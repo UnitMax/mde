@@ -877,8 +877,11 @@ export interface ChatCreateRequest {
    * names the new branch; without it MDE generates `mde/<id>`.
    */
   worktree?: { base: string; branch?: string }
-  /** Run the thread in a new sandbox made from `base`, with the stack's image. */
-  sandbox?: { base: string; stack: SandboxStack }
+  /**
+   * Run the thread in a new sandbox made from `base`, with the stack's image, or in an existing sandbox of the same
+   * project (`existing`, its ID), beside the threads already in it: same checkout, same branch.
+   */
+  sandbox?: { base: string; stack: SandboxStack } | { existing: string }
   /** Left out, or `default`, sends no rules: the OpenCode configuration decides. */
   permissionMode?: ThreadPermissionMode
   /**

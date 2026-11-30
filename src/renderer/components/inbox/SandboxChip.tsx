@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, Box, Globe, LayoutList, LoaderCircle, Play, Square } from 'lucide-react'
+import { ArrowDownToLine, Box, Globe, LayoutList, LoaderCircle, MessageSquarePlus, Play, Square } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { SANDBOX_STACK_LABELS, sandboxRuleIsWide, type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,7 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, notifyActionError } from '@/lib/toasts'
 import { sandboxConnections, sandboxHostSummaries, type SandboxHostSummary } from '@/lib/sandbox-network'
 import { cn } from '@/lib/utils'
+import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
 
 /** A sandbox's state as main reports it: read when the thread opens, then kept by its change events. */
@@ -287,6 +288,16 @@ export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | 
           <DropdownMenuItem disabled={busy !== null || state?.status === 'starting'} onSelect={() => run('start')} data-testid="sandbox-start">
             <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Play className="h-3.5 w-3.5" /></span>
             Start
+          </DropdownMenuItem>
+        )}
+        {thread.target.kind === 'sandbox' && (
+          <DropdownMenuItem
+            onSelect={() => { if (thread.target.kind === 'sandbox') void useInboxDrafts.getState().openInSandbox(thread.folderId, thread.target.sandbox) }}
+            data-testid="sandbox-new-thread"
+            title="A new thread in this sandbox: it shares the files and the branch"
+          >
+            <MessageSquarePlus aria-hidden className="h-4 w-4 shrink-0" />
+            New thread in this sandbox
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => showOverview(thread.target.kind === 'sandbox' ? thread.target.sandbox : undefined)} data-testid="sandbox-open-overview">

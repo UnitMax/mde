@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, ChevronDown, FolderCog, FolderPlus, Trash2 } from 'lucide-react'
 import type { ChatDraftChoice, ChatModel, InboxFolder, InboxGitBranch, OpenCodeModelRef } from '@shared/types'
-import type { SandboxAvailability, SandboxSettings, SandboxStack } from '@shared/sandbox'
+import type { SandboxAvailability, SandboxSettings, SandboxStack, SandboxSummary } from '@shared/sandbox'
 import { worktreeBranchConflict, worktreeBranchProblem } from '@shared/worktree-branch'
 import { Button } from '@/components/ui/button'
 import {
@@ -125,6 +125,8 @@ interface Where {
   branch: string
   /** The image a sandbox starts from; matters in a sandbox only. */
   stack?: SandboxStack
+  /** An existing sandbox of the folder to start the thread in, instead of a new one. */
+  existing?: string | null
 }
 
 /** The agents OpenCode has built in: a sandbox has none of the host's own configuration. */
@@ -159,10 +161,12 @@ function sandboxOptions(host: OptionsState | undefined, settings: SandboxSetting
   }
 }
 
-const whereFrom = (choice: ChatDraftChoice | undefined): Pick<Where, 'mode' | 'base' | 'branch'> =>
-  choice?.worktree
-    ? { mode: 'worktree', base: choice.worktree.base, branch: choice.worktree.branch ?? '' }
-    : { mode: 'current', base: null, branch: '' }
+const whereFrom = (choice: ChatDraftChoice | undefined, sandbox?: string): Pick<Where, 'mode' | 'base' | 'branch' | 'existing'> =>
+  sandbox
+    ? { mode: 'sandbox', base: null, branch: '', existing: sandbox }
+    : choice?.worktree
+      ? { mode: 'worktree', base: choice.worktree.base, branch: choice.worktree.branch ?? '' }
+      : { mode: 'current', base: null, branch: '' }
 
 /** The Inbox's start page: pick a folder, a model and an agent, and describe the work. */
 export function NewThreadView(): JSX.Element {
@@ -210,10 +214,10 @@ export function NewThreadView(): JSX.Element {
   const permissionMode = pick.permissionMode ?? 'default'
   // Where the thread runs. Every blank page starts in the folder itself, so a worktree is always a choice; a
   // draft that had one chosen has it again, and changing the folder takes it away, since the branches differ.
-  const [where, setWhere] = useState<Where>(() => ({ pageId: page.id, folderId, ...whereFrom(page.folderId === folderId ? page.choice : undefined) }))
+  const [where, setWhere] = useState<Where>(() => ({ pageId: page.id, folderId, ...whereFrom(page.folderId === folderId ? page.choice : undefined, page.folderId === folderId ? page.sandbox : undefined) }))
   // A page that was just opened shows what its draft had, unless it is in another folder than the draft's.
   const here: Where = where.pageId !== page.id
-    ? { pageId: page.id, folderId, ...whereFrom(page.folderId === folderId ? page.choice : undefined) }
+    ? { pageId: page.id, folderId, ...whereFrom(page.folderId === folderId ? page.choice : undefined, page.folderId === folderId ? page.sandbox : undefined) }
     : where.folderId === undefined
       ? { ...where, folderId }
       : where.folderId !== folderId
@@ -243,7 +247,21 @@ export function NewThreadView(): JSX.Element {
   const sandboxAvailability = sandboxCheck && sandboxCheck.folderId === gitFolder ? sandboxCheck.value : null
   const sandboxing = git !== null && !locked && here.mode === 'sandbox'
   const stack: SandboxStack = here.stack ?? 'base'
-  const sandbox = sandboxing && base ? { base, stack } : undefined
+  // The project's sandboxes a thread can join, read when Sandbox is chosen.
+  const [projectSandboxes, setProjectSandboxes] = useState<{ folderId: string; list: SandboxSummary[] } | null>(null)
+  useEffect(() => {
+    if (!sandboxing || !folderId) return
+    let cancelled = false
+    Promise.resolve().then(() => window.api.sandbox.list()).then(
+      (list) => { if (!cancelled) setProjectSandboxes({ folderId, list: list.filter((item) => item.folderId === folderId) }) },
+      () => { if (!cancelled) setProjectSandboxes({ folderId, list: [] }) },
+    )
+    return () => { cancelled = true }
+  }, [sandboxing, folderId])
+  const sandboxList = projectSandboxes && projectSandboxes.folderId === folderId ? projectSandboxes.list : null
+  // A chosen sandbox that is gone (deleted, or its containers missing) falls back to a new one.
+  const existing = here.existing && (sandboxList === null || sandboxList.some((item) => item.sandboxId === here.existing && item.containers !== 'missing')) ? here.existing : null
+  const sandbox = !sandboxing ? undefined : existing ? { existing } : base ? { base, stack } : undefined
   const [sandboxSettings, setSandboxSettings] = useState<SandboxSettings | null>(null)
   useEffect(() => {
     if (!sandboxing) return
@@ -452,6 +470,9 @@ export function NewThreadView(): JSX.Element {
                 sandbox={gitFolder ? sandboxAvailability : undefined}
                 stack={stack}
                 onStackChange={(next) => setHere({ stack: next })}
+                sandboxes={sandboxList}
+                existing={existing}
+                onExistingChange={(next) => setHere({ existing: next })}
                 onBaseChange={(next) => setHere({ base: next })}
                 onBranchNameChange={(next) => setHere({ branch: next })}
               >

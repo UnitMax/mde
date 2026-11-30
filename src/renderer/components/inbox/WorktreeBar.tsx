@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Box, Check, ChevronDown, Folder, FolderGit2, GitBranch, Layers, LoaderCircle, RefreshCw, Search } from 'lucide-react'
-import { SANDBOX_STACK_LABELS, SANDBOX_STACKS, type SandboxAvailability, type SandboxStack } from '@shared/sandbox'
+import { Box, Check, ChevronDown, Folder, FolderGit2, GitBranch, Layers, LoaderCircle, Plus, RefreshCw, Search } from 'lucide-react'
+import { SANDBOX_STACK_LABELS, SANDBOX_STACKS, type SandboxAvailability, type SandboxStack, type SandboxSummary } from '@shared/sandbox'
 import type { InboxGitBranch, InboxGitInfo } from '@shared/types'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { sandboxStatusLabel } from '@/components/inbox/SandboxOverview'
 import { barTrigger as trigger, ComposerBar } from '@/components/inbox/ComposerBar'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
@@ -70,6 +73,76 @@ function StackPicker({ value, onChange, disabled }: { value: SandboxStack; onCha
             {stack === value && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
           </DropdownMenuItem>
         ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+/** A sandbox as the picker names it: its stack and the short name its branch carries. */
+function sandboxName(summary: SandboxSummary): string {
+  return `${SANDBOX_STACK_LABELS[summary.stack].split(' (')[0]} · ${summary.branch.replace(/^mde\/sandbox-/, '')}`
+}
+
+const STATUS_DOT: Record<string, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', muted: 'bg-fg-subtle/70' }
+
+/** A new sandbox, or one of the project's sandboxes for the thread to join. */
+function SandboxChoice({
+  sandboxes,
+  value,
+  onChange,
+  disabled,
+}: {
+  /** The project's sandboxes; null while they are read. */
+  sandboxes: SandboxSummary[] | null
+  /** The chosen sandbox's ID, or null for a new one. */
+  value: string | null
+  onChange: (sandboxId: string | null) => void
+  disabled?: boolean
+}): JSX.Element {
+  const chosen = value ? sandboxes?.find((item) => item.sandboxId === value) : undefined
+  // A sandbox that went missing cannot start again; it is not offered.
+  const offered = (sandboxes ?? []).filter((item) => item.containers !== 'missing')
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild disabled={disabled}>
+        <button type="button" className={trigger} aria-label="Which sandbox" data-testid="sandbox-choice" title={chosen ? `Start the thread in sandbox ${chosen.sandboxId}` : 'Make a new sandbox for the thread'}>
+          {chosen ? <Box className="h-3.5 w-3.5 shrink-0" /> : <Plus className="h-3.5 w-3.5 shrink-0" />}
+          <span className="truncate">{chosen ? sandboxName(chosen) : 'New sandbox'}</span>
+          <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-80">
+        <DropdownMenuItem onSelect={() => onChange(null)} className="items-start" data-testid="sandbox-choice-new">
+          <Plus className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block">New sandbox</span>
+            <span className="block text-[11px] text-fg-subtle">A fresh copy of a branch, with files of its own.</span>
+          </span>
+          {value === null && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+        </DropdownMenuItem>
+        {(sandboxes === null || offered.length > 0) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>This project’s sandboxes</DropdownMenuLabel>
+          </>
+        )}
+        {sandboxes === null && <p className="px-2 py-1 text-[12px] text-fg-subtle">Reading…</p>}
+        {offered.map((item) => {
+          const status = sandboxStatusLabel(item)
+          const threads = item.threadIds.length
+          return (
+            <DropdownMenuItem key={item.sandboxId} onSelect={() => onChange(item.sandboxId)} className="items-start" data-testid={`sandbox-choice-${item.sandboxId}`}>
+              <span aria-hidden className={cn('mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full', STATUS_DOT[status.tone])} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate">{sandboxName(item)}</span>
+                <span className="block truncate text-[11px] text-fg-subtle" title={item.branch}>
+                  {status.label} · {threads === 1 ? '1 thread' : `${threads} threads`} · from {item.base}
+                </span>
+              </span>
+              {item.sandboxId === value && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+            </DropdownMenuItem>
+          )
+        })}
       </DropdownMenuContent>
     </DropdownMenu>
   )
@@ -266,6 +339,9 @@ export function WorktreeBar({
   sandbox,
   stack = 'base',
   onStackChange,
+  sandboxes = null,
+  existing = null,
+  onExistingChange,
   disabled,
 }: {
   children?: ReactNode
@@ -274,6 +350,11 @@ export function WorktreeBar({
   sandbox?: SandboxAvailability | null
   stack?: SandboxStack
   onStackChange?: (stack: SandboxStack) => void
+  /** The project's sandboxes a thread can join; null while they are read. */
+  sandboxes?: SandboxSummary[] | null
+  /** The sandbox chosen to join, or null for a new one. */
+  existing?: string | null
+  onExistingChange?: (sandboxId: string | null) => void
   /** The project folder, for the branch picker's Fetch button. */
   folderId?: string
   /** A fetch finished; Git's answer should be read again. */
@@ -294,6 +375,7 @@ export function WorktreeBar({
 }): JSX.Element {
   const [nameFocused, setNameFocused] = useState(false)
   const canBranch = info.branches.length > 0
+  const joined = existing ? sandboxes?.find((item) => item.sandboxId === existing) : undefined
 
   return (
     <ComposerBar testId="worktree-bar">
@@ -319,8 +401,18 @@ export function WorktreeBar({
       </div>
       {mode === 'sandbox' ? (
         <div className="ml-auto flex min-w-0 items-center gap-1" data-testid="sandbox-options">
-          <StackPicker value={stack} onChange={(next) => onStackChange?.(next)} disabled={disabled} />
-          <BranchPicker branches={info.branches} current={info.branch} value={base} onChange={onBaseChange} folderId={folderId} onFetched={onFetched} disabled={disabled} />
+          <SandboxChoice sandboxes={sandboxes} value={joined ? existing : null} onChange={(next) => onExistingChange?.(next)} disabled={disabled} />
+          {joined ? (
+            <span className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-[12px] text-fg-subtle" data-testid="sandbox-joined-branch" title="The sandbox's branch; its threads share it">
+              <GitBranch className="h-3.5 w-3.5 shrink-0" />
+              <span className="max-w-[14rem] truncate">{joined.branch}</span>
+            </span>
+          ) : (
+            <>
+              <StackPicker value={stack} onChange={(next) => onStackChange?.(next)} disabled={disabled} />
+              <BranchPicker branches={info.branches} current={info.branch} value={base} onChange={onBaseChange} folderId={folderId} onFetched={onFetched} disabled={disabled} />
+            </>
+          )}
         </div>
       ) : mode === 'worktree' ? (
         <div className="ml-auto flex min-w-0 items-center gap-1">
@@ -351,6 +443,11 @@ export function WorktreeBar({
           <GitBranch className="h-3.5 w-3.5 shrink-0" />
           <span className="max-w-[14rem] truncate">{info.branch ?? 'Detached HEAD'}</span>
         </span>
+      )}
+      {mode === 'sandbox' && joined && joined.threadIds.length > 0 && (
+        <p role="status" data-testid="sandbox-joined-note" className="basis-full px-1.5 pb-0.5 text-right text-[11px] text-fg-subtle">
+          Shares its files and branch with {joined.threadIds.length === 1 ? 'one other thread' : `${joined.threadIds.length} other threads`}: changes one makes, the others see.
+        </p>
       )}
       {mode === 'worktree' && branchProblem && (
         <p

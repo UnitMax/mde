@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, Box, LoaderCircle, MessageSquare, Play, RefreshCw, Settings, Square, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, Box, LoaderCircle, MessageSquare, MessageSquarePlus, Play, RefreshCw, Settings, Square, Trash2 } from 'lucide-react'
 import {
   SANDBOX_STACK_LABELS,
   formatSandboxRules,
@@ -26,6 +26,7 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, notifyActionError, threadDisplayTitle } from '@/lib/toasts'
 import { cn } from '@/lib/utils'
 import { useInboxChat } from '@/store/inbox-chat'
+import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
 import { useWorkspace } from '@/store/workspace'
 
@@ -229,6 +230,18 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
           <Button size="sm" variant="secondary" disabled={busy !== null} onClick={bringBack} data-testid="sandbox-overview-export" title={`Bring the sandbox's work back to the project as the branch ${summary.branch}, including what is not committed. Your checkout is not changed. Starts the sandbox when it is stopped.`}>
             {busy === 'export' ? <LoaderCircle aria-hidden className="mr-1 h-3.5 w-3.5 motion-safe:animate-spin" /> : <ArrowDownToLine aria-hidden className="mr-1 h-3.5 w-3.5" />}
             Bring back
+          </Button>
+        )}
+        {summary.containers !== 'missing' && folder && (
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => { close(); void useInboxDrafts.getState().openInSandbox(summary.folderId, summary.sandboxId) }}
+            data-testid="sandbox-overview-new-thread"
+            title="Open the new-thread page with this sandbox chosen. The thread shares its files and branch."
+          >
+            <MessageSquarePlus aria-hidden className="mr-1 h-3.5 w-3.5" />
+            New thread here
           </Button>
         )}
         <span className="flex-1" />

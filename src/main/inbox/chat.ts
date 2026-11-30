@@ -213,6 +213,8 @@ export interface InboxChatDependencies {
   /** Makes and removes MDE sandboxes; absent where Docker sandboxes are not offered. */
   sandboxes?: {
     create(folder: InboxFolder, base: string, stack: SandboxStack): Promise<{ record: { id: string; stack: SandboxStack; branch: string; base: string }; directory: string }>
+    /** An existing sandbox of the folder's project, for another thread in it. */
+    join(id: string, folderId: string): Promise<{ record: { id: string; stack: SandboxStack; branch: string; base: string }; directory: string }>
     remove(id: string): Promise<void>
   }
   ignored?(root: DirectoryContext, paths: string[]): Promise<Set<string>>
@@ -673,12 +675,16 @@ export class InboxChatService {
       place = await this.dependencies.worktrees.create(folder, request.worktree.base, request.worktree.branch)
     }
     // A sandbox thread talks to the OpenCode inside its own sandbox; everything else to the folder's.
-    let boxed: { id: string; directory: string; info: NonNullable<InboxThread['sandbox']> } | undefined
+    // An existing sandbox is joined, not made: it holds other threads' work and stays when this one fails to start.
+    let boxed: { id: string; directory: string; info: NonNullable<InboxThread['sandbox']>; made: boolean } | undefined
     if (request.sandbox) {
       const sandboxes = this.dependencies.sandboxes
       if (!sandboxes) throw new Error('Sandboxes are not available here.')
-      const made = await sandboxes.create(folder, request.sandbox.base, request.sandbox.stack)
-      boxed = { id: made.record.id, directory: made.directory, info: { stack: made.record.stack, branch: made.record.branch, base: made.record.base } }
+      const joining = 'existing' in request.sandbox
+      const got = 'existing' in request.sandbox
+        ? await sandboxes.join(request.sandbox.existing, folder.id)
+        : await sandboxes.create(folder, request.sandbox.base, request.sandbox.stack)
+      boxed = { id: got.record.id, directory: got.directory, info: { stack: got.record.stack, branch: got.record.branch, base: got.record.base }, made: !joining }
     }
     const target: OpenCodeTarget = boxed ? { kind: 'sandbox', sandbox: boxed.id } : folder.target
     const directory = boxed?.directory ?? place?.directory ?? folder.directory
@@ -711,7 +717,7 @@ export class InboxChatService {
     } catch (error) {
       // Nothing has run in the worktree or sandbox, so it goes too rather than being left behind unused.
       if (place) await this.dependencies.worktrees?.discard(folder.target, place.worktree)
-      if (boxed) await this.dependencies.sandboxes?.remove(boxed.id).catch(() => undefined)
+      if (boxed?.made) await this.dependencies.sandboxes?.remove(boxed.id).catch(() => undefined)
       throw error
     }
     this.dependencies.store.putFolder({ ...folder, lastUsedAt: this.dependencies.now() })

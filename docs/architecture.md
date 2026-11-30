@@ -805,6 +805,10 @@ renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and 
 beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from the Inbox
 toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
 
+- **Sharing a sandbox.** The new-thread page offers New sandbox or one of the project's sandboxes
+  (`sandbox: { existing }` in `chat:create`; `SandboxManager.join` refuses another project's). The thread shares the
+  checkout and branch; a failed start leaves the joined sandbox alone. Overview **New thread here** and the chip's
+  **New thread in this sandbox** open the page with it chosen (`useInboxDrafts.openInSandbox`).
 - **Thread list.** A sandbox thread's row has a line with its stack, the sandbox's short name (as in its branch), a
   status dot and the connections waiting for an answer (`SandboxThreadLine.tsx`; Inbox settings → Thread list →
   Sandboxes, on by default). `store/sandbox-status.ts` reads `sandbox:list` once and then follows `sandbox:changed`.

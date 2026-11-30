@@ -2715,7 +2715,28 @@ describe('threads an agent starts through the MDE MCP', () => {
 describe('Inbox chat service sandboxes', () => {
   const fake = () => ({
     create: vi.fn(async () => ({ record: { id: 'sbx0123456789ab', stack: 'python' as const, branch: 'mde/sandbox-01234567', base: 'main' }, directory: '/workspace' })),
+    join: vi.fn(async (id: string) => ({ record: { id, stack: 'rust' as const, branch: 'mde/sandbox-aaaabbbb', base: 'develop' }, directory: '/workspace/app' })),
     remove: vi.fn(async () => {}),
+  })
+
+  it('starts a thread in an existing sandbox of the project, beside its other threads', async () => {
+    const sandboxes = fake()
+    const { service, folder, calls, request } = setup({ 'session.create': { data: { id: 'ses_joined' } } }, undefined, undefined, sandboxes)
+    const thread = await service.create({ folderId: folder.id, text: 'More', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })
+    expect(sandboxes.join).toHaveBeenCalledWith('sbxaaaabbbb0000', folder.id)
+    expect(sandboxes.create).not.toHaveBeenCalled()
+    expect(request.mock.calls[0]?.[0]).toEqual({ kind: 'sandbox', sandbox: 'sbxaaaabbbb0000' })
+    expect(calls[0]?.request.body).toMatchObject({ location: { directory: '/workspace/app' } })
+    expect(thread).toMatchObject({ directory: '/workspace/app', sandbox: { stack: 'rust', branch: 'mde/sandbox-aaaabbbb', base: 'develop' } })
+    service.stop()
+  })
+
+  it('keeps an existing sandbox when the new thread’s session cannot be made', async () => {
+    const sandboxes = fake()
+    const { service, folder } = setup({ 'session.create': new Error('no') }, undefined, undefined, sandboxes)
+    await expect(service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })).rejects.toThrow()
+    expect(sandboxes.remove).not.toHaveBeenCalled()
+    service.stop()
   })
 
   it('starts the session in the sandbox and records the thread there', async () => {

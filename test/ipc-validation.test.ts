@@ -502,6 +502,14 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.chatFilesCheck, { paths: ['a'] })
   })
 
+  it('starts a thread in a new sandbox or an existing one, never both', () => {
+    const base = { folderId: 'fld_1', text: 'Hi', agent: 'build', model: { providerId: 'p', id: 'm' } }
+    expect(() => assertIpcPayload(IpcChannels.chatCreate, { ...base, sandbox: { existing: 'sbx0123456789ab' } })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.chatCreate, { ...base, sandbox: { base: 'main', stack: 'python' } })).not.toThrow()
+    rejects(IpcChannels.chatCreate, { ...base, sandbox: { existing: 'sbx0123456789ab', base: 'main', stack: 'python' } })
+    rejects(IpcChannels.chatCreate, { ...base, sandbox: { existing: '../x' } })
+  })
+
   it('names a sandbox through exactly one of a thread or its ID', () => {
     expect(() => assertIpcPayload(IpcChannels.sandboxState, { sandboxId: 'sbx0123456789ab' })).not.toThrow()
     expect(() => assertIpcPayload(IpcChannels.sandboxSetRules, { sandboxId: 'sbx0123456789ab', allow: [] })).not.toThrow()
