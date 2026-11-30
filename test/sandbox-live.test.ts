@@ -1,0 +1,128 @@
+// End-to-end check of a real sandbox against Docker on this machine. It builds images, starts containers and
+// talks to OpenCode inside, so it only runs when asked: MDE_SANDBOX_LIVE=1 npx vitest run test/sandbox-live.test.ts
+// Needs Docker, a Linux OpenCode on the PATH and `npm run sandbox-proxy`.
+import { execFile, execFileSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer, type Server } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import type { InboxFolder } from '@shared/types'
+import { createGitMutationRunner } from '../src/main/git'
+import { targetSession } from '../src/main/opencode/service/discovery'
+import { defaultSandboxHost } from '../src/main/sandbox/host'
+import { SandboxManager, sandboxNames } from '../src/main/sandbox/manager'
+import { resolveOpenCodeBinary } from '../src/main/sandbox/opencode-binary'
+import { SandboxSettingsStore } from '../src/main/sandbox/settings'
+
+const live = process.env.MDE_SANDBOX_LIVE === '1'
+const HOST_BRIDGE = '172.17.0.1'
+
+describe.skipIf(!live)('sandbox (live Docker)', () => {
+  const work = live ? mkdtempSync(join(tmpdir(), 'mde-sandbox-live-')) : ''
+  const repo = join(work, 'repo')
+  let llm: Server
+  const seen: Array<{ path: string; auth: string | undefined }> = []
+  let manager: SandboxManager
+  let sandboxId = ''
+
+  beforeAll(async () => {
+    execFileSync('git', ['init', '-q', '-b', 'main', repo])
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=t@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'first'])
+    llm = createServer((request, response) => {
+      seen.push({ path: request.url ?? '', auth: request.headers.authorization })
+      request.resume()
+      request.on('end', () => {
+        response.writeHead(200, { 'content-type': 'text/event-stream' })
+        const chunk = (delta: object, finish: string | null) => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'coder', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
+        response.end(chunk({ role: 'assistant', content: 'sandbox-pong' }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n')
+      })
+    })
+    await new Promise<void>((resolve) => llm.listen(18099, HOST_BRIDGE, resolve))
+    const settings = new SandboxSettingsStore(join(work, 'sandbox.json'), {
+      available: () => true,
+      encrypt: (text) => Buffer.from(text),
+      decrypt: (data) => data.toString(),
+    })
+    const current = await settings.get()
+    await settings.save({
+      ...current,
+      upstream: null,
+      askSeconds: 5,
+      endpoints: [{ id: 'inhouse', name: 'In-house', baseUrl: 'http://host.docker.internal:18099/v1', key: 'real-key', models: [{ id: 'coder' }] }],
+    })
+    manager = new SandboxManager({
+      file: join(work, 'sandboxes.json'),
+      host: defaultSandboxHost,
+      settings,
+      git: (host, directory) => createGitMutationRunner({ ...targetSession(host), path: directory }, directory),
+      proxyBinary: (arch) => join(__dirname, '..', 'resources', 'sandbox-proxy', arch, 'mde-sandbox-proxy'),
+      opencodeBinary: (host) => resolveOpenCodeBinary(host, 'opencode'),
+      emit: () => undefined,
+    })
+  }, 60_000)
+
+  afterAll(async () => {
+    if (sandboxId) await manager.remove(sandboxId).catch(() => undefined)
+    manager?.dispose()
+    llm?.close()
+    rmSync(work, { recursive: true, force: true })
+  })
+
+  it('starts OpenCode that only reaches the in-house endpoint, through the broker', async () => {
+    const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
+    const { record, directory } = await manager.create(folder, 'main', 'base')
+    sandboxId = record.id
+    expect(directory).toBe('/workspace')
+    const { url, password } = await manager.endpoint(record.id)
+    const auth = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`, 'content-type': 'application/json' }
+    const created = await (await fetch(`${url}/api/session`, { method: 'POST', headers: auth, body: JSON.stringify({ agent: 'build', model: { id: 'coder', providerID: 'inhouse' }, location: { directory } }) })).json() as { data: { id: string } }
+    await fetch(`${url}/api/session/${created.data.id}/prompt`, { method: 'POST', headers: auth, body: JSON.stringify({ text: 'say pong' }) })
+    let text = ''
+    for (let attempt = 0; attempt < 40 && !text.includes('sandbox-pong'); attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      text = await (await fetch(`${url}/api/session/${created.data.id}/message`, { headers: auth })).text()
+    }
+    expect(text).toContain('sandbox-pong')
+    expect(seen.some((request) => request.path.startsWith('/v1/chat/completions'))).toBe(true)
+    // The agent only ever held a placeholder; the broker sent the real key.
+    expect(seen.every((request) => request.auth === 'Bearer real-key')).toBe(true)
+  }, 15 * 60_000)
+
+  it('asks before any other destination and refuses when told to', async () => {
+    const names = sandboxNames(sandboxId)
+    const curl = (args: string[]) => new Promise<string>((resolve) => {
+      execFile('docker', ['exec', names.agent, 'curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '20', ...args], { encoding: 'utf8' }, (_error, stdout, stderr) => resolve(`${stdout}${stderr}`))
+    })
+    const asked = (async () => {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const state = await manager.state(sandboxId)
+        const question = state.questions.find((item) => item.host === 'example.org')
+        if (question) {
+          await manager.decide(sandboxId, question.id, 'deny')
+          return true
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+      return false
+    })()
+    const refused = await curl(['https://example.org/'])
+    expect(await asked).toBe(true)
+    expect(refused).toMatch(/403|CONNECT/)
+    // Without the proxy there is no way out at all, and no name resolves.
+    expect(await curl(['--noproxy', '*', 'https://1.1.1.1/'])).not.toMatch(/^(200|301|302)$/)
+    expect(await curl(['--noproxy', '*', `http://${HOST_BRIDGE}:18099/`])).not.toMatch(/^200$/)
+    const state = await manager.state(sandboxId)
+    expect(state.events.some((event) => event.kind === 'block' && event.host === 'example.org')).toBe(true)
+  }, 120_000)
+
+  it('brings the work back to the project as the sandbox branch', async () => {
+    const names = sandboxNames(sandboxId)
+    execFileSync('docker', ['exec', names.agent, 'sh', '-c', 'echo made-in-sandbox > /workspace/result.txt'])
+    const result = await manager.exportChanges(sandboxId)
+    const shown = execFileSync('git', ['-C', repo, 'show', `${result.branch}:result.txt`], { encoding: 'utf8' })
+    expect(shown.trim()).toBe('made-in-sandbox')
+    // The project's own checkout is untouched.
+    expect(execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('')
+  }, 120_000)
+})

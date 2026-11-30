@@ -14,7 +14,7 @@ const place = (directory = '/home/me/app', target: Place['target'] = { kind: 'na
   target,
   directory,
 })
-const keyOf = (value: Place): string => `${value.target.kind === 'native' ? 'native' : `wsl:${value.target.distro}`}\n${value.directory}`
+const keyOf = (value: Place): string => `${value.target.kind === 'native' ? 'native' : value.target.kind === 'wsl' ? `wsl:${value.target.distro}` : `sandbox:${value.target.sandbox}`}\n${value.directory}`
 
 /** A promise settled from outside, so a test decides when OpenCode answers. */
 function deferred<T>() {

@@ -1903,6 +1903,8 @@ export class InboxChatService {
       : id.startsWith('ses_') ? this.dependencies.store.get(id) : null
     if (!source) return null
     const target = source.target
+    // A sandbox thread's files are inside its container, not on this computer.
+    if (target.kind === 'sandbox') return null
     return {
       id,
       name: 'name' in source ? source.name : folderName(source.directory),

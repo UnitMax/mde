@@ -252,7 +252,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
         </div>
         <div className="min-w-2 flex-1" />
         <div className="flex shrink-0 items-center gap-0.5">
-          {!removed && (
+          {!removed && thread.target.kind !== 'sandbox' && (
             <OpenFolderMenu
               target={{ inboxId: thread.id }}
               kind={thread.target.kind}

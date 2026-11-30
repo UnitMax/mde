@@ -411,6 +411,8 @@ export class InboxRecorder {
 
   private refreshBranch(thread: InboxThread): void {
     const { id, directory, target } = thread
+    // A sandbox's checkout is inside its container; its branch is the one MDE named for it.
+    if (target.kind === 'sandbox') return
     void (async () => {
       const branch = await this.dependencies.readBranch(targetSession(target), directory)
       const current = this.store.get(id)

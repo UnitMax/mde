@@ -9,6 +9,7 @@ export function mcpKey(target: OpenCodeTarget, directory: string): string {
 }
 
 export function mcpTargetKey(target: OpenCodeTarget): string {
+  if (target.kind === 'sandbox') return `sandbox:${target.sandbox}`
   return target.kind === 'native' ? 'native' : `wsl:${target.distro}`
 }
 

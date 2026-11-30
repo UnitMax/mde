@@ -1,0 +1,55 @@
+// Builds the sandbox egress proxy (sandbox/proxy, Go standard library only) as static Linux
+// binaries for amd64 and arm64 into resources/sandbox-proxy/, which electron-builder ships.
+//
+// Uses `go` from PATH when there is one, otherwise the official Go image through Docker, with no
+// network: the proxy has no dependencies to download.
+//
+// Set MDE_SKIP_SANDBOX_PROXY=1 to build MDE without it (sandboxes then say the proxy is missing).
+import { execFileSync, spawnSync } from 'node:child_process'
+import { mkdirSync, rmSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const root = dirname(dirname(fileURLToPath(import.meta.url)))
+const source = join(root, 'sandbox', 'proxy')
+const output = join(root, 'resources', 'sandbox-proxy')
+const GO_IMAGE = 'golang:1.25-alpine'
+const ARCHES = ['amd64', 'arm64']
+
+if (process.env.MDE_SKIP_SANDBOX_PROXY === '1') {
+  console.log('sandbox proxy: skipped (MDE_SKIP_SANDBOX_PROXY=1)')
+  process.exit(0)
+}
+
+function has(command, args) {
+  const result = spawnSync(command, args, { stdio: 'ignore' })
+  return result.status === 0
+}
+
+rmSync(output, { recursive: true, force: true })
+const flags = ['build', '-trimpath', '-buildvcs=false', '-ldflags=-s -w -buildid=', '-o']
+
+if (has('go', ['version'])) {
+  for (const arch of ARCHES) {
+    mkdirSync(join(output, arch), { recursive: true })
+    execFileSync('go', [...flags, join(output, arch, 'mde-sandbox-proxy'), '.'], {
+      cwd: source,
+      stdio: 'inherit',
+      env: { ...process.env, CGO_ENABLED: '0', GOOS: 'linux', GOARCH: arch, GOFLAGS: '-mod=mod' },
+    })
+  }
+} else if (has('docker', ['version'])) {
+  mkdirSync(output, { recursive: true })
+  const user = typeof process.getuid === 'function' ? ['-u', `${process.getuid()}:${process.getgid()}`] : []
+  const script = ARCHES.map((arch) => `mkdir -p /out/${arch} && GOARCH=${arch} go ${flags.map((flag) => `'${flag}'`).join(' ')} /out/${arch}/mde-sandbox-proxy .`).join(' && ')
+  execFileSync('docker', [
+    'run', '--rm', '--network', 'none', ...user,
+    '-e', 'CGO_ENABLED=0', '-e', 'GOOS=linux', '-e', 'GOCACHE=/tmp/gocache', '-e', 'GOFLAGS=-mod=mod',
+    '-v', `${source}:/src:ro`, '-v', `${output}:/out`, '-w', '/src',
+    GO_IMAGE, 'sh', '-c', script,
+  ], { stdio: 'inherit' })
+} else {
+  console.error('sandbox proxy: needs Go (https://go.dev/dl/) or Docker to build. Set MDE_SKIP_SANDBOX_PROXY=1 to build MDE without sandboxes.')
+  process.exit(1)
+}
+console.log(`sandbox proxy: built ${ARCHES.join(', ')} into resources/sandbox-proxy`)

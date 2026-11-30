@@ -28,6 +28,8 @@ extraResources:
     to: LICENSE
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  - from: resources/sandbox-proxy
+    to: sandbox-proxy
 win:
   icon: build/icon.ico
   # node-pty contains native files, so electron-builder would otherwise unpack

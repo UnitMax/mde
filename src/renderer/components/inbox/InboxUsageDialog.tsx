@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { LoaderCircle, RefreshCw } from 'lucide-react'
 import type { ChatTokens, ChatUsageState, ChatUsageStats, InboxFolder, OpenCodeTarget } from '@shared/types'
+import { mcpTargetKey } from '@/lib/mcp'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
 import { ipcErrorMessage } from '@/lib/ipc-error'
@@ -96,7 +97,7 @@ function totalTokens(tokens: ChatTokens): number {
 }
 
 function targetKey(target: OpenCodeTarget): string {
-  return target.kind === 'native' ? 'native' : `wsl:${target.distro}`
+  return mcpTargetKey(target)
 }
 
 /** One folder per OpenCode service the Inbox uses, the project in view's first: each service counts its own sessions. */

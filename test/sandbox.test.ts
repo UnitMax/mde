@@ -1,0 +1,156 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  SANDBOX_DEFAULT_SETTINGS,
+  sandboxHostProblem,
+  sandboxImageProblem,
+  sandboxProxyUrlProblem,
+  sandboxRuleIsWide,
+  sandboxUrlProblem,
+  type SandboxSettingsUpdate,
+} from '@shared/sandbox'
+import { agentDockerfile, buildArguments, sandboxOpenCodeConfig } from '../src/main/sandbox/images'
+import { sandboxNames, sandboxPolicy, type SandboxRecord } from '../src/main/sandbox/manager'
+import { SandboxSettingsStore } from '../src/main/sandbox/settings'
+
+const dirs: string[] = []
+afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+
+function store(available = true) {
+  const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
+  dirs.push(dir)
+  const file = join(dir, 'sandbox.json')
+  return {
+    file,
+    store: new SandboxSettingsStore(file, {
+      available: () => available,
+      encrypt: (text) => Buffer.from(`enc:${text}`),
+      decrypt: (data) => data.toString().replace(/^enc:/, ''),
+    }),
+  }
+}
+
+const update = (patch: Partial<SandboxSettingsUpdate> = {}): SandboxSettingsUpdate => ({
+  ...SANDBOX_DEFAULT_SETTINGS,
+  images: { ...SANDBOX_DEFAULT_SETTINGS.images, base: { ...SANDBOX_DEFAULT_SETTINGS.images.base } },
+  endpoints: [{ id: 'inhouse', name: 'In-house', baseUrl: 'https://llm.intra.example/v1/', key: 'sk-secret', models: [{ id: 'coder', contextLimit: 32000 }] }],
+  upstream: null,
+  ...patch,
+})
+
+describe('sandbox host patterns', () => {
+  it('accepts names, wildcards and IPv4, and refuses the rest', () => {
+    expect(sandboxHostProblem('pypi.org')).toBeNull()
+    expect(sandboxHostProblem('*.pypi.org')).toBeNull()
+    expect(sandboxHostProblem('10.0.0.5')).toBeNull()
+    for (const bad of ['', '*', '*.com', 'a b', 'exa mple.org', '*.1.2.3.4', 'http://x.org']) expect(sandboxHostProblem(bad)).not.toBeNull()
+  })
+
+  it('flags rules that make it easy to send data away', () => {
+    expect(sandboxRuleIsWide('github.com')).toBe(true)
+    expect(sandboxRuleIsWide('raw.githubusercontent.com')).toBe(true)
+    expect(sandboxRuleIsWide('*.example.org')).toBe(true)
+    expect(sandboxRuleIsWide('index.crates.io')).toBe(false)
+  })
+
+  it('refuses URLs with characters that could escape into generated files', () => {
+    expect(sandboxUrlProblem('https://mirror.example/debian')).toBeNull()
+    expect(sandboxUrlProblem('https://mirror.example/de\nbian')).not.toBeNull()
+    expect(sandboxUrlProblem("https://mirror.example/'x")).not.toBeNull()
+    expect(sandboxUrlProblem('https://u:p@mirror.example/')).not.toBeNull()
+    expect(sandboxProxyUrlProblem('http://proxy.example:3128')).toBeNull()
+    expect(sandboxProxyUrlProblem('http://proxy.example')).not.toBeNull()
+    expect(sandboxProxyUrlProblem('https://proxy.example:3128')).not.toBeNull()
+    expect(sandboxImageProblem('registry.example:5000/team/python:3.12')).toBeNull()
+    expect(sandboxImageProblem('python:3.12\nRUN curl x')).not.toBeNull()
+  })
+})
+
+describe('SandboxSettingsStore', () => {
+  it('stores keys only encrypted and tells the renderer only that one exists', async () => {
+    const { file, store: settings } = store()
+    const saved = await settings.save(update())
+    expect(saved.endpoints[0]).toMatchObject({ id: 'inhouse', baseUrl: 'https://llm.intra.example/v1', hasKey: true })
+    expect(JSON.stringify(saved)).not.toContain('sk-secret')
+    const written = readFileSync(file, 'utf8')
+    expect(written).not.toContain('sk-secret')
+    expect((await settings.secrets()).endpoints[0]?.key).toBe('sk-secret')
+  })
+
+  it('keeps a saved key when the update leaves it out, and removes it on null', async () => {
+    const { store: settings } = store()
+    await settings.save(update())
+    const kept = await settings.save(update({ endpoints: [{ id: 'inhouse', name: 'In-house', baseUrl: 'https://llm.intra.example/v1', models: [{ id: 'coder' }] }] }))
+    expect(kept.endpoints[0]?.hasKey).toBe(true)
+    const removed = await settings.save(update({ endpoints: [{ id: 'inhouse', name: 'In-house', baseUrl: 'https://llm.intra.example/v1', key: null, models: [{ id: 'coder' }] }] }))
+    expect(removed.endpoints[0]?.hasKey).toBe(false)
+  })
+
+  it('refuses a key where nothing can encrypt it', async () => {
+    const { store: settings } = store(false)
+    await expect(settings.save(update())).rejects.toThrow(/encrypted/)
+  })
+
+  it('refuses bad endpoints, rules and certificates', async () => {
+    const { store: settings } = store()
+    await expect(settings.save(update({ endpoints: [{ id: 'opencode', name: 'x', baseUrl: 'https://a.example', models: [{ id: 'm' }] }] }))).rejects.toThrow()
+    await expect(settings.save(update({ endpoints: [{ id: 'x', name: 'x', baseUrl: 'https://a.example', models: [] }] }))).rejects.toThrow(/model/)
+    await expect(settings.save(update({ allow: [{ host: '*', port: 0 }] }))).rejects.toThrow()
+    await expect(settings.save(update({ ca: 'not a certificate' }))).rejects.toThrow(/PEM/)
+  })
+
+  it('normalizes and deduplicates rules', async () => {
+    const { store: settings } = store()
+    const saved = await settings.save(update({ allow: [{ host: 'PyPI.org', port: 443 }, { host: 'pypi.org', port: 443 }, { host: '*.Crates.IO', port: 0 }] }))
+    expect(saved.allow).toEqual([{ host: 'pypi.org', port: 443 }, { host: '*.crates.io', port: 0 }])
+  })
+
+  it('falls back to defaults for an unreadable file', async () => {
+    const { store: settings } = store()
+    expect((await settings.get()).endpoints).toEqual([])
+  })
+})
+
+describe('sandbox images and configuration', () => {
+  it('points OpenCode only at the broker, with a placeholder key, and refuses OpenCode’s own provider', () => {
+    const config = JSON.parse(sandboxOpenCodeConfig([{ id: 'inhouse', name: 'In-house', models: [{ id: 'coder' }] }]))
+    expect(config.providers.inhouse.settings).toEqual({ baseURL: 'http://mde-proxy:8081/inhouse', apiKey: 'mde-sandbox-placeholder' })
+    expect(config.policies).toEqual([{ action: 'provider.use', resource: 'opencode', effect: 'deny' }])
+    expect(config.model).toBe('inhouse/coder')
+    expect(config.mcp).toBeUndefined()
+  })
+
+  it('keeps the build proxy out of the image', () => {
+    const images = { ...SANDBOX_DEFAULT_SETTINGS.images, buildProxy: 'http://build.example:3128', pipIndex: 'https://pypi.intra.example/simple' }
+    const dockerfile = agentDockerfile('python', images, 0)
+    expect(dockerfile).not.toContain('build.example')
+    expect(dockerfile).toContain('PIP_INDEX_URL="https://pypi.intra.example/simple"')
+    expect(dockerfile).toContain('USER 1000:1000')
+    expect(buildArguments(images)).toContain('HTTPS_PROXY=http://build.example:3128')
+  })
+
+  it('installs extra certificates, into Java’s store too', () => {
+    const dockerfile = agentDockerfile('java', SANDBOX_DEFAULT_SETTINGS.images, 2)
+    expect(dockerfile).toContain('COPY certificates/ /usr/local/share/ca-certificates/mde/')
+    expect(dockerfile).toContain('keytool -importcert')
+    expect(dockerfile).toContain('/home/agent/.m2/settings.xml')
+  })
+
+  it('builds the proxy policy from the settings, the sandbox and the secrets', () => {
+    const record = { id: 'sbx000000000001', allow: [{ host: 'pypi.org', port: 443 }] } as SandboxRecord
+    const settings = { ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'inhouse', name: 'x', baseUrl: 'https://llm.intra.example/v1', hasKey: true, models: [{ id: 'm' }] }], deny: [{ host: 'models.dev', port: 0 }], uploadLimitMb: 5, upstream: { url: 'http://proxy.example:3128', username: 'me', hasPassword: true, bypass: ['*.intra.example'] } }
+    const policy = sandboxPolicy(record, settings, { endpoints: [{ id: 'inhouse', baseUrl: 'https://llm.intra.example/v1', key: 'k' }], upstreamPassword: 'pw' })
+    expect(policy.allow).toEqual([{ host: 'pypi.org', port: 443 }])
+    expect(policy.deny).toEqual([{ host: 'models.dev', port: 0 }])
+    expect(policy.providers).toEqual([{ id: 'inhouse', baseURL: 'https://llm.intra.example/v1', apiKey: 'k' }])
+    expect(policy.upstream).toEqual({ url: 'http://proxy.example:3128', username: 'me', password: 'pw', bypass: ['*.intra.example'] })
+    expect(policy.uploadLimit).toBe(5 * 1024 * 1024)
+    expect(policy.ca).toContain('BEGIN CERTIFICATE')
+  })
+
+  it('names every Docker object after the sandbox', () => {
+    expect(Object.values(sandboxNames('sbx0123456789ab')).every((name) => name.startsWith('mde-sbx0123456789ab-'))).toBe(true)
+  })
+})

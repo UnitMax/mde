@@ -97,6 +97,7 @@ export async function mdeMcpCommand(
   self: { executable: string; appPath?: string; userDataDir?: string },
   toWsl: (distro: string, windowsPath: string) => Promise<string | null>,
 ): Promise<string[]> {
+  if (target.kind === 'sandbox') throw new Error('A sandbox has no MDE MCP bridge.')
   if (target.kind === 'native') return bridgeCommand({ ...self, target })
   const executable = await toWsl(target.distro, self.executable)
   const appPath = self.appPath ? await toWsl(target.distro, self.appPath) : undefined

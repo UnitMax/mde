@@ -1120,6 +1120,11 @@ export interface InboxRemoveRequest {
 export type OpenCodeTarget =
   | { kind: 'native' }
   | { kind: 'wsl'; distro: string }
+  /** A thread's own OpenCode inside an MDE sandbox container; see `src/main/sandbox/`. */
+  | { kind: 'sandbox'; sandbox: string }
+
+/** Where a sandbox's Docker runs: the machine itself or a WSL distro. */
+export type HostTarget = Exclude<OpenCodeTarget, { kind: 'sandbox' }>
 
 export interface PtySize {
   cols: number

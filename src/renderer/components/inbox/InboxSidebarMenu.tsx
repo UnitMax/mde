@@ -196,7 +196,7 @@ export function InboxSidebarMenu({
           <span className="flex h-4 w-4 shrink-0 items-center justify-center"><ProjectIcon icon={project?.icon} /></span>
           <span className="min-w-0 flex-1 truncate">{name}</span>
         </div>
-        {!removed && <OpenFolderRows inboxId={threadId ?? session.id} kind={kind} {...(distro ? { distro } : {})} />}
+        {!removed && kind !== 'sandbox' && <OpenFolderRows inboxId={threadId ?? session.id} kind={kind} {...(distro ? { distro } : {})} />}
         <Row icon={Folder} label="Files" muted={removed} expanded={open === 'files'} onClick={() => toggle('files')} testId="inbox-menu-files" />
         {open === 'files' && (
           <Section testId="inbox-menu-files-section">{removed ? <GoneNote /> : <FilesSection session={session} />}</Section>

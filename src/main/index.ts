@@ -355,6 +355,8 @@ if (bridgeLaunch) {
         file: join(app.getPath('userData'), MDE_MCP_STANDBY_FILE),
         client: serviceClient,
         owned: async (target) => {
+          // A sandbox's OpenCode never gets the bridge, so it has nothing to stand by for.
+          if (target.kind === 'sandbox') return false
           const status = await openCodeConfig.mdeMcpStatus(target, await mdeMcpCommand(target, self, toWsl))
           if (status.parseError) throw new Error(`OpenCode’s configuration cannot be read (${status.parseError}).`)
           return status.state === 'installed'
@@ -375,8 +377,10 @@ if (bridgeLaunch) {
       chat: inboxChat,
       store: inboxStore,
       available: inboxEnabled,
-      checkFolder: (target, directory) =>
-        checkedInboxFolderPlace(target.kind, target.kind === 'wsl' ? target.distro : undefined, directory),
+      checkFolder: (target, directory) => {
+        if (target.kind === 'sandbox') throw new Error('Agents cannot start threads in a sandbox.')
+        return checkedInboxFolderPlace(target.kind, target.kind === 'wsl' ? target.distro : undefined, directory)
+      },
       foldersChanged: () => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.inboxFoldersChanged)
       },
