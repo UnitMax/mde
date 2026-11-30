@@ -9,6 +9,7 @@ import { HoverChevron, toolbarChip, useComposerSize } from '@/components/inbox/c
 import { atLeast } from '@/lib/composer-size'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, notifyActionError } from '@/lib/toasts'
+import { sandboxConnections, sandboxHostSummaries, type SandboxHostSummary } from '@/lib/sandbox-network'
 import { cn } from '@/lib/utils'
 import { useSandboxOverview } from '@/store/sandbox-overview'
 
@@ -89,33 +90,85 @@ export function QuestionCard({ question, onDecide }: { question: SandboxQuestion
   )
 }
 
-const KIND_LABEL: Record<SandboxNetworkEvent['kind'], string> = {
-  allow: 'Allowed',
-  block: 'Refused',
-  ask: 'Asked',
-  end: 'Closed',
-  limit: 'Limit',
+function clock(time: number): string {
+  return new Date(time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
 }
 
-export function NetworkLog({ events, className }: { events: SandboxNetworkEvent[]; className?: string }): JSX.Element {
-  const shown = useMemo(() => events.filter((event) => event.kind !== 'ask').slice(-80).reverse(), [events])
-  if (!shown.length) return <p className="px-1 py-1 text-[12px] text-fg-subtle">No connections yet.</p>
+/** The host as a person reads it: a model endpoint by its name, anything else by host (and port when not 443). */
+function Destination({ host, port, provider, short = false }: { host?: string; port?: number; provider?: string; short?: boolean }): JSX.Element {
+  if (provider) {
+    return (
+      <>
+        {host ? hostPort(host, port ?? 0) : provider}
+        <span className="text-fg-subtle" title={`Model endpoint ${provider}`}> · {short ? 'model' : `model endpoint${host ? ` ${provider}` : ''}`}</span>
+      </>
+    )
+  }
+  return <>{host ? hostPort(host, port ?? 0) : ''}</>
+}
+
+/**
+ * What the sandbox talks to, each host once: the refused ones first, then the ones it reached, with how many
+ * connections, how much went each way and when last. The chip's menu shows this; the overview has every connection.
+ */
+export function NetworkHosts({ events }: { events: SandboxNetworkEvent[] }): JSX.Element {
+  const hosts = useMemo(() => sandboxHostSummaries(events), [events])
+  if (!hosts.length) return <p className="px-1 py-1 text-[12px] text-fg-subtle">No connections yet.</p>
+  const refused = hosts.filter((host) => host.refused)
+  const reached = hosts.filter((host) => !host.refused)
+  const row = (host: SandboxHostSummary): JSX.Element => (
+    <li key={host.key} className="flex items-center gap-2 px-1 py-0.5" data-testid="sandbox-network-host">
+      <span className={cn('min-w-0 flex-1 truncate', host.refused ? 'text-danger' : 'text-fg')} title={host.host}>
+        <Destination host={host.host} port={host.port} short {...(host.provider ? { provider: host.provider } : {})} />
+      </span>
+      <span className="w-9 shrink-0 text-right tabular-nums text-fg-muted" title={`${host.count} ${host.count === 1 ? 'connection' : 'connections'}${host.open ? `, ${host.open} open` : ''}`}>
+        {host.open > 0 && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-ok align-middle" />}
+        {host.count}×
+      </span>
+      {!host.refused && (
+        <span className="w-32 shrink-0 text-right tabular-nums text-fg-subtle" title="Sent and received">↑{bytes(host.sent)} ↓{bytes(host.received)}</span>
+      )}
+      <span className="shrink-0 whitespace-nowrap tabular-nums text-fg-subtle" title="Last time">{clock(host.last)}</span>
+    </li>
+  )
   return (
-    <ol data-testid="sandbox-network-log" className={cn('max-h-48 overflow-y-auto text-[11.5px]', className)}>
-      {shown.map((event) => (
-        <li key={event.seq} className="flex items-center gap-2 px-1 py-0.5">
-          <span className="shrink-0 whitespace-nowrap tabular-nums text-fg-subtle">{new Date(event.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-          <span className={cn('w-14 shrink-0', event.kind === 'block' || event.kind === 'limit' ? 'text-danger' : event.kind === 'allow' ? 'text-ok' : 'text-fg-muted')}>{KIND_LABEL[event.kind]}</span>
-          <span className="min-w-0 flex-1 truncate text-fg" title={event.reason}>
-            {event.provider ? (
-              <>
-                Model endpoint {event.provider}
-                {event.host && <span className="text-fg-muted"> · {hostPort(event.host, event.port ?? 0)}</span>}
-              </>
-            ) : event.host ? hostPort(event.host, event.port ?? 0) : event.reason ?? ''}
+    <div data-testid="sandbox-network-hosts" className="flex max-h-56 flex-col gap-1 overflow-y-auto text-[11.5px]">
+      {refused.length > 0 && (
+        <div>
+          <p className="px-1 text-[10.5px] font-medium uppercase tracking-wide text-danger">Refused</p>
+          <ol>{refused.map(row)}</ol>
+        </div>
+      )}
+      {reached.length > 0 && (
+        <div>
+          {refused.length > 0 && <p className="px-1 text-[10.5px] font-medium uppercase tracking-wide text-fg-subtle">Reached</p>}
+          <ol>{reached.map(row)}</ol>
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Every connection, newest first: its opening and its end as one row, refusals in red. */
+export function NetworkLog({ events, refusedOnly = false, className }: { events: SandboxNetworkEvent[]; refusedOnly?: boolean; className?: string }): JSX.Element {
+  const shown = useMemo(() => {
+    const rows = sandboxConnections(events)
+    return (refusedOnly ? rows.filter((row) => row.kind !== 'allowed') : rows).slice(-200).reverse()
+  }, [events, refusedOnly])
+  if (!shown.length) return <p className="px-1 py-1 text-[12px] text-fg-subtle">{refusedOnly ? 'Nothing refused.' : 'No connections yet.'}</p>
+  return (
+    <ol data-testid="sandbox-network-log" className={cn('max-h-64 overflow-y-auto text-[11.5px]', className)}>
+      {shown.map((row) => (
+        <li key={`${row.id}:${row.time}`} className="flex items-center gap-2 px-1 py-0.5">
+          <span className="shrink-0 whitespace-nowrap tabular-nums text-fg-subtle">{clock(row.time)}</span>
+          <span className={cn('w-14 shrink-0', row.kind === 'allowed' ? (row.open ? 'text-ok' : 'text-fg-muted') : 'text-danger')}>
+            {row.kind === 'refused' ? 'Refused' : row.kind === 'limit' ? 'Limit' : row.open ? 'Open' : 'Done'}
           </span>
-          {event.kind === 'end' && (event.sent !== undefined || event.received !== undefined) && (
-            <span className="shrink-0 tabular-nums text-fg-subtle">↑{bytes(event.sent ?? 0)} ↓{bytes(event.received ?? 0)}</span>
+          <span className="min-w-0 flex-1 truncate text-fg" title={row.reason}>
+            {row.host || row.provider ? <Destination {...(row.host ? { host: row.host } : {})} {...(row.port !== undefined ? { port: row.port } : {})} {...(row.provider ? { provider: row.provider } : {})} /> : row.reason ?? ''}
+          </span>
+          {(row.sent !== undefined || row.received !== undefined) && (
+            <span className="shrink-0 tabular-nums text-fg-subtle">↑{bytes(row.sent ?? 0)} ↓{bytes(row.received ?? 0)}</span>
           )}
         </li>
       ))}
@@ -196,7 +249,7 @@ export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | 
             <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full ring-[1.5px] ring-elevated', status.dot)} />
           </span>
           {labelled && <span>Sandbox</span>}
-          {refused > 0 && <span className="tabular-nums text-danger" data-testid="sandbox-chip-refused">{refused}</span>}
+          {labelled && refused > 0 && <span className="tabular-nums text-danger" data-testid="sandbox-chip-refused">{refused}</span>}
           {labelled && <HoverChevron />}
         </button>
       </DropdownMenuTrigger>
@@ -218,26 +271,26 @@ export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | 
             <span>Network{refused ? <span className="text-danger"> · {refused} refused</span> : null}</span>
             {state && state.uploaded > 0 && <span className="ml-auto">Sent out: {bytes(state.uploaded)}</span>}
           </div>
-          {state ? <NetworkLog events={state.events} /> : <p className="px-1 py-1 text-[12px] text-fg-subtle">Reading…</p>}
+          {state ? <NetworkHosts events={state.events} /> : <p className="px-1 py-1 text-[12px] text-fg-subtle">Reading…</p>}
         </div>
         <DropdownMenuSeparator />
         <DropdownMenuItem disabled={busy !== null} onSelect={() => run('export')} data-testid="sandbox-export" title={`Bring the sandbox's work back to the project as the branch ${info.branch}, including what is not committed. Your checkout is not changed.`}>
-          <ArrowDownToLine aria-hidden className="h-4 w-4" />
+          <ArrowDownToLine aria-hidden className="h-4 w-4 shrink-0" />
           Bring back to {info.branch}
         </DropdownMenuItem>
         {state?.status === 'running' ? (
           <DropdownMenuItem disabled={busy !== null} onSelect={() => run('stop')} data-testid="sandbox-stop" title="Stop the sandbox. Sending a message starts it again.">
-            <Square aria-hidden className="h-3.5 w-3.5" />
+            <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Square className="h-3.5 w-3.5" /></span>
             Stop
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem disabled={busy !== null || state?.status === 'starting'} onSelect={() => run('start')} data-testid="sandbox-start">
-            <Play aria-hidden className="h-3.5 w-3.5" />
+            <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Play className="h-3.5 w-3.5" /></span>
             Start
           </DropdownMenuItem>
         )}
         <DropdownMenuItem onSelect={() => showOverview(thread.target.kind === 'sandbox' ? thread.target.sandbox : undefined)} data-testid="sandbox-open-overview">
-          <LayoutList aria-hidden className="h-4 w-4" />
+          <LayoutList aria-hidden className="h-4 w-4 shrink-0" />
           All sandboxes…
         </DropdownMenuItem>
       </DropdownMenuContent>

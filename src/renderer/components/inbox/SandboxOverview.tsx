@@ -150,6 +150,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   const [confirming, setConfirming] = useState(false)
   const [removeBusy, setRemoveBusy] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
+  const [refusedOnly, setRefusedOnly] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -271,11 +272,22 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
         <SandboxRules summary={summary} />
       </Section>
 
-      <Section title="Network" aside={state && state.uploaded > 0 ? <span className="text-[11px] text-fg-subtle">Sent out so far: {bytes(state.uploaded)}</span> : null}>
+      <Section
+        title="Network"
+        aside={(
+          <span className="flex items-center gap-3 text-[11px] text-fg-subtle">
+            {state && state.uploaded > 0 && <span>Sent out so far: {bytes(state.uploaded)}</span>}
+            <label className="flex cursor-pointer items-center gap-1.5">
+              <input type="checkbox" checked={refusedOnly} onChange={(event) => setRefusedOnly(event.target.checked)} className="accent-[var(--color-accent)]" data-testid="sandbox-overview-refused-only" />
+              Refused only
+            </label>
+          </span>
+        )}
+      >
         <div className="rounded-md border border-line px-1 py-0.5">
-          {state ? <NetworkLog events={state.events} /> : <p className="px-1 py-1 text-[12px] text-fg-subtle">Reading…</p>}
+          {state ? <NetworkLog events={state.events} refusedOnly={refusedOnly} /> : <p className="px-1 py-1 text-[12px] text-fg-subtle">Reading…</p>}
         </div>
-        <p className="text-[11px] text-fg-subtle">Since MDE last started this sandbox.</p>
+        <p className="text-[11px] text-fg-subtle">Kept by the sandbox's proxy since the sandbox last started, also while MDE is closed.</p>
       </Section>
 
       <Section title="Details">

@@ -836,7 +836,10 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   denied by policy. The new-thread page lists these models (and the built-in agents) while Sandbox is chosen.
 - **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
   (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
-  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`) is sent to the proxy. "Allow in this sandbox" is kept
+  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`) is sent to the proxy. The proxy keeps the last
+  2000 events in its own memory, so a sandbox that kept running while MDE was closed shows its earlier log again; it
+  starts empty when the sandbox starts. The renderer joins a connection's `allow` and `end` (same ID) into one row
+  (`lib/sandbox-network.ts`): the chip's menu sums them per host, refused hosts first; the overview lists them. "Allow in this sandbox" is kept
   in `sandboxes.json`, "always" and "always deny" in the settings; both push the policy again.
 - **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
