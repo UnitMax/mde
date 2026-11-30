@@ -44,6 +44,10 @@ checked its contents. Drive roots, home directories, the source checkout, and pa
 symlinks or junctions are refused. The staging `dist` is emptied before each run, so it only ever holds the
 artifacts of the build you just made. The first build runs `npm ci`; later builds reuse the
 Windows `node_modules` directory until the dependency or native build inputs change.
+Before syncing, it builds the sandbox egress proxy (a Linux binary) in WSL with Go or Docker,
+because Windows usually has neither; the Windows build then uses those binaries and fails if
+they are missing or older than `sandbox/proxy`. Set `MDE_SKIP_SANDBOX_PROXY=1` to build without
+sandboxes.
 
 ## Prepare the release
 

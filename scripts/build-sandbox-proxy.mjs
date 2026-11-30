@@ -5,8 +5,10 @@
 // network: the proxy has no dependencies to download.
 //
 // Set MDE_SKIP_SANDBOX_PROXY=1 to build MDE without it (sandboxes then say the proxy is missing).
+// Set MDE_SANDBOX_PROXY_PREBUILT=1 to use binaries built earlier (the Windows remote build makes them
+// in WSL, where Docker is): they must exist and be newer than every source file.
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -18,6 +20,19 @@ const ARCHES = ['amd64', 'arm64']
 
 if (process.env.MDE_SKIP_SANDBOX_PROXY === '1') {
   console.log('sandbox proxy: skipped (MDE_SKIP_SANDBOX_PROXY=1)')
+  process.exit(0)
+}
+
+if (process.env.MDE_SANDBOX_PROXY_PREBUILT === '1') {
+  const newestSource = Math.max(...readdirSync(source).map((name) => statSync(join(source, name)).mtimeMs))
+  for (const arch of ARCHES) {
+    const binary = join(output, arch, 'mde-sandbox-proxy')
+    if (!existsSync(binary) || statSync(binary).mtimeMs < newestSource) {
+      console.error(`sandbox proxy: the prebuilt ${arch} binary is missing or older than its source. Run npm run sandbox-proxy first.`)
+      process.exit(1)
+    }
+  }
+  console.log(`sandbox proxy: using the prebuilt ${ARCHES.join(', ')} binaries in resources/sandbox-proxy`)
   process.exit(0)
 }
 

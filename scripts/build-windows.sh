@@ -83,6 +83,12 @@ stop_leftover_bridges() {
   fi
 }
 
+# Windows has no Go or Docker of its own for the sandbox proxy (a Linux binary). Build it here,
+# where Docker or Go is, and let the Windows build use what rsync copies over.
+if [[ "${MDE_SKIP_SANDBOX_PROXY:-}" != '1' ]]; then
+  node "$REPO_ROOT/scripts/build-sandbox-proxy.mjs"
+fi
+
 rsync -a --delete \
   --exclude='/.mde-build-root' \
   --exclude='.git/' \
@@ -106,7 +112,8 @@ rm -rf "$WIN_DIR/dist"
 if "$OFFLINE"; then
   (cd "$WIN_DIR" && cmd.exe /d /c "${REMOTE_DEPS_COMMAND} && npm run licenses:check && npm run typecheck && npm run compile && node scripts/build-windows-offline.mjs && npm run audit:package")
 else
-  (cd "$WIN_DIR" && cmd.exe /d /c "${REMOTE_DEPS_COMMAND} && npm run ${REMOTE_BUILD_SCRIPT}")
+  (cd "$WIN_DIR" && MDE_SANDBOX_PROXY_PREBUILT=1 WSLENV="MDE_SANDBOX_PROXY_PREBUILT${MDE_SKIP_SANDBOX_PROXY:+:MDE_SKIP_SANDBOX_PROXY}${WSLENV:+:$WSLENV}" \
+    cmd.exe /d /c "${REMOTE_DEPS_COMMAND} && npm run ${REMOTE_BUILD_SCRIPT}")
 fi
 
 if [[ "$REMOTE_BUILD_SCRIPT" == 'build:win:dir' ]]; then
