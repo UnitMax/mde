@@ -21,7 +21,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
-import { NetworkLog, QuestionCard, bytes } from '@/components/inbox/SandboxBar'
+import { NetworkLog, QuestionCard, bytes } from '@/components/inbox/SandboxChip'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, notifyActionError, threadDisplayTitle } from '@/lib/toasts'
 import { cn } from '@/lib/utils'

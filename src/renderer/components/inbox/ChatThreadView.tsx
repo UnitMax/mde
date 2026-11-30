@@ -25,7 +25,7 @@ import { ChatTranscriptMenu } from '@/components/inbox/ChatTranscriptMenu'
 import { CompactChatContext } from '@/components/inbox/chat-ui'
 import { ChatTurnChanges } from '@/components/inbox/ChatTurnChanges'
 import { ReadOnlyThreadNotice } from '@/components/inbox/ReadOnlyThreadNotice'
-import { SandboxBar } from '@/components/inbox/SandboxBar'
+import { SandboxChip, SandboxQuestions } from '@/components/inbox/SandboxChip'
 import { TurnDuration, WorkingFor } from '@/components/inbox/ChatTurnTime'
 import { registerThreadInput } from '@/lib/inbox-thread-input'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
@@ -647,6 +647,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           {requests?.forms.map((form) => (
             <QuestionCard key={form.id} form={form} onReply={(answer) => replyForm(thread.id, form.id, answer)} />
           ))}
+          {thread.sandbox && <SandboxQuestions key={`sandbox:${thread.id}`} thread={thread} />}
           {thread.sendError && <p role="alert" className="text-xs text-danger">{thread.sendError}</p>}
           {state?.notice && <p role="alert" className="text-xs text-danger" data-testid="chat-notice">{state.notice}</p>}
           {fork.pending && (
@@ -694,7 +695,6 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
       )}
       </div>
       <div ref={composerSlot} className={cn('mx-auto w-full max-w-3xl shrink-0 px-6 pb-5 pt-2', railGutter)}>
-        {thread.sandbox && <SandboxBar key={`sandbox:${thread.id}`} thread={thread} />}
         {goal && <ChatGoalCard key={goal.id} goal={goal} phase={phase} running={running} onAction={(action) => setGoal(thread.id, { action })} />}
         {aside && (
           <ChatAside
@@ -736,6 +736,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
             return true
           }}
           extraPickers={<>
+            {thread.sandbox && <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />}
             <PermissionModePicker
              
               value={thread.permissionMode ?? 'default'}

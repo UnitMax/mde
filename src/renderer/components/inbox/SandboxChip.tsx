@@ -1,0 +1,246 @@
+import { useEffect, useMemo, useState } from 'react'
+import { ArrowDownToLine, Box, Globe, LayoutList, LoaderCircle, Play, Square } from 'lucide-react'
+import type { InboxThread } from '@shared/types'
+import { SANDBOX_STACK_LABELS, sandboxRuleIsWide, type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { RequestCard } from '@/components/inbox/ChatRequestCards'
+import { HoverChevron, toolbarChip, useComposerSize } from '@/components/inbox/composer-toolbar'
+import { atLeast } from '@/lib/composer-size'
+import { ipcErrorMessage } from '@/lib/ipc-error'
+import { notify, notifyActionError } from '@/lib/toasts'
+import { cn } from '@/lib/utils'
+import { useSandboxOverview } from '@/store/sandbox-overview'
+
+/** A sandbox's state as main reports it: read when the thread opens, then kept by its change events. */
+export function useSandboxState(threadId: string): [SandboxState | null, string | null] {
+  const [state, setState] = useState<{ threadId: string; value: SandboxState | null; error: string | null } | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    let sandboxId: string | null = null
+    const off = window.api.sandbox.onChanged((next) => {
+      if (!cancelled && next.sandboxId === sandboxId) setState({ threadId, value: next, error: null })
+    })
+    window.api.sandbox.state({ threadId }).then(
+      (value) => {
+        if (cancelled) return
+        sandboxId = value.sandboxId
+        setState({ threadId, value, error: null })
+      },
+      (error) => { if (!cancelled) setState({ threadId, value: null, error: ipcErrorMessage(error, 'Could not read the sandbox.') }) },
+    )
+    return () => {
+      cancelled = true
+      off()
+    }
+  }, [threadId])
+  if (!state || state.threadId !== threadId) return [null, null]
+  return [state.value, state.error]
+}
+
+export function hostPort(host: string, port: number): string {
+  return port === 443 || port === 0 ? host : `${host}:${port}`
+}
+
+export function bytes(value: number): string {
+  if (value < 1024) return `${value} B`
+  if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
+  return `${(value / 1024 / 1024).toFixed(1)} MB`
+}
+
+function Seconds({ until }: { until: number }): JSX.Element {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return <span className="tabular-nums">{Math.max(0, Math.ceil((until - now) / 1000))} s</span>
+}
+
+/**
+ * One connection the proxy holds until the person answers, or refuses on its own once the time runs out. Drawn like
+ * OpenCode's permission requests, in the same place: everything the thread waits on looks alike.
+ */
+export function QuestionCard({ question, onDecide }: { question: SandboxQuestion; onDecide: (decision: SandboxDecision) => Promise<void> }): JSX.Element {
+  const [pending, setPending] = useState<SandboxDecision | null>(null)
+  const wide = sandboxRuleIsWide(question.host)
+  const answer = (decision: SandboxDecision): void => {
+    setPending(decision)
+    onDecide(decision).finally(() => setPending(null))
+  }
+  const spinner = (decision: SandboxDecision) => pending === decision && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+  return (
+    <RequestCard testId="sandbox-question" icon={<Globe className="h-4 w-4 text-warn" />} title={`Network: ${hostPort(question.host, question.port)}`}>
+      <p className="mb-2 text-[13px] text-fg-muted">
+        The sandbox wants to connect to <span className="font-mono text-[12px] text-fg">{hostPort(question.host, question.port)}</span>.
+        {' '}Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span> without an answer.
+      </p>
+      {wide && (
+        <p className="mb-2 text-[13px] text-warn">Anyone can put files on this host. Allowing it lets the sandbox send your code there.</p>
+      )}
+      <div className="flex flex-wrap gap-1.5">
+        <Button size="sm" disabled={pending !== null} onClick={() => answer('once')} data-testid="sandbox-allow-once">{spinner('once')}Allow once</Button>
+        <Button size="sm" variant="secondary" disabled={pending !== null} onClick={() => answer('sandbox')} data-testid="sandbox-allow-sandbox" title="Allow this host and port for this sandbox from now on">{spinner('sandbox')}Allow in this sandbox</Button>
+        <Button size="sm" variant="secondary" disabled={pending !== null} onClick={() => answer('always')} data-testid="sandbox-allow-always" title="Allow this host and port in every sandbox (Settings, Sandboxes)">{spinner('always')}Always allow</Button>
+        <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-deny">{spinner('deny')}Deny</Button>
+        <Button size="sm" variant="ghost" disabled={pending !== null} onClick={() => answer('deny-always')} data-testid="sandbox-deny-always" title="Refuse this host and port in every sandbox without asking">{spinner('deny-always')}Always deny</Button>
+      </div>
+    </RequestCard>
+  )
+}
+
+const KIND_LABEL: Record<SandboxNetworkEvent['kind'], string> = {
+  allow: 'Allowed',
+  block: 'Refused',
+  ask: 'Asked',
+  end: 'Closed',
+  limit: 'Limit',
+}
+
+export function NetworkLog({ events, className }: { events: SandboxNetworkEvent[]; className?: string }): JSX.Element {
+  const shown = useMemo(() => events.filter((event) => event.kind !== 'ask').slice(-80).reverse(), [events])
+  if (!shown.length) return <p className="px-1 py-1 text-[12px] text-fg-subtle">No connections yet.</p>
+  return (
+    <ol data-testid="sandbox-network-log" className={cn('max-h-48 overflow-y-auto text-[11.5px]', className)}>
+      {shown.map((event) => (
+        <li key={event.seq} className="flex items-center gap-2 px-1 py-0.5">
+          <span className="shrink-0 whitespace-nowrap tabular-nums text-fg-subtle">{new Date(event.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+          <span className={cn('w-14 shrink-0', event.kind === 'block' || event.kind === 'limit' ? 'text-danger' : event.kind === 'allow' ? 'text-ok' : 'text-fg-muted')}>{KIND_LABEL[event.kind]}</span>
+          <span className="min-w-0 flex-1 truncate text-fg" title={event.reason}>
+            {event.provider ? (
+              <>
+                Model endpoint {event.provider}
+                {event.host && <span className="text-fg-muted"> · {hostPort(event.host, event.port ?? 0)}</span>}
+              </>
+            ) : event.host ? hostPort(event.host, event.port ?? 0) : event.reason ?? ''}
+          </span>
+          {event.kind === 'end' && (event.sent !== undefined || event.received !== undefined) && (
+            <span className="shrink-0 tabular-nums text-fg-subtle">↑{bytes(event.sent ?? 0)} ↓{bytes(event.received ?? 0)}</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** The connections a sandbox thread waits on, as cards among the thread's other requests. */
+export function SandboxQuestions({ thread }: { thread: InboxThread }): JSX.Element | null {
+  const [state] = useSandboxState(thread.id)
+  if (!state?.questions.length) return null
+  const decide = (question: SandboxQuestion, decision: SandboxDecision): Promise<void> =>
+    window.api.sandbox.decide({ threadId: thread.id, id: question.id, decision })
+      .catch((failure) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(failure, 'Could not answer.') }))
+  return (
+    <>
+      {state.questions.map((question) => (
+        <QuestionCard key={question.id} question={question} onDecide={(decision) => decide(question, decision)} />
+      ))}
+    </>
+  )
+}
+
+const STATUS: Record<SandboxState['status'], { label: string; dot: string; text: string }> = {
+  running: { label: 'Running', dot: 'bg-ok', text: 'text-ok' },
+  starting: { label: 'Starting', dot: 'bg-warn', text: 'text-warn' },
+  failed: { label: 'Failed', dot: 'bg-danger', text: 'text-danger' },
+  stopped: { label: 'Stopped', dot: 'bg-fg-subtle', text: 'text-fg-subtle' },
+}
+
+/**
+ * Where a sandbox thread runs, as a chip in the message box's toolbar: a box wearing the sandbox's state as a dot,
+ * "Sandbox" when there is room, and the count of refused connections. It opens the details: the network log,
+ * Bring back, Stop or Start, and the overview of every sandbox.
+ */
+export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | null {
+  const size = useComposerSize()
+  const [state, error] = useSandboxState(thread.id)
+  const [busy, setBusy] = useState<'export' | 'start' | 'stop' | null>(null)
+  const showOverview = useSandboxOverview((store) => store.show)
+  const info = thread.sandbox
+  if (!info) return null
+
+  const status = STATUS[state?.status ?? 'stopped']
+  const refused = state?.events.filter((event) => event.kind === 'block').length ?? 0
+  const labelled = atLeast(size, 'medium')
+  const description = [
+    `Sandbox: ${status.label.toLowerCase()}`,
+    ...(refused ? [`${refused} refused`] : []),
+    ...(state?.error || error ? [state?.error ?? error ?? ''] : []),
+  ].join(' · ')
+
+  const run = (kind: 'export' | 'start' | 'stop'): void => {
+    setBusy(kind)
+    const ref = { threadId: thread.id }
+    const call = kind === 'export'
+      ? window.api.sandbox.exportChanges(ref).then((result) => notify({ tone: 'ok', icon: 'done', label: 'Changes brought back', title: `Branch ${result.branch}`, detail: `At ${result.commit.slice(0, 10)}. Your checkout was not changed.` }))
+      : kind === 'start' ? window.api.sandbox.start(ref) : window.api.sandbox.stop(ref)
+    const failure = kind === 'export' ? 'Could not bring the changes back.' : kind === 'start' ? 'Could not start the sandbox.' : 'Could not stop the sandbox.'
+    call.catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, failure) })).finally(() => setBusy(null))
+  }
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          aria-label={description}
+          title={description}
+          data-testid="sandbox-chip"
+          data-status={state?.status ?? 'stopped'}
+          className={cn(toolbarChip, 'shrink-0', labelled ? 'px-2' : 'w-7 justify-center px-0')}
+        >
+          <span className="relative flex">
+            {state?.status === 'starting' || busy
+              ? <LoaderCircle aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />
+              : <Box aria-hidden="true" className="h-4 w-4" />}
+            <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full ring-[1.5px] ring-elevated', status.dot)} />
+          </span>
+          {labelled && <span>Sandbox</span>}
+          {refused > 0 && <span className="tabular-nums text-danger" data-testid="sandbox-chip-refused">{refused}</span>}
+          {labelled && <HoverChevron />}
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-[28rem] max-w-[calc(100vw-2rem)] p-1" data-testid="sandbox-menu">
+        <div className="flex flex-col gap-0.5 px-2 py-1.5">
+          <span className="flex items-center gap-1.5 text-[12.5px] text-fg">
+            Sandbox · {SANDBOX_STACK_LABELS[info.stack]}
+            <span className={cn('ml-auto flex items-center gap-1 text-[11.5px]', status.text)} data-testid="sandbox-status">
+              <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', status.dot)} />
+              {status.label}
+            </span>
+          </span>
+          <span className="truncate font-mono text-[11.5px] text-fg-subtle" title={`Started from ${info.base}`}>{info.branch}</span>
+          {(state?.error || error) && <span role="alert" className="text-[11.5px] text-danger">{state?.error ?? error}</span>}
+        </div>
+        <DropdownMenuSeparator />
+        <div className="px-1 pb-1">
+          <div className="flex items-center px-1 pb-0.5 pt-1 text-[11px] text-fg-subtle">
+            <span>Network{refused ? <span className="text-danger"> · {refused} refused</span> : null}</span>
+            {state && state.uploaded > 0 && <span className="ml-auto">Sent out: {bytes(state.uploaded)}</span>}
+          </div>
+          {state ? <NetworkLog events={state.events} /> : <p className="px-1 py-1 text-[12px] text-fg-subtle">Reading…</p>}
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem disabled={busy !== null} onSelect={() => run('export')} data-testid="sandbox-export" title={`Bring the sandbox's work back to the project as the branch ${info.branch}, including what is not committed. Your checkout is not changed.`}>
+          <ArrowDownToLine aria-hidden className="h-4 w-4" />
+          Bring back to {info.branch}
+        </DropdownMenuItem>
+        {state?.status === 'running' ? (
+          <DropdownMenuItem disabled={busy !== null} onSelect={() => run('stop')} data-testid="sandbox-stop" title="Stop the sandbox. Sending a message starts it again.">
+            <Square aria-hidden className="h-3.5 w-3.5" />
+            Stop
+          </DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem disabled={busy !== null || state?.status === 'starting'} onSelect={() => run('start')} data-testid="sandbox-start">
+            <Play aria-hidden className="h-3.5 w-3.5" />
+            Start
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onSelect={() => showOverview(thread.target.kind === 'sandbox' ? thread.target.sandbox : undefined)} data-testid="sandbox-open-overview">
+          <LayoutList aria-hidden className="h-4 w-4" />
+          All sandboxes…
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}

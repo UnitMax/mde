@@ -801,13 +801,14 @@ A thread can run in a **Sandbox** instead of the folder or a worktree (the third
 place picker, for Git projects on a host where Docker answers). The sandbox is a Docker container with a copy of one
 branch and its own OpenCode; a second container, the sandbox proxy, is its only way out. Code: `src/main/sandbox/`
 (manager, images, settings, host runner), `sandbox/proxy/` (the proxy, Go), `src/shared/sandbox.ts`, and in the
-renderer `SandboxBar.tsx` (the strip above a sandbox thread's box), `SandboxOverview.tsx` (every sandbox in one
-dialog, from the Inbox toolbar's box button or the bar's label) and `SandboxSettings.tsx` (Settings → Sandboxes).
+renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and its waiting connections as cards
+beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from the Inbox
+toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
 
 - **Overview.** `SandboxManager.list()` reads the records and asks Docker once per host (`docker ps -a`) about the
   containers, because they keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
   watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers
-  its questions and edits its own rules. Its IPC names a sandbox by ID; the thread bar names it through a thread
+  its questions and edits its own rules. Its IPC names a sandbox by ID; the thread chip names it through a thread
   (`SandboxRef`, exactly one of the two). `sandbox:remove` deletes the sandbox, then its threads. Deleting the last
   thread of a sandbox deletes the sandbox first, too. Either way, when Docker cannot be reached or does not remove
   a container, network or volume (one already gone counts as removed), the delete is refused and the sandbox and
@@ -834,8 +835,8 @@ dialog, from the Inbox toolbar's box button or the bar's label) and `SandboxSett
   (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
   denied by policy. The new-thread page lists these models (and the built-in agents) while Sandbox is chosen.
 - **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
-  (`sandbox:changed`). A connection nothing allows is held as an `ask`; the strip shows a card with the time left,
-  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`) is sent to the proxy. "In this sandbox" is kept
+  (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
+  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`) is sent to the proxy. "Allow in this sandbox" is kept
   in `sandboxes.json`, "always" and "always deny" in the settings; both push the policy again.
 - **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
