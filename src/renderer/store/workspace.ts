@@ -159,6 +159,8 @@ interface WorkspaceState {
   setInboxThreadCustomTitle: (id: string, customTitle: string | null) => Promise<void>
   /** Removes a thread from the Inbox; with `removeWorktree`, its Git worktree goes too, or nothing does. */
   removeInboxThread: (id: string, options?: { removeWorktree?: boolean }) => Promise<void>
+  /** Drops threads main already deleted (with their sandbox) from the list. */
+  forgetInboxThreads: (ids: string[]) => void
   /** Applies a thread pushed by the main process. */
   upsertInboxThread: (thread: InboxThread) => void
   setWindowMode: (mode: WindowMode) => Promise<void>
@@ -554,14 +556,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   removeInboxThread: async (id, options) => {
     await window.api.inbox.remove({ id, ...(options?.removeWorktree ? { removeWorktree: true } : {}) })
-    set((state) => {
-      const { [id]: _cue, ...inboxCues } = state.inboxCues
-      return {
-        inboxThreads: state.inboxThreads.filter((thread) => thread.id !== id),
-        selectedInboxThreadId: state.selectedInboxThreadId === id ? null : state.selectedInboxThreadId,
-        inboxCues,
-      }
-    })
+    get().forgetInboxThreads([id])
+  },
+
+  forgetInboxThreads: (ids) => {
+    const gone = new Set(ids)
+    set((state) => ({
+      inboxThreads: state.inboxThreads.filter((thread) => !gone.has(thread.id)),
+      selectedInboxThreadId: state.selectedInboxThreadId && gone.has(state.selectedInboxThreadId) ? null : state.selectedInboxThreadId,
+      inboxCues: Object.fromEntries(Object.entries(state.inboxCues).filter(([id]) => !gone.has(id))),
+    }))
   },
 
   upsertInboxThread: (thread) => {

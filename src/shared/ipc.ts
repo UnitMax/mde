@@ -861,8 +861,8 @@ export interface RendererApi {
     exportChanges(req: SandboxRef): Promise<SandboxExportResult>
     start(req: SandboxRef): Promise<void>
     stop(req: SandboxRef): Promise<void>
-    /** Only a sandbox no thread runs in; one with threads goes with the last of them. */
-    remove(req: { sandboxId: string }): Promise<void>
+    /** Removes the sandbox, then its threads, and returns their IDs; refuses, keeping both, when Docker cannot. */
+    remove(req: { sandboxId: string }): Promise<string[]>
     onChanged(listener: (state: SandboxState) => void): () => void
   }
   /**

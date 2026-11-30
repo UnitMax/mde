@@ -217,3 +217,50 @@ describe('sandbox overview', () => {
     expect(JSON.stringify(list)).not.toContain('pw')
   })
 })
+
+describe('deleting a sandbox', () => {
+  async function manager(run: (argv: string[]) => { stdout?: string; stderr?: string; code: number }) {
+    const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
+    dirs.push(dir)
+    const file = join(dir, 'sandboxes.json')
+    const { writeFileSync } = await import('node:fs')
+    const { SandboxManager } = await import('../src/main/sandbox/manager')
+    writeFileSync(file, JSON.stringify([{
+      id: 'sbx000000000001', host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
+      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw', token: 't',
+    }]))
+    const calls: string[][] = []
+    const sandboxes = new SandboxManager({
+      file,
+      host: { run: async (_host: unknown, argv: string[]) => { calls.push(argv); return { stdout: '', stderr: '', ...run(argv) } } } as never,
+      settings: {} as never,
+      git: () => { throw new Error('no git') },
+      proxyBinary: () => null,
+      opencodeBinary: async () => '',
+      emit: () => undefined,
+    })
+    return { sandboxes, calls, file }
+  }
+
+  it('refuses and keeps the sandbox when Docker cannot be reached', async () => {
+    const { sandboxes, calls, file } = await manager(() => ({ stderr: 'Cannot connect to the Docker daemon', code: 1 }))
+    await expect(sandboxes.remove('sbx000000000001')).rejects.toThrow(/not deleted.*Docker is not running/)
+    expect(calls.map((argv) => argv[1])).toEqual(['version'])
+    expect(await sandboxes.exists('sbx000000000001')).toBe(true)
+    expect(readFileSync(file, 'utf8')).toContain('sbx000000000001')
+  })
+
+  it('refuses when Docker does not remove a piece, and deletes one whose pieces are already gone', async () => {
+    const busy = await manager((argv) => argv[1] === 'version' ? { stdout: 'amd64', code: 0 }
+      : argv[1] === 'network' ? { stderr: 'error while removing network: network mde-sbx000000000001-internal has active endpoints', code: 1 } : { code: 0 })
+    await expect(busy.sandboxes.remove('sbx000000000001')).rejects.toThrow(/networks/)
+    expect(await busy.sandboxes.exists('sbx000000000001')).toBe(true)
+
+    const gone = await manager((argv) => argv[1] === 'version' ? { stdout: 'amd64', code: 0 }
+      : argv[1] === 'rm' ? { stderr: 'Error response from daemon: No such container: mde-sbx000000000001-agent', code: 1 }
+      : argv[1] === 'network' ? { stderr: 'Error response from daemon: network mde-sbx000000000001-internal not found', code: 1 } : { code: 0 })
+    await gone.sandboxes.remove('sbx000000000001')
+    expect(await gone.sandboxes.exists('sbx000000000001')).toBe(false)
+    expect(gone.calls.map((argv) => argv[1])).toEqual(['version', 'rm', 'network', 'volume'])
+  })
+})

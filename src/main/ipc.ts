@@ -589,19 +589,23 @@ export function registerIpcHandlers(
   handle<InboxSetCustomTitleRequest, InboxThread | null>(IpcChannels.inboxSetCustomTitle, (req) =>
     inboxRecorder.setCustomTitle(req.id, req.customTitle)
   )
+  const forgetThread = async (id: string): Promise<void> => {
+    await chat.removeDraft(`thread:${id}`)
+    await chat.removeAsides(id)
+    inboxRecorder.remove(id)
+  }
   handle<InboxRemoveRequest, void>(IpcChannels.inboxRemove, async (req) => {
-    // First, so that Git refusing (uncommitted changes) leaves the thread in place to try again.
-    if (req.removeWorktree) await chat.removeThreadWorktree(req.id)
     const thread = inboxRecorder.list().find((item) => item.id === req.id)
-    await chat.removeDraft(`thread:${req.id}`)
-    await chat.removeAsides(req.id)
-    inboxRecorder.remove(req.id)
-    // A sandbox goes with the last thread in it (forks share it); work not brought back goes with it.
+    // A sandbox goes with the last thread in it (forks share it); work not brought back goes with it. First, so
+    // that a sandbox Docker cannot remove keeps its thread, and nothing is left behind unseen.
     if (thread?.target.kind === 'sandbox' && inbox.sandboxes) {
       const sandbox = thread.target.sandbox
-      const others = inboxRecorder.list().some((item) => item.target.kind === 'sandbox' && item.target.sandbox === sandbox)
-      if (!others) await inbox.sandboxes.manager.remove(sandbox).catch((error: unknown) => console.warn('[sandbox] Could not remove a sandbox:', error instanceof Error ? error.message : error))
+      const others = inboxRecorder.list().some((item) => item.id !== req.id && item.target.kind === 'sandbox' && item.target.sandbox === sandbox)
+      if (!others && await inbox.sandboxes.manager.exists(sandbox)) await inbox.sandboxes.manager.remove(sandbox)
     }
+    // First, so that Git refusing (uncommitted changes) leaves the thread in place to try again.
+    if (req.removeWorktree) await chat.removeThreadWorktree(req.id)
+    await forgetThread(req.id)
   })
   handle<void, InboxFoldersState>(IpcChannels.inboxFolders, () => chat.folders())
   handle<InboxAddFolderRequest, InboxFolder>(IpcChannels.inboxFoldersAdd, async (req) => {
@@ -763,10 +767,12 @@ export function registerIpcHandlers(
   handle<SandboxRef, SandboxExportResult>(IpcChannels.sandboxExport, (req) => sandboxes().manager.exportChanges(sandboxOf(req)))
   handle<SandboxRef, void>(IpcChannels.sandboxStart, (req) => sandboxes().manager.start(sandboxOf(req)))
   handle<SandboxRef, void>(IpcChannels.sandboxStop, (req) => sandboxes().manager.stop(sandboxOf(req)))
-  // A sandbox with threads goes with its last thread; this removes one that has none left.
-  handle<{ sandboxId: string }, void>(IpcChannels.sandboxRemove, async (req) => {
-    if (sandboxThreads(req.sandboxId).length) throw new Error('Threads still run in this sandbox. Delete them, and the sandbox goes with the last one.')
+  // The sandbox first, so that when Docker cannot remove it, it and its threads all stay.
+  handle<{ sandboxId: string }, string[]>(IpcChannels.sandboxRemove, async (req) => {
+    const threads = sandboxThreads(req.sandboxId)
     await sandboxes().manager.remove(req.sandboxId)
+    for (const id of threads) await forgetThread(id)
+    return threads
   })
   handle<AgentTerminalClaim, void>(IpcChannels.agentTerminalClaim, async (req) => {
     if (!agentTerminals) throw new Error('The MDE MCP is not available in this build.')

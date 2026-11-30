@@ -239,6 +239,10 @@ export class SandboxManager {
     await writeTextAtomic(this.dependencies.file, `${JSON.stringify(this.records ?? [], null, 2)}\n`, 0o600)
   }
 
+  async exists(id: string): Promise<boolean> {
+    return (await this.load()).some((item) => item.id === id)
+  }
+
   async record(id: string): Promise<SandboxRecord> {
     const record = (await this.load()).find((item) => item.id === id)
     if (!record) throw new Error('This sandbox no longer exists.')
@@ -770,21 +774,37 @@ export class SandboxManager {
     this.changed(sandboxId)
   }
 
-  /** Removes the containers, networks and volumes; the work that was not brought back is lost. */
+  /**
+   * Removes the containers, networks and volumes; the work that was not brought back is lost. Refuses, and keeps
+   * the sandbox, when Docker cannot be reached or does not remove them: nothing is left behind unseen.
+   */
   async remove(sandboxId: string): Promise<void> {
     const record = await this.record(sandboxId)
+    await this.destroy(record)
     this.live.get(sandboxId)?.loop?.abort()
     this.live.delete(sandboxId)
-    await this.destroy(record)
     this.records = (await this.load()).filter((item) => item.id !== sandboxId)
     await this.persist()
   }
 
   private async destroy(record: SandboxRecord): Promise<void> {
     const names = sandboxNames(record.id)
-    await this.docker(record.host, ['rm', '-f', '-v', names.agent, names.proxy, names.seeder])
-    await this.docker(record.host, ['network', 'rm', names.internal, names.egress])
-    await this.docker(record.host, ['volume', 'rm', '-f', names.work, names.home, names.seed])
+    try {
+      await this.dockerArch(record.host)
+    } catch (error) {
+      throw new Error(`The sandbox was not deleted. ${error instanceof Error ? error.message : String(error)}`)
+    }
+    // What is already gone counts as removed (a sandbox whose containers went missing can still be deleted).
+    const removed = async (args: string[], what: string): Promise<void> => {
+      const result = await this.docker(record.host, args)
+      if (result.code === 0) return
+      const problems = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
+        .filter((line) => !/no such (container|network|volume)|not found/i.test(line))
+      if (problems.length) throw new Error(dockerMessage(problems.join('\n'), `The sandbox was not fully deleted: Docker did not remove its ${what}.`))
+    }
+    await removed(['rm', '-f', '-v', names.agent, names.proxy, names.seeder], 'containers')
+    await removed(['network', 'rm', names.internal, names.egress], 'networks')
+    await removed(['volume', 'rm', '-f', names.work, names.home, names.seed], 'volumes')
   }
 
   /** Stops watching every sandbox; the containers keep running for the next start of MDE. */

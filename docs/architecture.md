@@ -808,8 +808,10 @@ dialog, from the Inbox toolbar's box button or the bar's label) and `SandboxSett
   containers, because they keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
   watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers
   its questions and edits its own rules. Its IPC names a sandbox by ID; the thread bar names it through a thread
-  (`SandboxRef`, exactly one of the two). Deleting a sandbox deletes its threads, and the sandbox goes with the last
-  one; `sandbox:remove` takes only a sandbox no thread runs in.
+  (`SandboxRef`, exactly one of the two). `sandbox:remove` deletes the sandbox, then its threads. Deleting the last
+  thread of a sandbox deletes the sandbox first, too. Either way, when Docker cannot be reached or does not remove
+  a container, network or volume (one already gone counts as removed), the delete is refused and the sandbox and
+  its threads stay, so nothing is left behind in Docker without a record.
 
 - **Target.** A sandbox thread's `target` is `{ kind: 'sandbox', sandbox: <id> }`, and `thread.sandbox` keeps its
   stack, branch and base. `OpenCodeServiceClient` asks the manager instead of service discovery for such a target,

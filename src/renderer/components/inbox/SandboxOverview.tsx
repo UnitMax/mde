@@ -143,7 +143,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   const folder = useInboxChat((state) => state.folders.find((item) => item.id === summary.folderId))
   const threads = useWorkspace((state) => state.inboxThreads)
   const selectThread = useWorkspace((state) => state.selectInboxThread)
-  const removeThread = useWorkspace((state) => state.removeInboxThread)
+  const forgetThreads = useWorkspace((state) => state.forgetInboxThreads)
   const close = useSandboxOverview((state) => state.close)
   const [state, setState] = useState<SandboxState | null>(null)
   const [busy, setBusy] = useState<'start' | 'stop' | 'export' | null>(null)
@@ -179,9 +179,8 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
     setRemoveBusy(true)
     setRemoveError(null)
     try {
-      // The sandbox goes with the last of its threads; one with none left is removed by itself.
-      if (summary.threadIds.length) for (const id of summary.threadIds) await removeThread(id)
-      else await window.api.sandbox.remove({ sandboxId: summary.sandboxId })
+      // Main removes the sandbox first and its threads after, so a refusal (Docker not reachable) keeps them all.
+      forgetThreads(await window.api.sandbox.remove({ sandboxId: summary.sandboxId }))
       setConfirming(false)
       onRemoved()
     } catch (error) {
