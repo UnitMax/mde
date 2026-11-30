@@ -195,7 +195,7 @@ import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } 
 import { readGitTerminalInfo } from './git'
 import {
   fetchInboxGit, readInboxGitChanges, readInboxGitCommit, readInboxGitCommitDiff, readInboxGitDiff, readInboxGitGraph,
-  readInboxGitGraphWithThreads,
+  readInboxGitGraphWithThreads, type GitPlace,
 } from './inbox/changes'
 import { terminalSessionResolver } from './inbox/terminal'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession, type InboxTerminalConfiguration, type InboxTerminalSettings } from '@shared/inbox-terminal'
@@ -809,7 +809,15 @@ export function registerIpcHandlers(
   handle<ChatConfigureRequest, void>(IpcChannels.chatConfigure, (req) => chat.configure(req.executable))
   handle<ChatOptionsRequest, ChatOptions>(IpcChannels.chatOptions, (req) => chat.chatOptions(req))
   handle<ChatCreateRequest, InboxThread>(IpcChannels.chatCreate, (req) => chat.create(req))
-  const inboxGitRoot = (threadId: string): DirectoryContext => {
+  const inboxGitRoot = (threadId: string): GitPlace => {
+    const thread = inboxRecorder.list().find((item) => item.id === threadId)
+    // A sandbox thread's checkout is in its container: Git runs there (read-only), never on this computer.
+    if (thread?.target.kind === 'sandbox') {
+      const manager = inbox.sandboxes?.manager
+      if (!manager) throw new Error('Sandboxes are not available here.')
+      const sandbox = thread.target.sandbox
+      return { kind: 'sandbox', sandbox, path: thread.directory, runner: (priority) => manager.gitRunner(sandbox, priority) }
+    }
     const session = chat.fileRoot(threadId)
     if (!session) throw new Error('This thread is no longer in the Inbox.')
     return session
@@ -820,7 +828,7 @@ export function registerIpcHandlers(
    * The checkout a Git graph request names: a thread's recorded directory, or a live terminal's
    * current directory, verified on disk as for the terminal's Git chip. The renderer never names a path.
    */
-  const gitGraphRoot = async (req: GitRootRequest): Promise<DirectoryContext> => {
+  const gitGraphRoot = async (req: GitRootRequest): Promise<GitPlace> => {
     if ('threadId' in req) return inboxGitRoot(req.threadId)
     const terminal = ptyManager.terminalInfo(req.terminalId)
     if (!terminal) throw new Error('This terminal is no longer running.')

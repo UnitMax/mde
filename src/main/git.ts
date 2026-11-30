@@ -250,6 +250,22 @@ export function createGitCommandRunner(
   return run
 }
 
+/**
+ * Git somewhere MDE reaches only through a command, such as inside a sandbox container (`docker exec`): `exec` runs
+ * the argv there. The same environment policy and safety options as for a checkout on this computer apply.
+ */
+export function createExecGitRunner(
+  exec: (argv: string[]) => Promise<GitCommandResult>,
+  priority: SpawnPriority = 'interactive',
+): GitCommandRunner {
+  const transport: GitCommandRunner = (args) => exec([
+    '/usr/bin/env', '-u', 'GIT_CONFIG',
+    ...Object.entries(gitEnvironment).map(([key, value]) => `${key}=${value}`),
+    'git', ...args,
+  ])
+  return createSafeGitRunner(transport, priority)
+}
+
 /** Room for the commands of one batch on a Windows command line, which holds 32,767 characters. */
 const WSL_BATCH_COMMAND_LINE = 30_000
 const failedToRun: GitCommandResult = { stdout: '', stderr: '', code: 1, launchError: true }

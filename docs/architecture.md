@@ -841,6 +841,12 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   starts empty when the sandbox starts. The renderer joins a connection's `allow` and `end` (same ID) into one row
   (`lib/sandbox-network.ts`): the chip's menu sums them per host, refused hosts first; the overview lists them. "Allow in this sandbox" is kept
   in `sandboxes.json`, "always" and "always deny" in the settings; both push the policy again.
+- **Changes and Git graph.** A sandbox thread's checkout is in its container, so its Changes view, diffs and Git
+  graph run Git there: `SandboxManager.gitRunner` is `docker exec -u 1000 -w /workspace[/<folder>] <agent> git …`
+  with the same safety options and environment as any checkout (`createExecGitRunner`), and `changes.ts` takes a
+  `GitPlace` that is either a folder or such a sandbox. It does not start a stopped sandbox (the view says to start
+  it), and Fetch is refused there. The file tree still reads only folders on this computer, so it is empty for a
+  sandbox thread.
 - **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
   out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working

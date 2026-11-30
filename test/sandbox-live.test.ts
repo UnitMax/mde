@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { InboxFolder } from '@shared/types'
 import { createGitMutationRunner } from '../src/main/git'
+import { fetchInboxGit, readInboxGitChanges, readInboxGitDiff, readInboxGitGraph } from '../src/main/inbox/changes'
 import { targetSession } from '../src/main/opencode/service/discovery'
 import { defaultSandboxHost } from '../src/main/sandbox/host'
 import { SandboxManager, sandboxNames } from '../src/main/sandbox/manager'
@@ -116,9 +117,22 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(state.events.some((event) => event.kind === 'block' && event.host === 'example.org')).toBe(true)
   }, 120_000)
 
-  it('brings the work back to the project as the sandbox branch', async () => {
+  it('reads the changes and the Git graph inside the sandbox', async () => {
     const names = sandboxNames(sandboxId)
-    execFileSync('docker', ['exec', names.agent, 'sh', '-c', 'echo made-in-sandbox > /workspace/result.txt'])
+    execFileSync('docker', ['exec', '-u', '1000', names.agent, 'sh', '-c', 'echo made-in-sandbox > /workspace/result.txt'])
+    const place = { kind: 'sandbox' as const, sandbox: sandboxId, path: '/workspace', runner: (priority?: 'interactive' | 'background') => manager.gitRunner(sandboxId, priority) }
+    const record = await manager.record(sandboxId)
+    const changes = await readInboxGitChanges(place, true)
+    expect(changes).toMatchObject({ available: true, branch: record.branch })
+    expect(changes.available && changes.files?.map((file) => file.path)).toContain('result.txt')
+    const diff = await readInboxGitDiff(place, 'result.txt')
+    expect(JSON.stringify(diff)).toContain('made-in-sandbox')
+    const graph = await readInboxGitGraph(place, 50, 'all')
+    expect(graph.available && graph.commits.length).toBeGreaterThan(0)
+    await expect(fetchInboxGit(place)).rejects.toThrow(/sandbox/)
+  }, 120_000)
+
+  it('brings the work back to the project as the sandbox branch', async () => {
     const result = await manager.exportChanges(sandboxId)
     const shown = execFileSync('git', ['-C', repo, 'show', `${result.branch}:result.txt`], { encoding: 'utf8' })
     expect(shown.trim()).toBe('made-in-sandbox')

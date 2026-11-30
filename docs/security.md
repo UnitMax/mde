@@ -612,6 +612,9 @@ isolation itself is Docker's. What MDE adds:
   as a build argument and not kept in the image.
 - **Bringing work back** never runs code from the sandbox on the host: Git only unpacks the bundle
   (`bundle unbundle`, under MDE's hardened Git environment) and moves one branch, which MDE named itself.
+- **Changes and Git graph** run Git inside the agent container (`docker exec` as uid 1000), not on the host: the
+  checkout's configuration and hooks are the agent's, so they stay in the container. MDE passes its hardened Git
+  options and environment there as well, and treats the output like any repository's. Fetch is refused there.
 - **Known limits.** Data can still leave through anything allowed (a model endpoint included), and allowing hosts
   anyone can upload to (GitHub, package registries) opens such a channel; the settings and the question cards warn
   about the common ones. A container escape through the kernel is not covered by v1; stronger runtimes are planned.

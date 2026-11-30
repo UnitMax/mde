@@ -17,7 +17,8 @@ import {
   type SandboxState,
   type SandboxSummary,
 } from '@shared/sandbox'
-import { readGitRefs, type GitCommandRunner } from '../git'
+import { createExecGitRunner, readGitRefs, type GitCommandRunner } from '../git'
+import type { SpawnPriority } from '../spawn-limiter'
 import { writeTextAtomic } from '../store/atomic-json'
 import type { SandboxHost } from './host'
 import {
@@ -692,6 +693,24 @@ export class SandboxManager {
         allow: record.allow,
       }
     })
+  }
+
+  /**
+   * Git in the sandbox's checkout, for the Changes view and the Git graph: `docker exec` as the agent's user, in the
+   * project folder, with the same safety options as any checkout. Read-only use; refuses when the sandbox is not
+   * running rather than starting it, so looking does not start a sandbox.
+   */
+  gitRunner(sandboxId: string, priority: SpawnPriority = 'interactive'): GitCommandRunner {
+    return createExecGitRunner(async (argv) => {
+      const record = await this.record(sandboxId)
+      const names = sandboxNames(sandboxId)
+      const directory = record.prefix ? `/workspace/${record.prefix}` : '/workspace'
+      const result = await this.docker(record.host, ['exec', '-u', String(AGENT_UID), '-w', directory, names.agent, ...argv], 60_000)
+      if (result.code !== 0 && /is not running|No such container|Cannot connect to the Docker daemon/i.test(result.stderr)) {
+        throw new Error('The sandbox is not running. Start it to see its changes.')
+      }
+      return result
+    }, priority)
   }
 
   /** Starts the sandbox, or connects to it again when its containers kept running while MDE was closed. */
