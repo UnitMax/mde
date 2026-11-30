@@ -1,3 +1,4 @@
+import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRule, SandboxSettings, SandboxSettingsUpdate, SandboxState } from './sandbox'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
@@ -273,6 +274,14 @@ export const IpcChannels = {
   toolReviewerSettings: 'tool-reviewer:settings',
   toolReviewerSave: 'tool-reviewer:save',
   toolReviewerTest: 'tool-reviewer:test',
+  sandboxSettings: 'sandbox:settings',
+  sandboxSave: 'sandbox:save',
+  sandboxAvailability: 'sandbox:availability',
+  sandboxState: 'sandbox:state',
+  sandboxDecide: 'sandbox:decide',
+  sandboxSetRules: 'sandbox:set-rules',
+  sandboxExport: 'sandbox:export',
+  sandboxStop: 'sandbox:stop',
   agentTerminalClaim: 'agent-terminal:claim',
   agentTerminalRefuse: 'agent-terminal:refuse',
   agentTerminalDecide: 'agent-terminal:decide',
@@ -321,6 +330,8 @@ export const IpcEvents = {
   /** The projects changed outside the window (an agent added one through the MDE MCP); read them again. */
   inboxFoldersChanged: 'inbox:folders-changed',
   chatEvent: 'chat:event',
+  /** A sandbox's network log, questions or status changed. */
+  sandboxChanged: 'sandbox:changed',
   /** The automations changed: one was saved, removed, paused, or ran. Carries all of them. */
   automationsChanged: 'automations:changed',
   windowModeChanged: 'window-mode:changed',
@@ -830,6 +841,21 @@ export interface RendererApi {
     settings(): Promise<ToolReviewerSettings>
     save(req: ToolReviewerSettingsUpdate): Promise<ToolReviewerSettings>
     test(): Promise<ToolReviewerTestResult>
+  }
+  /**
+   * Sandbox threads: the settings (keys stay in main), whether a project's host can run one, and per thread its
+   * network log and questions, the answers to them, its own rules, bringing its work back, and stopping it.
+   */
+  sandbox: {
+    settings(): Promise<SandboxSettings>
+    save(req: SandboxSettingsUpdate): Promise<SandboxSettings>
+    availability(req: { folderId: string }): Promise<SandboxAvailability>
+    state(req: { threadId: string }): Promise<SandboxState>
+    decide(req: { threadId: string; id: string; decision: SandboxDecision }): Promise<void>
+    setRules(req: { threadId: string; allow: SandboxRule[] }): Promise<void>
+    exportChanges(req: { threadId: string }): Promise<SandboxExportResult>
+    stop(req: { threadId: string }): Promise<void>
+    onChanged(listener: (state: SandboxState) => void): () => void
   }
   /**
    * Inbox terminal panes agents open through the MDE MCP. Main asks for a pane; the window answers with the

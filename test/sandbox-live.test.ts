@@ -49,7 +49,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       ...current,
       upstream: null,
       askSeconds: 5,
-      endpoints: [{ id: 'inhouse', name: 'In-house', baseUrl: 'http://host.docker.internal:18099/v1', key: 'real-key', models: [{ id: 'coder' }] }],
+      endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'http://host.docker.internal:18099/v1', key: 'real-key', models: [{ id: 'coder' }] }],
     })
     manager = new SandboxManager({
       file: join(work, 'sandboxes.json'),
@@ -76,7 +76,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(directory).toBe('/workspace')
     const { url, password } = await manager.endpoint(record.id)
     const auth = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`, 'content-type': 'application/json' }
-    const created = await (await fetch(`${url}/api/session`, { method: 'POST', headers: auth, body: JSON.stringify({ agent: 'build', model: { id: 'coder', providerID: 'inhouse' }, location: { directory } }) })).json() as { data: { id: string } }
+    const created = await (await fetch(`${url}/api/session`, { method: 'POST', headers: auth, body: JSON.stringify({ agent: 'build', model: { id: 'coder', providerID: 'models' }, location: { directory } }) })).json() as { data: { id: string } }
     await fetch(`${url}/api/session/${created.data.id}/prompt`, { method: 'POST', headers: auth, body: JSON.stringify({ text: 'say pong' }) })
     let text = ''
     for (let attempt = 0; attempt < 40 && !text.includes('sandbox-pong'); attempt += 1) {

@@ -4,6 +4,7 @@ import type { AgentTerminalOpenRequest } from '@shared/mde-mcp'
 import type { TerminalReadRequest } from '@shared/terminal-references'
 import type { InboxAutomation } from '@shared/automations'
 import type { BrowserState } from '@shared/browser'
+import type { SandboxState } from '@shared/sandbox'
 import type {
   ChatEvent,
   InboxThread,
@@ -212,6 +213,17 @@ const api: RendererApi = {
     remove: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpRemove, req),
     terminalSettings: () => ipcRenderer.invoke(IpcChannels.mdeMcpTerminalSettings),
     setTerminalSettings: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpSetTerminalSettings, req)
+  },
+  sandbox: {
+    settings: () => ipcRenderer.invoke(IpcChannels.sandboxSettings),
+    save: (req) => ipcRenderer.invoke(IpcChannels.sandboxSave, req),
+    availability: (req) => ipcRenderer.invoke(IpcChannels.sandboxAvailability, req),
+    state: (req) => ipcRenderer.invoke(IpcChannels.sandboxState, req),
+    decide: (req) => ipcRenderer.invoke(IpcChannels.sandboxDecide, req),
+    setRules: (req) => ipcRenderer.invoke(IpcChannels.sandboxSetRules, req),
+    exportChanges: (req) => ipcRenderer.invoke(IpcChannels.sandboxExport, req),
+    stop: (req) => ipcRenderer.invoke(IpcChannels.sandboxStop, req),
+    onChanged: (listener) => subscribe<SandboxState>(IpcEvents.sandboxChanged, listener)
   },
   toolReviewer: {
     settings: () => ipcRenderer.invoke(IpcChannels.toolReviewerSettings),

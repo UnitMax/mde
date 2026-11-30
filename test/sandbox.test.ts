@@ -35,7 +35,7 @@ function store(available = true) {
 const update = (patch: Partial<SandboxSettingsUpdate> = {}): SandboxSettingsUpdate => ({
   ...SANDBOX_DEFAULT_SETTINGS,
   images: { ...SANDBOX_DEFAULT_SETTINGS.images, base: { ...SANDBOX_DEFAULT_SETTINGS.images.base } },
-  endpoints: [{ id: 'inhouse', name: 'In-house', baseUrl: 'https://llm.intra.example/v1/', key: 'sk-secret', models: [{ id: 'coder', contextLimit: 32000 }] }],
+  endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'https://llm.example.net/v1/', key: 'sk-secret', models: [{ id: 'coder', contextLimit: 32000 }] }],
   upstream: null,
   ...patch,
 })
@@ -72,7 +72,7 @@ describe('SandboxSettingsStore', () => {
   it('stores keys only encrypted and tells the renderer only that one exists', async () => {
     const { file, store: settings } = store()
     const saved = await settings.save(update())
-    expect(saved.endpoints[0]).toMatchObject({ id: 'inhouse', baseUrl: 'https://llm.intra.example/v1', hasKey: true })
+    expect(saved.endpoints[0]).toMatchObject({ id: 'models', baseUrl: 'https://llm.example.net/v1', hasKey: true })
     expect(JSON.stringify(saved)).not.toContain('sk-secret')
     const written = readFileSync(file, 'utf8')
     expect(written).not.toContain('sk-secret')
@@ -82,9 +82,9 @@ describe('SandboxSettingsStore', () => {
   it('keeps a saved key when the update leaves it out, and removes it on null', async () => {
     const { store: settings } = store()
     await settings.save(update())
-    const kept = await settings.save(update({ endpoints: [{ id: 'inhouse', name: 'In-house', baseUrl: 'https://llm.intra.example/v1', models: [{ id: 'coder' }] }] }))
+    const kept = await settings.save(update({ endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'https://llm.example.net/v1', models: [{ id: 'coder' }] }] }))
     expect(kept.endpoints[0]?.hasKey).toBe(true)
-    const removed = await settings.save(update({ endpoints: [{ id: 'inhouse', name: 'In-house', baseUrl: 'https://llm.intra.example/v1', key: null, models: [{ id: 'coder' }] }] }))
+    const removed = await settings.save(update({ endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'https://llm.example.net/v1', key: null, models: [{ id: 'coder' }] }] }))
     expect(removed.endpoints[0]?.hasKey).toBe(false)
   })
 
@@ -115,18 +115,18 @@ describe('SandboxSettingsStore', () => {
 
 describe('sandbox images and configuration', () => {
   it('points OpenCode only at the broker, with a placeholder key, and refuses OpenCode’s own provider', () => {
-    const config = JSON.parse(sandboxOpenCodeConfig([{ id: 'inhouse', name: 'In-house', models: [{ id: 'coder' }] }]))
-    expect(config.providers.inhouse.settings).toEqual({ baseURL: 'http://mde-proxy:8081/inhouse', apiKey: 'mde-sandbox-placeholder' })
+    const config = JSON.parse(sandboxOpenCodeConfig([{ id: 'models', name: 'Local models', models: [{ id: 'coder' }] }]))
+    expect(config.providers.models.settings).toEqual({ baseURL: 'http://mde-proxy:8081/models', apiKey: 'mde-sandbox-placeholder' })
     expect(config.policies).toEqual([{ action: 'provider.use', resource: 'opencode', effect: 'deny' }])
-    expect(config.model).toBe('inhouse/coder')
+    expect(config.model).toBe('models/coder')
     expect(config.mcp).toBeUndefined()
   })
 
   it('keeps the build proxy out of the image', () => {
-    const images = { ...SANDBOX_DEFAULT_SETTINGS.images, buildProxy: 'http://build.example:3128', pipIndex: 'https://pypi.intra.example/simple' }
+    const images = { ...SANDBOX_DEFAULT_SETTINGS.images, buildProxy: 'http://build.example:3128', pipIndex: 'https://pypi.example.net/simple' }
     const dockerfile = agentDockerfile('python', images, 0)
     expect(dockerfile).not.toContain('build.example')
-    expect(dockerfile).toContain('PIP_INDEX_URL="https://pypi.intra.example/simple"')
+    expect(dockerfile).toContain('PIP_INDEX_URL="https://pypi.example.net/simple"')
     expect(dockerfile).toContain('USER 1000:1000')
     expect(buildArguments(images)).toContain('HTTPS_PROXY=http://build.example:3128')
   })
@@ -140,17 +140,36 @@ describe('sandbox images and configuration', () => {
 
   it('builds the proxy policy from the settings, the sandbox and the secrets', () => {
     const record = { id: 'sbx000000000001', allow: [{ host: 'pypi.org', port: 443 }] } as SandboxRecord
-    const settings = { ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'inhouse', name: 'x', baseUrl: 'https://llm.intra.example/v1', hasKey: true, models: [{ id: 'm' }] }], deny: [{ host: 'models.dev', port: 0 }], uploadLimitMb: 5, upstream: { url: 'http://proxy.example:3128', username: 'me', hasPassword: true, bypass: ['*.intra.example'] } }
-    const policy = sandboxPolicy(record, settings, { endpoints: [{ id: 'inhouse', baseUrl: 'https://llm.intra.example/v1', key: 'k' }], upstreamPassword: 'pw' })
+    const settings = { ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'models', name: 'x', baseUrl: 'https://llm.example.net/v1', hasKey: true, models: [{ id: 'm' }] }], deny: [{ host: 'models.dev', port: 0 }], uploadLimitMb: 5, upstream: { url: 'http://proxy.example:3128', username: 'me', hasPassword: true, bypass: ['*.example.net'] } }
+    const policy = sandboxPolicy(record, settings, { endpoints: [{ id: 'models', baseUrl: 'https://llm.example.net/v1', key: 'k' }], upstreamPassword: 'pw' })
     expect(policy.allow).toEqual([{ host: 'pypi.org', port: 443 }])
     expect(policy.deny).toEqual([{ host: 'models.dev', port: 0 }])
-    expect(policy.providers).toEqual([{ id: 'inhouse', baseURL: 'https://llm.intra.example/v1', apiKey: 'k' }])
-    expect(policy.upstream).toEqual({ url: 'http://proxy.example:3128', username: 'me', password: 'pw', bypass: ['*.intra.example'] })
+    expect(policy.providers).toEqual([{ id: 'models', baseURL: 'https://llm.example.net/v1', apiKey: 'k' }])
+    expect(policy.upstream).toEqual({ url: 'http://proxy.example:3128', username: 'me', password: 'pw', bypass: ['*.example.net'] })
     expect(policy.uploadLimit).toBe(5 * 1024 * 1024)
     expect(policy.ca).toContain('BEGIN CERTIFICATE')
   })
 
   it('names every Docker object after the sandbox', () => {
     expect(Object.values(sandboxNames('sbx0123456789ab')).every((name) => name.startsWith('mde-sbx0123456789ab-'))).toBe(true)
+  })
+})
+
+describe('sandbox settings text', () => {
+  it('reads and writes rule lines', async () => {
+    const { parseSandboxRules, formatSandboxRules } = await import('@shared/sandbox')
+    const parsed = parseSandboxRules('PyPI.org\n# comment\ngit.example.net:22 private\n\n*.crates.io:443')
+    expect(parsed).toEqual({ rules: [{ host: 'pypi.org', port: 0 }, { host: 'git.example.net', port: 22, private: true }, { host: '*.crates.io', port: 443 }], problem: null })
+    expect(formatSandboxRules(parsed.rules)).toBe('pypi.org\ngit.example.net:22 private\n*.crates.io:443')
+    expect(parseSandboxRules('ok.example\n* \n').problem).toMatch(/^Line 2/)
+    expect(parseSandboxRules('a.example public').problem).toMatch(/^Line 1/)
+  })
+
+  it('reads and writes model lines', async () => {
+    const { parseSandboxModels, formatSandboxModels } = await import('@shared/sandbox')
+    const parsed = parseSandboxModels('qwen-coder 131072\nllama3.1:70b')
+    expect(parsed.models).toEqual([{ id: 'qwen-coder', contextLimit: 131072 }, { id: 'llama3.1:70b' }])
+    expect(formatSandboxModels(parsed.models)).toBe('qwen-coder 131072\nllama3.1:70b')
+    expect(parseSandboxModels('m big').problem).toMatch(/^Line 1/)
   })
 })

@@ -25,6 +25,7 @@ import { ChatTranscriptMenu } from '@/components/inbox/ChatTranscriptMenu'
 import { CompactChatContext } from '@/components/inbox/chat-ui'
 import { ChatTurnChanges } from '@/components/inbox/ChatTurnChanges'
 import { ReadOnlyThreadNotice } from '@/components/inbox/ReadOnlyThreadNotice'
+import { SandboxBar } from '@/components/inbox/SandboxBar'
 import { TurnDuration, WorkingFor } from '@/components/inbox/ChatTurnTime'
 import { registerThreadInput } from '@/lib/inbox-thread-input'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
@@ -693,6 +694,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
       )}
       </div>
       <div ref={composerSlot} className={cn('mx-auto w-full max-w-3xl shrink-0 px-6 pb-5 pt-2', railGutter)}>
+        {thread.sandbox && <SandboxBar key={`sandbox:${thread.id}`} thread={thread} />}
         {goal && <ChatGoalCard key={goal.id} goal={goal} phase={phase} running={running} onAction={(action) => setGoal(thread.id, { action })} />}
         {aside && (
           <ChatAside

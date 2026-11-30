@@ -18,7 +18,7 @@ const revisionOf = (request: Record<string, unknown>): string => parsePermission
 const wsl = { kind: 'wsl' as const, distro: 'Ubuntu-24.04' }
 const model = { id: 'model-1', providerId: 'provider-1' }
 
-function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees']) {
+function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees'], sandboxes?: InboxChatDependencies['sandboxes']) {
   let now = 1_000
   let enabled = true
   let nextId = 0
@@ -44,6 +44,7 @@ function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, draft
   const service = new InboxChatService({
     drafts,
     worktrees,
+    sandboxes,
     client: { request, openEvents, reset: vi.fn(), endpoint: async () => ({ url: 'http://127.0.0.1:49374', password: 'test-password' }) },
     store,
     recorder,
@@ -2708,5 +2709,40 @@ describe('threads an agent starts through the MDE MCP', () => {
     const added = service.addFolder({ directory: '/home/me/other', target: wsl, select: false })
     expect(added.id).not.toBe(folder.id)
     expect(store.composer().folderId).toBe(folder.id)
+  })
+})
+
+describe('Inbox chat service sandboxes', () => {
+  const fake = () => ({
+    create: vi.fn(async () => ({ record: { id: 'sbx0123456789ab', stack: 'python' as const, branch: 'mde/sandbox-01234567', base: 'main' }, directory: '/workspace' })),
+    remove: vi.fn(async () => {}),
+  })
+
+  it('starts the session in the sandbox and records the thread there', async () => {
+    const sandboxes = fake()
+    const { service, store, folder, calls, request } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes)
+    const thread = await service.create({ folderId: folder.id, text: 'Fix it', agent: 'build', model, sandbox: { base: 'main', stack: 'python' } })
+    expect(sandboxes.create).toHaveBeenCalledWith(expect.objectContaining({ id: folder.id }), 'main', 'python')
+    expect(request.mock.calls[0]?.[0]).toEqual({ kind: 'sandbox', sandbox: 'sbx0123456789ab' })
+    expect(calls[0]?.request.body).toMatchObject({ location: { directory: '/workspace' } })
+    expect(thread).toMatchObject({ target: { kind: 'sandbox', sandbox: 'sbx0123456789ab' }, directory: '/workspace', branch: 'mde/sandbox-01234567', sandbox: { stack: 'python', branch: 'mde/sandbox-01234567', base: 'main' } })
+    expect(store.get('ses_box')?.sandbox).toEqual({ stack: 'python', branch: 'mde/sandbox-01234567', base: 'main' })
+    service.stop()
+  })
+
+  it('removes the sandbox again when the session cannot be made', async () => {
+    const sandboxes = fake()
+    const { service, folder } = setup({ 'session.create': new Error('no') }, undefined, undefined, sandboxes)
+    await expect(service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })).rejects.toThrow()
+    expect(sandboxes.remove).toHaveBeenCalledWith('sbx0123456789ab')
+    service.stop()
+  })
+
+  it('refuses a worktree and a sandbox at once', async () => {
+    const sandboxes = fake()
+    const { service, folder } = setup({}, undefined, undefined, sandboxes)
+    await expect(service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, worktree: { base: 'main' }, sandbox: { base: 'main', stack: 'base' } })).rejects.toThrow(/not both/)
+    expect(sandboxes.create).not.toHaveBeenCalled()
+    service.stop()
   })
 })

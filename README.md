@@ -75,6 +75,13 @@ Restart MDE and OpenCode afterward.
   installed locally. MDE uses VS Code's registered remote URI, so the `code` command does not
   need to be on PATH.
 
+### Sandboxes (optional)
+
+Sandbox threads need Docker Engine where the project lives (in the WSL distro on Windows) with your user in the
+`docker` group, and a Linux OpenCode there. Building MDE builds the sandbox proxy with Go, or with the official
+Go image through Docker when Go is not installed (`npm run sandbox-proxy`); set `MDE_SKIP_SANDBOX_PROXY=1` to build
+without it. `MDE_SANDBOX_LIVE=1 npx vitest run test/sandbox-live.test.ts` runs an end-to-end check against Docker.
+
 ## Development
 
 ```sh

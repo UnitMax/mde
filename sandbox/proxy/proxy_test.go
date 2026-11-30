@@ -24,7 +24,7 @@ func TestValidateRejectsBadRules(t *testing.T) {
 			t.Errorf("rule %+v was accepted", rule)
 		}
 	}
-	good := Policy{Allow: []Rule{{Host: "llm.intra.example", Port: 443, Private: true}, {Host: "*.pypi.org"}, {Host: "10.0.0.5", Port: 8080}}}
+	good := Policy{Allow: []Rule{{Host: "llm.example.net", Port: 443, Private: true}, {Host: "*.pypi.org"}, {Host: "10.0.0.5", Port: 8080}}}
 	if err := good.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestBrokerReplacesCredentials(t *testing.T) {
 	}))
 	defer endpoint.Close()
 	state := NewState()
-	state.SetPolicy(&Policy{Providers: []Provider{{ID: "inhouse", BaseURL: endpoint.URL + "/v1", APIKey: "real-key", Headers: map[string]string{"X-Team": "a"}}}})
+	state.SetPolicy(&Policy{Providers: []Provider{{ID: "models", BaseURL: endpoint.URL + "/v1", APIKey: "real-key", Headers: map[string]string{"X-Team": "a"}}}})
 	resolve := func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
 	}
@@ -338,7 +338,7 @@ func TestBrokerReplacesCredentials(t *testing.T) {
 	broker := httptest.NewServer(&Broker{State: state, Resolve: resolve, Dial: dialer.DialContext})
 	defer broker.Close()
 
-	request, _ := http.NewRequest(http.MethodPost, broker.URL+"/inhouse/chat/completions?x=1", strings.NewReader(`{}`))
+	request, _ := http.NewRequest(http.MethodPost, broker.URL+"/models/chat/completions?x=1", strings.NewReader(`{}`))
 	request.Header.Set("Authorization", "Bearer placeholder")
 	request.Header.Set("X-Api-Key", "agent-own-key")
 	response, err := http.DefaultClient.Do(request)

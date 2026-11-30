@@ -7,7 +7,9 @@ This document describes the privacy and network behavior of the released MDE app
 MDE contains no telemetry, analytics, remote crash uploader, automatic update checks, or remote MCP
 client. Its application HTTP client connects to OpenCode's loopback service. The one direct model call MDE makes
 is the tool reviewer, and only once you set one up in Settings → OpenCode: it sends the actions of threads in the
-"Auto (reviewed)" permission mode to the endpoint you entered (see the network section). This does not guarantee that using MDE produces no external traffic: MDE invokes Git,
+"Auto (reviewed)" permission mode to the endpoint you entered (see the network section). Sandbox threads, when you
+start one, add Docker image builds and a proxy that connects to the model endpoints and hosts you allowed (see
+**Inbox sandboxes**). This does not guarantee that using MDE produces no external traffic: MDE invokes Git,
 shells and OpenCode, and reads paths through the operating system. MDE's Git calls now deny remote transports and
 suppress external filters, except the **Fetch** buttons in the Git graph and in the new-thread
 branch picker, which you press to fetch a repository's remotes. The MDE browser (the Inbox Browser tab) connects
@@ -323,6 +325,23 @@ The new branch is kept unless you tick **Also delete the branch** in that tab. D
 there can throw away its uncommitted changes, after a warning that says how many files have them.
 The conversations that ran in it stay in the Inbox to read, marked with the time it was deleted. A worktree you created is also listed in the Inbox's folder menu until you remove it there (which only forgets it) or delete it with a conversation. MDE reads local branch
 names to fill the picker and never contacts a remote.
+
+## Inbox sandboxes
+
+Sandbox threads keep their settings in `sandbox.json` in MDE's user-data directory: the model endpoints (with their
+API keys encrypted by the operating system's key store), the allowed and refused hosts, an upstream proxy (its
+password encrypted), extra certificates, image settings and limits. `sandboxes.json` records each sandbox: its
+project, branch, stack, the hosts allowed for it, and the random password and token MDE uses to reach it.
+
+A sandbox's code, its OpenCode data and its work live in Docker volumes (`mde-<id>-work`, `-home`, `-etc`) until the
+sandbox is removed with its last thread. The images MDE builds (`mde-sandbox-<stack>`, `mde-sandbox-proxy`) stay in
+Docker until you remove them; the stack images contain your OpenCode executable and any certificates you added.
+
+Building an image is network traffic MDE starts: Docker pulls the base image from its registry, and the build
+installs packages from the distribution's mirrors (or the ones you set), through the build proxy if you set one.
+While a sandbox runs, its proxy connects to the model endpoints you configured, to hosts you allowed, and through the
+upstream proxy you set. The network log in the thread lists every connection; MDE keeps the last few hundred in
+memory only.
 
 ## Inbox attachments and saved drafts
 

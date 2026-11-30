@@ -1,3 +1,4 @@
+import { SANDBOX_LIMITS, SANDBOX_STACKS } from '@shared/sandbox'
 import { TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
 import { isPersistedTerminalLayout, MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
 import { IpcChannels } from '@shared/ipc'
@@ -117,6 +118,49 @@ const gitRoot = (fields: Record<string, Validator>): Validator => {
   return (value) => thread(value) || terminal(value)
 }
 const ptyRequest = { terminalId: id, sessionId: id, size, palette }
+/** Sandbox payloads: shapes and sizes here; what the values mean is checked again where they are saved. */
+const sandboxEventId: Validator = (value) => typeof value === 'string' && /^c[0-9a-f]{16}$/.test(value)
+const sandboxPort: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 65535
+const sandboxRule = object({ host: string(SANDBOX_LIMITS.host), port: sandboxPort, private: optional(boolean) })
+const sandboxUrl = string(SANDBOX_LIMITS.url, true)
+const sandboxCount = (min: number, max: number): Validator => (value) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+const sandboxModel = object({
+  id: string(SANDBOX_LIMITS.id),
+  name: optional(string(SANDBOX_LIMITS.name, true)),
+  contextLimit: optional(sandboxCount(1, 100_000_000)),
+  outputLimit: optional(sandboxCount(1, 100_000_000)),
+})
+const sandboxSettingsUpdate = object({
+  endpoints: array(object({
+    id: string(SANDBOX_LIMITS.id),
+    name: string(SANDBOX_LIMITS.name, true),
+    baseUrl: string(SANDBOX_LIMITS.url),
+    key: optional(nullable(string(SANDBOX_LIMITS.key))),
+    models: array(sandboxModel, SANDBOX_LIMITS.models),
+  }), SANDBOX_LIMITS.endpoints),
+  allow: array(sandboxRule, SANDBOX_LIMITS.rules),
+  deny: array(sandboxRule, SANDBOX_LIMITS.rules),
+  upstream: nullable(object({
+    url: string(SANDBOX_LIMITS.url),
+    username: string(SANDBOX_LIMITS.name, true),
+    password: optional(nullable(string(SANDBOX_LIMITS.key))),
+    bypass: array(string(SANDBOX_LIMITS.host), SANDBOX_LIMITS.bypass),
+  })),
+  ca: string(SANDBOX_LIMITS.ca, true),
+  images: object({
+    base: object(Object.fromEntries(SANDBOX_STACKS.map((stack) => [stack, string(SANDBOX_LIMITS.image)]))),
+    buildProxy: sandboxUrl,
+    buildNoProxy: string(SANDBOX_LIMITS.url, true),
+    aptMirror: sandboxUrl,
+    npmRegistry: sandboxUrl,
+    pipIndex: sandboxUrl,
+    mavenMirror: sandboxUrl,
+  }),
+  askSeconds: sandboxCount(0, 600),
+  uploadLimitMb: sandboxCount(0, 1_000_000),
+  memoryMb: sandboxCount(512, 1_048_576),
+  cpus: (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0.5 && value <= 256,
+})
 const relativePath: Validator = (value) => path(value) && !(value as string).startsWith('/') &&
   !(value as string).includes('\\') && (value as string).split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 const listPath: Validator = (value) => value === '' || relativePath(value)
@@ -287,6 +331,14 @@ export const ipcPayloadValidators = {
   [IpcChannels.toolReviewerSettings]: noPayload,
   [IpcChannels.toolReviewerTest]: noPayload,
   [IpcChannels.mdeMcpSetTerminalSettings]: object({ commands: oneOf('ask', 'run'), allowedUntil: optional((value) => value === null) }),
+  [IpcChannels.sandboxSettings]: noPayload,
+  [IpcChannels.sandboxSave]: sandboxSettingsUpdate,
+  [IpcChannels.sandboxAvailability]: object({ folderId: id }),
+  [IpcChannels.sandboxState]: object({ threadId: opencodeSessionId }),
+  [IpcChannels.sandboxDecide]: object({ threadId: opencodeSessionId, id: sandboxEventId, decision: oneOf('once', 'sandbox', 'always', 'deny', 'deny-always') }),
+  [IpcChannels.sandboxSetRules]: object({ threadId: opencodeSessionId, allow: array(sandboxRule, SANDBOX_LIMITS.rules) }),
+  [IpcChannels.sandboxExport]: object({ threadId: opencodeSessionId }),
+  [IpcChannels.sandboxStop]: object({ threadId: opencodeSessionId }),
   [IpcChannels.toolReviewerSave]: object({
     baseUrl: string(TOOL_REVIEWER_LIMITS.baseUrl, true),
     model: string(TOOL_REVIEWER_LIMITS.model, true),
@@ -329,7 +381,7 @@ export const ipcPayloadValidators = {
       object({ key, action: oneOf('remove'), attachmentId: string(64), folderId, choice })(value)
   },
   [IpcChannels.chatDrafts]: noPayload,
-  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
+  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(object({ base: worktreeBase, stack: oneOf(...SANDBOX_STACKS) })), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
   [IpcChannels.chatMessages]: object({
     threadId: opencodeSessionId,
     sessionId: optional(opencodeSessionId),

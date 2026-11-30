@@ -583,6 +583,39 @@ one thread per automation per look, moves the next run past now and writes the f
 leaves a run out while the previous run's thread is still working, so a missed stretch or a short interval
 cannot start a pile of agents.
 
+### Sandbox boundary
+
+Sandbox threads (`src/main/sandbox/`, `sandbox/proxy/`) are meant to keep a project's code from leaving the computer
+through the agent, while it still reaches the model it needs. Version 1 uses plain Docker (runc); the container
+isolation itself is Docker's. What MDE adds:
+
+- **No route out.** The agent container is only on an `--internal` network created with
+  `com.docker.network.bridge.inhibit_ipv4=true`, so it has no gateway and no address of the host's to reach;
+  Docker's DNS answers nothing outside the network, and `--dns-search .` keeps the host's search domains out. It runs
+  as uid 1000 with a read-only root, all capabilities dropped, `no-new-privileges`, and pid, memory and CPU limits.
+  No host folder is mounted: the code goes in as a Git bundle of one branch.
+- **The proxy decides.** Everything leaves through the proxy container (Go standard library, `FROM scratch`,
+  uid 65534, read-only, no capabilities). Its policy: deny rules win, then allow rules, and anything else is held
+  until the person answers or the time runs out (then refused). It resolves names itself, refuses loopback,
+  private, link-local, CGNAT, multicast and other special ranges unless the rule says `private`, refuses a name
+  with any such answer, and dials exactly the address it checked. HTTPS is tunnelled, not decrypted, so a rule is a
+  host and port. An optional upload limit cuts connections once a sandbox has sent that much.
+- **Keys stay out.** Endpoint keys and the upstream proxy password are stored with `safeStorage` in `sandbox.json`
+  (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy; the agent holds a placeholder,
+  and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the
+  real key. The broker only reaches the configured base URLs.
+- **The proxy's own ports.** The control API and OpenCode forward are published on 127.0.0.1 and bound in the
+  container to its egress address only, so the agent cannot reach them. The control API needs a random 32-byte
+  token; OpenCode needs its random password. Both are in `sandboxes.json` (mode 0600).
+- **Generated files.** URLs, image names and mirrors in the settings are refused when they contain whitespace,
+  quotes, `$`, backticks or backslashes before they go into a Dockerfile or `settings.xml`; the build proxy is passed
+  as a build argument and not kept in the image.
+- **Bringing work back** never runs code from the sandbox on the host: Git only unpacks the bundle
+  (`bundle unbundle`, under MDE's hardened Git environment) and moves one branch, which MDE named itself.
+- **Known limits.** Data can still leave through anything allowed (a model endpoint included), and allowing hosts
+  anyone can upload to (GitHub, package registries) opens such a channel; the settings and the question cards warn
+  about the common ones. A container escape through the kernel is not covered by v1; stronger runtimes are planned.
+
 ### Tool reviewer boundary
 
 The "Auto (reviewed)" permission mode lets a model approve an agent's actions, so the reviewer is built to fail

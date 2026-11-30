@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { Check, ChevronDown, Folder, FolderGit2, GitBranch, LoaderCircle, RefreshCw, Search } from 'lucide-react'
+import { Box, Check, ChevronDown, Folder, FolderGit2, GitBranch, Layers, LoaderCircle, RefreshCw, Search } from 'lucide-react'
+import { SANDBOX_STACK_LABELS, SANDBOX_STACKS, type SandboxAvailability, type SandboxStack } from '@shared/sandbox'
 import type { InboxGitBranch, InboxGitInfo } from '@shared/types'
 import {
   DropdownMenu,
@@ -11,7 +12,7 @@ import { barTrigger as trigger, ComposerBar } from '@/components/inbox/ComposerB
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
 
-export type WorktreeMode = 'current' | 'worktree'
+export type WorktreeMode = 'current' | 'worktree' | 'sandbox'
 
 /**
  * What Git says about a folder, read afresh whenever the folder changes, and again when `reload` is called (after a
@@ -40,7 +41,39 @@ export function useInboxGit(folderId: string | undefined): [InboxGitInfo | null,
 const MODES: ReadonlyArray<{ id: WorktreeMode; label: string; description: string }> = [
   { id: 'current', label: 'Current directory', description: 'Work in the folder as it is, on its current branch.' },
   { id: 'worktree', label: 'New worktree', description: 'Work on a new branch in a separate checkout, and leave the folder alone.' },
+  { id: 'sandbox', label: 'Sandbox', description: 'Work on a copy of a branch in a locked-down container that reaches only what you allow.' },
 ]
+
+/** Whether the Sandbox mode can be chosen, and if not, why: shown in its place in the menu. */
+function sandboxNote(availability: SandboxAvailability | null | undefined, canBranch: boolean): string | null {
+  if (!canBranch) return 'This repository has no branches yet.'
+  if (!availability) return 'Checking Docker…'
+  if (!availability.available) return availability.reason ?? 'Sandboxes are not available here.'
+  if (!availability.configured) return 'Set up an inference endpoint in Settings, Sandboxes first.'
+  return null
+}
+
+function StackPicker({ value, onChange, disabled }: { value: SandboxStack; onChange: (stack: SandboxStack) => void; disabled?: boolean }): JSX.Element {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild disabled={disabled}>
+        <button type="button" className={trigger} aria-label="Sandbox stack" data-testid="sandbox-stack-picker" title="The tools the sandbox image has">
+          <Layers className="h-3.5 w-3.5 shrink-0" />
+          <span className="truncate">{SANDBOX_STACK_LABELS[value]}</span>
+          <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-48">
+        {SANDBOX_STACKS.map((stack) => (
+          <DropdownMenuItem key={stack} onSelect={() => onChange(stack)} data-testid={`sandbox-stack-${stack}`}>
+            <span className="min-w-0 flex-1">{SANDBOX_STACK_LABELS[stack]}</span>
+            {stack === value && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
 
 /** Where the picker's Fetch button is: running, or what went wrong last time. */
 type FetchState = { busy: boolean; error?: string }
@@ -163,16 +196,21 @@ function BranchPicker({
 function ModePicker({
   mode,
   canBranch,
+  sandbox,
   onModeChange,
   disabled,
 }: {
   mode: WorktreeMode
   canBranch: boolean
+  /** Whether this project's host can run sandboxes; undefined leaves the mode out. */
+  sandbox?: SandboxAvailability | null
   onModeChange: (mode: WorktreeMode) => void
   disabled?: boolean
 }): JSX.Element {
   const active = MODES.find((item) => item.id === mode) ?? MODES[0]!
-  const Icon = mode === 'worktree' ? FolderGit2 : Folder
+  const Icon = mode === 'worktree' ? FolderGit2 : mode === 'sandbox' ? Box : Folder
+  const shown = sandbox === undefined ? MODES.filter((item) => item.id !== 'sandbox') : MODES
+  const sandboxProblem = sandboxNote(sandbox, canBranch)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
@@ -183,10 +221,10 @@ function ModePicker({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-72">
-        {MODES.map((item) => (
+        {shown.map((item) => (
           <DropdownMenuItem
             key={item.id}
-            disabled={item.id === 'worktree' && !canBranch}
+            disabled={(item.id === 'worktree' && !canBranch) || (item.id === 'sandbox' && sandboxProblem !== null)}
             onSelect={() => onModeChange(item.id)}
             className="items-start"
             data-testid={`worktree-mode-${item.id}`}
@@ -194,7 +232,9 @@ function ModePicker({
             <span className="min-w-0 flex-1">
               <span className="block">{item.label}</span>
               <span className="block text-[11px] text-fg-subtle">
-                {item.id === 'worktree' && !canBranch ? 'This repository has no branches yet.' : item.description}
+                {item.id === 'worktree' && !canBranch
+                  ? 'This repository has no branches yet.'
+                  : item.id === 'sandbox' && sandboxProblem ? sandboxProblem : item.description}
               </span>
             </span>
             {item.id === mode && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
@@ -223,10 +263,17 @@ export function WorktreeBar({
   onBranchNameChange,
   folderId,
   onFetched,
+  sandbox,
+  stack = 'base',
+  onStackChange,
   disabled,
 }: {
   children?: ReactNode
   info: InboxGitInfo
+  /** Whether the project's host can run sandboxes; undefined offers no Sandbox mode. */
+  sandbox?: SandboxAvailability | null
+  stack?: SandboxStack
+  onStackChange?: (stack: SandboxStack) => void
   /** The project folder, for the branch picker's Fetch button. */
   folderId?: string
   /** A fetch finished; Git's answer should be read again. */
@@ -267,10 +314,15 @@ export function WorktreeBar({
             <span className="truncate">Worktree</span>
           </span>
         ) : (
-          <ModePicker mode={mode} canBranch={canBranch} onModeChange={onModeChange} disabled={disabled} />
+          <ModePicker mode={mode} canBranch={canBranch} sandbox={sandbox} onModeChange={onModeChange} disabled={disabled} />
         )}
       </div>
-      {mode === 'worktree' ? (
+      {mode === 'sandbox' ? (
+        <div className="ml-auto flex min-w-0 items-center gap-1" data-testid="sandbox-options">
+          <StackPicker value={stack} onChange={(next) => onStackChange?.(next)} disabled={disabled} />
+          <BranchPicker branches={info.branches} current={info.branch} value={base} onChange={onBaseChange} folderId={folderId} onFetched={onFetched} disabled={disabled} />
+        </div>
+      ) : mode === 'worktree' ? (
         <div className="ml-auto flex min-w-0 items-center gap-1">
           <input
             aria-label="New branch name"

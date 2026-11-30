@@ -301,3 +301,44 @@ export interface SandboxExportResult {
   branch: string
   commit: string
 }
+
+/** Rules as the settings write them, one per line: `host`, `host:port`, and `private` after it for local addresses. */
+export function formatSandboxRules(rules: readonly SandboxRule[]): string {
+  return rules.map((rule) => `${rule.port ? `${rule.host}:${rule.port}` : rule.host}${rule.private ? ' private' : ''}`).join('\n')
+}
+
+/** Reads rule lines back; blank lines and `#` comments are skipped. The first bad line is the problem. */
+export function parseSandboxRules(text: string): { rules: SandboxRule[]; problem: string | null } {
+  const rules: SandboxRule[] = []
+  for (const [index, raw] of text.split('\n').entries()) {
+    const line = raw.replace(/#.*$/, '').trim()
+    if (!line) continue
+    const [target = '', flag, extra] = line.split(/\s+/)
+    if (extra !== undefined || (flag !== undefined && flag !== 'private')) return { rules, problem: `Line ${index + 1}: write a host, an optional :port, and “private” at most.` }
+    const match = /^(.*?)(?::(\d{1,5}))?$/.exec(target)
+    const rule: SandboxRule = { host: normalizeSandboxPattern(match?.[1] ?? ''), port: match?.[2] ? Number(match[2]) : 0, ...(flag ? { private: true } : {}) }
+    const problem = sandboxRuleProblem(rule)
+    if (problem) return { rules, problem: `Line ${index + 1}: ${problem}` }
+    rules.push(rule)
+  }
+  return { rules, problem: null }
+}
+
+/** Models as the settings write them, one per line: the ID, then optionally its context size in tokens. */
+export function formatSandboxModels(models: readonly SandboxModel[]): string {
+  return models.map((model) => (model.contextLimit ? `${model.id} ${model.contextLimit}` : model.id)).join('\n')
+}
+
+export function parseSandboxModels(text: string): { models: SandboxModel[]; problem: string | null } {
+  const models: SandboxModel[] = []
+  for (const [index, raw] of text.split('\n').entries()) {
+    const line = raw.trim()
+    if (!line) continue
+    const [id = '', context, extra] = line.split(/\s+/)
+    const problem = sandboxModelIdProblem(id)
+    if (problem) return { models, problem: `Line ${index + 1}: ${problem}` }
+    if (extra !== undefined || (context !== undefined && !/^\d{3,9}$/.test(context))) return { models, problem: `Line ${index + 1}: write the model ID, then its context size in tokens if you know it.` }
+    models.push({ id, ...(context ? { contextLimit: Number(context) } : {}) })
+  }
+  return { models, problem: null }
+}

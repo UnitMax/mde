@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell } from 'electron'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
@@ -25,8 +26,12 @@ import { InboxChatService } from './inbox/chat'
 import { InboxWorktrees } from './inbox/worktree'
 import { OpenCodeServiceClient } from './opencode/service/client'
 import { createOpenCodeConfigService } from './opencode/config'
-import { discoverOpenCodeService } from './opencode/service/discovery'
-import { readGitTerminalInfo } from './git'
+import { discoverOpenCodeService, hostTarget, targetSession } from './opencode/service/discovery'
+import { SandboxManager } from './sandbox/manager'
+import { SandboxSettingsStore } from './sandbox/settings'
+import { defaultSandboxHost } from './sandbox/host'
+import { resolveOpenCodeBinary } from './sandbox/opencode-binary'
+import { createGitMutationRunner, readGitTerminalInfo } from './git'
 import { readGitIgnoredPaths } from './inbox/changes'
 import { adjustZoomFactor, DEFAULT_ZOOM_FACTOR, getZoomAction } from './zoom'
 import { handleWindowOpen } from './external-links'
@@ -51,6 +56,8 @@ let inboxAsides: InboxAsideHistory | null = null
 let inboxAutomations: InboxAutomations | null = null
 let inboxChat: InboxChatService | null = null
 let toolReviewerSettings: ToolReviewerSettingsStore | null = null
+let sandboxSettings: SandboxSettingsStore | null = null
+let sandboxes: SandboxManager | null = null
 let mdeMcp: McpListener | null = null
 let browser: MdeBrowser | null = null
 let bridgeStandby: BridgeStandby | null = null
@@ -289,8 +296,34 @@ if (bridgeLaunch) {
     // Snoozes that ran out while MDE was closed wake now; the rest on time, and on waking from sleep.
     inboxRecorder.wakeSnoozed()
     powerMonitor.on('resume', () => inboxRecorder?.wakeSnoozed())
+    const keyCipher = {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (text: string) => safeStorage.encryptString(text),
+      decrypt: (data: Buffer) => safeStorage.decryptString(data),
+    }
+    sandboxSettings = new SandboxSettingsStore(join(app.getPath('userData'), 'sandbox.json'), keyCipher)
+    // The proxy binaries are built with MDE (scripts/build-sandbox-proxy.mjs) and shipped as resources.
+    const proxyRoot = app.isPackaged ? join(process.resourcesPath, 'sandbox-proxy') : join(app.getAppPath(), 'resources', 'sandbox-proxy')
+    const sandboxManager = sandboxes = new SandboxManager({
+      file: join(app.getPath('userData'), 'sandboxes.json'),
+      host: defaultSandboxHost,
+      settings: sandboxSettings,
+      git: (host, directory) => createGitMutationRunner({ ...targetSession(host), path: directory }, directory),
+      proxyBinary: (arch) => {
+        if (arch !== 'amd64' && arch !== 'arm64') return null
+        const file = join(proxyRoot, arch, 'mde-sandbox-proxy')
+        return existsSync(file) ? file : null
+      },
+      opencodeBinary: (host) => resolveOpenCodeBinary(host, inboxChat?.executable() ?? 'opencode'),
+      emit: (state) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.sandboxChanged, state)
+      },
+    })
     const serviceClient = new OpenCodeServiceClient({
-      discover: discoverOpenCodeService,
+      // A sandbox thread's OpenCode runs in its container, reached through the sandbox's published port.
+      discover: (target, executable) => target.kind === 'sandbox'
+        ? sandboxManager.endpoint(target.sandbox)
+        : discoverOpenCodeService(hostTarget(target), executable),
       executable: () => inboxChat?.executable() ?? 'opencode',
       onDirectory: (target, directory) => bridgeStandby?.use(target, directory)
     })
@@ -317,11 +350,7 @@ if (bridgeLaunch) {
       }
     })
     inboxAsides = new InboxAsideHistory(join(app.getPath('userData'), 'inbox-asides.json'), (threadId) => Boolean(inboxStore?.get(threadId)))
-    const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(join(app.getPath('userData'), 'tool-reviewer.json'), {
-      available: () => safeStorage.isEncryptionAvailable(),
-      encrypt: (text) => safeStorage.encryptString(text),
-      decrypt: (data) => safeStorage.decryptString(data),
-    })
+    const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(join(app.getPath('userData'), 'tool-reviewer.json'), keyCipher)
     inboxChat = new InboxChatService({
       drafts: inboxDrafts,
       asides: inboxAsides,
@@ -340,6 +369,7 @@ if (bridgeLaunch) {
       },
       onMcpServers: (target, directory, servers) => bridgeStandby?.revive(target, directory, servers),
       reviewer: toolReviewer,
+      sandboxes: sandboxManager,
     })
     // Threads that were still working when MDE last quit start receiving their events again.
     inboxChat.start()
@@ -442,7 +472,7 @@ if (bridgeLaunch) {
       ptyManager,
       miniWindow,
       titleBar,
-      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
+      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, sandboxes: sandboxes && sandboxSettings ? { manager: sandboxes, settings: sandboxSettings } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
       taskbarAttention,
       floatingTerminalKey,
       wslResources,
@@ -470,6 +500,8 @@ if (bridgeLaunch) {
     inboxChat?.stop()
     inboxRecorder?.dispose()
     inboxAutomations?.dispose()
+    // Sandboxes keep running, as the host OpenCode services do; the next start watches them again.
+    sandboxes?.dispose()
     browser?.dispose()
     void mdeMcp?.close()
     // Save the last pane directories and Inbox state before exiting.

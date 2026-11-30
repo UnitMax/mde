@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs'
 import type {
+  InboxSandbox,
   InboxComposerState,
   InboxFolder,
   InboxThread,
@@ -11,6 +12,7 @@ import type {
 import { normalizeInboxFolderIcon } from '@shared/inbox-folder-icons'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { isAutomationId } from '@shared/automations'
+import { isSandboxStack } from '@shared/sandbox'
 import { writeJsonAtomic } from '../store/atomic-json'
 
 export const INBOX_FILE = 'inbox.json'
@@ -79,6 +81,24 @@ export function validateModel(value: unknown): OpenCodeModelRef | undefined | nu
   }
 }
 
+const SANDBOX_ID = /^sbx[0-9a-f]{12}$/
+
+/** A thread's target: a host, or the sandbox it runs in. Folders never run in a sandbox, so they use `validateTarget`. */
+function validateThreadTarget(value: unknown): OpenCodeTarget | null {
+  if (value && typeof value === 'object' && (value as Record<string, unknown>).kind === 'sandbox') {
+    const sandbox = (value as Record<string, unknown>).sandbox
+    return typeof sandbox === 'string' && SANDBOX_ID.test(sandbox) ? { kind: 'sandbox', sandbox } : null
+  }
+  return validateTarget(value)
+}
+
+function validateSandbox(value: unknown): InboxSandbox | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  if (!isSandboxStack(record.stack) || !text(record.branch, INBOX_SHORT_TEXT_MAX_LENGTH) || !text(record.base, INBOX_SHORT_TEXT_MAX_LENGTH)) return null
+  return { stack: record.stack, branch: record.branch, base: record.base }
+}
+
 /** Returns a clean copy of one stored thread, or null when any field is malformed. */
 export function validateInboxThread(raw: unknown): InboxThread | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
@@ -88,8 +108,11 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
   if (record.mode !== undefined && record.mode !== 'gui') return null
   if (!text(record.title, INBOX_TITLE_MAX_LENGTH)) return null
   if (!text(record.directory, INBOX_DIRECTORY_MAX_LENGTH)) return null
-  const target = validateTarget(record.target)
+  const target = validateThreadTarget(record.target)
   if (!target) return null
+  const sandbox = validateSandbox(record.sandbox)
+  // A sandbox thread is nothing without what names its sandbox.
+  if ((target.kind === 'sandbox') !== Boolean(sandbox)) return null
   if (record.branch !== null && !text(record.branch, INBOX_SHORT_TEXT_MAX_LENGTH)) return null
   const model = validateModel(record.model)
   if (model === null) return null
@@ -128,6 +151,7 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
     ...(isAutomationId(record.automationId) ? { automationId: record.automationId } : {}),
     // Without its record the thread still works; only removing its worktree from the Inbox is lost.
     ...(worktree ? { worktree } : {}),
+    ...(sandbox ? { sandbox } : {}),
     ...(worktree && timestamp(record.worktreeRemovedAt) ? { worktreeRemovedAt: record.worktreeRemovedAt } : {}),
     // Only the mark the chip shows: OpenCode keeps the rules themselves, so a bad one is dropped and the chip says Default.
     ...(isThreadPermissionMode(record.permissionMode) && record.permissionMode !== 'default' ? { permissionMode: record.permissionMode } : {})

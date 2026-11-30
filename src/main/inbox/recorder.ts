@@ -3,6 +3,7 @@ import type {
   InboxThread,
   InboxWorktree,
   OpenCodeModelRef,
+  OpenCodeTarget,
   InboxAttentionReason,
   InboxThreadStatus,
   Session
@@ -268,6 +269,8 @@ export class InboxRecorder {
     model: OpenCodeModelRef
     directory?: string
     worktree?: InboxWorktree
+    /** A sandbox thread runs in its sandbox, not in the folder's own target. */
+    sandbox?: { target: OpenCodeTarget; info: NonNullable<InboxThread['sandbox']> }
     spawnedBy?: InboxThread['spawnedBy']
     automationId?: string
     permissionMode?: InboxThread['permissionMode']
@@ -279,7 +282,7 @@ export class InboxRecorder {
       id: input.id,
       title: input.title?.trim() || UNTITLED_THREAD,
       directory: input.directory ?? input.folder.directory,
-      target: input.folder.target,
+      target: input.sandbox?.target ?? input.folder.target,
       branch: null,
       model: input.model,
       status: 'working',
@@ -292,6 +295,7 @@ export class InboxRecorder {
       ...(input.spawnedBy ? { spawnedBy: input.spawnedBy } : {}),
       ...(input.automationId ? { automationId: input.automationId } : {}),
       ...(input.worktree ? { worktree: input.worktree } : {}),
+      ...(input.sandbox ? { sandbox: input.sandbox.info, branch: input.sandbox.info.branch } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {})
     }
     this.insert(created)
@@ -330,6 +334,8 @@ export class InboxRecorder {
       forkedFrom: source.id,
       // A fork shares the source's directory, so it shares the worktree too.
       ...(source.worktree ? { worktree: source.worktree } : {}),
+      // So does a sandbox: a fork runs in the same container.
+      ...(source.sandbox ? { sandbox: source.sandbox } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {})
     }
     this.insert(created)

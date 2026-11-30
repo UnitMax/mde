@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { AboutSettingsPanel } from '@/components/AboutSettingsPanel'
 import { BrowserSettings } from '@/components/BrowserSettings'
+import { SandboxSettingsPanel } from '@/components/inbox/SandboxSettings'
 import { FancyModeSettings } from '@/components/FancyModeSettings'
 import { KeyboardShortcutsSettings } from '@/components/KeyboardShortcutsSettings'
 import { NotificationSettings } from '@/components/NotificationSettings'
@@ -47,6 +48,7 @@ const SETTINGS_SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'notifications', label: 'Notifications' },
   { id: 'shortcuts', label: 'Shortcuts' },
   { id: 'opencode', label: 'OpenCode' },
+  { id: 'sandboxes', label: 'Sandboxes' },
   { id: 'browser', label: 'Browser' },
   { id: 'about', label: 'About' }
 ]
@@ -456,6 +458,8 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
                 <MdeMcpSettings />
               </section>
             )}
+
+            {shownSection === 'sandboxes' && <SandboxSettingsPanel />}
 
             {shownSection === 'browser' && <BrowserSettings />}
 

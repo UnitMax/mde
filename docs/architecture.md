@@ -795,7 +795,45 @@ otherwise it would run as a bar down the gap beside the card. Chromium does not 
 plain `:hover` rule, so the pointer sets a `data-scrollbar-shown` attribute on enter and leave instead
 (`lib/hover-scrollbar.ts`, also used by the Usage dialog).
 
-### Inbox automations
+### Inbox sandboxes
+
+A thread can run in a **Sandbox** instead of the folder or a worktree (the third choice of the new-thread page's
+place picker, for Git projects on a host where Docker answers). The sandbox is a Docker container with a copy of one
+branch and its own OpenCode; a second container, the sandbox proxy, is its only way out. Code: `src/main/sandbox/`
+(manager, images, settings, host runner), `sandbox/proxy/` (the proxy, Go), `src/shared/sandbox.ts`, and in the
+renderer `SandboxBar.tsx` (the strip above a sandbox thread's box) and `SandboxSettings.tsx` (Settings → Sandboxes).
+
+- **Target.** A sandbox thread's `target` is `{ kind: 'sandbox', sandbox: <id> }`, and `thread.sandbox` keeps its
+  stack, branch and base. `OpenCodeServiceClient` asks the manager instead of service discovery for such a target,
+  so every OpenCode request and event stream goes to the sandbox's OpenCode with no other change. Features that run
+  on the host (Changes, Git graph, files, MCP, open folder, branch reading) refuse or hide themselves for it
+  (`hostTarget()`).
+- **Making one** (`SandboxManager.create`): images first, cached by a hash of what goes in. The proxy image is
+  `FROM scratch` plus the binary MDE ships (`resources/sandbox-proxy/<arch>`, built by
+  `scripts/build-sandbox-proxy.mjs`). The stack image starts from the configured base image, adds Git and a few
+  tools, the extra certificates and package mirrors, a uid-1000 user, the start script, and the host's own Linux
+  OpenCode binary (found through the login shell, like service discovery). Then `git bundle create` of the chosen
+  branch, two networks (`--internal` with `inhibit_ipv4`, and an egress bridge for the proxy), three volumes
+  (workspace, home, read-only settings with the bundle and `opencode.json`), and the two containers. The thread's
+  directory is `/workspace` plus the project's folder inside the repository.
+- **Starting** (`endpoint()`): the proxy starts first, gets the policy over its control port, then the agent. The
+  proxy publishes two ports on 127.0.0.1 only: its control API and a TCP forward to OpenCode in the agent
+  container. OpenCode runs `serve` with a random password (Basic auth), its config from `OPENCODE_CONFIG_DIR`, and
+  the models, free models and auto-update turned off.
+- **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
+  (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
+  denied by policy. The new-thread page lists these models (and the built-in agents) while Sandbox is chosen.
+- **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
+  (`sandbox:changed`). A connection nothing allows is held as an `ask`; the strip shows a card with the time left,
+  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`) is sent to the proxy. "In this sandbox" is kept
+  in `sandboxes.json`, "always" and "always deny" in the settings; both push the policy again.
+- **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
+  temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
+  out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working
+  files and current branch are not touched.
+- **Removing.** The sandbox (containers, networks, volumes) goes with the last thread in it. Forks share it.
+  Containers keep running when MDE quits and are watched again on the next request.
+
 
 An automation is a message that starts a new Inbox thread on a schedule. It is made on the New thread page:
 the strip under the message box has a chip (`AutomationPicker` in `AutomationSchedule.tsx`) that says **Run

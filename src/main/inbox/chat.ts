@@ -5,6 +5,7 @@ import type { InboxDraftStore } from './drafts'
 import { readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
+import type { SandboxStack } from '@shared/sandbox'
 import type {
   ChatAgent,
   ChatCreateRequest,
@@ -209,6 +210,11 @@ export interface InboxChatDependencies {
    * Which of these paths (relative to the root, a folder's ending in `/`) Git ignores there. Without it, or where
    * it fails (not a repository), nothing counts as ignored.
    */
+  /** Makes and removes MDE sandboxes; absent where Docker sandboxes are not offered. */
+  sandboxes?: {
+    create(folder: InboxFolder, base: string, stack: SandboxStack): Promise<{ record: { id: string; stack: SandboxStack; branch: string; base: string }; directory: string }>
+    remove(id: string): Promise<void>
+  }
   ignored?(root: DirectoryContext, paths: string[]): Promise<Set<string>>
   /**
    * The tool reviewer for threads in the "Auto (reviewed)" mode: where its model is (null while it is not set up),
@@ -644,6 +650,8 @@ export class InboxChatService {
     const folder = this.folder(request.folderId)
     // A worktree folder already is one: threads started in it run in it, and a new worktree is cut from the real folder.
     if (request.worktree && folder.worktree) throw new Error('This folder is already a worktree. Start the thread in it, or start a new worktree from the folder it came from.')
+    if (request.sandbox && request.worktree) throw new Error('Choose a worktree or a sandbox, not both.')
+    if (request.sandbox && unattended) throw new Error('Only you can start a sandbox thread.')
     // A goal is the objective alone: the files of the draft are not sent, and stay in the new thread's box.
     const goal = request.goal === true
     if (goal) {
@@ -664,15 +672,25 @@ export class InboxChatService {
       if (!this.dependencies.worktrees) throw new Error('Git worktrees are unavailable.')
       place = await this.dependencies.worktrees.create(folder, request.worktree.base, request.worktree.branch)
     }
-    this.streams.ensure(folder.target)
+    // A sandbox thread talks to the OpenCode inside its own sandbox; everything else to the folder's.
+    let boxed: { id: string; directory: string; info: NonNullable<InboxThread['sandbox']> } | undefined
+    if (request.sandbox) {
+      const sandboxes = this.dependencies.sandboxes
+      if (!sandboxes) throw new Error('Sandboxes are not available here.')
+      const made = await sandboxes.create(folder, request.sandbox.base, request.sandbox.stack)
+      boxed = { id: made.record.id, directory: made.directory, info: { stack: made.record.stack, branch: made.record.branch, base: made.record.base } }
+    }
+    const target: OpenCodeTarget = boxed ? { kind: 'sandbox', sandbox: boxed.id } : folder.target
+    const directory = boxed?.directory ?? place?.directory ?? folder.directory
+    this.streams.ensure(target)
     let created: ReturnType<typeof parseCreatedSession>
     let thread: InboxThread
     try {
-      created = parseCreatedSession(await this.dependencies.client.request(folder.target, 'session.create', {
+      created = parseCreatedSession(await this.dependencies.client.request(target, 'session.create', {
         body: {
           agent: request.agent,
           model: modelBody(request.model),
-          location: { directory: place?.directory ?? folder.directory },
+          location: { directory },
           // The default mode sends nothing, so the OpenCode configuration decides alone.
           ...(permissionMode ? { permissions: threadPermissionRules(permissionMode) } : {}),
         },
@@ -686,11 +704,14 @@ export class InboxChatService {
         ...(options.spawnedBy ? { spawnedBy: options.spawnedBy } : {}),
         ...(options.automationId ? { automationId: options.automationId } : {}),
         // A thread started in a worktree folder runs in it, and carries the folder's worktree record.
-        ...(place ? { directory: place.directory, worktree: place.worktree } : folder.worktree ? { worktree: folder.worktree } : {}),
+        ...(boxed
+          ? { directory: boxed.directory, sandbox: { target, info: boxed.info } }
+          : place ? { directory: place.directory, worktree: place.worktree } : folder.worktree ? { worktree: folder.worktree } : {}),
       })
     } catch (error) {
-      // Nothing has run in the worktree, so it goes too rather than being left behind unused.
+      // Nothing has run in the worktree or sandbox, so it goes too rather than being left behind unused.
       if (place) await this.dependencies.worktrees?.discard(folder.target, place.worktree)
+      if (boxed) await this.dependencies.sandboxes?.remove(boxed.id).catch(() => undefined)
       throw error
     }
     this.dependencies.store.putFolder({ ...folder, lastUsedAt: this.dependencies.now() })
@@ -698,11 +719,11 @@ export class InboxChatService {
     if (!unattended) this.dependencies.store.setComposer({ folderId: folder.id, agent: request.agent, model: request.model })
     if (draftKey) await this.dependencies.drafts?.move(draftKey, `thread:${thread.id}`)
     try {
-      if (goal) await this.startGoal(folder.target, thread.id, text)
+      if (goal) await this.startGoal(target, thread.id, text)
       else {
-        await this.dependencies.client.request(folder.target, 'session.prompt', {
+        await this.dependencies.client.request(target, 'session.prompt', {
           params: { sessionID: created.id },
-          body: await this.promptBody({ target: folder.target, directory: place?.directory ?? folder.directory }, text, files),
+          body: await this.promptBody({ target, directory }, text, files),
         })
       }
     } catch (error) {
