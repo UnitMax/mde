@@ -5,6 +5,7 @@ import { SANDBOX_STACK_LABELS, sandboxRuleIsWide, type SandboxDecision, type San
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, notifyActionError } from '@/lib/toasts'
 import { cn } from '@/lib/utils'
+import { useSandboxOverview } from '@/store/sandbox-overview'
 
 /** A sandbox's state as main reports it: read when the thread opens, then kept by its change events. */
 function useSandboxState(threadId: string): [SandboxState | null, string | null] {
@@ -32,11 +33,11 @@ function useSandboxState(threadId: string): [SandboxState | null, string | null]
   return [state.value, state.error]
 }
 
-function hostPort(host: string, port: number): string {
+export function hostPort(host: string, port: number): string {
   return port === 443 || port === 0 ? host : `${host}:${port}`
 }
 
-function bytes(value: number): string {
+export function bytes(value: number): string {
   if (value < 1024) return `${value} B`
   if (value < 1024 * 1024) return `${(value / 1024).toFixed(1)} KB`
   return `${(value / 1024 / 1024).toFixed(1)} MB`
@@ -52,7 +53,7 @@ function Seconds({ until }: { until: number }): JSX.Element {
 }
 
 /** One connection the proxy holds until the person answers, or refuses on its own once the time runs out. */
-function QuestionCard({ question, onDecide }: { question: SandboxQuestion; onDecide: (decision: SandboxDecision) => Promise<void> }): JSX.Element {
+export function QuestionCard({ question, onDecide }: { question: SandboxQuestion; onDecide: (decision: SandboxDecision) => Promise<void> }): JSX.Element {
   const [busy, setBusy] = useState(false)
   const wide = sandboxRuleIsWide(question.host)
   const answer = (decision: SandboxDecision): void => {
@@ -96,7 +97,7 @@ const KIND_LABEL: Record<SandboxNetworkEvent['kind'], string> = {
   limit: 'Limit',
 }
 
-function NetworkLog({ events }: { events: SandboxNetworkEvent[] }): JSX.Element {
+export function NetworkLog({ events }: { events: SandboxNetworkEvent[] }): JSX.Element {
   const shown = useMemo(() => events.filter((event) => event.kind !== 'ask').slice(-80).reverse(), [events])
   if (!shown.length) return <p className="px-1 py-1 text-[12px] text-fg-subtle">No connections yet.</p>
   return (
@@ -130,6 +131,7 @@ export function SandboxBar({ thread }: { thread: InboxThread }): JSX.Element | n
   const [state, error] = useSandboxState(thread.id)
   const [logOpen, setLogOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const showOverview = useSandboxOverview((store) => store.show)
   const info = thread.sandbox
   if (!info) return null
 
@@ -160,10 +162,16 @@ export function SandboxBar({ thread }: { thread: InboxThread }): JSX.Element | n
       ))}
       <div className="rounded-lg border border-line bg-panel/60 px-2 py-1">
         <div className="flex min-w-0 items-center gap-1.5 text-[12px] text-fg-muted">
-          <Box aria-hidden className="h-3.5 w-3.5 shrink-0 text-accent" />
-          <span className="truncate" title={`Started from ${info.base}; works on ${info.branch}`}>
-            Sandbox · {SANDBOX_STACK_LABELS[info.stack]} · {info.branch}
-          </span>
+          <button
+            type="button"
+            onClick={() => showOverview(thread.target.kind === 'sandbox' ? thread.target.sandbox : undefined)}
+            data-testid="sandbox-open-overview"
+            className="flex min-w-0 items-center gap-1.5 rounded-md px-0.5 hover:text-fg"
+            title={`Started from ${info.base}; works on ${info.branch}. Open the sandbox overview.`}
+          >
+            <Box aria-hidden className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <span className="truncate">Sandbox · {SANDBOX_STACK_LABELS[info.stack]} · {info.branch}</span>
+          </button>
           <span data-testid="sandbox-status" className={cn('shrink-0 text-[11px]', status === 'failed' ? 'text-danger' : status === 'running' ? 'text-ok' : 'text-fg-subtle')}>
             {status === 'starting' ? <LoaderCircle aria-label="Starting" className="h-3 w-3 motion-safe:animate-spin" /> : status === 'running' ? 'running' : status === 'failed' ? 'failed' : 'stopped'}
           </span>

@@ -222,7 +222,10 @@ const api: RendererApi = {
     decide: (req) => ipcRenderer.invoke(IpcChannels.sandboxDecide, req),
     setRules: (req) => ipcRenderer.invoke(IpcChannels.sandboxSetRules, req),
     exportChanges: (req) => ipcRenderer.invoke(IpcChannels.sandboxExport, req),
+    list: () => ipcRenderer.invoke(IpcChannels.sandboxList),
+    start: (req) => ipcRenderer.invoke(IpcChannels.sandboxStart, req),
     stop: (req) => ipcRenderer.invoke(IpcChannels.sandboxStop, req),
+    remove: (req) => ipcRenderer.invoke(IpcChannels.sandboxRemove, req),
     onChanged: (listener) => subscribe<SandboxState>(IpcEvents.sandboxChanged, listener)
   },
   toolReviewer: {

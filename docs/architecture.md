@@ -801,7 +801,15 @@ A thread can run in a **Sandbox** instead of the folder or a worktree (the third
 place picker, for Git projects on a host where Docker answers). The sandbox is a Docker container with a copy of one
 branch and its own OpenCode; a second container, the sandbox proxy, is its only way out. Code: `src/main/sandbox/`
 (manager, images, settings, host runner), `sandbox/proxy/` (the proxy, Go), `src/shared/sandbox.ts`, and in the
-renderer `SandboxBar.tsx` (the strip above a sandbox thread's box) and `SandboxSettings.tsx` (Settings → Sandboxes).
+renderer `SandboxBar.tsx` (the strip above a sandbox thread's box), `SandboxOverview.tsx` (every sandbox in one
+dialog, from the Inbox toolbar's box button or the bar's label) and `SandboxSettings.tsx` (Settings → Sandboxes).
+
+- **Overview.** `SandboxManager.list()` reads the records and asks Docker once per host (`docker ps -a`) about the
+  containers, because they keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
+  watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers
+  its questions and edits its own rules. Its IPC names a sandbox by ID; the thread bar names it through a thread
+  (`SandboxRef`, exactly one of the two). Deleting a sandbox deletes its threads, and the sandbox goes with the last
+  one; `sandbox:remove` takes only a sandbox no thread runs in.
 
 - **Target.** A sandbox thread's `target` is `{ kind: 'sandbox', sandbox: <id> }`, and `thread.sandbox` keeps its
   stack, branch and base. `OpenCodeServiceClient` asks the manager instead of service discovery for such a target,

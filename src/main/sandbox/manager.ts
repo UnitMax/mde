@@ -15,6 +15,7 @@ import {
   type SandboxSettings,
   type SandboxStack,
   type SandboxState,
+  type SandboxSummary,
 } from '@shared/sandbox'
 import { readGitRefs, type GitCommandRunner } from '../git'
 import { writeTextAtomic } from '../store/atomic-json'
@@ -88,6 +89,10 @@ const DOCKER_TIMEOUT_MS = 120_000
 const BUILD_TIMEOUT_MS = 30 * 60_000
 const MAX_EVENTS = 500
 const SANDBOX_ID = /^sbx[0-9a-f]{12}$/
+
+function hostKey(host: HostTarget): string {
+  return host.kind === 'wsl' ? `wsl:${host.distro}` : 'native'
+}
 
 export function isSandboxId(value: unknown): value is string {
   return typeof value === 'string' && SANDBOX_ID.test(value)
@@ -450,7 +455,7 @@ export class SandboxManager {
     const url = live.status === 'running' ? live.opencode : undefined
     if (url) return this.record(id).then((record) => ({ url, password: record.password }))
     if (live.starting) return live.starting
-    const starting = this.start(id).finally(() => { if (live.starting === starting) live.starting = undefined })
+    const starting = this.launch(id).finally(() => { if (live.starting === starting) live.starting = undefined })
     live.starting = starting
     return starting
   }
@@ -462,7 +467,7 @@ export class SandboxManager {
     return `http://${local}`
   }
 
-  private async start(id: string): Promise<SandboxEndpoint> {
+  private async launch(id: string): Promise<SandboxEndpoint> {
     const record = await this.record(id)
     const live = this.liveOf(id)
     const names = sandboxNames(id)
@@ -635,6 +640,59 @@ export class SandboxManager {
       allow: record.allow,
       uploaded: live.uploaded,
     }
+  }
+
+  /**
+   * Every sandbox for the overview, with what Docker says about its containers: they keep running when MDE quits,
+   * so a sandbox MDE is not watching can still be running. One `docker ps` per host.
+   */
+  async list(): Promise<Omit<SandboxSummary, 'threadIds'>[]> {
+    const records = await this.load()
+    const hosts = new Map<string, HostTarget>()
+    for (const record of records) hosts.set(hostKey(record.host), record.host)
+    const states = new Map<string, Map<string, string> | null>()
+    await Promise.all([...hosts].map(async ([key, host]) => {
+      const result = await this.docker(host, ['ps', '-a', '--filter', 'name=^mde-sbx', '--format', '{{.Names}}\t{{.State}}'], 20_000).catch(() => null)
+      if (!result || result.code !== 0) { states.set(key, null); return }
+      const found = new Map<string, string>()
+      for (const line of result.stdout.split('\n')) {
+        const [name, state] = line.trim().split('\t')
+        if (name && state) found.set(name, state)
+      }
+      states.set(key, found)
+    }))
+    return records.map((record) => {
+      const live = this.liveOf(record.id)
+      const names = sandboxNames(record.id)
+      const found = states.get(hostKey(record.host))
+      const agent = found?.get(names.agent)
+      const proxy = found?.get(names.proxy)
+      const containers: SandboxSummary['containers'] = !found ? 'unknown'
+        : !agent || !proxy ? 'missing'
+        : agent === 'running' && proxy === 'running' ? 'running'
+        : agent === 'running' || proxy === 'running' ? 'partly'
+        : 'stopped'
+      return {
+        sandboxId: record.id,
+        folderId: record.folderId,
+        stack: record.stack,
+        branch: record.branch,
+        base: record.base,
+        createdAt: record.createdAt,
+        host: record.host.kind === 'wsl' ? `WSL: ${record.host.distro}` : 'This computer',
+        status: live.status,
+        ...(live.error ? { error: live.error } : {}),
+        containers,
+        questions: live.questions.size,
+        uploaded: live.uploaded,
+        allow: record.allow,
+      }
+    })
+  }
+
+  /** Starts the sandbox, or connects to it again when its containers kept running while MDE was closed. */
+  async start(sandboxId: string): Promise<void> {
+    await this.endpoint(sandboxId)
   }
 
   /** Batches state changes into one message to the renderer at most every 150 ms. */

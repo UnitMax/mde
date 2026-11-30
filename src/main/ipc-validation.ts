@@ -119,6 +119,12 @@ const gitRoot = (fields: Record<string, Validator>): Validator => {
 }
 const ptyRequest = { terminalId: id, sessionId: id, size, palette }
 /** Sandbox payloads: shapes and sizes here; what the values mean is checked again where they are saved. */
+const sandboxId: Validator = (value) => typeof value === 'string' && /^sbx[0-9a-f]{12}$/.test(value)
+/** A thread in the sandbox, or the sandbox's ID: exactly one of the two. */
+function sandboxRef(fields: Record<string, Validator> = {}): Validator {
+  const validate = object({ threadId: optional(opencodeSessionId), sandboxId: optional(sandboxId), ...fields })
+  return (value) => validate(value) && ((value as { threadId?: unknown }).threadId === undefined) !== ((value as { sandboxId?: unknown }).sandboxId === undefined)
+}
 const sandboxEventId: Validator = (value) => typeof value === 'string' && /^c[0-9a-f]{16}$/.test(value)
 const sandboxPort: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 65535
 const sandboxRule = object({ host: string(SANDBOX_LIMITS.host), port: sandboxPort, private: optional(boolean) })
@@ -334,11 +340,14 @@ export const ipcPayloadValidators = {
   [IpcChannels.sandboxSettings]: noPayload,
   [IpcChannels.sandboxSave]: sandboxSettingsUpdate,
   [IpcChannels.sandboxAvailability]: object({ folderId: id }),
-  [IpcChannels.sandboxState]: object({ threadId: opencodeSessionId }),
-  [IpcChannels.sandboxDecide]: object({ threadId: opencodeSessionId, id: sandboxEventId, decision: oneOf('once', 'sandbox', 'always', 'deny', 'deny-always') }),
-  [IpcChannels.sandboxSetRules]: object({ threadId: opencodeSessionId, allow: array(sandboxRule, SANDBOX_LIMITS.rules) }),
-  [IpcChannels.sandboxExport]: object({ threadId: opencodeSessionId }),
-  [IpcChannels.sandboxStop]: object({ threadId: opencodeSessionId }),
+  [IpcChannels.sandboxList]: noPayload,
+  [IpcChannels.sandboxState]: sandboxRef(),
+  [IpcChannels.sandboxDecide]: sandboxRef({ id: sandboxEventId, decision: oneOf('once', 'sandbox', 'always', 'deny', 'deny-always') }),
+  [IpcChannels.sandboxSetRules]: sandboxRef({ allow: array(sandboxRule, SANDBOX_LIMITS.rules) }),
+  [IpcChannels.sandboxExport]: sandboxRef(),
+  [IpcChannels.sandboxStart]: sandboxRef(),
+  [IpcChannels.sandboxStop]: sandboxRef(),
+  [IpcChannels.sandboxRemove]: object({ sandboxId }),
   [IpcChannels.toolReviewerSave]: object({
     baseUrl: string(TOOL_REVIEWER_LIMITS.baseUrl, true),
     model: string(TOOL_REVIEWER_LIMITS.model, true),

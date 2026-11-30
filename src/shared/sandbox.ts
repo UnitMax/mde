@@ -287,6 +287,31 @@ export interface SandboxState {
   uploaded: number
 }
 
+/** Names a sandbox: through a thread in it (the thread's own bar), or by its ID (the sandbox overview). */
+export type SandboxRef = { threadId: string; sandboxId?: undefined } | { sandboxId: string; threadId?: undefined }
+
+/** One sandbox in the overview: what it is, where it runs, and how it is doing. */
+export interface SandboxSummary {
+  sandboxId: string
+  folderId: string
+  stack: SandboxStack
+  branch: string
+  base: string
+  createdAt: number
+  /** Where Docker runs it: "WSL: Ubuntu" or "This computer". */
+  host: string
+  /** What MDE knows: whether it started the sandbox and is watching its proxy. */
+  status: SandboxState['status']
+  error?: string
+  /** What Docker says about the two containers, which keep running when MDE quits. */
+  containers: 'running' | 'partly' | 'stopped' | 'missing' | 'unknown'
+  questions: number
+  uploaded: number
+  allow: SandboxRule[]
+  /** The Inbox threads that run in it (forks share their sandbox). */
+  threadIds: string[]
+}
+
 /** What Docker on a host offers, for the new-thread page and the settings. */
 export interface SandboxAvailability {
   available: boolean

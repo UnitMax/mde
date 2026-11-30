@@ -1,4 +1,4 @@
-import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRule, SandboxSettings, SandboxSettingsUpdate, SandboxState } from './sandbox'
+import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRef, SandboxRule, SandboxSettings, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
@@ -282,6 +282,9 @@ export const IpcChannels = {
   sandboxSetRules: 'sandbox:set-rules',
   sandboxExport: 'sandbox:export',
   sandboxStop: 'sandbox:stop',
+  sandboxList: 'sandbox:list',
+  sandboxStart: 'sandbox:start',
+  sandboxRemove: 'sandbox:remove',
   agentTerminalClaim: 'agent-terminal:claim',
   agentTerminalRefuse: 'agent-terminal:refuse',
   agentTerminalDecide: 'agent-terminal:decide',
@@ -843,18 +846,23 @@ export interface RendererApi {
     test(): Promise<ToolReviewerTestResult>
   }
   /**
-   * Sandbox threads: the settings (keys stay in main), whether a project's host can run one, and per thread its
-   * network log and questions, the answers to them, its own rules, bringing its work back, and stopping it.
+   * Sandbox threads: the settings (keys stay in main), whether a project's host can run one, every sandbox for the
+   * overview, and per sandbox (named through a thread in it, or by ID) its network log and questions, the answers
+   * to them, its own rules, bringing its work back, starting, stopping and removing it.
    */
   sandbox: {
     settings(): Promise<SandboxSettings>
     save(req: SandboxSettingsUpdate): Promise<SandboxSettings>
     availability(req: { folderId: string }): Promise<SandboxAvailability>
-    state(req: { threadId: string }): Promise<SandboxState>
-    decide(req: { threadId: string; id: string; decision: SandboxDecision }): Promise<void>
-    setRules(req: { threadId: string; allow: SandboxRule[] }): Promise<void>
-    exportChanges(req: { threadId: string }): Promise<SandboxExportResult>
-    stop(req: { threadId: string }): Promise<void>
+    list(): Promise<SandboxSummary[]>
+    state(req: SandboxRef): Promise<SandboxState>
+    decide(req: SandboxRef & { id: string; decision: SandboxDecision }): Promise<void>
+    setRules(req: SandboxRef & { allow: SandboxRule[] }): Promise<void>
+    exportChanges(req: SandboxRef): Promise<SandboxExportResult>
+    start(req: SandboxRef): Promise<void>
+    stop(req: SandboxRef): Promise<void>
+    /** Only a sandbox no thread runs in; one with threads goes with the last of them. */
+    remove(req: { sandboxId: string }): Promise<void>
     onChanged(listener: (state: SandboxState) => void): () => void
   }
   /**

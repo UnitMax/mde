@@ -173,3 +173,47 @@ describe('sandbox settings text', () => {
     expect(parseSandboxModels('m big').problem).toMatch(/^Line 1/)
   })
 })
+
+describe('sandbox overview', () => {
+  const record = (id: string, distro: string) => ({
+    id, host: { kind: 'wsl', distro }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
+    seedCommit: 'a'.repeat(40), branch: `mde/sandbox-${id.slice(-8)}`, createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw', token: 't',
+  })
+
+  it('lists every sandbox with what Docker says about its containers, asking each host once', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
+    dirs.push(dir)
+    const file = join(dir, 'sandboxes.json')
+    const { writeFileSync } = await import('node:fs')
+    const { SandboxManager } = await import('../src/main/sandbox/manager')
+    writeFileSync(file, JSON.stringify([record('sbx000000000001', 'Ubuntu'), record('sbx000000000002', 'Ubuntu'), record('sbx000000000003', 'Ubuntu'), record('sbx000000000004', 'Debian')]))
+    const calls: string[] = []
+    const ps = [
+      'mde-sbx000000000001-agent\trunning', 'mde-sbx000000000001-proxy\trunning',
+      'mde-sbx000000000002-agent\texited', 'mde-sbx000000000002-proxy\trunning',
+    ].join('\n')
+    const manager = new SandboxManager({
+      file,
+      host: {
+        run: async (host: { kind: string; distro?: string }, argv: string[]) => {
+          calls.push(`${host.kind === 'wsl' ? host.distro : 'native'} ${argv.join(' ')}`)
+          return host.kind === 'wsl' && host.distro === 'Ubuntu' ? { stdout: ps, stderr: '', code: 0 } : { stdout: '', stderr: 'no docker', code: 1 }
+        },
+      } as never,
+      settings: {} as never,
+      git: () => { throw new Error('no git') },
+      proxyBinary: () => null,
+      opencodeBinary: async () => '',
+      emit: () => undefined,
+    })
+    const list = await manager.list()
+    expect(list.map((item) => [item.sandboxId, item.containers, item.status, item.host])).toEqual([
+      ['sbx000000000001', 'running', 'stopped', 'WSL: Ubuntu'],
+      ['sbx000000000002', 'partly', 'stopped', 'WSL: Ubuntu'],
+      ['sbx000000000003', 'missing', 'stopped', 'WSL: Ubuntu'],
+      ['sbx000000000004', 'unknown', 'stopped', 'WSL: Debian'],
+    ])
+    expect(calls).toHaveLength(2)
+    expect(JSON.stringify(list)).not.toContain('pw')
+  })
+})

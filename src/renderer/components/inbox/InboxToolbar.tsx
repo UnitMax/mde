@@ -5,6 +5,7 @@ import { InboxProjectsButton } from '@/components/inbox/InboxProjectsButton'
 import { InboxSettingsMenu } from '@/components/inbox/InboxSettingsMenu'
 import { InboxUsageButton } from '@/components/inbox/InboxUsageButton'
 import { InboxAutomationsButton } from '@/components/inbox/InboxAutomationsButton'
+import { SandboxOverviewButton, SandboxOverviewDialog } from '@/components/inbox/SandboxOverview'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { Input } from '@/components/ui/input'
 import {
@@ -222,6 +223,8 @@ export function InboxToolbar({
           </DropdownMenuContent>
         </DropdownMenu>
         <div className="ml-auto flex shrink-0 items-center">
+          <SandboxOverviewButton />
+          <SandboxOverviewDialog />
           <InboxAutomationsButton />
           <InboxUsageButton project={project} />
           <InboxProjectsButton />

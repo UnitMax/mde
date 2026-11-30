@@ -1,6 +1,6 @@
 import type { SandboxManager } from './sandbox/manager'
 import type { SandboxSettingsStore } from './sandbox/settings'
-import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRule, SandboxSettings, SandboxSettingsUpdate, SandboxState } from '@shared/sandbox'
+import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRef, SandboxRule, SandboxSettings, SandboxSettingsUpdate, SandboxState, SandboxSummary } from '@shared/sandbox'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from '@shared/tool-reviewer'
 import type { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { testToolReviewer } from './inbox/tool-reviewer'
@@ -730,13 +730,17 @@ export function registerIpcHandlers(
     if (!inbox.sandboxes) throw new Error('Sandboxes are not available here.')
     return inbox.sandboxes
   }
-  /** The sandbox a thread runs in; the renderer names threads, never sandboxes. */
+  /** The sandbox a thread runs in. */
   const threadSandbox = (threadId: string): string => {
     const thread = inbox.recorder.list().find((item) => item.id === threadId)
     if (!thread) throw new Error('This thread is no longer in the Inbox.')
     if (thread.target.kind !== 'sandbox') throw new Error('This thread does not run in a sandbox.')
     return thread.target.sandbox
   }
+  /** A thread's bar names its sandbox through the thread; the overview names it by ID (the manager checks it exists). */
+  const sandboxOf = (ref: SandboxRef): string => ref.threadId !== undefined ? threadSandbox(ref.threadId) : ref.sandboxId
+  const sandboxThreads = (sandboxId: string): string[] =>
+    inbox.recorder.list().filter((item) => item.target.kind === 'sandbox' && item.target.sandbox === sandboxId).map((item) => item.id)
   handle<void, SandboxSettings>(IpcChannels.sandboxSettings, () => sandboxes().settings.get())
   handle<SandboxSettingsUpdate, SandboxSettings>(IpcChannels.sandboxSave, async (req) => {
     const saved = await sandboxes().settings.save(req)
@@ -749,13 +753,21 @@ export function registerIpcHandlers(
     if (folder.target.kind === 'sandbox') throw new Error('Invalid project.')
     return sandboxes().manager.availability(folder.target)
   })
-  handle<{ threadId: string }, SandboxState>(IpcChannels.sandboxState, (req) => sandboxes().manager.state(threadSandbox(req.threadId)))
-  handle<{ threadId: string; id: string; decision: SandboxDecision }, void>(IpcChannels.sandboxDecide, (req) =>
-    sandboxes().manager.decide(threadSandbox(req.threadId), req.id, req.decision))
-  handle<{ threadId: string; allow: SandboxRule[] }, void>(IpcChannels.sandboxSetRules, (req) =>
-    sandboxes().manager.setRules(threadSandbox(req.threadId), req.allow))
-  handle<{ threadId: string }, SandboxExportResult>(IpcChannels.sandboxExport, (req) => sandboxes().manager.exportChanges(threadSandbox(req.threadId)))
-  handle<{ threadId: string }, void>(IpcChannels.sandboxStop, (req) => sandboxes().manager.stop(threadSandbox(req.threadId)))
+  handle<void, SandboxSummary[]>(IpcChannels.sandboxList, async () =>
+    (await sandboxes().manager.list()).map((summary) => ({ ...summary, threadIds: sandboxThreads(summary.sandboxId) })))
+  handle<SandboxRef, SandboxState>(IpcChannels.sandboxState, (req) => sandboxes().manager.state(sandboxOf(req)))
+  handle<SandboxRef & { id: string; decision: SandboxDecision }, void>(IpcChannels.sandboxDecide, (req) =>
+    sandboxes().manager.decide(sandboxOf(req), req.id, req.decision))
+  handle<SandboxRef & { allow: SandboxRule[] }, void>(IpcChannels.sandboxSetRules, (req) =>
+    sandboxes().manager.setRules(sandboxOf(req), req.allow))
+  handle<SandboxRef, SandboxExportResult>(IpcChannels.sandboxExport, (req) => sandboxes().manager.exportChanges(sandboxOf(req)))
+  handle<SandboxRef, void>(IpcChannels.sandboxStart, (req) => sandboxes().manager.start(sandboxOf(req)))
+  handle<SandboxRef, void>(IpcChannels.sandboxStop, (req) => sandboxes().manager.stop(sandboxOf(req)))
+  // A sandbox with threads goes with its last thread; this removes one that has none left.
+  handle<{ sandboxId: string }, void>(IpcChannels.sandboxRemove, async (req) => {
+    if (sandboxThreads(req.sandboxId).length) throw new Error('Threads still run in this sandbox. Delete them, and the sandbox goes with the last one.')
+    await sandboxes().manager.remove(req.sandboxId)
+  })
   handle<AgentTerminalClaim, void>(IpcChannels.agentTerminalClaim, async (req) => {
     if (!agentTerminals) throw new Error('The MDE MCP is not available in this build.')
     await agentTerminals.claim(req)

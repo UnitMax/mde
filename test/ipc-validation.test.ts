@@ -164,6 +164,9 @@ const validPayloads = {
   [IpcChannels.sandboxSetRules]: { threadId: 'ses_1', allow: [{ host: 'example.org', port: 0, private: true }] },
   [IpcChannels.sandboxExport]: { threadId: 'ses_1' },
   [IpcChannels.sandboxStop]: { threadId: 'ses_1' },
+  [IpcChannels.sandboxList]: undefined,
+  [IpcChannels.sandboxStart]: { sandboxId: 'sbx0123456789ab' },
+  [IpcChannels.sandboxRemove]: { sandboxId: 'sbx0123456789ab' },
   [IpcChannels.agentTerminalClaim]: { requestId: 'req-1', terminalId: 'inbox-terminal:tab:default:pane:2', palette },
   [IpcChannels.agentTerminalRefuse]: { requestId: 'req-1', reason: 'The terminal has no room for another pane.' },
   [IpcChannels.agentTerminalDecide]: { terminalId: 'inbox-terminal:tab:default:pane:2', decision: 'run-for-hour' },
@@ -497,6 +500,16 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.chatFilesCheck, { folderId: 'fld_1234', paths: Array.from({ length: 21 }, (_, index) => `f${index}`) })
     rejects(IpcChannels.chatFilesCheck, { folderId: 'fld_1234', paths: ['ok', 7] })
     rejects(IpcChannels.chatFilesCheck, { paths: ['a'] })
+  })
+
+  it('names a sandbox through exactly one of a thread or its ID', () => {
+    expect(() => assertIpcPayload(IpcChannels.sandboxState, { sandboxId: 'sbx0123456789ab' })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.sandboxSetRules, { sandboxId: 'sbx0123456789ab', allow: [] })).not.toThrow()
+    rejects(IpcChannels.sandboxState, {})
+    rejects(IpcChannels.sandboxState, { threadId: 'ses_1', sandboxId: 'sbx0123456789ab' })
+    rejects(IpcChannels.sandboxStop, { sandboxId: 'sbx../escape' })
+    rejects(IpcChannels.sandboxStart, { sandboxId: 'SBX0123456789AB' })
+    rejects(IpcChannels.sandboxRemove, { threadId: 'ses_1' })
   })
 
   it('names exactly one place and a plain server name in the MCP requests', () => {
