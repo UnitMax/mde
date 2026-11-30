@@ -115,10 +115,13 @@ function GoneNote(): JSX.Element {
 }
 
 /**
- * The card's width with Files or Changes open: room for a tree of paths, at least the docked sidebar's width. Tools
- * and Permissions keep the card's own width: their rows are an icon and a command or pattern, which wrap.
+ * The card's width with Files or Changes open: room for a tree of paths, following the docked sidebar's width but
+ * only between these two. The docked width is often set wide for the terminal, and a floating card that wide covers
+ * the conversation for a few short file names. Tools and Permissions keep the card's own width: their rows are an
+ * icon and a command or pattern, which wrap.
  */
 const OPEN_WIDTH_REM = 22
+const OPEN_MAX_WIDTH_REM = 28
 
 function Divider(): JSX.Element {
   return <div role="separator" className="-mx-1.5 my-1.5 border-t border-line" />
@@ -180,7 +183,7 @@ export function InboxSidebarMenu({
       data-testid="inbox-sidebar-menu"
       data-open={open ?? undefined}
       onKeyDown={walkRows}
-      style={open === 'files' || open === 'changes' ? { width: `max(${OPEN_WIDTH_REM}rem, ${sidebarWidth}px)` } : undefined}
+      style={open === 'files' || open === 'changes' ? { width: `clamp(${OPEN_WIDTH_REM}rem, ${sidebarWidth}px, ${OPEN_MAX_WIDTH_REM}rem)` } : undefined}
       className={cn(
         'absolute right-3 z-20 flex w-[17rem] max-w-[calc(100%-1.5rem)] flex-col overflow-hidden transition-[width] duration-150',
         threadId ? 'max-h-[calc(100%-4.25rem)]' : 'max-h-[calc(100%-1.5rem)]',
