@@ -103,10 +103,15 @@ function NetworkLog({ events }: { events: SandboxNetworkEvent[] }): JSX.Element 
     <ol data-testid="sandbox-network-log" className="max-h-48 overflow-y-auto text-[11.5px]">
       {shown.map((event) => (
         <li key={event.seq} className="flex items-center gap-2 px-1 py-0.5">
-          <span className="w-12 shrink-0 tabular-nums text-fg-subtle">{new Date(event.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
+          <span className="shrink-0 whitespace-nowrap tabular-nums text-fg-subtle">{new Date(event.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
           <span className={cn('w-14 shrink-0', event.kind === 'block' || event.kind === 'limit' ? 'text-danger' : event.kind === 'allow' ? 'text-ok' : 'text-fg-muted')}>{KIND_LABEL[event.kind]}</span>
           <span className="min-w-0 flex-1 truncate text-fg" title={event.reason}>
-            {event.provider ? `Model endpoint ${event.provider}` : event.host ? hostPort(event.host, event.port ?? 0) : event.reason ?? ''}
+            {event.provider ? (
+              <>
+                Model endpoint {event.provider}
+                {event.host && <span className="text-fg-muted"> · {hostPort(event.host, event.port ?? 0)}</span>}
+              </>
+            ) : event.host ? hostPort(event.host, event.port ?? 0) : event.reason ?? ''}
           </span>
           {event.kind === 'end' && (event.sent !== undefined || event.received !== undefined) && (
             <span className="shrink-0 tabular-nums text-fg-subtle">↑{bytes(event.sent ?? 0)} ↓{bytes(event.received ?? 0)}</span>
