@@ -367,6 +367,41 @@ describe('Inbox chat service', () => {
     await expect(service.chatOptions({ folderId: other.id })).rejects.toThrow('not finished loading')
   })
 
+  it('reads the models again while a folder that has not loaded yet lists none or only some', async () => {
+    const { service, folder, request } = setup({
+      'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] },
+      'provider.list': { data: [] },
+    })
+    const order: string[] = []
+    const entry = (id: string) => ({ id, providerID: 'provider-1', name: id })
+    const lists = [[], [entry('a')], [entry('a'), entry('b')], [entry('a'), entry('b')]]
+    let reads = 0
+    const answer = request.getMockImplementation()!
+    request.mockImplementation(async (target, operation, req) => {
+      order.push(operation)
+      if (operation === 'model.list') return { data: lists[Math.min(reads++, lists.length - 1)] }
+      // Before the models are complete OpenCode names a default of its own; MDE asks only afterwards.
+      if (operation === 'model.default') return { data: reads < lists.length ? { id: 'wrong', providerID: 'other' } : { id: 'b', providerID: 'provider-1' } }
+      return answer(target, operation, req)
+    })
+    const options = await service.chatOptions({ folderId: folder.id })
+    expect(options.models.map((model) => model.id)).toEqual(['a', 'b'])
+    expect(options.defaultModel).toEqual({ id: 'b', providerId: 'provider-1' })
+    expect(reads).toBe(4)
+    // The agents come first: they wait for OpenCode to load the folder.
+    expect(order.indexOf('agent.list')).toBeLessThan(order.indexOf('model.list'))
+  })
+
+  it('believes a first model list that has models, and gives up on a folder with none', async () => {
+    const agents = { 'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] }, 'provider.list': { data: [] }, 'model.default': { data: null } }
+    const loaded = setup({ ...agents, 'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] } })
+    await loaded.service.chatOptions({ folderId: loaded.folder.id })
+    expect(loaded.calls.filter((call) => call.operation === 'model.list')).toHaveLength(1)
+    const empty = setup({ ...agents, 'model.list': { data: [] } })
+    expect((await empty.service.chatOptions({ folderId: empty.folder.id })).models).toEqual([])
+    expect(empty.calls.filter((call) => call.operation === 'model.list')).toHaveLength(8)
+  })
+
   describe('skills', () => {
     const skillList = (...ids: string[]) => ({ data: ids.map((id) => ({ id, name: id, path: `/home/me/${id}.md`, content: 'secret text' })) })
     const agents = { 'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] } }

@@ -136,6 +136,11 @@ const FOLDER_LIST_LIMIT = 1000
 const AGENT_ATTEMPTS = 6
 const AGENT_RETRY_MS = 250
 /**
+ * Models behave alike: the first list of a folder that has not loaded yet is empty, the next can still miss some
+ * providers. Read every AGENT_RETRY_MS until the list is non-empty and stops growing, at most this often.
+ */
+const MODEL_ATTEMPTS = 8
+/**
  * The same goes for skills: OpenCode's built-in ones are always there, so an empty list only means the
  * folder has not loaded yet. Unlike agents, an empty list at the end is not an error; skills are optional.
  */
@@ -1782,14 +1787,15 @@ export class InboxChatService {
 
   private async loadOptions(folder: { target: OpenCodeTarget; directory: string }): Promise<ChatOptions> {
     const query = { 'location[directory]': folder.directory }
-    const [providers, models, defaultModel] = await Promise.all([
+    const agentList = await this.loadAgents(folder, query)
+    // After the agents, which wait for the folder to finish loading. The default model is asked for only once the
+    // models are complete: before that OpenCode names one of its own instead of the configured one.
+    const models = await this.loadModels(folder, query)
+    const [providers, defaultModel] = await Promise.all([
       this.dependencies.client.request(folder.target, 'provider.list', { query }).catch(() => ({ data: [] })),
-      this.dependencies.client.request(folder.target, 'model.list', { query }),
       this.dependencies.client.request(folder.target, 'model.default', { query }).catch(() => ({ data: null })),
     ])
-    const agentList = await this.loadAgents(folder, query)
-    // After the agents, which wait for the folder to finish loading. Skills are optional: an OpenCode
-    // that cannot list them still gets working pickers.
+    // Skills are optional: an OpenCode that cannot list them still gets working pickers.
     const skills = await this.loadSkills(folder).catch((): ChatSkill[] => [])
     return {
       agents: agentList,
@@ -1915,6 +1921,23 @@ export class InboxChatService {
     }
   }
 
+  /**
+   * OpenCode's model list for a folder. A folder it has not loaded yet lists no models, and right after that only
+   * some providers' models, so once a list came back empty it is read again until two lists in a row are the same
+   * size. A first list with models is believed at once. A folder that really has no models costs a few tries.
+   */
+  private async loadModels(folder: { target: OpenCodeTarget }, query: Record<string, string>): Promise<unknown> {
+    let previous: number | null = null
+    for (let attempt = 1; ; attempt += 1) {
+      const models = await this.dependencies.client.request(folder.target, 'model.list', { query })
+      const size = modelCount(models)
+      if (size > 0 && (attempt === 1 || size === previous)) return models
+      if (attempt >= MODEL_ATTEMPTS) return models
+      previous = size
+      await this.pause(AGENT_RETRY_MS)
+    }
+  }
+
   /** Waits between attempts; tests replace the wait. */
   private pause(ms: number): Promise<void> {
     return (this.dependencies.sleep ?? ((wait: number) => new Promise<void>((resolve) => setTimeout(resolve, wait))))(ms)
@@ -1980,4 +2003,10 @@ export class InboxChatService {
   private assertEnabled(): void {
     if (!this.dependencies.enabled()) throw new Error('The Inbox is only available on macOS and on Windows with WSL.')
   }
+}
+
+/** How many entries an OpenCode model list holds, without parsing them; 0 for anything that is no list. */
+function modelCount(value: unknown): number {
+  const data = value && typeof value === 'object' ? (value as { data?: unknown }).data : undefined
+  return Array.isArray(data) ? data.length : 0
 }
