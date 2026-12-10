@@ -1139,7 +1139,11 @@ new threads and drafts; a remembered variant no longer offered by the model fall
 Effort-only changes are applied through OpenCode's model-switch operation before sending a message
 or starting a goal, including when returning to defaults.
 The folder, model and agent last used are remembered in `inbox.json`; otherwise the composer
-starts with OpenCode's default model and the Build agent. Sending creates the OpenCode session in
+starts with OpenCode's default model and the Build agent. The agents and models are read in that order
+(cached for a minute per place): a folder OpenCode has not loaded yet lists no agents and no models, the
+next model list can still miss some providers, and a default asked for meanwhile is one of OpenCode's own
+rather than the configured one. So the models are read again until a non-empty list keeps its size (a first
+list with models is believed at once; eight tries, 0.25 seconds apart), and only then the default. Sending creates the OpenCode session in
 the folder (or in a new worktree, below), records it as a chat thread, selects it, and sends the
 prompt.
 
