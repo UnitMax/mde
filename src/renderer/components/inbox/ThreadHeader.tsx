@@ -9,6 +9,7 @@ import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { ThreadRenameDialog, useThreadRename } from '@/components/inbox/ThreadRename'
 import { OpenFolderMenu } from '@/components/OpenFolderButtons'
 import { Button } from '@/components/ui/button'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -144,7 +145,8 @@ function SpawnedBy({ parentId }: { parentId?: string }): JSX.Element {
 /**
  * The open thread's header: one row. The title is the only strong text; the folder, the branch and a fork's origin
  * sit beside it in muted type and drop out, last one first, as the pane narrows. Opening the folder and compact
- * mode are buttons; what is done to the thread itself (new title, rename, fork) is in the menu at the end.
+ * mode are buttons; what is done to the thread itself (new title, rename, fork) is in the menu at the end. The
+ * title's right-click menu repeats the two title actions.
  */
 export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
   const now = useInboxClock()
@@ -195,13 +197,33 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
     <header className="@container/thread shrink-0 border-b border-line pl-3 pr-5" data-testid="inbox-thread-view">
       <div className="flex h-11 min-w-0 items-center gap-3">
         <ThreadListToggle className="-mr-1.5" />
-        <h2
-          className="min-w-0 shrink truncate text-sm font-semibold text-fg"
-          title={`${title}\nLast activity ${sessionAge(thread.lastActivityAt, now).toLowerCase()} · ${sessionDate(thread.lastActivityAt)}`}
-          onDoubleClick={rename.start}
-        >
-          {title}
-        </h2>
+        {/* The title is where people reach to change it: right-click gives the two title actions of the menu. */}
+        <ContextMenu>
+          <ContextMenuTrigger asChild>
+            <h2
+              className="min-w-0 shrink truncate text-sm font-semibold text-fg"
+              data-testid="inbox-thread-title"
+              title={`${title}\nLast activity ${sessionAge(thread.lastActivityAt, now).toLowerCase()} · ${sessionDate(thread.lastActivityAt)}`}
+              onDoubleClick={rename.start}
+            >
+              {title}
+            </h2>
+          </ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem
+              data-testid="thread-title-regenerate"
+              disabled={pendingTitle}
+              onSelect={() => void regenerateTitle(thread.id)}
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Regenerate title
+            </ContextMenuItem>
+            <ContextMenuItem data-testid="thread-title-rename" onSelect={rename.start}>
+              <PenLine className="h-3.5 w-3.5" />
+              Rename thread
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
         {pendingTitle && (
           <span role="status" aria-label="Regenerating title" title="Regenerating the title…" className="shrink-0 text-fg-subtle">
             <LoaderCircle aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />
