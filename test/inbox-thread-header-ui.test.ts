@@ -231,6 +231,24 @@ describe('Inbox thread header', () => {
     expect(document.body.querySelector<HTMLInputElement>('input[id="inbox-thread-name-ses_one"]')?.value).toBe('My task')
   })
 
+  it('offers Regenerate title and Rename thread when the title is right-clicked', async () => {
+    const regenerateTitle = vi.fn(async () => undefined)
+    useInboxChat.setState({ regenerateTitle })
+    const rightClickTitle = (): Promise<void> => act(async () => void header().querySelector('h2')!.dispatchEvent(
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 2 })
+    ))
+    await render()
+    await rightClickTitle()
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
+    expect(items).toEqual(['Regenerate title', 'Rename thread'])
+    await act(async () => menuItem('Regenerate title')!.click())
+    expect(regenerateTitle).toHaveBeenCalledExactlyOnceWith('ses_one')
+
+    await rightClickTitle()
+    await act(async () => menuItem('Rename thread')!.click())
+    expect(document.body.querySelector<HTMLInputElement>('input[id="inbox-thread-name-ses_one"]')?.value).toBe('Fix login')
+  })
+
   it('forks from the menu, and says why when that fails', async () => {
     fork.mockRejectedValueOnce(new Error("Error invoking remote method 'chat:fork': Error: This OpenCode service does not support forking."))
     await render()
