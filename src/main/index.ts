@@ -56,7 +56,6 @@ let inboxAsides: InboxAsideHistory | null = null
 let inboxAutomations: InboxAutomations | null = null
 let inboxChat: InboxChatService | null = null
 let toolReviewerSettings: ToolReviewerSettingsStore | null = null
-let sandboxSettings: SandboxSettingsStore | null = null
 let sandboxes: SandboxManager | null = null
 let mdeMcp: McpListener | null = null
 let browser: MdeBrowser | null = null
@@ -301,7 +300,7 @@ if (bridgeLaunch) {
       encrypt: (text: string) => safeStorage.encryptString(text),
       decrypt: (data: Buffer) => safeStorage.decryptString(data),
     }
-    sandboxSettings = new SandboxSettingsStore(join(app.getPath('userData'), 'sandbox.json'), keyCipher)
+    const sandboxSettings = new SandboxSettingsStore(join(app.getPath('userData'), 'sandbox.json'), keyCipher)
     // The proxy binaries are built with MDE (scripts/build-sandbox-proxy.mjs) and shipped as resources.
     const proxyRoot = app.isPackaged ? join(process.resourcesPath, 'sandbox-proxy') : join(app.getAppPath(), 'resources', 'sandbox-proxy')
     const sandboxManager = sandboxes = new SandboxManager({
@@ -319,6 +318,8 @@ if (bridgeLaunch) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.sandboxChanged, state)
       },
     })
+    // Docker can outlive the app. Reconcile egress even for sandboxes with no open thread.
+    void sandboxManager.refreshPolicies()
     const serviceClient = new OpenCodeServiceClient({
       // A sandbox thread's OpenCode runs in its container, reached through the sandbox's published port.
       discover: (target, executable) => target.kind === 'sandbox'
@@ -472,7 +473,7 @@ if (bridgeLaunch) {
       ptyManager,
       miniWindow,
       titleBar,
-      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, sandboxes: sandboxes && sandboxSettings ? { manager: sandboxes, settings: sandboxSettings } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
+      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
       taskbarAttention,
       floatingTerminalKey,
       wslResources,

@@ -1,4 +1,4 @@
-import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRef, SandboxRule, SandboxSettings, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
+import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
@@ -851,8 +851,8 @@ export interface RendererApi {
    * to them, its own rules, bringing its work back, starting, stopping and removing it.
    */
   sandbox: {
-    settings(): Promise<SandboxSettings>
-    save(req: SandboxSettingsUpdate): Promise<SandboxSettings>
+    settings(): Promise<SandboxSettingsView>
+    save(req: SandboxSettingsUpdate): Promise<SandboxSettingsView>
     availability(req: { folderId: string }): Promise<SandboxAvailability>
     list(): Promise<SandboxSummary[]>
     state(req: SandboxRef): Promise<SandboxState>

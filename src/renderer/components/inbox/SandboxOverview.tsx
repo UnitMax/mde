@@ -123,7 +123,7 @@ function SandboxRules({ summary }: { summary: SandboxSummary }): JSX.Element {
       />
       <div className="flex items-center gap-2">
         <p className={cn('min-w-0 flex-1 text-[11px]', parsed.problem || error ? 'text-danger' : 'text-fg-subtle')} role={parsed.problem || error ? 'alert' : undefined}>
-          {parsed.problem ?? error ?? 'One host per line: host, host:port, *.domain; add “private” to allow a local address. Takes effect at once.'}
+          {parsed.problem ?? error ?? 'Enter one host per line. Use host, host:port or *.domain. Add “private” to allow a local address.'}
         </p>
         {changed && (
           <>
@@ -161,6 +161,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   }, [summary.sandboxId])
 
   const currentStatus = state?.status ?? summary.status
+  const policyWarning = state ? state.policyWarning : summary.policyWarning
   const status = sandboxStatusLabel({ status: currentStatus, containers: summary.containers })
   const running = currentStatus === 'running'
   const containersUp = summary.containers === 'running' || summary.containers === 'partly'
@@ -221,6 +222,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
           {' · '}{status.detail}
         </p>
         {(state?.error ?? summary.error) && <p role="alert" className="text-[12px] text-danger">{state?.error ?? summary.error}</p>}
+        {policyWarning && <p role="alert" className="text-[12px] text-danger">{policyWarning}</p>}
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
@@ -397,7 +399,7 @@ export function SandboxOverviewDialog(): JSX.Element {
     // What MDE itself changes (a start, a question, an answer) shows at once, without asking Docker.
     const off = window.api.sandbox.onChanged((state) => {
       setSummaries((list) => list?.map((item) => item.sandboxId === state.sandboxId
-        ? { ...item, status: state.status, error: state.error, questions: state.questions.length, uploaded: state.uploaded, allow: state.allow }
+        ? { ...item, status: state.status, error: state.error, policyWarning: state.policyWarning, questions: state.questions.length, uploaded: state.uploaded, allow: state.allow }
         : item) ?? list)
     })
     return () => { clearInterval(timer); off() }
@@ -450,6 +452,7 @@ export function SandboxOverviewDialog(): JSX.Element {
                   <span className="truncate pl-3.5 font-mono text-[11px] text-fg-subtle">{summary.branch}</span>
                   <span className={cn('pl-3.5 text-[11px]', TONE_CLASS[status.tone])}>
                     {status.label}
+                    {summary.policyWarning && <span className="text-danger"> · Check network rules</span>}
                     <span className="text-fg-subtle"> · {summary.threadIds.length} {summary.threadIds.length === 1 ? 'thread' : 'threads'}</span>
                   </span>
                 </button>

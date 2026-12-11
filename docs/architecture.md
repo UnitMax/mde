@@ -858,6 +858,20 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   proxy publishes two ports on 127.0.0.1 only: its control API and a TCP forward to OpenCode in the agent
   container. OpenCode runs `serve` with a random password (Basic auth), its config from `OPENCODE_CONFIG_DIR`, and
   the models, free models and auto-update turned off.
+- **Network policy delivery.** The manager serializes global edits, sandbox rules and permanent approvals.
+  Before saving, it checks the combined allow list against the proxy's 500-rule limit. At startup and after
+  edits it discovers unwatched proxies with Docker, including those without threads. Discovery never starts a
+  container. The authenticated health response identifies the current revision. A policy update names that
+  revision and a fresh random revision. The proxy compares and installs under one lock, then confirms the
+  new revision. The settings file holds the desired rules. Delivery status and revision IDs stay in memory.
+  On failure, MDE requests a block, reports each affected sandbox and retries the latest rules after five
+  seconds. MDE stops incompatible older proxies and can export their work using the agent alone.
+- **Revocation.** The manager renews each acknowledged revision every 10 seconds. After 30 seconds without
+  renewal, the proxy falls back to default denial. A block, expiry or potentially restrictive policy change
+  closes all outbound sockets, including model streams, HTTP requests, upstream connections and CONNECT
+  tunnels. It also refuses pending questions and prevents earlier connection attempts from using a late
+  dial result. Pure additions to the allow list preserve ongoing work when private access is unaffected.
+  The local control port and OpenCode forward remain available for recovery.
 - **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
   (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
   denied by policy. The new-thread page lists these models (and the built-in agents) while Sandbox is chosen.

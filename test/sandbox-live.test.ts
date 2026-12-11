@@ -5,6 +5,7 @@ import { execFile, execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
+import { promisify } from 'node:util'
 import { join } from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type { InboxFolder } from '@shared/types'
@@ -27,6 +28,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
   let llm: Server
   const seen: Array<{ path: string; auth: string | undefined }> = []
   let manager: SandboxManager
+  let reopen: () => SandboxManager
   let sandboxId = ''
 
   beforeAll(async () => {
@@ -55,7 +57,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'http://host.docker.internal:18099/v1', key: 'real-key', models: [{ id: 'coder' }] }],
       recipes: [SANDBOX_RECIPE_PRESETS.find((preset) => preset.key === 'go')!.recipe],
     })
-    manager = new SandboxManager({
+    reopen = () => new SandboxManager({
       file: join(work, 'sandboxes.json'),
       host: defaultSandboxHost,
       settings,
@@ -64,6 +66,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       opencodeBinary: (host) => resolveOpenCodeBinary(host, 'opencode'),
       emit: () => undefined,
     })
+    manager = reopen()
   }, 60_000)
 
   afterAll(async () => {
@@ -161,4 +164,24 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     // The project's own checkout is untouched.
     expect(execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('')
   }, 120_000)
+
+  it('expires unattended access and enforces saved changes after reconnecting without opening a thread', async () => {
+    const probe = async () => (await promisify(execFile)('docker', [
+      'exec', sandboxNames(sandboxId).agent, 'curl', '--max-time', '10', '-sS', '-o', '/dev/null', '-w', '%{http_code}',
+      '--proxy', 'http://mde-proxy:3128', `http://${HOST_BRIDGE}:18099/probe`,
+    ], { encoding: 'utf8' })).stdout
+    const rule = { host: HOST_BRIDGE, port: 18099, private: true }
+    await manager.setRules(sandboxId, [rule])
+    expect(await probe()).toBe('200')
+    manager.dispose()
+    await new Promise((resolve) => setTimeout(resolve, 31_000))
+    expect(await probe()).toBe('403')
+    manager = reopen()
+    await manager.refreshPolicies()
+    expect(await probe()).toBe('200')
+    const settings = await manager.settingsView()
+    const saved = await manager.saveSettings({ ...settings, deny: [rule] })
+    expect(saved.policyWarnings).toEqual({})
+    expect(await probe()).toBe('403')
+  }, 90_000)
 })

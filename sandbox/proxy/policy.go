@@ -38,6 +38,8 @@ type Upstream struct {
 
 // Policy is everything MDE tells the proxy. It only arrives through the control API.
 type Policy struct {
+	// Requests that began before a revocation cannot open sockets under a later policy.
+	epoch     uint64
 	Allow     []Rule     `json:"allow"`
 	Deny      []Rule     `json:"deny"`
 	Providers []Provider `json:"providers"`

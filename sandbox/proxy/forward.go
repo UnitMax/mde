@@ -67,12 +67,11 @@ func splitTarget(target string, defaultPort int) (string, int, error) {
 
 // authorize applies the policy, asking the person through MDE when no rule decides.
 // It returns the allow rule to use, or an error that explains the refusal.
-func (f *Forwarder) authorize(ctx context.Context, id, host string, port int, via string) (Rule, error) {
+func (f *Forwarder) authorize(ctx context.Context, policy *Policy, id, host string, port int, via string) (Rule, error) {
 	if f.State.OverLimit() {
 		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: "upload limit reached"})
 		return Rule{}, errors.New("upload limit reached")
 	}
-	policy := f.State.Policy()
 	verdict, rule := policy.Decide(host, port)
 	switch verdict {
 	case VerdictAllow:
@@ -85,7 +84,7 @@ func (f *Forwarder) authorize(ctx context.Context, id, host string, port int, vi
 		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: "not allowed"})
 		return Rule{}, errors.New("not allowed")
 	}
-	answer := f.State.Ask(id)
+	answer := f.State.Ask(policy, id)
 	defer f.State.Forget(id)
 	f.State.Emit(Event{Kind: "ask", ID: id, Host: host, Port: port, Via: via})
 	timer := time.NewTimer(time.Duration(policy.AskSeconds) * time.Second)
@@ -108,10 +107,11 @@ func (f *Forwarder) authorize(ctx context.Context, id, host string, port int, vi
 
 // connect opens a TCP connection to host:port, directly or as a tunnel through the upstream proxy.
 func (f *Forwarder) connect(ctx context.Context, policy *Policy, host string, port int, allowPrivate bool) (net.Conn, error) {
+	dial := f.State.DialFor(policy, f.Dial)
 	if !policy.ViaUpstream(host) {
-		return safeDial(ctx, f.Resolve, f.Dial, host, port, allowPrivate)
+		return safeDial(ctx, f.Resolve, dial, host, port, allowPrivate)
 	}
-	return dialThroughUpstream(ctx, f.Dial, policy.Upstream, net.JoinHostPort(host, strconv.Itoa(port)))
+	return dialThroughUpstream(ctx, dial, policy.Upstream, net.JoinHostPort(host, strconv.Itoa(port)))
 }
 
 // dialThroughUpstream asks the upstream proxy for a tunnel. The upstream address is the person's
@@ -179,12 +179,13 @@ func (f *Forwarder) tunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	rule, err := f.authorize(r.Context(), id, host, port, "connect")
+	policy := f.State.Policy()
+	rule, err := f.authorize(r.Context(), policy, id, host, port, "connect")
 	if err != nil {
 		http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusForbidden)
 		return
 	}
-	upstream, err := f.connect(r.Context(), f.State.Policy(), host, port, rule.Private)
+	upstream, err := f.connect(r.Context(), policy, host, port, rule.Private)
 	if err != nil {
 		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: "connect", Reason: err.Error()})
 		http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusBadGateway)
@@ -226,19 +227,20 @@ func (f *Forwarder) plain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	rule, err := f.authorize(r.Context(), id, host, port, "http")
+	policy := f.State.Policy()
+	rule, err := f.authorize(r.Context(), policy, id, host, port, "http")
 	if err != nil {
 		http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusForbidden)
 		return
 	}
-	policy := f.State.Policy()
+	dial := f.State.DialFor(policy, f.Dial)
 	viaUpstream := policy.ViaUpstream(host)
 	var conn net.Conn
 	if viaUpstream {
 		parsed, _ := url.Parse(policy.Upstream.URL)
-		conn, err = f.Dial(r.Context(), "tcp", parsed.Host)
+		conn, err = dial(r.Context(), "tcp", parsed.Host)
 	} else {
-		conn, err = safeDial(r.Context(), f.Resolve, f.Dial, host, port, rule.Private)
+		conn, err = safeDial(r.Context(), f.Resolve, dial, host, port, rule.Private)
 	}
 	if err != nil {
 		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: "http", Reason: err.Error()})

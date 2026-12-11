@@ -312,6 +312,7 @@ export function SandboxMenuContent({
           <dd className="truncate font-mono text-[11px] text-fg-muted" data-testid="sandbox-menu-branch">{info.branch}</dd>
         </dl>
         {(state?.error || error) && <span role="alert" className="text-[11.5px] text-danger">{state?.error ?? error}</span>}
+        {state?.policyWarning && <span role="alert" className="text-[11.5px] text-danger">{state.policyWarning}</span>}
       </div>
       <DropdownMenuSeparator />
       <div className="px-1 pb-1">

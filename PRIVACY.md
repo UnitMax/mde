@@ -347,8 +347,11 @@ certificates you added and a recipe's files and variables.
 Building an image is network traffic MDE starts: Docker pulls the base image from its registry, and the build
 installs packages from the distribution's mirrors (or the ones you set), through the build proxy if you set one.
 While a sandbox runs, its proxy connects to the model endpoints you configured, to hosts you allowed, and through the
-upstream proxy you set. The network log in the thread lists every connection; MDE keeps the last few hundred in
-memory only.
+upstream proxy you set. When MDE starts, it checks Docker for running proxies and sends them the current rules and
+credentials, even if you have no open sandbox threads. MDE renews the rules through the local control port every
+10 seconds. If you quit MDE or it loses contact, the proxy closes outbound connections 30 seconds after the last
+successful update or renewal. Local work can continue. The network log in the thread lists every connection.
+MDE keeps the last few hundred in memory only.
 
 ## Inbox attachments and saved drafts
 

@@ -152,6 +152,11 @@ export interface SandboxSettings {
   cpus: number
 }
 
+/** Delivery status is transient and never stored with the settings. */
+export interface SandboxSettingsView extends SandboxSettings {
+  policyWarnings?: Record<string, string>
+}
+
 export interface SandboxEndpointUpdate extends Omit<SandboxEndpoint, 'hasKey'> {
   /** A new key, `null` to remove it, or absent to keep it only for the same ID and base URL. */
   key?: string | null
@@ -167,6 +172,7 @@ export const SANDBOX_LIMITS = {
   endpoints: 20,
   models: 100,
   rules: 300,
+  combinedAllow: 500,
   bypass: 100,
   url: 2048,
   name: 200,
@@ -429,6 +435,7 @@ export interface SandboxDecideRequest {
 /** What the renderer shows for one sandbox: its log, its questions and how it is doing. */
 export interface SandboxState {
   sandboxId: string
+  policyWarning?: string
   status: 'stopped' | 'starting' | 'running' | 'failed'
   error?: string
   stack: SandboxStack
@@ -448,6 +455,7 @@ export type SandboxRef = { threadId: string; sandboxId?: undefined } | { sandbox
 /** One sandbox in the overview: what it is, where it runs, and how it is doing. */
 export interface SandboxSummary {
   sandboxId: string
+  policyWarning?: string
   folderId: string
   stack: SandboxStack
   branch: string

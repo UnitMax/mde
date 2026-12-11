@@ -1,8 +1,13 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"net"
+	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -25,11 +30,15 @@ type Event struct {
 }
 
 const maxEvents = 2000
+const policyLease = 30 * time.Second
 
 // State holds the current policy, the event log and the pending questions.
 type State struct {
 	mu       sync.Mutex
 	policy   *Policy
+	revision string
+	lease    *time.Timer
+	sockets  map[*outboundConn]struct{}
 	events   []Event
 	seq      int64
 	changed  chan struct{}
@@ -40,7 +49,7 @@ type State struct {
 }
 
 func NewState() *State {
-	return &State{policy: &Policy{}, changed: make(chan struct{}), asks: map[string]chan bool{}, now: time.Now}
+	return &State{policy: &Policy{}, revision: newID(), sockets: map[*outboundConn]struct{}{}, changed: make(chan struct{}), asks: map[string]chan bool{}, now: time.Now}
 }
 
 func (s *State) Policy() *Policy {
@@ -49,10 +58,131 @@ func (s *State) Policy() *Policy {
 	return s.policy
 }
 
-func (s *State) SetPolicy(policy *Policy) {
+func (s *State) Revision() string {
 	s.mu.Lock()
-	s.policy = policy
-	s.mu.Unlock()
+	defer s.mu.Unlock()
+	return s.revision
+}
+
+// An approval may add an allow rule while the original request is waiting for its answer.
+// Only retain existing grants when every previous permission still applies.
+func onlyAddsPermissions(old, next Policy) bool {
+	before, after := old.Allow, next.Allow
+	old.Allow, next.Allow = nil, nil
+	if !reflect.DeepEqual(old, next) || len(before) > len(after) {
+		return false
+	}
+	for i, rule := range before {
+		// The first matching rule supplies Private. A new pattern before a private
+		// grant can shadow it even if the old rule is still in the list.
+		if rule.Private && !slices.Equal(before[:i+1], after[:i+1]) {
+			return false
+		}
+		if !slices.Contains(after, rule) {
+			return false
+		}
+	}
+	return true
+}
+
+// Apply compares revisions under the same lock as revocation. A timed-out PUT cannot undo a later change.
+func (s *State) Apply(previous, revision string, policy *Policy) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if previous != s.revision || revision == "" || revision == previous {
+		return false
+	}
+	policy.epoch = s.policy.epoch
+	if !onlyAddsPermissions(*s.policy, *policy) {
+		s.revokeLocked()
+		policy.epoch = s.policy.epoch
+	}
+	s.policy, s.revision = policy, revision
+	s.armLocked(policyLease)
+	return true
+}
+
+func (s *State) Renew(revision string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lease == nil || revision != s.revision {
+		return false
+	}
+	s.armLocked(policyLease)
+	return true
+}
+
+func (s *State) armLocked(duration time.Duration) {
+	if s.lease != nil {
+		s.lease.Stop()
+	}
+	var timer *time.Timer
+	timer = time.AfterFunc(duration, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if timer == s.lease {
+			s.revokeLocked()
+		}
+	})
+	s.lease = timer
+}
+
+func (s *State) Block() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.revokeLocked()
+}
+
+func (s *State) revokeLocked() {
+	if s.lease != nil {
+		s.lease.Stop()
+		s.lease = nil
+	}
+	s.policy = &Policy{epoch: s.policy.epoch + 1}
+	s.revision = newID()
+	for conn := range s.sockets {
+		_ = conn.Conn.Close()
+		delete(s.sockets, conn)
+	}
+	for id, answer := range s.asks {
+		delete(s.asks, id)
+		answer <- false
+	}
+}
+
+type outboundConn struct {
+	net.Conn
+	state *State
+}
+
+func (c *outboundConn) Close() error {
+	err := c.Conn.Close()
+	c.state.mu.Lock()
+	delete(c.state.sockets, c)
+	c.state.mu.Unlock()
+	return err
+}
+
+// Track the underlying TCP socket, including upstream handshakes and pooled broker connections.
+func (s *State) DialFor(policy *Policy, dial Dialer) Dialer {
+	return func(ctx context.Context, network, address string) (net.Conn, error) {
+		if policy.epoch != s.Policy().epoch {
+			return nil, errors.New("network policy changed")
+		}
+		conn, err := dial(ctx, network, address)
+		if err != nil {
+			return nil, err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if policy.epoch != s.policy.epoch {
+			_ = conn.Close()
+			return nil, errors.New("network policy changed")
+		}
+		tracked := &outboundConn{Conn: conn, state: s}
+		s.sockets[tracked] = struct{}{}
+		return tracked, nil
+	}
 }
 
 // Emit appends an event and wakes everyone waiting for new ones.
@@ -85,10 +215,14 @@ func (s *State) EventsAfter(seq int64) ([]Event, <-chan struct{}) {
 }
 
 // Ask registers a question and returns its channel; Answer delivers the decision.
-func (s *State) Ask(id string) chan bool {
+func (s *State) Ask(policy *Policy, id string) chan bool {
 	answer := make(chan bool, 1)
 	s.mu.Lock()
-	s.asks[id] = answer
+	if policy.epoch != s.policy.epoch {
+		answer <- false
+	} else {
+		s.asks[id] = answer
+	}
 	s.mu.Unlock()
 	return answer
 }

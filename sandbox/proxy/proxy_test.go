@@ -17,6 +17,10 @@ import (
 	"time"
 )
 
+func (s *State) SetPolicy(policy *Policy) {
+	s.Apply(s.Revision(), newID(), policy)
+}
+
 func TestValidateRejectsBadRules(t *testing.T) {
 	for _, rule := range []Rule{{Host: "*"}, {Host: ""}, {Host: "*."}, {Host: "*.com"}, {Host: "a b"}, {Host: "x.org", Port: 70000}, {Host: "*.1.2.3.4"}, {Host: "Example.org"}} {
 		policy := Policy{Allow: []Rule{rule}}
@@ -371,23 +375,33 @@ func TestControlNeedsTokenAndValidates(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		defer response.Body.Close()
 		return response.StatusCode
 	}
 	token := strings.Repeat("t", 40)
 	if do("GET", "/health", "", "") != 401 || do("GET", "/health", "wrong", "") != 401 {
 		t.Fatal("accepted a missing or wrong token")
 	}
-	if do("PUT", "/policy", token, `{"allow":[{"host":"*"}]}`) != 400 {
+	update := func(policy string) string {
+		return fmt.Sprintf(`{"previous":%q,"revision":"next","policy":%s}`, state.Revision(), policy)
+	}
+	if do("PUT", "/policy", token, update(`{"allow":[{"host":"*"}]}`)) != 400 {
 		t.Fatal("accepted a bad rule")
 	}
-	if do("PUT", "/policy", token, `{"allow":[],"extra":1}`) != 400 {
+	if do("PUT", "/policy", token, update(`{"allow":[],"extra":1}`)) != 400 {
 		t.Fatal("accepted an unknown field")
 	}
-	if do("PUT", "/policy", token, `{"allow":[{"host":"*.PyPI.org","port":443}],"askSeconds":30}`) != 200 {
+	if do("PUT", "/policy", token, update(`{"allow":[{"host":"*.PyPI.org","port":443}],"askSeconds":30}`)) != 200 {
 		t.Fatal("refused a good policy")
 	}
 	if state.Policy().Allow[0].Host != "*.pypi.org" {
 		t.Fatalf("pattern %q", state.Policy().Allow[0].Host)
+	}
+	if do("POST", "/renew", token, `{"revision":"next"}`) != 200 || do("POST", "/renew", token, `{"revision":"stale"}`) != 409 {
+		t.Fatal("renewal must match the installed policy")
+	}
+	if do("POST", "/block", token, "") != 200 || state.Renew("next") || len(state.Policy().Allow) != 0 {
+		t.Fatal("failed to block and invalidate the old revision")
 	}
 	state.Emit(Event{Kind: "block", ID: "c1", Host: "x.example"})
 	request, _ := http.NewRequest("GET", control.URL+"/events?after=0&wait=0", nil)

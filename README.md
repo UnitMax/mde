@@ -82,6 +82,10 @@ Sandbox threads need Docker Engine where the project lives (in the WSL distro on
 Go image through Docker when Go is not installed (`npm run sandbox-proxy`); set `MDE_SKIP_SANDBOX_PROXY=1` to build
 without it. `MDE_SANDBOX_LIVE=1 npx vitest run test/sandbox-live.test.ts` runs an end-to-end check against Docker.
 
+Keep MDE open for sandbox network access. The proxy closes outbound connections if MDE stops confirming
+the network rules for 30 seconds. MDE reconnects to running proxies on startup. If MDE reports that an old
+proxy cannot confirm rules, bring back the sandbox's changes and create a new sandbox with the updated proxy.
+
 ## Development
 
 ```sh

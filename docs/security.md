@@ -609,6 +609,12 @@ isolation itself is Docker's. What MDE adds:
   provider ID and normalized base URL, including its path. It retains a proxy password only for the same
   proxy origin and case-sensitive user name. A change clears the old credential unless the user supplies a
   replacement. Main checks these destinations and identities again when building the proxy policy.
+- **Network rule changes.** MDE checks that the proxy acknowledges the requested revision. The proxy rejects
+  updates based on a superseded revision. If delivery fails, MDE requests an immediate network block, warns
+  about unconfirmed enforcement and retries. When the control port is unreachable, the previous rules may
+  remain active until the proxy's 30-second lease expires. Expiry removes the active policy, closes outbound
+  sockets and refuses pending approvals. Earlier proxies without leases must be stopped through Docker.
+  If both Docker and an older proxy are unreachable, MDE cannot confirm isolation until contact returns.
 - **The proxy's own ports.** The control API and OpenCode forward are published on 127.0.0.1 and bound in the
   container to its egress address only, so the agent cannot reach them. The control API needs a random 32-byte
   token; OpenCode needs its random password. Both are in `sandboxes.json` (mode 0600).

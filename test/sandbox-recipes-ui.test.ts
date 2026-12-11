@@ -18,6 +18,7 @@ beforeEach(() => {
   saved = null
   vi.stubGlobal('api', {
     sandbox: {
+      onChanged: vi.fn(() => () => undefined),
       settings: vi.fn(async () => settings),
       save: vi.fn(async (update: SandboxSettingsUpdate) => {
         saved = update
@@ -51,6 +52,27 @@ function input(label: string): HTMLInputElement {
   const field = Array.from(document.querySelectorAll('label')).find((item) => item.firstChild?.textContent === label)
   return field!.querySelector('input')!
 }
+
+it('distinguishes a saved edit from unconfirmed network access and clears the alert on recovery', async () => {
+  const sandboxId = 'sbx000000000001'
+  vi.mocked(window.api.sandbox.save).mockResolvedValueOnce({
+    ...settings,
+    policyWarnings: { [sandboxId]: 'Network access paused. Retrying.' },
+  })
+  await act(async () => root.render(createElement(SandboxSettingsPanel)))
+  await type(field('sandbox-recipe-name'), 'Edited')
+  await act(async () => saveButton().click())
+  expect(document.body.textContent).toContain('Settings saved.')
+  expect(document.body.textContent).not.toContain('use it at once')
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(sandboxId)
+  expect(document.body.textContent).toContain('Network access paused.')
+  const onChanged = vi.mocked(window.api.sandbox.onChanged).mock.calls[0]![0]
+  act(() => onChanged({
+    sandboxId, status: 'running', stack: 'base', base: 'main', branch: 'work',
+    questions: [], events: [], allow: [], uploaded: 0,
+  }))
+  expect(document.querySelector('[role="alert"]')).toBeNull()
+})
 
 it('warns before clearing saved credentials and accepts replacements for the final destinations', async () => {
   vi.mocked(window.api.sandbox.settings).mockResolvedValueOnce({

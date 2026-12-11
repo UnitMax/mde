@@ -255,15 +255,26 @@ export function SandboxSettingsPanel(): JSX.Element {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
+  const [warnings, setWarnings] = useState<Record<string, string>>({})
 
   useEffect(() => {
     window.api.sandbox.settings().then(
       (settings) => {
         setSaved(settings)
         setForm(formFrom(settings))
+        setWarnings(settings.policyWarnings ?? {})
       },
       (reason: unknown) => setError(ipcErrorMessage(reason, 'MDE could not read the sandbox settings.')),
     )
+    return window.api.sandbox.onChanged(({ sandboxId, policyWarning }) => {
+      setWarnings((current) => {
+        if (current[sandboxId] === policyWarning) return current
+        const next = { ...current }
+        if (policyWarning) next[sandboxId] = policyWarning
+        else delete next[sandboxId]
+        return next
+      })
+    })
   }, [])
 
   if (!form) {
@@ -310,6 +321,7 @@ export function SandboxSettingsPanel(): JSX.Element {
       const next = await window.api.sandbox.save(update)
       setSaved(next)
       setForm(formFrom(next))
+      setWarnings(next.policyWarnings ?? {})
       useSandboxRecipes.getState().set(next.recipes)
       setDone(true)
     } catch (reason) {
@@ -325,6 +337,9 @@ export function SandboxSettingsPanel(): JSX.Element {
         A sandbox thread runs OpenCode in a Docker container with a copy of one branch. It has no network of its own:
         a proxy MDE starts beside it is the only way out, and it reaches the model endpoints below and nothing else
         until you allow it. Its work comes back to the project as a branch when you ask for it.
+      </p>
+      <p className="text-[11px] text-fg-subtle">
+        Keep MDE open for network access. If the proxy loses contact with MDE for 30 seconds, it closes outbound connections until MDE reconnects.
       </p>
 
       <Group title="Model endpoints" description="OpenAI-compatible servers sandboxes use. The proxy adds the key, so the sandbox never sees it.">
@@ -547,8 +562,11 @@ export function SandboxSettingsPanel(): JSX.Element {
           {busy && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
           Save
         </Button>
-        <span role="status" className={cn('text-[11px] text-fg-muted', !done && 'invisible')}>Saved. Running sandboxes use it at once.</span>
+        <span role="status" className={cn('text-[11px] text-fg-muted', !done && 'invisible')}>Settings saved.</span>
       </div>
+      {Object.entries(warnings).map(([id, message]) => (
+        <p key={id} role="alert" className="text-[11px] text-danger">Sandbox {id} — {message}</p>
+      ))}
       {error && <p role="alert" className="text-[11px] text-danger">{error}</p>}
     </section>
   )

@@ -141,7 +141,7 @@ export class SandboxSettingsStore {
     }
   }
 
-  async save(update: SandboxSettingsUpdate): Promise<SandboxSettings> {
+  async save(update: SandboxSettingsUpdate, largestSandboxAllow = 0): Promise<SandboxSettings> {
     const current = await this.read()
     if (update.endpoints.length > SANDBOX_LIMITS.endpoints) throw new Error('At most 20 inference endpoints.')
     const ids = new Set<string>()
@@ -222,17 +222,20 @@ export class SandboxSettingsStore {
       memoryMb: integer(update.memoryMb, 512, 262_144, 'The memory'),
       cpus: integer(update.cpus, 1, 256, 'The CPUs'),
     }
+    if (next.allow.length + largestSandboxAllow > SANDBOX_LIMITS.combinedAllow) {
+      throw new Error('Global and sandbox-specific rules together may allow at most 500 hosts per sandbox.')
+    }
     await writeTextAtomic(this.file, `${JSON.stringify(next, null, 2)}\n`, 0o600)
     this.cached = next
     return this.get()
   }
 
   /** Adds a rule to the allow or deny list, as an answer to a question ("Always allow"). */
-  async addRule(list: 'allow' | 'deny', rule: SandboxRule): Promise<void> {
+  async addRule(list: 'allow' | 'deny', rule: SandboxRule, largestSandboxAllow = 0): Promise<void> {
     const current = await this.get()
     const rest = { ...current, endpoints: current.endpoints.map(({ hasKey: _hasKey, ...endpoint }) => endpoint) }
     const upstream = current.upstream ? (({ hasPassword: _hasPassword, ...value }) => value)(current.upstream) : null
-    await this.save({ ...rest, upstream, [list]: [...current[list], rule] })
+    await this.save({ ...rest, upstream, [list]: [...current[list], rule] }, largestSandboxAllow)
   }
 
   /** The keys and passwords, decrypted, for the proxy's policy. A key that cannot be decrypted is left out. */
@@ -271,7 +274,8 @@ export class SandboxSettingsStore {
     } catch {
       parsed = null
     }
-    this.cached = parseStored(parsed)
+    // A concurrent settings read or save may already have populated the cache.
+    this.cached ??= parseStored(parsed)
     return this.cached
   }
 }

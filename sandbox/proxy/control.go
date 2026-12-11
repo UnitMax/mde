@@ -28,9 +28,19 @@ func (c *Control) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case r.URL.Path == "/health" && r.Method == http.MethodGet:
-		writeJSON(w, map[string]any{"ok": true})
+		writeJSON(w, map[string]any{"ok": true, "revision": c.State.Revision()})
 	case r.URL.Path == "/policy" && r.Method == http.MethodPut:
 		c.putPolicy(w, r)
+	case r.URL.Path == "/renew" && r.Method == http.MethodPost:
+		var body struct{ Revision string }
+		if json.NewDecoder(io.LimitReader(r.Body, 512)).Decode(&body) != nil || !c.State.Renew(body.Revision) {
+			http.Error(w, "policy expired or changed", http.StatusConflict)
+			return
+		}
+		writeJSON(w, map[string]any{"ok": true, "revision": body.Revision})
+	case r.URL.Path == "/block" && r.Method == http.MethodPost:
+		c.State.Block()
+		writeJSON(w, map[string]any{"blocked": true})
 	case r.URL.Path == "/events" && r.Method == http.MethodGet:
 		c.events(w, r)
 	case r.URL.Path == "/decide" && r.Method == http.MethodPost:
@@ -41,13 +51,18 @@ func (c *Control) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c *Control) putPolicy(w http.ResponseWriter, r *http.Request) {
-	var policy Policy
-	decoder := json.NewDecoder(io.LimitReader(r.Body, maxPolicyBytes))
+	var update struct {
+		Previous string  `json:"previous"`
+		Revision string  `json:"revision"`
+		Policy   *Policy `json:"policy"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPolicyBytes))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&policy); err != nil {
+	if decoder.Decode(&update) != nil || decoder.Decode(new(any)) != io.EOF || update.Policy == nil || update.Revision == "" {
 		http.Error(w, "invalid policy", http.StatusBadRequest)
 		return
 	}
+	policy := update.Policy
 	for i := range policy.Allow {
 		policy.Allow[i].Host = NormalizeWildcard(policy.Allow[i].Host)
 	}
@@ -58,8 +73,11 @@ func (c *Control) putPolicy(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	c.State.SetPolicy(&policy)
-	writeJSON(w, map[string]any{"ok": true})
+	if !c.State.Apply(update.Previous, update.Revision, policy) {
+		http.Error(w, "policy changed", http.StatusConflict)
+		return
+	}
+	writeJSON(w, map[string]any{"ok": true, "revision": update.Revision})
 }
 
 // NormalizeWildcard lowercases a rule's host pattern.

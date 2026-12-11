@@ -58,7 +58,7 @@ func (b *Broker) transportFor(policy *Policy) *http.Transport {
 				return nil, err
 			}
 			port, _ := strconv.Atoi(portText)
-			return safeDial(ctx, b.Resolve, b.Dial, NormalizeHost(host), port, true)
+			return safeDial(ctx, b.Resolve, b.State.DialFor(policy, b.Dial), NormalizeHost(host), port, true)
 		},
 	}
 	if policy.Upstream != nil {

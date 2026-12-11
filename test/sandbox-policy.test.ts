@@ -1,0 +1,162 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, expect, it, vi } from 'vitest'
+import { SANDBOX_DEFAULT_SETTINGS, type SandboxRule } from '@shared/sandbox'
+import { SandboxManager, sandboxNames } from '../src/main/sandbox/manager'
+import { SandboxSettingsStore } from '../src/main/sandbox/settings'
+import type { SandboxHost } from '../src/main/sandbox/host'
+
+const first = 'sbx000000000001'
+const second = 'sbx000000000002'
+const rule = { host: 'pkg.example', port: 443 }
+const cleanups: (() => void)[] = []
+
+afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
+  vi.useRealTimers()
+})
+
+function harness() {
+  vi.useFakeTimers()
+  const dir = mkdtempSync(join(tmpdir(), 'mde-policy-'))
+  const file = join(dir, 'sandboxes.json')
+  writeFileSync(file, JSON.stringify([first, second].map((id) => ({
+    id, host: { kind: 'native' }, stack: 'base', token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
+  }))))
+  const settings = new SandboxSettingsStore(join(dir, 'sandbox.json'), {
+    available: () => false, encrypt: () => { throw new Error() }, decrypt: () => { throw new Error() },
+  })
+  const docker: string[][] = []
+  const running = new Set([first])
+  const mode = { docker: true, fail: '', renew: true }
+  const run: SandboxHost['run'] = async (_host, args) => {
+    docker.push(args)
+    const result = (stdout: string) => ({ code: 0, stdout, stderr: '' })
+    if (!mode.docker) return { code: 1, stderr: 'offline', stdout: '' }
+    if (args[1] === 'ps') return result(Array.from(running, (id) => sandboxNames(id).proxy + '\trunning').join('\n'))
+    if (args[1] === 'port') return result(args[2] === sandboxNames(first).proxy ? '127.0.0.1:8001' : '127.0.0.1:8002')
+    if (args[1] === 'kill') return result('')
+    if (args[1] === 'inspect') return result('true ' + first + ' ')
+    if (args[1] === 'start' || args[1] === 'cp') return result('')
+    if (args[1] === 'exec') return result('b'.repeat(40))
+    throw new Error('Unexpected Docker operation')
+  }
+  const requests: string[] = []
+  const revisions = new Map<string, string>()
+  const policies: { allow: SandboxRule[]; deny: SandboxRule[] }[] = []
+  const manager = new SandboxManager({
+    file, settings,
+    host: {
+      run, tempDir: async () => dir, removeTempDir: async () => undefined,
+      writeFile: async () => { throw new Error('Unexpected file write') },
+      copyIn: async () => { throw new Error('Unexpected file copy') },
+    },
+    proxyBinary: () => null, opencodeBinary: async () => '', emit: () => undefined,
+    git: () => async () => ({ code: 0, stdout: 'b'.repeat(40) + ' refs/mde/export', stderr: '' }),
+    fetch: async (url, init) => {
+      const { port, pathname } = new URL(String(url))
+      requests.push(port + pathname)
+      const current = revisions.get(port) ?? 'start'
+      const body = JSON.parse(String(init?.body ?? '{}'))
+      if (pathname === '/health' && mode.fail === 'offline') throw new Error('offline')
+      if (pathname === '/health') return Response.json(mode.fail === 'legacy' ? { ok: true } : { ok: true, revision: current })
+      if (pathname === '/policy') {
+        policies.push(body.policy)
+        if (body.previous !== current) return new Response(null, { status: 409 })
+        if (port === '8001' && mode.fail === 'timeout') throw new Error('timeout')
+        if (port === '8001' && mode.fail === 'reject') return new Response(null, { status: 400 })
+        revisions.set(port, body.revision)
+        return Response.json({ ok: true, revision: port === '8001' && mode.fail === 'wrong' ? 'wrong' : body.revision })
+      }
+      if (pathname === '/block') {
+        revisions.delete(port)
+        return Response.json({ blocked: true })
+      }
+      if (pathname === '/renew') return Response.json({ ok: mode.renew && current === body.revision, revision: current })
+      throw new Error('Unexpected proxy request')
+    },
+  })
+  cleanups.push(() => {
+    manager.dispose()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  return { manager, settings, docker, running, mode, requests, revisions, policies }
+}
+
+it('reconciles an unwatched proxy, serializes local and global saves and never starts a stopped sandbox', async () => {
+  const { manager, requests, docker, policies } = harness()
+  await manager.refreshPolicies()
+  expect(requests).toEqual(['8001/health', '8001/policy'])
+  await Promise.all([
+    manager.setRules(first, [rule]),
+    manager.saveSettings({ ...SANDBOX_DEFAULT_SETTINGS, deny: [rule] }),
+    manager.setRules(second, [rule]),
+  ])
+  expect(policies.map(({ allow, deny }) => [allow, deny])).toEqual([[[], []], [[rule], []], [[rule], [rule]]])
+  expect(docker.some((args) => args[1] === 'start')).toBe(false)
+  expect(requests.some((request) => request.startsWith('8002'))).toBe(false)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(requests.at(-1)).toBe('8001/renew')
+  manager.dispose()
+  const before = requests.length
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(requests).toHaveLength(before)
+})
+
+it.each(['wrong', 'timeout', 'reject'])('blocks on %s, reports partial delivery and retries only the failed sandbox', async (failure) => {
+  const { manager, running, mode, requests, revisions, settings } = harness()
+  running.add(second)
+  mode.fail = failure
+  const result = await manager.saveSettings({ ...SANDBOX_DEFAULT_SETTINGS, deny: [rule] })
+  expect((await settings.get()).deny).toEqual([rule])
+  expect(result.policyWarnings).toEqual({ [first]: expect.stringMatching(/paused/) })
+  expect((await manager.state(first)).policyWarning).toMatch(/Retrying/)
+  expect(requests).toContain('8001/block')
+  expect(revisions.has('8001')).toBe(false)
+  expect(revisions.has('8002')).toBe(true)
+  mode.fail = ''
+  await vi.advanceTimersByTimeAsync(5000)
+  expect((await manager.settingsView()).policyWarnings).toEqual({})
+  expect(requests.filter((request) => request === '8002/policy')).toHaveLength(1)
+  expect(revisions.has('8001')).toBe(true)
+})
+
+it('recovers after Docker returns, then repairs a failed renewal using the latest sandbox rules', async () => {
+  const { manager, mode, policies } = harness()
+  mode.docker = false
+  await manager.setRules(first, [rule])
+  expect((await manager.state(first)).policyWarning).toMatch(/unconfirmed/)
+  mode.docker = true
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(policies.at(-1)?.allow).toEqual([rule])
+  mode.renew = false
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect((await manager.state(first)).policyWarning).toMatch(/paused/)
+  await manager.setRules(first, [])
+  await vi.advanceTimersByTimeAsync(5000)
+  expect((await manager.state(first)).policyWarning).toBeUndefined()
+  expect(policies.map((policy) => policy.allow)).toEqual([[rule], []])
+})
+
+it.each(['legacy', 'offline'])('stops an old proxy (%s) and still permits offline export', async (failure) => {
+  const { manager, mode, docker, requests } = harness()
+  mode.fail = failure
+  await manager.refreshPolicies()
+  expect(requests).toEqual(['8001/health'])
+  expect(docker).toContainEqual(['docker', 'kill', sandboxNames(first).proxy])
+  expect((await manager.state(first)).policyWarning).toMatch(/old proxy/)
+  await expect(manager.exportChanges(first)).resolves.toMatchObject({ commit: 'b'.repeat(40) })
+  expect(docker.filter((args) => args[1] === 'start')).toEqual([['docker', 'start', sandboxNames(first).agent]])
+})
+
+it('checks the combined proxy limit before persisting either side of a rule change', async () => {
+  const { manager, settings } = harness()
+  const rules = Array.from({ length: 300 }, (_, i) => ({ host: 'host' + i + '.example', port: 0 }))
+  await manager.setRules(first, rules.slice(0, 201))
+  await expect(manager.saveSettings({ ...SANDBOX_DEFAULT_SETTINGS, allow: rules })).rejects.toThrow(/500/)
+  expect((await settings.get()).allow).toEqual([])
+  await manager.saveSettings({ ...SANDBOX_DEFAULT_SETTINGS, allow: rules.slice(0, 299) })
+  await expect(manager.setRules(first, rules)).rejects.toThrow(/500/)
+  expect((await manager.state(first)).allow).toHaveLength(201)
+})

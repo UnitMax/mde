@@ -1,6 +1,5 @@
 import type { SandboxManager } from './sandbox/manager'
-import type { SandboxSettingsStore } from './sandbox/settings'
-import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRef, SandboxRule, SandboxSettings, SandboxSettingsUpdate, SandboxState, SandboxSummary } from '@shared/sandbox'
+import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from '@shared/sandbox'
 import { sandboxOfTerminal } from '@shared/sandbox-terminal'
 import { nativeSearchPath } from './sandbox/host'
 import { sandboxTerminalSpec } from './sandbox/terminal'
@@ -437,7 +436,7 @@ export function registerIpcHandlers(
     /** The tool reviewer's settings; absent where the Inbox does not run. */
     toolReviewer?: ToolReviewerSettingsStore
     /** Sandbox threads; absent where the Inbox does not run. */
-    sandboxes?: { manager: SandboxManager; settings: SandboxSettingsStore }
+    sandboxes?: { manager: SandboxManager }
   },
   taskbar?: TaskbarAttention,
   floatingTerminalKey?: FloatingTerminalKey,
@@ -763,12 +762,8 @@ export function registerIpcHandlers(
   const sandboxOf = (ref: SandboxRef): string => ref.threadId !== undefined ? threadSandbox(ref.threadId) : ref.sandboxId
   const sandboxThreads = (sandboxId: string): string[] =>
     inbox.recorder.list().filter((item) => item.target.kind === 'sandbox' && item.target.sandbox === sandboxId).map((item) => item.id)
-  handle<void, SandboxSettings>(IpcChannels.sandboxSettings, () => sandboxes().settings.get())
-  handle<SandboxSettingsUpdate, SandboxSettings>(IpcChannels.sandboxSave, async (req) => {
-    const saved = await sandboxes().settings.save(req)
-    await sandboxes().manager.refreshPolicies()
-    return saved
-  })
+  handle<void, SandboxSettingsView>(IpcChannels.sandboxSettings, () => sandboxes().manager.settingsView())
+  handle<SandboxSettingsUpdate, SandboxSettingsView>(IpcChannels.sandboxSave, (req) => sandboxes().manager.saveSettings(req))
   handle<{ folderId: string }, SandboxAvailability>(IpcChannels.sandboxAvailability, (req) => {
     const folder = chat.folders().folders.find((item) => item.id === req.folderId)
     if (!folder) throw new Error('This project is no longer in the Inbox.')

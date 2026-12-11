@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import * as tls from 'node:tls'
 import type { HostTarget, InboxFolder } from '@shared/types'
 import {
+  SANDBOX_LIMITS,
   isSandboxStack,
   normalizeSandboxPattern,
   sandboxRuleProblem,
@@ -13,6 +14,8 @@ import {
   type SandboxQuestion,
   type SandboxRule,
   type SandboxSettings,
+  type SandboxSettingsUpdate,
+  type SandboxSettingsView,
   type SandboxStack,
   type SandboxState,
   type SandboxSummary,
@@ -167,6 +170,10 @@ export function sandboxPolicy(record: Pick<SandboxRecord, 'allow'>, settings: Sa
 
 interface Live {
   status: SandboxState['status']
+  revision?: string
+  legacyStopped?: boolean
+  policyWarning?: string
+  policyTimer?: NodeJS.Timeout
   error?: string
   control?: string
   opencode?: string
@@ -185,6 +192,8 @@ interface Live {
  */
 export class SandboxManager {
   private records: SandboxRecord[] | null = null
+  private policyQueue = Promise.resolve()
+  private disposed = false
   private readonly live = new Map<string, Live>()
   private readonly fetch: typeof fetch
   private readonly now: () => number
@@ -236,12 +245,13 @@ export class SandboxManager {
     if (this.records) return this.records
     try {
       const parsed: unknown = JSON.parse(await fs.readFile(this.dependencies.file, 'utf8'))
-      this.records = Array.isArray(parsed) ? parsed.filter((item): item is SandboxRecord =>
+      // Startup reconciliation and the first UI read may finish in either order.
+      this.records ??= Array.isArray(parsed) ? parsed.filter((item): item is SandboxRecord =>
         item && typeof item === 'object' && isSandboxId(item.id) && isSandboxStack(item.stack) &&
         item.host && (item.host.kind === 'native' || (item.host.kind === 'wsl' && typeof item.host.distro === 'string')) &&
         typeof item.password === 'string' && typeof item.token === 'string' && typeof item.branch === 'string') : []
     } catch {
-      this.records = []
+      this.records ??= []
     }
     return this.records
   }
@@ -408,7 +418,7 @@ export class SandboxManager {
       await this.docker(host, ['rm', '-f', names.seeder])
 
       await this.dockerOk(host, [
-        'create', '--name', names.proxy, ...label,
+        'create', '--name', names.proxy, ...label, '--label', 'mde.sandbox.policy=lease-v1',
         '--network', names.egress,
         '-p', `127.0.0.1::${OPENCODE_FORWARD_PORT}`, '-p', `127.0.0.1::${CONTROL_PORT}`,
         '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -473,7 +483,8 @@ export class SandboxManager {
   /** The sandbox's OpenCode server, started first when it is not running. */
   endpoint(id: string): Promise<SandboxEndpoint> {
     const live = this.liveOf(id)
-    const url = live.status === 'running' ? live.opencode : undefined
+    if (live.legacyStopped) return Promise.reject(new Error(live.policyWarning))
+    const url = live.status === 'running' && live.revision ? live.opencode : undefined
     if (url) return this.record(id).then((record) => ({ url, password: record.password }))
     if (live.starting) return live.starting
     const starting = this.launch(id).finally(() => { if (live.starting === starting) live.starting = undefined })
@@ -482,7 +493,7 @@ export class SandboxManager {
   }
 
   private async port(host: HostTarget, container: string, port: number): Promise<string> {
-    const shown = (await this.dockerOk(host, ['port', container, `${port}/tcp`], 'The sandbox proxy has no published port.')).split('\n').map((line) => line.trim())
+    const shown = (await this.dockerOk(host, ['port', container, `${port}/tcp`], 'The sandbox proxy has no published port.', 10_000)).split('\n').map((line) => line.trim())
     const local = shown.find((line) => /^127\.0\.0\.1:\d+$/.test(line))
     if (!local) throw new Error('The sandbox proxy is not published on this computer only.')
     return `http://${local}`
@@ -500,7 +511,8 @@ export class SandboxManager {
       await this.dockerOk(record.host, ['start', names.proxy], 'Could not start the sandbox proxy.')
       live.control = await this.port(record.host, names.proxy, CONTROL_PORT)
       await this.waitFor(() => this.control(record, live, 'GET', '/health').then(() => true), 'The sandbox proxy did not start.')
-      await this.pushPolicy(record)
+      await this.queuePolicy(() => this.applyPolicy(record))
+      if (!live.revision) throw new Error(live.policyWarning ?? 'The sandbox proxy did not confirm the network rules.')
       this.watch(record)
       await this.dockerOk(record.host, ['start', names.agent], 'Could not start the sandbox.')
       const url = await this.port(record.host, names.proxy, OPENCODE_FORWARD_PORT)
@@ -546,19 +558,151 @@ export class SandboxManager {
     return text ? JSON.parse(text) as unknown : null
   }
 
-  /** Sends the current policy to a running sandbox's proxy. */
-  private async pushPolicy(record: SandboxRecord): Promise<void> {
-    const live = this.liveOf(record.id)
-    if (!live.control) return
-    const [settings, secrets] = await Promise.all([this.dependencies.settings.get(), this.dependencies.settings.secrets()])
-    await this.control(record, live, 'PUT', '/policy', sandboxPolicy(record, settings, secrets))
+  // Keep writes and their delivery ordered. Renewals run independently so a slow host cannot
+  // expire unrelated sandboxes. A queued retry always reads the latest saved settings.
+  private queuePolicy<T>(work: () => Promise<T>): Promise<T> {
+    const next = this.policyQueue.then(work)
+    this.policyQueue = next.then(() => undefined, () => undefined)
+    return next
   }
 
-  /** Sends the policy to every running sandbox, after the settings changed. */
-  async refreshPolicies(): Promise<void> {
-    for (const record of await this.load()) {
-      if (this.live.get(record.id)?.control) await this.pushPolicy(record).catch(() => undefined)
+  async settingsView(): Promise<SandboxSettingsView> {
+    const settings = await this.dependencies.settings.get()
+    const policyWarnings: Record<string, string> = {}
+    for (const [id, live] of this.live) {
+      if (live.policyWarning) policyWarnings[id] = live.policyWarning
     }
+    return { ...settings, policyWarnings }
+  }
+
+  saveSettings(update: SandboxSettingsUpdate): Promise<SandboxSettingsView> {
+    return this.queuePolicy(async () => {
+      const records = await this.load()
+      await this.dependencies.settings.save(update, Math.max(0, ...records.map((item) => item.allow.length)))
+      await this.applyPolicies(records)
+      return this.settingsView()
+    })
+  }
+
+  refreshPolicies(): Promise<void> {
+    return this.queuePolicy(async () => this.applyPolicies(await this.load()))
+  }
+
+  private cancelPolicy(live: Live): void {
+    clearTimeout(live.policyTimer)
+    live.policyTimer = undefined
+    live.revision = undefined
+  }
+
+  private policyStatus(record: SandboxRecord, live: Live, warning?: string): void {
+    if (live.policyWarning === warning) return
+    live.policyWarning = warning
+    this.changed(record.id)
+  }
+
+  private schedulePolicy(record: SandboxRecord, live: Live): void {
+    if (this.disposed || this.live.get(record.id) !== live) return
+    const revision = live.revision
+    const timer = setTimeout(() => {
+      if (revision) void this.renewPolicy(record, live, revision)
+      else void this.queuePolicy(async () => {
+        if (live.policyTimer === timer && !this.disposed) await this.applyPolicies([record])
+      })
+    }, revision ? 10_000 : 5_000)
+    live.policyTimer = timer
+    timer.unref()
+  }
+
+  private async renewPolicy(record: SandboxRecord, live: Live, revision: string): Promise<void> {
+    try {
+      const ack = await this.control(record, live, 'POST', '/renew', { revision }, 4_000) as { ok?: boolean; revision?: string }
+      if (ack?.ok !== true || ack.revision !== revision) throw new Error('Unconfirmed revision')
+    } catch {
+      await this.queuePolicy(async () => {
+        if (live.revision !== revision) return
+        this.cancelPolicy(live)
+        await this.blockPolicy(record, live)
+        this.schedulePolicy(record, live)
+      })
+      return
+    }
+    if (live.revision === revision) this.schedulePolicy(record, live)
+  }
+
+  private async applyPolicies(records: SandboxRecord[]): Promise<void> {
+    const discovery = new Map<string, Promise<Map<string, string> | null>>()
+    await Promise.all(records.map(async (record) => {
+      const live = this.liveOf(record.id)
+      if (live.control && !live.policyWarning) return this.applyPolicy(record)
+      this.cancelPolicy(live)
+      const key = hostKey(record.host)
+      if (!discovery.has(key)) discovery.set(key, this.containerStates(record.host))
+      const states = await discovery.get(key)!
+      const name = sandboxNames(record.id).proxy
+      const status = states?.get(name)
+      if (states && (!status || ['exited', 'dead', 'created'].includes(status))) {
+        live.control = undefined
+        if (!live.legacyStopped) this.policyStatus(record, live)
+        return
+      }
+      if (status === 'running') {
+        live.control = await this.port(record.host, name, CONTROL_PORT).catch(() => undefined)
+      }
+      await this.applyPolicy(record)
+    }))
+  }
+
+  private async applyPolicy(record: SandboxRecord): Promise<void> {
+    const live = this.liveOf(record.id)
+    this.cancelPolicy(live)
+    if (this.disposed) return
+    const revision = randomBytes(16).toString('hex')
+    let supportsLease: boolean | undefined
+    try {
+      const health = await this.control(record, live, 'GET', '/health', undefined, 4_000) as { ok?: boolean; revision?: string }
+      if (health?.ok !== true) throw new Error('Proxy health check failed')
+      supportsLease = typeof health.revision === 'string' && health.revision.length > 0
+      if (!supportsLease) throw new Error('No policy revision')
+      const [settings, secrets] = await Promise.all([this.dependencies.settings.get(), this.dependencies.settings.secrets()])
+      if (this.disposed || this.live.get(record.id) !== live) return
+      const policy = sandboxPolicy(record, settings, secrets)
+      const ack = await this.control(record, live, 'PUT', '/policy', { previous: health.revision, revision, policy }, 5_000) as { ok?: boolean; revision?: string }
+      if (ack?.ok !== true || ack.revision !== revision) throw new Error('Unconfirmed revision')
+      live.revision = revision
+      live.legacyStopped = false
+      this.policyStatus(record, live)
+    } catch {
+      // A lost response is ambiguous. Explicitly block first, then rely on the proxy's independent
+      // lease if even the control port is unreachable. Pre-lease proxies have to be stopped.
+      if (supportsLease === undefined) {
+        // The control port itself may be down. Only stop a running, positively identified
+        // MDE proxy that predates leases. Never infer that from a Docker timeout.
+        const format = '{{.State.Running}} {{index .Config.Labels "mde.sandbox"}} {{index .Config.Labels "mde.sandbox.policy"}}'
+        const info = await this.docker(record.host, ['inspect', '--format', format, sandboxNames(record.id).proxy], 5000).catch(() => null)
+        if (info?.code === 0 && info.stdout.trim() === `true ${record.id}`) supportsLease = false
+      }
+      if (supportsLease === false) {
+        const stopped = await this.docker(record.host, ['kill', sandboxNames(record.id).proxy], 10_000).catch(() => null)
+        if (stopped?.code === 0) {
+          live.legacyStopped = true
+          live.loop?.abort()
+          live.questions.clear()
+          live.control = undefined
+          live.opencode = undefined
+          this.policyStatus(record, live, 'The old proxy was stopped because it cannot confirm network rules. Bring back your changes and create a new sandbox.')
+          return
+        }
+      }
+      await this.blockPolicy(record, live)
+    }
+    this.schedulePolicy(record, live)
+  }
+
+  private async blockPolicy(record: SandboxRecord, live: Live): Promise<void> {
+    const result = await this.control(record, live, 'POST', '/block', undefined, 3_000).catch(() => null) as { blocked?: boolean } | null
+    this.policyStatus(record, live, result?.blocked === true
+      ? 'Network access paused. The proxy did not confirm the saved rules. Retrying.'
+      : 'Network rules unconfirmed. The previous rules may still be active. Retrying.')
   }
 
   /** Reads the proxy's network log as it grows, until the sandbox stops or MDE quits. */
@@ -572,6 +716,7 @@ export class SandboxManager {
       while (!loop.signal.aborted) {
         try {
           const answer = await this.control(record, live, 'GET', `/events?after=${live.seq}&wait=25`, undefined, 35_000) as { events?: SandboxNetworkEvent[]; uploaded?: number }
+          if (loop.signal.aborted) return
           failures = 0
           const events = Array.isArray(answer?.events) ? answer.events : []
           if (typeof answer?.uploaded === 'number') live.uploaded = answer.uploaded
@@ -611,39 +756,56 @@ export class SandboxManager {
   }
 
   /** The person's answer to a blocked connection. "In this sandbox" and "always" also add a rule for next time. */
-  async decide(sandboxId: string, id: string, decision: SandboxDecision): Promise<void> {
+  decide(sandboxId: string, id: string, decision: SandboxDecision): Promise<void> {
+    return this.queuePolicy(() => this.answerQuestion(sandboxId, id, decision))
+  }
+
+  private async answerQuestion(sandboxId: string, id: string, decision: SandboxDecision): Promise<void> {
     const record = await this.record(sandboxId)
     const live = this.liveOf(sandboxId)
     const question = live.questions.get(id)
-    if (!question) throw new Error('That connection is no longer waiting.')
+    if (!question || !live.revision) throw new Error('That connection is no longer waiting.')
     const rule: SandboxRule = { host: question.host, port: question.port }
-    if (decision === 'sandbox') {
-      if (!record.allow.some((item) => item.host === rule.host && item.port === rule.port)) {
-        record.allow.push(rule)
-        await this.persist()
-      }
-    }
-    if (decision === 'always') await this.dependencies.settings.addRule('allow', rule)
-    if (decision === 'deny-always') await this.dependencies.settings.addRule('deny', rule)
-    if (decision === 'sandbox') await this.pushPolicy(record)
-    if (decision === 'always' || decision === 'deny-always') await this.refreshPolicies()
     const allow = decision === 'once' || decision === 'sandbox' || decision === 'always'
-    await this.control(record, live, 'POST', '/decide', { id, allow })
+    // A card can still be visible after a policy change cancelled the question. Never persist that grant.
+    const answer = await this.control(record, live, 'POST', '/decide', { id, allow }) as { pending?: boolean }
     live.questions.delete(id)
     this.changed(sandboxId)
+    if (answer?.pending !== true) throw new Error('That connection is no longer waiting.')
+    if (decision === 'sandbox' && !record.allow.some((item) => item.host === rule.host && item.port === rule.port)) {
+      await this.saveRules(record, [...record.allow, rule])
+    }
+    if (decision === 'always' || decision === 'deny-always') {
+      const records = await this.load()
+      await this.dependencies.settings.addRule(allow ? 'allow' : 'deny', rule, Math.max(0, ...records.map((item) => item.allow.length)))
+      await this.applyPolicies(records)
+    }
   }
 
   /** Adds or removes a rule of this sandbox only, from its Network tab. */
-  async setRules(sandboxId: string, allow: SandboxRule[]): Promise<void> {
-    const record = await this.record(sandboxId)
+  setRules(sandboxId: string, allow: SandboxRule[]): Promise<void> {
+    return this.queuePolicy(async () => this.saveRules(await this.record(sandboxId), allow))
+  }
+
+  private async saveRules(record: SandboxRecord, allow: SandboxRule[]): Promise<void> {
+    if (allow.length > SANDBOX_LIMITS.rules) throw new Error('Too many sandbox rules.')
+    if (allow.length + (await this.dependencies.settings.get()).allow.length > SANDBOX_LIMITS.combinedAllow) {
+      throw new Error('Global and sandbox-specific rules together may allow at most 500 hosts per sandbox.')
+    }
     for (const rule of allow) {
       const problem = sandboxRuleProblem(rule)
       if (problem) throw new Error(`${rule.host}: ${problem}`)
     }
+    const previous = record.allow
     record.allow = allow.map((rule) => ({ host: normalizeSandboxPattern(rule.host), port: rule.port, ...(rule.private ? { private: true } : {}) }))
-    await this.persist()
-    await this.pushPolicy(record)
-    this.changed(sandboxId)
+    try {
+      await this.persist()
+    } catch (error) {
+      record.allow = previous
+      throw error
+    }
+    await this.applyPolicies([record])
+    this.changed(record.id)
   }
 
   async state(sandboxId: string): Promise<SandboxState> {
@@ -652,6 +814,7 @@ export class SandboxManager {
     return {
       sandboxId,
       status: live.status,
+      policyWarning: live.policyWarning,
       ...(live.error ? { error: live.error } : {}),
       stack: record.stack,
       branch: record.branch,
@@ -661,6 +824,17 @@ export class SandboxManager {
       allow: record.allow,
       uploaded: live.uploaded,
     }
+  }
+
+  private async containerStates(host: HostTarget): Promise<Map<string, string> | null> {
+    const result = await this.docker(host, ['ps', '-a', '--filter', 'name=^mde-sbx', '--format', '{{.Names}}\t{{.State}}'], 20_000).catch(() => null)
+    if (!result || result.code !== 0) return null
+    const found = new Map<string, string>()
+    for (const line of result.stdout.split('\n')) {
+      const [name, state] = line.trim().split('\t')
+      if (name && state) found.set(name, state)
+    }
+    return found
   }
 
   /**
@@ -673,14 +847,7 @@ export class SandboxManager {
     for (const record of records) hosts.set(hostKey(record.host), record.host)
     const states = new Map<string, Map<string, string> | null>()
     await Promise.all([...hosts].map(async ([key, host]) => {
-      const result = await this.docker(host, ['ps', '-a', '--filter', 'name=^mde-sbx', '--format', '{{.Names}}\t{{.State}}'], 20_000).catch(() => null)
-      if (!result || result.code !== 0) { states.set(key, null); return }
-      const found = new Map<string, string>()
-      for (const line of result.stdout.split('\n')) {
-        const [name, state] = line.trim().split('\t')
-        if (name && state) found.set(name, state)
-      }
-      states.set(key, found)
+      states.set(key, await this.containerStates(host))
     }))
     return records.map((record) => {
       const live = this.liveOf(record.id)
@@ -702,6 +869,7 @@ export class SandboxManager {
         createdAt: record.createdAt,
         host: record.host.kind === 'wsl' ? `WSL: ${record.host.distro}` : 'This computer',
         status: live.status,
+        policyWarning: live.policyWarning,
         ...(live.error ? { error: live.error } : {}),
         containers,
         questions: live.questions.size,
@@ -793,7 +961,16 @@ export class SandboxManager {
   async exportChanges(sandboxId: string): Promise<SandboxExportResult> {
     const record = await this.record(sandboxId)
     const names = sandboxNames(sandboxId)
-    await this.endpoint(sandboxId)
+    // Work in a pre-lease sandbox must remain recoverable with its unsafe proxy stopped.
+    const live = this.liveOf(sandboxId)
+    if (!live.legacyStopped) {
+      try {
+        await this.endpoint(sandboxId)
+      } catch (error) {
+        if (!live.legacyStopped) throw error
+      }
+    }
+    if (live.legacyStopped) await this.dockerOk(record.host, ['start', names.agent], 'Could not start the sandbox offline to bring back changes.')
     const script = [
       'set -eu',
       'cd /workspace',
@@ -839,6 +1016,8 @@ export class SandboxManager {
     live.loop?.abort()
     const names = sandboxNames(sandboxId)
     await this.docker(record.host, ['stop', '-t', '5', names.agent, names.proxy])
+    this.cancelPolicy(live)
+    if (!live.legacyStopped) live.policyWarning = undefined
     live.status = 'stopped'
     live.control = undefined
     live.opencode = undefined
@@ -853,7 +1032,9 @@ export class SandboxManager {
   async remove(sandboxId: string): Promise<void> {
     const record = await this.record(sandboxId)
     await this.destroy(record)
-    this.live.get(sandboxId)?.loop?.abort()
+    const live = this.live.get(sandboxId)
+    live?.loop?.abort()
+    if (live) this.cancelPolicy(live)
     this.live.delete(sandboxId)
     this.records = (await this.load()).filter((item) => item.id !== sandboxId)
     await this.persist()
@@ -881,7 +1062,11 @@ export class SandboxManager {
 
   /** Stops watching every sandbox; the containers keep running for the next start of MDE. */
   dispose(): void {
-    for (const live of this.live.values()) live.loop?.abort()
+    this.disposed = true
+    for (const live of this.live.values()) {
+      live.loop?.abort()
+      this.cancelPolicy(live)
+    }
     if (this.emitTimer) clearTimeout(this.emitTimer)
   }
 }
