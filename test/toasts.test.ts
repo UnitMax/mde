@@ -161,6 +161,15 @@ describe('the toast controller', () => {
     expect(useToasts.getState().toasts.find((toast) => toast.key === titleErrorToastKey('ses_one'))?.leaving).toBe(true)
   })
 
+  it('puts the title OpenCode names the thread with after it finished on the toast already shown', () => {
+    useWorkspace.setState({ inboxThreads: [thread({ title: 'Untitled session' })] })
+    useWorkspace.setState({ inboxThreads: [thread({ title: 'Untitled session', status: 'completed' })] })
+    const shown = useToasts.getState().toasts[0]
+    expect(shown).toMatchObject({ label: 'Done', title: 'Untitled session' })
+    useWorkspace.setState({ inboxThreads: [thread({ title: 'Greeting', status: 'completed' })] })
+    expect(useToasts.getState().toasts).toEqual([expect.objectContaining({ id: shown?.id, label: 'Done', title: 'Greeting' })])
+  })
+
   it('still tells of the thread that is open', () => {
     useWorkspace.setState({ inboxThreads: [thread()], selectedInboxThreadId: 'ses_one', activeWorkspaceView: 'inbox' })
     useWorkspace.setState({ inboxThreads: [thread({ status: 'completed' })] })
