@@ -15,6 +15,7 @@ import { targetSession } from '../src/main/opencode/service/discovery'
 import { defaultSandboxHost } from '../src/main/sandbox/host'
 import { SandboxManager, sandboxNames } from '../src/main/sandbox/manager'
 import { resolveOpenCodeBinary } from '../src/main/sandbox/opencode-binary'
+import { SANDBOX_RECIPE_PRESETS } from '../src/renderer/components/inbox/sandbox-recipe-presets'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 
 const live = process.env.MDE_SANDBOX_LIVE === '1'
@@ -52,6 +53,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       upstream: null,
       askSeconds: 5,
       endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'http://host.docker.internal:18099/v1', key: 'real-key', models: [{ id: 'coder' }] }],
+      recipes: [SANDBOX_RECIPE_PRESETS.find((preset) => preset.key === 'go')!.recipe],
     })
     manager = new SandboxManager({
       file: join(work, 'sandboxes.json'),
@@ -136,6 +138,21 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect((await listCommandFolder(files, '')).entries.map((entry) => entry.name)).toContain('result.txt')
     expect((await readCommandFolderFile(files, 'result.txt')).content).toBe('made-in-sandbox\n')
   }, 120_000)
+
+  it('starts a sandbox from an image recipe whose toolchain writes where its image allows', async () => {
+    const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
+    const { record } = await manager.create(folder, 'main', 'custom:go')
+    try {
+      expect(record.agentImage).toMatch(/^mde-sandbox-custom-go:/)
+      await manager.endpoint(record.id)
+      const script = 'cd /tmp && mkdir m && cd m && go mod init example.com/m >/dev/null 2>&1 && printf "package main\\nfunc main(){println(\\"go-ran\\")}\\n" > main.go && go run . 2>&1 && touch /go/pkg-probe && echo "$GOPROXY $GOTOOLCHAIN"'
+      const out = execFileSync('docker', ['exec', '-u', '1000', sandboxNames(record.id).agent, 'sh', '-c', script], { encoding: 'utf8' })
+      expect(out).toContain('go-ran')
+      expect(out).toContain('https://proxy.golang.org local')
+    } finally {
+      await manager.remove(record.id)
+    }
+  }, 15 * 60_000)
 
   it('brings the work back to the project as the sandbox branch', async () => {
     const result = await manager.exportChanges(sandboxId)

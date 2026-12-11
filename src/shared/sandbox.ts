@@ -6,9 +6,11 @@
 
 /** The ready-made images a sandbox can start from. Each has a base image the person can replace. */
 export const SANDBOX_STACKS = ['base', 'python', 'node', 'rust', 'java'] as const
-export type SandboxStack = (typeof SANDBOX_STACKS)[number]
+export type SandboxBuiltinStack = (typeof SANDBOX_STACKS)[number]
+/** What a sandbox's image is made from: a built-in stack, or `custom:<id>` for one of the person's recipes. */
+export type SandboxStack = SandboxBuiltinStack | `custom:${string}`
 
-export const SANDBOX_STACK_LABELS: Record<SandboxStack, string> = {
+export const SANDBOX_STACK_LABELS: Record<SandboxBuiltinStack, string> = {
   base: 'Base (Git and a shell)',
   python: 'Python',
   node: 'Node.js',
@@ -17,7 +19,7 @@ export const SANDBOX_STACK_LABELS: Record<SandboxStack, string> = {
 }
 
 /** Debian-based official images, so the same install steps work for every stack. */
-export const SANDBOX_DEFAULT_IMAGES: Record<SandboxStack, string> = {
+export const SANDBOX_DEFAULT_IMAGES: Record<SandboxBuiltinStack, string> = {
   base: 'debian:bookworm-slim',
   python: 'python:3.12-slim-bookworm',
   node: 'node:22-bookworm-slim',
@@ -25,8 +27,60 @@ export const SANDBOX_DEFAULT_IMAGES: Record<SandboxStack, string> = {
   java: 'eclipse-temurin:21-jdk-noble',
 }
 
-export function isSandboxStack(value: unknown): value is SandboxStack {
+/** The proxy as the agent's container reaches it: its name on every sandbox network, and its port. */
+export const SANDBOX_PROXY_HOST = 'mde-proxy'
+export const SANDBOX_PROXY_PORT = 3128
+
+const RECIPE_ID = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/
+
+export function isSandboxBuiltinStack(value: unknown): value is SandboxBuiltinStack {
   return typeof value === 'string' && (SANDBOX_STACKS as readonly string[]).includes(value)
+}
+
+export function isSandboxStack(value: unknown): value is SandboxStack {
+  return isSandboxBuiltinStack(value) || (typeof value === 'string' && value.startsWith('custom:') && RECIPE_ID.test(value.slice(7)))
+}
+
+/** The recipe ID of a custom stack, or null for a built-in one. */
+export function sandboxRecipeId(stack: SandboxStack): string | null {
+  return stack.startsWith('custom:') ? stack.slice(7) : null
+}
+
+/** A stack as menus name it. A recipe shows its name when the recipes are known, its ID otherwise (or once deleted). */
+export function sandboxStackLabel(stack: SandboxStack, recipes?: readonly Pick<SandboxRecipe, 'id' | 'name'>[]): string {
+  const id = sandboxRecipeId(stack)
+  if (id === null) return SANDBOX_STACK_LABELS[stack as SandboxBuiltinStack] ?? stack
+  return recipes?.find((recipe) => recipe.id === id)?.name || id
+}
+
+/** The label without its explanation in brackets, for tight places. */
+export function sandboxStackShortLabel(stack: SandboxStack, recipes?: readonly Pick<SandboxRecipe, 'id' | 'name'>[]): string {
+  return sandboxStackLabel(stack, recipes).split(' (')[0] ?? stack
+}
+
+/** An environment variable a recipe sets in its image. */
+export interface SandboxRecipeEnv {
+  name: string
+  value: string
+}
+
+/** A file a recipe writes into its image, such as a tool's configuration in the agent's home. */
+export interface SandboxRecipeFile {
+  path: string
+  content: string
+}
+
+/**
+ * A custom image, made from data rather than a Dockerfile: any Debian or Ubuntu base image, extra APT packages,
+ * environment variables and files. MDE adds its own layer on top (OpenCode, Git, certificates, the agent user).
+ */
+export interface SandboxRecipe {
+  id: string
+  name: string
+  image: string
+  packages: string[]
+  env: SandboxRecipeEnv[]
+  files: SandboxRecipeFile[]
 }
 
 /** A destination a sandbox may reach (or, in the deny list, is refused without asking). */
@@ -68,7 +122,7 @@ export interface SandboxUpstream {
 
 /** How the images are built: base images and the package sources the build may use. */
 export interface SandboxImageSettings {
-  base: Record<SandboxStack, string>
+  base: Record<SandboxBuiltinStack, string>
   /** A proxy for the image build only (`http://host:port`), or empty. */
   buildProxy: string
   buildNoProxy: string
@@ -88,6 +142,8 @@ export interface SandboxSettings {
   /** Extra certificates (PEM) trusted by the proxy and installed into the images. */
   ca: string
   images: SandboxImageSettings
+  /** The person's own images, offered beside the built-in stacks. */
+  recipes: SandboxRecipe[]
   /** How long a blocked connection waits for an answer; 0 refuses at once. */
   askSeconds: number
   /** The most a sandbox may send out in total, in MB; 0 means no limit. */
@@ -118,6 +174,16 @@ export const SANDBOX_LIMITS = {
   ca: 256 * 1024,
   image: 256,
   host: 253,
+  recipes: 20,
+  recipeName: 80,
+  packages: 100,
+  package: 128,
+  env: 50,
+  envName: 128,
+  envValue: 4096,
+  files: 20,
+  filePath: 256,
+  fileContent: 64 * 1024,
 } as const
 
 export const SANDBOX_DEFAULT_SETTINGS: SandboxSettings = {
@@ -127,6 +193,7 @@ export const SANDBOX_DEFAULT_SETTINGS: SandboxSettings = {
   upstream: null,
   ca: '',
   images: { base: { ...SANDBOX_DEFAULT_IMAGES }, buildProxy: '', buildNoProxy: '', aptMirror: '', npmRegistry: '', pipIndex: '', mavenMirror: '' },
+  recipes: [],
   askSeconds: 60,
   uploadLimitMb: 0,
   memoryMb: 4096,
@@ -236,6 +303,84 @@ const IMAGE = /^[a-z0-9]+(?:[._-][a-z0-9]+)*(?::\d{1,5})?(?:\/[a-z0-9]+(?:(?:[._
 
 export function sandboxImageProblem(value: string): string | null {
   return value.length <= SANDBOX_LIMITS.image && IMAGE.test(value) ? null : 'That is not a valid image reference.'
+}
+
+export function sandboxRecipeIdProblem(id: string): string | null {
+  return RECIPE_ID.test(id) ? null : 'The ID may only use lowercase letters, digits and dashes (at most 32).'
+}
+
+/** Debian package names, with an optional `=version`. */
+const APT_PACKAGE = /^[a-z0-9][a-z0-9+.-]+(?:=[A-Za-z0-9.+~:-]+)?$/
+
+export function sandboxPackageProblem(name: string): string | null {
+  return name.length <= SANDBOX_LIMITS.package && APT_PACKAGE.test(name) ? null : `“${name.slice(0, 40)}” is not an APT package name.`
+}
+
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+/** Variables MDE sets itself when the sandbox starts, which would override (or be overridden by) a recipe's. */
+const RESERVED_ENV = /^(?:(?:http|https|no|all|ftp)_proxy|home|user|opencode_.*|mde_.*|git_(?:author|committer)_(?:name|email))$/i
+
+export function sandboxEnvProblem(env: SandboxRecipeEnv): string | null {
+  if (env.name.length > SANDBOX_LIMITS.envName || !ENV_NAME.test(env.name)) return `“${env.name.slice(0, 40)}” is not a variable name.`
+  if (RESERVED_ENV.test(env.name)) return `MDE sets ${env.name} itself.`
+  if (env.value.length > SANDBOX_LIMITS.envValue) return `The value of ${env.name} is too long.`
+  if (/[\u0000-\u001f\u007f]/.test(env.value)) return `The value of ${env.name} may not contain line breaks or control characters.`
+  return null
+}
+
+/** Places a recipe may not write: MDE's own files, the volumes mounted over the image, and the kernel's. */
+const RESERVED_PATHS = ['/workspace', '/etc/mde', '/tmp', '/proc', '/sys', '/dev', '/usr/local/bin/opencode', '/usr/local/bin/mde-sandbox-start']
+
+export function sandboxFilePathProblem(path: string): string | null {
+  if (!path.startsWith('/') || path.length > SANDBOX_LIMITS.filePath) return 'A file path must start with /.'
+  const segments = path.slice(1).split('/')
+  if (segments.length > 16 || segments.some((segment) => !/^[A-Za-z0-9._@+-]+$/.test(segment) || segment === '.' || segment === '..')) {
+    return `${path.slice(0, 60)} is not a plain file path (letters, digits and . _ @ + - only).`
+  }
+  if (RESERVED_PATHS.some((reserved) => path === reserved || path.startsWith(`${reserved}/`))) return `MDE owns ${path.slice(0, 60)}.`
+  return null
+}
+
+/** Why a recipe cannot be used, or null. */
+export function sandboxRecipeProblem(recipe: SandboxRecipe): string | null {
+  const label = recipe.name.trim() || recipe.id || 'A recipe'
+  const problem = sandboxRecipeIdProblem(recipe.id)
+    ?? sandboxImageProblem(recipe.image)
+    ?? (recipe.packages.length > SANDBOX_LIMITS.packages ? 'Too many packages.' : null)
+    ?? recipe.packages.map(sandboxPackageProblem).find(Boolean)
+    ?? (recipe.env.length > SANDBOX_LIMITS.env ? 'Too many variables.' : null)
+    ?? recipe.env.map(sandboxEnvProblem).find(Boolean)
+    ?? (new Set(recipe.env.map((env) => env.name)).size !== recipe.env.length ? 'A variable is set twice.' : null)
+    ?? (recipe.files.length > SANDBOX_LIMITS.files ? 'Too many files.' : null)
+    ?? recipe.files.map((file) => sandboxFilePathProblem(file.path) ?? (file.content.length > SANDBOX_LIMITS.fileContent ? `${file.path} is too long (64 KB at most).` : null)).find(Boolean)
+    ?? (new Set(recipe.files.map((file) => file.path)).size !== recipe.files.length ? 'A file is written twice.' : null)
+  return problem ? `${label}: ${problem}` : null
+}
+
+/** Variables as the settings write them, one `NAME=value` per line; blank lines and `#` comments are skipped. */
+export function formatSandboxEnv(env: readonly SandboxRecipeEnv[]): string {
+  return env.map((entry) => `${entry.name}=${entry.value}`).join('\n')
+}
+
+export function parseSandboxEnv(text: string): { env: SandboxRecipeEnv[]; problem: string | null } {
+  const env: SandboxRecipeEnv[] = []
+  for (const [index, raw] of text.split('\n').entries()) {
+    const line = raw.trim()
+    if (!line || line.startsWith('#')) continue
+    const at = line.indexOf('=')
+    if (at <= 0) return { env, problem: `Line ${index + 1}: write NAME=value.` }
+    const entry = { name: line.slice(0, at).trim(), value: line.slice(at + 1).trim() }
+    const problem = sandboxEnvProblem(entry)
+    if (problem) return { env, problem: `Line ${index + 1}: ${problem}` }
+    env.push(entry)
+  }
+  return { env, problem: null }
+}
+
+/** Packages as the settings write them: separated by spaces, commas or line breaks. */
+export function parseSandboxPackages(text: string): { packages: string[]; problem: string | null } {
+  const packages = [...new Set(text.split(/[\s,]+/).filter(Boolean))]
+  return { packages, problem: packages.map(sandboxPackageProblem).find(Boolean) ?? null }
 }
 
 /** One line of a sandbox's network log, as the proxy reports it. */

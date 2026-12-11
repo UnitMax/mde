@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto'
-import type { SandboxImageSettings, SandboxSettings, SandboxStack } from '@shared/sandbox'
+import { SANDBOX_PROXY_HOST, SANDBOX_PROXY_PORT, sandboxRecipeId, type SandboxImageSettings, type SandboxRecipeEnv, type SandboxRecipeFile, type SandboxSettings, type SandboxStack } from '@shared/sandbox'
 import { parseCertificates } from './settings'
 
 /** The proxy's name on every sandbox network, so images can refer to it without knowing the sandbox. */
-export const PROXY_ALIAS = 'mde-proxy'
-export const PROXY_PORT = 3128
+export const PROXY_ALIAS = SANDBOX_PROXY_HOST
+export const PROXY_PORT = SANDBOX_PROXY_PORT
 export const BROKER_PORT = 8081
 export const AGENT_OPENCODE_PORT = 4096
 export const CONTROL_PORT = 9001
@@ -13,7 +13,7 @@ export const OPENCODE_FORWARD_PORT = 9000
 export const AGENT_UID = 1000
 
 /** Bump when the generated files change in a way that needs new images. */
-const TEMPLATE_VERSION = '1'
+const TEMPLATE_VERSION = '2'
 
 export const PROXY_DOCKERFILE = [
   '# MDE sandbox egress proxy: one static binary, nothing else.',
@@ -46,9 +46,9 @@ function quoteShell(value: string): string {
 }
 
 /** A `RUN` that writes a file with fixed content, for settings that only exist as files. */
-function writeFileStep(path: string, contents: string, owner?: string): string {
+function writeFileStep(path: string, contents: string): string {
   const encoded = Buffer.from(contents, 'utf8').toString('base64')
-  return `RUN mkdir -p ${quoteShell(path.replace(/\/[^/]+$/, ''))} && printf %s ${quoteShell(encoded)} | base64 -d > ${quoteShell(path)}${owner ? ` && chown -R ${owner} ${quoteShell(path.replace(/\/[^/]+$/, ''))}` : ''}`
+  return `RUN mkdir -p ${quoteShell(path.replace(/\/[^/]+$/, '') || '/')} && printf %s ${quoteShell(encoded)} | base64 -d > ${quoteShell(path)}`
 }
 
 function mavenSettings(mirror: string): string {
@@ -63,21 +63,52 @@ function mavenSettings(mirror: string): string {
   ].filter(Boolean).join('\n')
 }
 
+/** What one sandbox image is made from: a built-in stack with its base image, or one of the person's recipes. */
+export interface SandboxImageSpec {
+  stack: SandboxStack
+  /** Safe for an image tag and a label: the built-in stack's name, or `custom-<id>`. */
+  name: string
+  image: string
+  packages: string[]
+  env: SandboxRecipeEnv[]
+  files: SandboxRecipeFile[]
+}
+
+/** The image a stack needs with these settings. A recipe that was deleted cannot be built again. */
+export function sandboxImageSpec(stack: SandboxStack, settings: Pick<SandboxSettings, 'images' | 'recipes'>): SandboxImageSpec {
+  const id = sandboxRecipeId(stack)
+  if (id === null) {
+    const builtin = stack as keyof SandboxImageSettings['base']
+    return { stack, name: builtin, image: settings.images.base[builtin], packages: [], env: [], files: [] }
+  }
+  const recipe = settings.recipes.find((item) => item.id === id)
+  if (!recipe) throw new Error(`The image recipe ${id} no longer exists (Settings, Sandboxes).`)
+  return { stack, name: `custom-${id}`, image: recipe.image, packages: recipe.packages, env: recipe.env, files: recipe.files }
+}
+
+/** A value inside a Dockerfile's double quotes. `$NAME` stays, so a value can build on one the image sets. */
+function dockerfileQuote(value: string): string {
+  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+}
+
 /**
- * The Dockerfile of a stack's image. It is written by MDE from the settings, never from text the person types,
- * except values that were validated as URLs or image references. The build may use the network (through the build
- * proxy and mirrors); the running sandbox only reaches what its proxy allows.
+ * The Dockerfile of a sandbox image. It is written by MDE from the settings, never from text the person types,
+ * except values that were validated as URLs, image references, package names and variable names; file contents go
+ * in base64 and variable values quoted. The build may use the network (through the build proxy and mirrors); the
+ * running sandbox only reaches what its proxy allows.
  */
-export function agentDockerfile(stack: SandboxStack, images: SandboxImageSettings, certificateCount: number): string {
+export function agentDockerfile(spec: SandboxImageSpec, images: SandboxImageSettings, certificateCount: number): string {
+  const { stack } = spec
   const lines = [
     '# MDE sandbox image, generated; see docs/architecture.md (Sandboxes).',
-    `FROM ${images.base[stack]}`,
+    `FROM ${spec.image}`,
     'USER root',
     'SHELL ["/bin/sh", "-c"]',
   ]
   if (certificateCount > 0) lines.push('COPY certificates/ /usr/local/share/ca-certificates/mde/')
   const install = [
     'set -eu',
+    'if ! command -v apt-get >/dev/null 2>&1; then echo "MDE sandbox images need a Debian or Ubuntu base image (one with apt-get)." >&2; exit 1; fi',
     '. /etc/os-release',
   ]
   if (images.aptMirror) {
@@ -90,18 +121,22 @@ export function agentDockerfile(stack: SandboxStack, images: SandboxImageSetting
   install.push(
     'export DEBIAN_FRONTEND=noninteractive',
     'apt-get update',
-    'apt-get install -y --no-install-recommends ca-certificates git bash procps less ripgrep curl',
+    `apt-get install -y --no-install-recommends ${['ca-certificates', 'git', 'bash', 'procps', 'less', 'ripgrep', 'curl', ...spec.packages].join(' ')}`,
     'update-ca-certificates',
     'rm -rf /var/lib/apt/lists/*',
     `if ! getent passwd ${AGENT_UID} >/dev/null; then useradd -m -u ${AGENT_UID} -s /bin/bash agent; fi`,
     'mkdir -p /home/agent /workspace /etc/mde',
     `chown ${AGENT_UID}:${AGENT_UID} /home/agent /workspace`,
   )
-  if (stack === 'java' && certificateCount > 0) {
-    install.push('for cert in /usr/local/share/ca-certificates/mde/*.crt; do keytool -importcert -noprompt -cacerts -storepass changeit -alias "mde-$(basename "$cert" .crt)" -file "$cert" >/dev/null; done')
+  if (certificateCount > 0) {
+    // Java keeps its own list of authorities; any image with a JDK gets the extra ones there too.
+    install.push('if command -v keytool >/dev/null 2>&1; then for cert in /usr/local/share/ca-certificates/mde/*.crt; do keytool -importcert -noprompt -cacerts -storepass changeit -alias "mde-$(basename "$cert" .crt)" -file "$cert" >/dev/null; done; fi')
   }
   lines.push(`RUN ${install.join(' && \\\n  ')}`)
-  if (stack === 'java') lines.push(writeFileStep('/home/agent/.m2/settings.xml', mavenSettings(images.mavenMirror), `${AGENT_UID}:${AGENT_UID}`))
+  if (stack === 'java') lines.push(writeFileStep('/home/agent/.m2/settings.xml', mavenSettings(images.mavenMirror)))
+  for (const file of spec.files) lines.push(writeFileStep(file.path, file.content))
+  // Files in the agent's home must stay the agent's, folders included, or its tools cannot write beside them.
+  lines.push(`RUN chown -R ${AGENT_UID}:${AGENT_UID} /home/agent`)
   const env: string[] = [
     'HOME=/home/agent',
     'NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt',
@@ -111,9 +146,11 @@ export function agentDockerfile(stack: SandboxStack, images: SandboxImageSetting
   ]
   if (images.npmRegistry) env.push(`NPM_CONFIG_REGISTRY=${JSON.stringify(images.npmRegistry)}`)
   if (images.pipIndex) env.push(`PIP_INDEX_URL=${JSON.stringify(images.pipIndex)}`)
-  // The image's own cargo home is read-only at run time; downloads go to the agent's home.
+  // Downloads go to the agent's home, a volume of its own, rather than the image's cargo home.
   if (stack === 'rust') env.push('CARGO_HOME=/home/agent/.cargo')
   lines.push(`ENV ${env.join(' \\\n    ')}`)
+  // A recipe's own variables come after MDE's, in their own step, so one can build on an earlier one.
+  if (spec.env.length) lines.push(`ENV ${spec.env.map((entry) => `${entry.name}=${dockerfileQuote(entry.value)}`).join(' \\\n    ')}`)
   lines.push(
     'COPY --chmod=755 opencode /usr/local/bin/opencode',
     'COPY --chmod=755 mde-sandbox-start /usr/local/bin/mde-sandbox-start',
@@ -140,8 +177,8 @@ export function shortHash(...parts: Array<string | Buffer>): string {
 }
 
 /** The tag of a stack's image: changes whenever anything that goes into it changes. */
-export function agentImageTag(stack: SandboxStack, dockerfile: string, opencodeHash: string, certificates: string[]): string {
-  return `mde-sandbox-${stack}:${shortHash(TEMPLATE_VERSION, dockerfile, START_SCRIPT, opencodeHash, ...certificates)}`
+export function agentImageTag(name: string, dockerfile: string, opencodeHash: string, certificates: string[]): string {
+  return `mde-sandbox-${name}:${shortHash(TEMPLATE_VERSION, dockerfile, START_SCRIPT, opencodeHash, ...certificates)}`
 }
 
 export function proxyImageTag(binaryHash: string): string {

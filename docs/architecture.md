@@ -831,10 +831,30 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   `FROM scratch` plus the binary MDE ships (`resources/sandbox-proxy/<arch>`, built by
   `scripts/build-sandbox-proxy.mjs`). The stack image starts from the configured base image, adds Git and a few
   tools, the extra certificates and package mirrors, a uid-1000 user, the start script, and the host's own Linux
-  OpenCode binary (found through the login shell, like service discovery). Then `git bundle create` of the chosen
+  OpenCode binary (found through the login shell, like service discovery). Every base image must be Debian or
+  Ubuntu (the build stops with that message when it has no `apt-get`); a JDK in it also gets the extra certificates
+  in Java's store. Then `git bundle create` of the chosen
   branch, two networks (`--internal` with `inhibit_ipv4`, and an egress bridge for the proxy), three volumes
   (workspace, home, read-only settings with the bundle and `opencode.json`), and the two containers. The thread's
   directory is `/workspace` plus the project's folder inside the repository.
+- **Image recipes.** Besides the built-in stacks (`base`, `python`, `node`, `rust`, `java`), Settings → Sandboxes
+  keeps the person's own recipes (`SandboxRecipe`, at most 20), chosen as stack `custom:<id>`. A recipe is data, not
+  a Dockerfile: a base image reference, extra APT packages, environment variables and files.
+  `sandboxImageSpec` turns a built-in stack or a recipe into the same spec, and `agentDockerfile` writes it. The
+  packages are added to MDE's own `apt-get install` (names checked, an optional `=version`). The variables are a
+  second `ENV` step after MDE's, double-quoted (`$NAME` still expands, so `PATH=/x:$PATH` works). The variables MDE
+  sets at start (proxies, `HOME`, `OPENCODE_*`, `MDE_*`, Git identity) are refused. File contents reach the build
+  only as base64. Paths are plain absolute paths outside `/workspace`, `/etc/mde`, `/tmp`, the kernel's folders
+  and MDE's two programs. `/home/agent` is handed to the agent afterwards, so its tools can write beside the
+  files. The volume mounted there starts as a copy of the image's folder. The image tag is
+  `mde-sandbox-custom-<id>:<hash>`. A deleted recipe's sandboxes keep running, but no new one can be made from it.
+  Presets (Go, Java with Gradle) only fill the form (`sandbox-recipe-presets.ts`). The renderer shows recipe names
+  through `store/sandbox-recipes.ts`.
+- **Writable image.** The agent's container has no `--read-only` root. A toolchain writes where its image left
+  room (Go's `/go`, Rust's `/usr/local/cargo`), so no recipe needs to know each tool's cache folder. It runs as uid
+  1000 with every capability dropped and `no-new-privileges`, so files owned by root stay out of reach. What it
+  writes there lives as long as the container. `/tmp` is a 2 GB tmpfs that may run programs, as `go run` and
+  `go test` need. The proxy's container stays read-only.
 - **Starting** (`endpoint()`): the proxy starts first, gets the policy over its control port, then the agent. The
   proxy publishes two ports on 127.0.0.1 only: its control API and a TCP forward to OpenCode in the agent
   container. OpenCode runs `serve` with a random password (Basic auth), its config from `OPENCODE_CONFIG_DIR`, and

@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ArrowDownToLine, Box, LoaderCircle, MessageSquare, MessageSquarePlus, Play, RefreshCw, Settings, Square, Trash2 } from 'lucide-react'
 import {
-  SANDBOX_STACK_LABELS,
   formatSandboxRules,
   parseSandboxRules,
   type SandboxDecision,
   type SandboxQuestion,
   type SandboxState,
   type SandboxSummary,
+  sandboxStackLabel,
+  sandboxStackShortLabel,
 } from '@shared/sandbox'
 import {
   AlertDialog,
@@ -28,6 +29,7 @@ import { cn } from '@/lib/utils'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
+import { useSandboxRecipeNames } from '@/store/sandbox-recipes'
 import { useWorkspace } from '@/store/workspace'
 
 /** How often the open overview asks Docker again, for containers that changed outside MDE. */
@@ -146,6 +148,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   const selectThread = useWorkspace((state) => state.selectInboxThread)
   const forgetThreads = useWorkspace((state) => state.forgetInboxThreads)
   const close = useSandboxOverview((state) => state.close)
+  const recipes = useSandboxRecipeNames()
   const [state, setState] = useState<SandboxState | null>(null)
   const [busy, setBusy] = useState<'start' | 'stop' | 'export' | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -202,7 +205,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
         <div className="flex min-w-0 items-center gap-2">
           <ProjectIcon icon={folder?.icon} size="md" className="text-fg-muted" />
           <h2 className="min-w-0 truncate text-[15px] font-medium text-fg">{folder?.name ?? 'Removed project'}</h2>
-          <span className="shrink-0 text-[13px] text-fg-muted">· {SANDBOX_STACK_LABELS[summary.stack]}</span>
+          <span className="shrink-0 text-[13px] text-fg-muted">· {sandboxStackLabel(summary.stack, recipes)}</span>
         </div>
         <p className="truncate font-mono text-[12px] text-fg-muted" title={`Started from ${summary.base}`}>{summary.branch}</p>
         <p className="text-[12px] text-fg-subtle" data-testid="sandbox-overview-status">
@@ -350,6 +353,7 @@ export function SandboxOverviewDialog(): JSX.Element {
   const wanted = useSandboxOverview((state) => state.sandboxId)
   const close = useSandboxOverview((state) => state.close)
   const folders = useInboxChat((state) => state.folders)
+  const recipes = useSandboxRecipeNames()
   const openSettings = useWorkspace((state) => state.openSettings)
   const [summaries, setSummaries] = useState<SandboxSummary[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -417,7 +421,7 @@ export function SandboxOverviewDialog(): JSX.Element {
                   <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-fg">
                     <span aria-hidden className={cn('h-2 w-2 shrink-0 rounded-full', DOT_CLASS[status.tone])} />
                     <span className="min-w-0 truncate">{folder?.name ?? 'Removed project'}</span>
-                    <span className="shrink-0 text-fg-subtle">· {SANDBOX_STACK_LABELS[summary.stack].split(' (')[0]}</span>
+                    <span className="shrink-0 text-fg-subtle">· {sandboxStackShortLabel(summary.stack, recipes)}</span>
                     {summary.questions > 0 && (
                       <span className="ml-auto shrink-0 rounded-full bg-warn/20 px-1.5 text-[10.5px] text-warn" title="Connections waiting for an answer">{summary.questions}</span>
                     )}

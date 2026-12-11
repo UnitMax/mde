@@ -330,12 +330,13 @@ names to fill the picker and never contacts a remote.
 
 Sandbox threads keep their settings in `sandbox.json` in MDE's user-data directory: the model endpoints (with their
 API keys encrypted by the operating system's key store), the allowed and refused hosts, an upstream proxy (its
-password encrypted), extra certificates, image settings and limits. `sandboxes.json` records each sandbox: its
+password encrypted), extra certificates, image settings, your image recipes (base image, packages, variables and files) and limits. `sandboxes.json` records each sandbox: its
 project, branch, stack, the hosts allowed for it, and the random password and token MDE uses to reach it.
 
 A sandbox's code, its OpenCode data and its work live in Docker volumes (`mde-<id>-work`, `-home`, `-etc`) until the
-sandbox is removed with its last thread. The images MDE builds (`mde-sandbox-<stack>`, `mde-sandbox-proxy`) stay in
-Docker until you remove them; the stack images contain your OpenCode executable and any certificates you added.
+sandbox is removed with its last thread. The images MDE builds (`mde-sandbox-<stack>`, `mde-sandbox-custom-<recipe>`,
+`mde-sandbox-proxy`) stay in Docker until you remove them; the stack images contain your OpenCode executable, any
+certificates you added and a recipe's files and variables.
 
 Building an image is network traffic MDE starts: Docker pulls the base image from its registry, and the build
 installs packages from the distribution's mirrors (or the ones you set), through the build proxy if you set one.

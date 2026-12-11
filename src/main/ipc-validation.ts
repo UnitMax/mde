@@ -1,4 +1,4 @@
-import { SANDBOX_LIMITS, SANDBOX_STACKS } from '@shared/sandbox'
+import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxStack } from '@shared/sandbox'
 import { TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
 import { isPersistedTerminalLayout, MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
 import { IpcChannels } from '@shared/ipc'
@@ -162,6 +162,14 @@ const sandboxSettingsUpdate = object({
     pipIndex: sandboxUrl,
     mavenMirror: sandboxUrl,
   }),
+  recipes: array(object({
+    id: string(SANDBOX_LIMITS.id),
+    name: string(SANDBOX_LIMITS.recipeName, true),
+    image: string(SANDBOX_LIMITS.image),
+    packages: array(string(SANDBOX_LIMITS.package), SANDBOX_LIMITS.packages),
+    env: array(object({ name: string(SANDBOX_LIMITS.envName), value: string(SANDBOX_LIMITS.envValue, true) }), SANDBOX_LIMITS.env),
+    files: array(object({ path: string(SANDBOX_LIMITS.filePath), content: string(SANDBOX_LIMITS.fileContent, true, true) }), SANDBOX_LIMITS.files),
+  }), SANDBOX_LIMITS.recipes),
   askSeconds: sandboxCount(0, 600),
   uploadLimitMb: sandboxCount(0, 1_000_000),
   memoryMb: sandboxCount(512, 1_048_576),
@@ -390,7 +398,7 @@ export const ipcPayloadValidators = {
       object({ key, action: oneOf('remove'), attachmentId: string(64), folderId, choice })(value)
   },
   [IpcChannels.chatDrafts]: noPayload,
-  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional((value) => object({ base: worktreeBase, stack: oneOf(...SANDBOX_STACKS) })(value) || object({ existing: sandboxId })(value)), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
+  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional((value) => object({ base: worktreeBase, stack: isSandboxStack })(value) || object({ existing: sandboxId })(value)), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
   [IpcChannels.chatMessages]: object({
     threadId: opencodeSessionId,
     sessionId: optional(opencodeSessionId),

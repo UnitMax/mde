@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 import { Box } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
-import { SANDBOX_STACK_LABELS } from '@shared/sandbox'
 import { sandboxStatusLabel } from '@/components/inbox/SandboxOverview'
 import { cn } from '@/lib/utils'
+import { useSandboxStackLabel } from '@/store/sandbox-recipes'
 import { useSandboxStatus } from '@/store/sandbox-status'
 
 const DOT: Record<string, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', muted: 'bg-fg-subtle/70' }
@@ -22,18 +22,19 @@ export function SandboxThreadLine({ thread, indent }: { thread: InboxThread; ind
   const sandboxId = thread.target.kind === 'sandbox' ? thread.target.sandbox : null
   const entry = useSandboxStatus((state) => (sandboxId ? state.byId[sandboxId] : undefined))
   const load = useSandboxStatus((state) => state.load)
+  const stackLabel = useSandboxStackLabel(thread.sandbox?.stack)
   useEffect(() => { load() }, [load])
   if (!sandboxId || !thread.sandbox) return null
 
   // The branch is mde/sandbox-<name>; the same eight characters name the sandbox here.
   const name = thread.sandbox.branch.replace(/^mde\/sandbox-/, '')
-  const stack = SANDBOX_STACK_LABELS[thread.sandbox.stack].split(' (')[0]
+  const stack = stackLabel.split(' (')[0]
   const status = entry ? sandboxStatusLabel(entry) : null
   return (
     <span
       data-testid={`inbox-thread-sandbox-${thread.id}`}
       className={cn('flex w-full min-w-0 items-center gap-1 text-[11px] text-fg-muted', indent && 'pl-5')}
-      title={`Runs in sandbox ${sandboxId} (${SANDBOX_STACK_LABELS[thread.sandbox.stack]}), started from ${thread.sandbox.base}${status ? `. ${status.detail}` : ''}`}
+      title={`Runs in sandbox ${sandboxId} (${stackLabel}), started from ${thread.sandbox.base}${status ? `. ${status.detail}` : ''}`}
     >
       <Box aria-hidden="true" className="h-3 w-3 shrink-0 text-accent/80" />
       <span className="shrink-0">Sandbox</span>

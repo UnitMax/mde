@@ -36,6 +36,7 @@ import {
   buildArguments,
   certificateFiles,
   proxyImageTag,
+  sandboxImageSpec,
   sandboxOpenCodeConfig,
   shortHash,
 } from './images'
@@ -279,9 +280,10 @@ export class SandboxManager {
     const hashed = await this.dependencies.host.run(host, ['sha256sum', '--', opencode], { timeoutMs: 60_000 })
     const opencodeHash = hashed.stdout.split(/\s/)[0] ?? ''
     if (hashed.code !== 0 || !/^[0-9a-f]{64}$/.test(opencodeHash)) throw new Error('Could not read the OpenCode executable to put into the sandbox image.')
+    const spec = sandboxImageSpec(stack, settings)
     const certificates = certificateFiles(settings)
-    const dockerfile = agentDockerfile(stack, settings.images, certificates.length)
-    const tag = agentImageTag(stack, dockerfile, opencodeHash, certificates.map((item) => item.contents))
+    const dockerfile = agentDockerfile(spec, settings.images, certificates.length)
+    const tag = agentImageTag(spec.name, dockerfile, opencodeHash, certificates.map((item) => item.contents))
     if ((await this.docker(host, ['image', 'inspect', '--format', '{{.Id}}', tag])).code === 0) return tag
     const context = await this.dependencies.host.tempDir(host)
     try {
@@ -294,7 +296,7 @@ export class SandboxManager {
         if (made.code !== 0) throw new Error('Could not prepare the certificates for the sandbox image.')
         for (const certificate of certificates) await this.dependencies.host.writeFile(host, `${context}/certificates/${certificate.name}`, certificate.contents)
       }
-      await this.dockerOk(host, ['build', '-q', '-t', tag, '--label', `mde.sandbox.image=${stack}`, ...buildArguments(settings.images), context], `Could not build the ${stack} sandbox image.`, BUILD_TIMEOUT_MS)
+      await this.dockerOk(host, ['build', '-q', '-t', tag, '--label', `mde.sandbox.image=${spec.name}`, ...buildArguments(settings.images), context], `Could not build the ${spec.name} sandbox image.`, BUILD_TIMEOUT_MS)
     } finally {
       await this.dependencies.host.removeTempDir(host, context).catch(() => undefined)
     }
@@ -313,6 +315,7 @@ export class SandboxManager {
     const host: HostTarget = folder.target
     const settings = await this.dependencies.settings.get()
     if (!settings.endpoints.length) throw new Error('Set up an inference endpoint for sandboxes first (Settings, Sandboxes).')
+    sandboxImageSpec(stack, settings)
     const arch = await this.dockerArch(host)
 
     const git = this.dependencies.git(host, folder.directory)
@@ -435,7 +438,11 @@ export class SandboxManager {
         '--hostname', 'sandbox',
         // Docker copies the host's search domains otherwise, which name the host's networks.
         '--dns-search', '.',
-        '--read-only', '--tmpfs', '/tmp:rw,nosuid,nodev,size=2g',
+        // The image's own files stay writable where the image left them so (a toolchain's cache, such as Go's /go):
+        // the agent is not root and has no capabilities, so the system's files stay out of its reach either way.
+        // /tmp may run programs (Docker's default is noexec), as `go run` and `go test` build theirs there; the
+        // checkout and the home folder could run them anyway.
+        '--tmpfs', '/tmp:rw,exec,nosuid,nodev,size=2g',
         '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
         '--pids-limit', '4096', '--memory', `${settings.memoryMb}m`, '--cpus', String(settings.cpus),
         '--user', `${AGENT_UID}:${AGENT_UID}`,

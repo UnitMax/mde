@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownToLine, Box, Globe, LayoutList, LoaderCircle, MessageSquarePlus, Play, Square, SquareTerminal } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
-import { SANDBOX_STACK_LABELS, sandboxRuleIsWide, type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
+import { sandboxRuleIsWide, type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { RequestCard } from '@/components/inbox/ChatRequestCards'
@@ -13,6 +13,7 @@ import { sandboxConnections, sandboxHostSummaries, type SandboxHostSummary } fro
 import { cn } from '@/lib/utils'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
+import { useSandboxStackLabel } from '@/store/sandbox-recipes'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxTerminal } from '@/store/inbox-terminal'
 import { inboxThreadFolder } from '@/lib/inbox'
@@ -282,6 +283,7 @@ export function SandboxMenuContent({
 }): JSX.Element | null {
   const showOverview = useSandboxOverview((store) => store.show)
   const folder = useInboxChat((store) => inboxThreadFolder(thread, store.folders)?.directory)
+  const stackLabel = useSandboxStackLabel(thread.sandbox?.stack)
   const info = thread.sandbox
   if (!info) return null
   const { state, error, status, refused, busy, run } = model
@@ -291,7 +293,7 @@ export function SandboxMenuContent({
         <span className="flex items-center gap-1.5 text-[12.5px] text-fg">
           Sandbox <span className="font-mono text-[12px] text-fg-muted" data-testid="sandbox-menu-name">{sandboxShortName(info.branch)}</span>
           <span className="text-fg-subtle">·</span>
-          <span data-testid="sandbox-menu-stack">{SANDBOX_STACK_LABELS[info.stack]}</span>
+          <span data-testid="sandbox-menu-stack">{stackLabel}</span>
           <span className={cn('ml-auto flex items-center gap-1 text-[11.5px]', status.text)} data-testid="sandbox-status">
             <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', status.dot)} />
             {status.label}

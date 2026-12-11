@@ -1,0 +1,78 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { SANDBOX_DEFAULT_SETTINGS, type SandboxSettings, type SandboxSettingsUpdate } from '../src/shared/sandbox'
+import { SandboxSettingsPanel } from '../src/renderer/components/inbox/SandboxSettings'
+import { useSandboxRecipes } from '../src/renderer/store/sandbox-recipes'
+
+let root: Root
+let saved: SandboxSettingsUpdate | null
+const settings: SandboxSettings = {
+  ...SANDBOX_DEFAULT_SETTINGS,
+  recipes: [{ id: 'go', name: 'Go', image: 'golang:1-bookworm', packages: ['make'], env: [{ name: 'GOTOOLCHAIN', value: 'local' }], files: [] }],
+}
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  saved = null
+  vi.stubGlobal('api', {
+    sandbox: {
+      settings: vi.fn(async () => settings),
+      save: vi.fn(async (update: SandboxSettingsUpdate) => {
+        saved = update
+        return { ...settings, recipes: update.recipes }
+      }),
+    },
+  })
+  const container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(() => {
+  act(() => root.unmount())
+  document.body.replaceChildren()
+  vi.unstubAllGlobals()
+})
+
+async function type(element: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
+  const proto = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(element, value)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+const field = <T extends Element>(id: string): T => document.querySelector<T>(`[data-testid="${id}"]`)!
+const saveButton = (): HTMLButtonElement => field('sandbox-settings-save')
+
+it('edits a saved recipe, keeps its ID fixed, and hands the new names to the rest of the app', async () => {
+  await act(async () => root.render(createElement(SandboxSettingsPanel)))
+  expect(document.querySelectorAll('[data-testid="sandbox-recipe"]')).toHaveLength(1)
+  expect(field<HTMLInputElement>('sandbox-recipe-id').disabled).toBe(true)
+
+  await type(field('sandbox-recipe-env'), 'GOTOOLCHAIN=local\nHOME=/x')
+  expect(field('sandbox-settings-problem').textContent).toContain('MDE sets HOME itself')
+  expect(saveButton().disabled).toBe(true)
+
+  await type(field('sandbox-recipe-env'), 'GOTOOLCHAIN=local\nGOPROXY=https://go.example')
+  await type(field('sandbox-recipe-name'), 'Go (company)')
+  await type(field('sandbox-recipe-packages'), 'make, pkg-config')
+  await act(async () => field<HTMLButtonElement>('sandbox-recipe-add-file').click())
+  const path = document.querySelector<HTMLInputElement>('[data-testid="sandbox-recipe-file"] input')!
+  await type(path, '/home/agent/.config/go/env')
+  await type(document.querySelector<HTMLTextAreaElement>('[data-testid="sandbox-recipe-file"] textarea')!, 'GOFLAGS=-mod=mod\n')
+  expect(saveButton().disabled).toBe(false)
+  await act(async () => saveButton().click())
+
+  expect(saved?.recipes).toEqual([{
+    id: 'go',
+    name: 'Go (company)',
+    image: 'golang:1-bookworm',
+    packages: ['make', 'pkg-config'],
+    env: [{ name: 'GOTOOLCHAIN', value: 'local' }, { name: 'GOPROXY', value: 'https://go.example' }],
+    files: [{ path: '/home/agent/.config/go/env', content: 'GOFLAGS=-mod=mod\n' }],
+  }])
+  expect(useSandboxRecipes.getState().recipes).toEqual([{ id: 'go', name: 'Go (company)' }])
+})

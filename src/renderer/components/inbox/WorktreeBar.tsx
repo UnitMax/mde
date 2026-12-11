@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Box, Check, ChevronDown, Folder, FolderGit2, GitBranch, Layers, LoaderCircle, Plus, RefreshCw, Search } from 'lucide-react'
-import { SANDBOX_STACK_LABELS, SANDBOX_STACKS, type SandboxAvailability, type SandboxStack, type SandboxSummary } from '@shared/sandbox'
+import { SANDBOX_STACK_LABELS, SANDBOX_STACKS, sandboxStackLabel, sandboxStackShortLabel, type SandboxAvailability, type SandboxStack, type SandboxSummary } from '@shared/sandbox'
 import type { InboxGitBranch, InboxGitInfo } from '@shared/types'
 import {
   DropdownMenu,
@@ -14,6 +14,8 @@ import { sandboxStatusLabel } from '@/components/inbox/SandboxOverview'
 import { barTrigger as trigger, ComposerBar } from '@/components/inbox/ComposerBar'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
+import { useSandboxRecipeNames } from '@/store/sandbox-recipes'
+import { useWorkspace } from '@/store/workspace'
 
 export type WorktreeMode = 'current' | 'worktree' | 'sandbox'
 
@@ -57,30 +59,45 @@ function sandboxNote(availability: SandboxAvailability | null | undefined, canBr
 }
 
 function StackPicker({ value, onChange, disabled }: { value: SandboxStack; onChange: (stack: SandboxStack) => void; disabled?: boolean }): JSX.Element {
+  const recipes = useSandboxRecipeNames()
+  const openSettings = useWorkspace((state) => state.openSettings)
+  const item = (stack: SandboxStack, label: string): JSX.Element => (
+    <DropdownMenuItem key={stack} onSelect={() => onChange(stack)} data-testid={`sandbox-stack-${stack.replace(':', '-')}`}>
+      <span className="min-w-0 flex-1 truncate">{label}</span>
+      {stack === value && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
+    </DropdownMenuItem>
+  )
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button type="button" className={trigger} aria-label="Sandbox stack" data-testid="sandbox-stack-picker" title="The tools the sandbox image has">
           <Layers className="h-3.5 w-3.5 shrink-0" />
-          <span className="truncate">{SANDBOX_STACK_LABELS[value]}</span>
+          <span className="truncate">{sandboxStackLabel(value, recipes)}</span>
           <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-48">
-        {SANDBOX_STACKS.map((stack) => (
-          <DropdownMenuItem key={stack} onSelect={() => onChange(stack)} data-testid={`sandbox-stack-${stack}`}>
-            <span className="min-w-0 flex-1">{SANDBOX_STACK_LABELS[stack]}</span>
-            {stack === value && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
-          </DropdownMenuItem>
-        ))}
+      <DropdownMenuContent align="end" className="w-56">
+        {SANDBOX_STACKS.map((stack) => item(stack, SANDBOX_STACK_LABELS[stack]))}
+        {recipes.length > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuLabel>Your recipes</DropdownMenuLabel>
+            {recipes.map((recipe) => item(`custom:${recipe.id}`, recipe.name))}
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => openSettings('sandboxes')} data-testid="sandbox-stack-recipes">
+          <Plus className="h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0 flex-1">Image recipes…</span>
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   )
 }
 
 /** A sandbox as the picker names it: its stack and the short name its branch carries. */
-function sandboxName(summary: SandboxSummary): string {
-  return `${SANDBOX_STACK_LABELS[summary.stack].split(' (')[0]} · ${summary.branch.replace(/^mde\/sandbox-/, '')}`
+function sandboxName(summary: SandboxSummary, recipes: ReturnType<typeof useSandboxRecipeNames>): string {
+  return `${sandboxStackShortLabel(summary.stack, recipes)} · ${summary.branch.replace(/^mde\/sandbox-/, '')}`
 }
 
 const STATUS_DOT: Record<string, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', muted: 'bg-fg-subtle/70' }
@@ -99,6 +116,7 @@ function SandboxChoice({
   onChange: (sandboxId: string | null) => void
   disabled?: boolean
 }): JSX.Element {
+  const recipes = useSandboxRecipeNames()
   const chosen = value ? sandboxes?.find((item) => item.sandboxId === value) : undefined
   // A sandbox that went missing cannot start again; it is not offered.
   const offered = (sandboxes ?? []).filter((item) => item.containers !== 'missing')
@@ -107,7 +125,7 @@ function SandboxChoice({
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button type="button" className={trigger} aria-label="Which sandbox" data-testid="sandbox-choice" title={chosen ? `Start the thread in sandbox ${chosen.sandboxId}` : 'Make a new sandbox for the thread'}>
           {chosen ? <Box className="h-3.5 w-3.5 shrink-0" /> : <Plus className="h-3.5 w-3.5 shrink-0" />}
-          <span className="truncate">{chosen ? sandboxName(chosen) : 'New sandbox'}</span>
+          <span className="truncate">{chosen ? sandboxName(chosen, recipes) : 'New sandbox'}</span>
           <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
         </button>
       </DropdownMenuTrigger>
@@ -134,7 +152,7 @@ function SandboxChoice({
             <DropdownMenuItem key={item.sandboxId} onSelect={() => onChange(item.sandboxId)} className="items-start" data-testid={`sandbox-choice-${item.sandboxId}`}>
               <span aria-hidden className={cn('mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full', STATUS_DOT[status.tone])} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate">{sandboxName(item)}</span>
+                <span className="block truncate">{sandboxName(item, recipes)}</span>
                 <span className="block truncate text-[11px] text-fg-subtle" title={item.branch}>
                   {status.label} · {threads === 1 ? '1 thread' : `${threads} threads`} · from {item.base}
                 </span>

@@ -153,6 +153,7 @@ const validPayloads = {
     upstream: { url: 'http://proxy.example:3128', username: '', bypass: ['*.example'] },
     ca: '',
     images: { base: { base: 'debian:bookworm-slim', python: 'python:3.12', node: 'node:22', rust: 'rust:1', java: 'eclipse-temurin:21-jdk' }, buildProxy: '', buildNoProxy: '', aptMirror: '', npmRegistry: '', pipIndex: '', mavenMirror: '' },
+    recipes: [{ id: 'go', name: 'Go', image: 'golang:1-bookworm', packages: ['make'], env: [{ name: 'GOPROXY', value: 'https://proxy.example' }], files: [{ path: '/home/agent/.netrc-free/config', content: 'a = 1\n\tb = 2\n' }] }],
     askSeconds: 60,
     uploadLimitMb: 0,
     memoryMb: 4096,
@@ -226,6 +227,17 @@ describe('IPC payload boundary', () => {
     // Only the fetch takes a folder: the graph channels still name a thread or a terminal.
     rejects(IpcChannels.gitGraph, { folderId: 'fld_1234', limit: 400, scope: 'all' })
     rejects(IpcChannels.gitGraph, { threadId: 'ses_thread', limit: 400, scope: 'all', threads: 'yes' })
+  })
+
+  it('starts a sandbox from a built-in stack or a recipe ID, and nothing else', () => {
+    const create = (stack: unknown) => ({ folderId: 'fld_1234', text: 'Hi', agent: 'build', model: validPayloads[IpcChannels.chatCreate].model, sandbox: { base: 'main', stack } })
+    expect(() => assertIpcPayload(IpcChannels.chatCreate, create('rust'))).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.chatCreate, create('custom:java-gradle'))).not.toThrow()
+    rejects(IpcChannels.chatCreate, create('custom:../x'))
+    rejects(IpcChannels.chatCreate, create('go'))
+    const save = validPayloads[IpcChannels.sandboxSave]
+    rejects(IpcChannels.sandboxSave, { ...save, recipes: [{ ...save.recipes[0], files: [{ path: '/x', content: 'y'.repeat(64 * 1024 + 1) }] }] })
+    rejects(IpcChannels.sandboxSave, { ...save, recipes: [{ ...save.recipes[0], dockerfile: 'RUN x' }] })
   })
 
   it('takes browser tabs by their own IDs, finite bounds and only the known actions', () => {

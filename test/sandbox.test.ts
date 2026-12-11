@@ -6,12 +6,20 @@ import {
   SANDBOX_DEFAULT_SETTINGS,
   sandboxHostProblem,
   sandboxImageProblem,
+  isSandboxStack,
+  parseSandboxEnv,
+  parseSandboxPackages,
+  sandboxFilePathProblem,
   sandboxProxyUrlProblem,
+  sandboxRecipeProblem,
   sandboxRuleIsWide,
+  sandboxStackLabel,
+  type SandboxRecipe,
   sandboxUrlProblem,
   type SandboxSettingsUpdate,
 } from '@shared/sandbox'
-import { agentDockerfile, buildArguments, sandboxOpenCodeConfig } from '../src/main/sandbox/images'
+import { agentDockerfile, agentImageTag, buildArguments, sandboxImageSpec, sandboxOpenCodeConfig } from '../src/main/sandbox/images'
+import { SANDBOX_RECIPE_PRESETS } from '../src/renderer/components/inbox/sandbox-recipe-presets'
 import { sandboxNames, sandboxPolicy, type SandboxRecord } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 
@@ -124,7 +132,7 @@ describe('sandbox images and configuration', () => {
 
   it('keeps the build proxy out of the image', () => {
     const images = { ...SANDBOX_DEFAULT_SETTINGS.images, buildProxy: 'http://build.example:3128', pipIndex: 'https://pypi.example.net/simple' }
-    const dockerfile = agentDockerfile('python', images, 0)
+    const dockerfile = agentDockerfile(sandboxImageSpec('python', { images, recipes: [] }), images, 0)
     expect(dockerfile).not.toContain('build.example')
     expect(dockerfile).toContain('PIP_INDEX_URL="https://pypi.example.net/simple"')
     expect(dockerfile).toContain('USER 1000:1000')
@@ -132,7 +140,7 @@ describe('sandbox images and configuration', () => {
   })
 
   it('installs extra certificates, into Java’s store too', () => {
-    const dockerfile = agentDockerfile('java', SANDBOX_DEFAULT_SETTINGS.images, 2)
+    const dockerfile = agentDockerfile(sandboxImageSpec('java', SANDBOX_DEFAULT_SETTINGS), SANDBOX_DEFAULT_SETTINGS.images, 2)
     expect(dockerfile).toContain('COPY certificates/ /usr/local/share/ca-certificates/mde/')
     expect(dockerfile).toContain('keytool -importcert')
     expect(dockerfile).toContain('/home/agent/.m2/settings.xml')
@@ -150,8 +158,92 @@ describe('sandbox images and configuration', () => {
     expect(policy.ca).toContain('BEGIN CERTIFICATE')
   })
 
+  it('builds a recipe: its image, packages, variables and files on top of MDE’s layer', () => {
+    const recipe: SandboxRecipe = {
+      id: 'go',
+      name: 'Go',
+      image: 'registry.example:5000/golang:1-bookworm',
+      packages: ['pkg-config', 'libssl-dev=3.0.15-1'],
+      env: [{ name: 'GOPROXY', value: 'https://go.example/"x"\\y' }, { name: 'PATH', value: '/opt/tools/bin:$PATH' }],
+      files: [{ path: '/home/agent/.config/tool/config.toml', content: "a = 'b'\n$(touch /evil-marker)\n" }],
+    }
+    const spec = sandboxImageSpec('custom:go', { images: SANDBOX_DEFAULT_SETTINGS.images, recipes: [recipe] })
+    const dockerfile = agentDockerfile(spec, SANDBOX_DEFAULT_SETTINGS.images, 1)
+    expect(dockerfile).toContain('FROM registry.example:5000/golang:1-bookworm')
+    expect(dockerfile).toContain('ripgrep curl pkg-config libssl-dev=3.0.15-1')
+    expect(dockerfile).toContain('command -v apt-get')
+    // Any image with a JDK gets the extra certificates in Java's store.
+    expect(dockerfile).toContain('if command -v keytool')
+    expect(dockerfile).toContain('ENV GOPROXY="https://go.example/\\"x\\"\\\\y" \\\n    PATH="/opt/tools/bin:$PATH"')
+    // File contents only ever reach the build as base64.
+    expect(dockerfile).not.toContain('evil-marker')
+    expect(dockerfile).toContain(Buffer.from(recipe.files[0]!.content).toString('base64'))
+    expect(dockerfile).toContain('RUN chown -R 1000:1000 /home/agent')
+    expect(dockerfile.indexOf('ENV GOPROXY')).toBeGreaterThan(dockerfile.indexOf('ENV HOME=/home/agent'))
+    expect(agentImageTag(spec.name, dockerfile, 'h', [])).toMatch(/^mde-sandbox-custom-go:[0-9a-f]{16}$/)
+    expect(() => sandboxImageSpec('custom:gone', { images: SANDBOX_DEFAULT_SETTINGS.images, recipes: [recipe] })).toThrow(/no longer exists/)
+  })
+
   it('names every Docker object after the sandbox', () => {
     expect(Object.values(sandboxNames('sbx0123456789ab')).every((name) => name.startsWith('mde-sbx0123456789ab-'))).toBe(true)
+  })
+})
+
+describe('sandbox image recipes', () => {
+  const recipe = (patch: Partial<SandboxRecipe> = {}): SandboxRecipe => ({ id: 'go', name: 'Go', image: 'golang:1-bookworm', packages: [], env: [], files: [], ...patch })
+
+  it('tells built-in stacks from recipes', () => {
+    expect(isSandboxStack('rust')).toBe(true)
+    expect(isSandboxStack('custom:java-gradle')).toBe(true)
+    expect(isSandboxStack('custom:Go')).toBe(false)
+    expect(isSandboxStack('custom:')).toBe(false)
+    expect(isSandboxStack('go')).toBe(false)
+    expect(sandboxStackLabel('custom:go', [{ id: 'go', name: 'Go 1.23' }])).toBe('Go 1.23')
+    expect(sandboxStackLabel('custom:go')).toBe('go')
+    expect(sandboxStackLabel('java')).toBe('Java')
+  })
+
+  it('refuses what could reach past the recipe’s place in the Dockerfile', () => {
+    expect(sandboxRecipeProblem(recipe())).toBeNull()
+    expect(sandboxRecipeProblem(recipe({ id: 'Go' }))).toMatch(/ID/)
+    expect(sandboxRecipeProblem(recipe({ image: 'golang\nRUN x' }))).toMatch(/image reference/)
+    expect(sandboxRecipeProblem(recipe({ packages: ['curl;rm'] }))).toMatch(/APT package/)
+    expect(sandboxRecipeProblem(recipe({ packages: ['-oAPT::x'] }))).toMatch(/APT package/)
+    expect(sandboxRecipeProblem(recipe({ env: [{ name: 'A B', value: 'x' }] }))).toMatch(/variable name/)
+    expect(sandboxRecipeProblem(recipe({ env: [{ name: 'A', value: 'x\nRUN y' }] }))).toMatch(/line breaks/)
+    expect(sandboxRecipeProblem(recipe({ env: [{ name: 'https_proxy', value: 'x' }] }))).toMatch(/MDE sets/)
+    expect(sandboxRecipeProblem(recipe({ env: [{ name: 'OPENCODE_CONFIG_DIR', value: 'x' }] }))).toMatch(/MDE sets/)
+    expect(sandboxRecipeProblem(recipe({ env: [{ name: 'A', value: '1' }, { name: 'A', value: '2' }] }))).toMatch(/twice/)
+    expect(sandboxRecipeProblem(recipe({ files: [{ path: '/home/agent/a', content: '' }, { path: '/home/agent/a', content: '' }] }))).toMatch(/twice/)
+    expect(sandboxFilePathProblem('/home/agent/.cargo/config.toml')).toBeNull()
+    expect(sandboxFilePathProblem('/etc/pip.conf')).toBeNull()
+    for (const path of ['relative/file', '/home/agent/../etc/passwd', '/home/agent/a b', "/home/agent/'x", '/etc/mde/config/opencode.json', '/workspace/x', '/usr/local/bin/opencode', '/tmp/x', '/']) {
+      expect(sandboxFilePathProblem(path), path).not.toBeNull()
+    }
+  })
+
+  it('reads variables and packages as the form writes them', () => {
+    expect(parseSandboxEnv('# note\nGOPROXY=https://a.example,direct\n\nX= y=z ')).toEqual({ env: [{ name: 'GOPROXY', value: 'https://a.example,direct' }, { name: 'X', value: 'y=z' }], problem: null })
+    expect(parseSandboxEnv('JUST_A_NAME').problem).toMatch(/^Line 1/)
+    expect(parseSandboxPackages('pkg-config, libssl-dev\npkg-config')).toEqual({ packages: ['pkg-config', 'libssl-dev'], problem: null })
+  })
+
+  it('offers presets that are valid recipes', () => {
+    for (const preset of SANDBOX_RECIPE_PRESETS) expect(sandboxRecipeProblem(preset.recipe), preset.key).toBeNull()
+  })
+
+  it('saves recipes, refuses a bad one, and drops a bad one it reads back', async () => {
+    const { file, store: settings } = store()
+    const saved = await settings.save(update({ recipes: [recipe({ name: '  Go  ', packages: [' make '] })] }))
+    expect(saved.recipes).toEqual([recipe({ packages: ['make'] })])
+    await expect(settings.save(update({ recipes: [recipe(), recipe()] }))).rejects.toThrow(/another recipe/)
+    await expect(settings.save(update({ recipes: [recipe({ env: [{ name: 'HOME', value: '/x' }] })] }))).rejects.toThrow(/MDE sets HOME/)
+    const stored = JSON.parse(readFileSync(file, 'utf8'))
+    stored.recipes.push({ ...recipe({ id: 'bad' }), files: [{ path: '/workspace/x', content: '' }] })
+    const { writeFileSync } = await import('node:fs')
+    writeFileSync(file, JSON.stringify(stored))
+    const reread = await new SandboxSettingsStore(file, { available: () => true, encrypt: (text) => Buffer.from(text), decrypt: (data) => data.toString() }).get()
+    expect(reread.recipes.map((item) => item.id)).toEqual(['go'])
   })
 })
 

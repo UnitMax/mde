@@ -8,10 +8,12 @@ import {
   sandboxImageProblem,
   sandboxModelIdProblem,
   sandboxProxyUrlProblem,
+  sandboxRecipeProblem,
   sandboxRuleProblem,
   sandboxUrlProblem,
   type SandboxEndpoint,
   type SandboxModel,
+  type SandboxRecipe,
   type SandboxRule,
   type SandboxSettings,
   type SandboxSettingsUpdate,
@@ -75,6 +77,42 @@ function cleanModels(models: SandboxModel[]): SandboxModel[] {
     const name = model.name?.trim().slice(0, SANDBOX_LIMITS.name)
     return { id, ...(name ? { name } : {}), ...(contextLimit ? { contextLimit } : {}), ...(outputLimit ? { outputLimit } : {}) }
   })
+}
+
+/** The recipes to keep: checked, trimmed, IDs unique. Saving refuses a bad one; reading drops it. */
+function cleanRecipes(recipes: unknown, strict: boolean): SandboxRecipe[] {
+  if (!Array.isArray(recipes)) return []
+  if (recipes.length > SANDBOX_LIMITS.recipes) {
+    if (strict) throw new Error('At most 20 image recipes.')
+    recipes = recipes.slice(0, SANDBOX_LIMITS.recipes)
+  }
+  const out: SandboxRecipe[] = []
+  for (const value of recipes as unknown[]) {
+    const item = value as Partial<SandboxRecipe> | null
+    const shaped = item && typeof item === 'object' && typeof item.id === 'string' && typeof item.name === 'string' && typeof item.image === 'string' &&
+      Array.isArray(item.packages) && item.packages.every((entry) => typeof entry === 'string') &&
+      Array.isArray(item.env) && item.env.every((entry) => entry && typeof entry.name === 'string' && typeof entry.value === 'string') &&
+      Array.isArray(item.files) && item.files.every((entry) => entry && typeof entry.path === 'string' && typeof entry.content === 'string')
+    if (!shaped) {
+      if (strict) throw new Error('A recipe is malformed.')
+      continue
+    }
+    const recipe: SandboxRecipe = {
+      id: item.id!.trim(),
+      name: item.name!.trim().slice(0, SANDBOX_LIMITS.recipeName) || item.id!.trim(),
+      image: item.image!.trim(),
+      packages: item.packages!.map((entry) => entry.trim()).filter(Boolean),
+      env: item.env!.map((entry) => ({ name: entry.name.trim(), value: entry.value })),
+      files: item.files!.map((entry) => ({ path: entry.path.trim(), content: entry.content })),
+    }
+    const problem = sandboxRecipeProblem(recipe) ?? (out.some((other) => other.id === recipe.id) ? `${recipe.name}: another recipe has the ID ${recipe.id}.` : null)
+    if (problem) {
+      if (strict) throw new Error(problem)
+      continue
+    }
+    out.push(recipe)
+  }
+  return out
 }
 
 function secretText(value: string, label: string): string {
@@ -174,6 +212,7 @@ export class SandboxSettingsStore {
         pipIndex: optionalUrl(update.images.pipIndex, 'pip index', (value) => sandboxUrlProblem(value)),
         mavenMirror: optionalUrl(update.images.mavenMirror, 'Maven mirror', (value) => sandboxUrlProblem(value)),
       },
+      recipes: cleanRecipes(update.recipes, true),
       askSeconds: integer(update.askSeconds, 0, 600, 'The waiting time'),
       uploadLimitMb: integer(update.uploadLimitMb, 0, 1_000_000, 'The upload limit'),
       memoryMb: integer(update.memoryMb, 512, 262_144, 'The memory'),
@@ -233,7 +272,7 @@ export class SandboxSettingsStore {
 
 /** Reads the file leniently: anything malformed falls back to the default, so a broken file never blocks the Inbox. */
 function parseStored(value: unknown): Stored {
-  const defaults: Stored = { ...SANDBOX_DEFAULT_SETTINGS, endpoints: [], upstream: null, images: { ...SANDBOX_DEFAULT_SETTINGS.images, base: { ...SANDBOX_DEFAULT_SETTINGS.images.base } } }
+  const defaults: Stored = { ...SANDBOX_DEFAULT_SETTINGS, endpoints: [], upstream: null, recipes: [], images: { ...SANDBOX_DEFAULT_SETTINGS.images, base: { ...SANDBOX_DEFAULT_SETTINGS.images.base } } }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return defaults
   const record = value as Partial<Stored>
   try {
@@ -282,6 +321,7 @@ function parseStored(value: unknown): Stored {
         pipIndex: text(images.pipIndex, (entry) => sandboxUrlProblem(entry)),
         mavenMirror: text(images.mavenMirror, (entry) => sandboxUrlProblem(entry)),
       },
+      recipes: cleanRecipes(record.recipes, false),
       askSeconds: number(record.askSeconds, defaults.askSeconds, 0, 600),
       uploadLimitMb: number(record.uploadLimitMb, 0, 0, 1_000_000),
       memoryMb: number(record.memoryMb, defaults.memoryMb, 512, 262_144),

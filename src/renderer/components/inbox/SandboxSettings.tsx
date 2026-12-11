@@ -1,26 +1,37 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { LoaderCircle, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, LoaderCircle, Plus, Trash2 } from 'lucide-react'
 import {
   SANDBOX_STACK_LABELS,
   SANDBOX_STACKS,
+  SANDBOX_PROXY_HOST,
+  SANDBOX_PROXY_PORT,
+  formatSandboxEnv,
   formatSandboxModels,
   formatSandboxRules,
+  parseSandboxEnv,
   parseSandboxModels,
+  parseSandboxPackages,
   parseSandboxRules,
   sandboxEndpointIdProblem,
+  sandboxRecipeProblem,
   sandboxImageProblem,
   sandboxProxyUrlProblem,
   sandboxRuleIsWide,
   sandboxUrlProblem,
   type SandboxImageSettings,
+  type SandboxRecipe,
+  type SandboxRecipeFile,
   type SandboxSettings as Settings,
   type SandboxSettingsUpdate,
-  type SandboxStack,
+  type SandboxBuiltinStack,
 } from '@shared/sandbox'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { SANDBOX_RECIPE_PRESETS } from '@/components/inbox/sandbox-recipe-presets'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
+import { useSandboxRecipes } from '@/store/sandbox-recipes'
 
 /** An endpoint as the form edits it: models as lines, and a key typed only to replace the saved one. */
 interface EndpointForm {
@@ -31,6 +42,29 @@ interface EndpointForm {
   key: string
   hasKey: boolean
   removeKey: boolean
+}
+
+/** A recipe as the form edits it: packages and variables as text. A saved recipe keeps its ID, which sandboxes name. */
+interface RecipeForm {
+  id: string
+  name: string
+  image: string
+  packages: string
+  env: string
+  files: SandboxRecipeFile[]
+  saved: boolean
+}
+
+function recipeForm(recipe: SandboxRecipe, saved: boolean): RecipeForm {
+  return {
+    id: recipe.id,
+    name: recipe.name,
+    image: recipe.image,
+    packages: recipe.packages.join(' '),
+    env: formatSandboxEnv(recipe.env),
+    files: recipe.files.map((file) => ({ ...file })),
+    saved,
+  }
 }
 
 interface Form {
@@ -44,6 +78,7 @@ interface Form {
   upstreamBypass: string
   ca: string
   images: SandboxImageSettings
+  recipes: RecipeForm[]
   askSeconds: string
   uploadLimitMb: string
   memoryMb: string
@@ -70,6 +105,7 @@ function formFrom(settings: Settings): Form {
     upstreamBypass: settings.upstream?.bypass.join('\n') ?? '',
     ca: settings.ca,
     images: { ...settings.images, base: { ...settings.images.base } },
+    recipes: settings.recipes.map((recipe) => recipeForm(recipe, true)),
     askSeconds: String(settings.askSeconds),
     uploadLimitMb: String(settings.uploadLimitMb),
     memoryMb: String(settings.memoryMb),
@@ -135,6 +171,26 @@ function updateFrom(form: Form): SandboxSettingsUpdate | string {
       if (problem) return problem
     }
   }
+  const recipes: SandboxRecipe[] = []
+  for (const item of form.recipes) {
+    const label = item.name.trim() || item.id.trim() || 'A recipe'
+    const packages = parseSandboxPackages(item.packages)
+    if (packages.problem) return `${label}, packages: ${packages.problem}`
+    const env = parseSandboxEnv(item.env)
+    if (env.problem) return `${label}, variables: ${env.problem}`
+    const recipe: SandboxRecipe = {
+      id: item.id.trim(),
+      name: item.name.trim() || item.id.trim(),
+      image: item.image.trim(),
+      packages: packages.packages,
+      env: env.env,
+      files: item.files.map((file) => ({ path: file.path.trim(), content: file.content })),
+    }
+    const problem = sandboxRecipeProblem(recipe)
+    if (problem) return problem
+    if (recipes.some((other) => other.id === recipe.id)) return `${label}: another recipe has the ID ${recipe.id}.`
+    recipes.push(recipe)
+  }
   const askSeconds = whole(form.askSeconds, 'The answer time', 0, 600)
   const uploadLimitMb = whole(form.uploadLimitMb, 'The upload limit', 0, 1_000_000)
   const memoryMb = whole(form.memoryMb, 'The memory', 512, 1_048_576)
@@ -147,7 +203,7 @@ function updateFrom(form: Form): SandboxSettingsUpdate | string {
     upstream,
     ca: form.ca.trim(),
     images: {
-      base: Object.fromEntries(SANDBOX_STACKS.map((stack) => [stack, form.images.base[stack].trim()])) as Record<SandboxStack, string>,
+      base: Object.fromEntries(SANDBOX_STACKS.map((stack) => [stack, form.images.base[stack].trim()])) as Record<SandboxBuiltinStack, string>,
       buildProxy: form.images.buildProxy.trim(),
       buildNoProxy: form.images.buildNoProxy.trim(),
       aptMirror: form.images.aptMirror.trim(),
@@ -155,6 +211,7 @@ function updateFrom(form: Form): SandboxSettingsUpdate | string {
       pipIndex: form.images.pipIndex.trim(),
       mavenMirror: form.images.mavenMirror.trim(),
     },
+    recipes,
     askSeconds: Math.round(askSeconds as number),
     uploadLimitMb: Math.round(uploadLimitMb as number),
     memoryMb: Math.round(memoryMb as number),
@@ -218,6 +275,15 @@ export function SandboxSettingsPanel(): JSX.Element {
   const patchEndpoint = (index: number, next: Partial<EndpointForm>): void =>
     patch({ endpoints: form.endpoints.map((endpoint, at) => (at === index ? { ...endpoint, ...next } : endpoint)) })
   const patchImages = (next: Partial<SandboxImageSettings>): void => patch({ images: { ...form.images, ...next } })
+  const patchRecipe = (index: number, next: Partial<RecipeForm>): void =>
+    patch({ recipes: form.recipes.map((recipe, at) => (at === index ? { ...recipe, ...next } : recipe)) })
+  const patchFile = (index: number, fileIndex: number, next: Partial<SandboxRecipeFile>): void =>
+    patchRecipe(index, { files: form.recipes[index]!.files.map((file, at) => (at === fileIndex ? { ...file, ...next } : file)) })
+  const addRecipe = (recipe: SandboxRecipe): void => {
+    let id = recipe.id
+    for (let n = 2; form.recipes.some((item) => item.id === id); n += 1) id = `${recipe.id}-${n}`
+    patch({ recipes: [...form.recipes, recipeForm({ ...recipe, id }, false)] })
+  }
   const update = updateFrom(form)
   const problem = typeof update === 'string' ? update : null
   const wide = parseSandboxRules(form.allow).rules.filter((rule) => sandboxRuleIsWide(rule.host))
@@ -231,6 +297,7 @@ export function SandboxSettingsPanel(): JSX.Element {
       const next = await window.api.sandbox.save(update)
       setSaved(next)
       setForm(formFrom(next))
+      useSandboxRecipes.getState().set(next.recipes)
       setDone(true)
     } catch (reason) {
       setError(ipcErrorMessage(reason, 'MDE could not save the sandbox settings.'))
@@ -378,6 +445,81 @@ export function SandboxSettingsPanel(): JSX.Element {
             <Input value={form.cpus} onChange={(event) => patch({ cpus: event.target.value })} className="mt-1" inputMode="decimal" />
           </Field>
         </div>
+      </Group>
+
+      <Group
+        title="Image recipes"
+        description={<>
+          Your own images, offered beside the stacks above when a sandbox starts. Any Debian or Ubuntu image works: MDE
+          adds OpenCode, Git and the certificates on top, and the tools in it may write where the image lets them. Inside,
+          the way out is http://{SANDBOX_PROXY_HOST}:{SANDBOX_PROXY_PORT}, already set as HTTPS_PROXY. The agent can read
+          everything here, and it is saved unencrypted: keep tokens and passwords out of it.
+        </>}
+      >
+        {form.recipes.length === 0 && <p className="text-[11px] text-fg-muted">None yet.</p>}
+        {form.recipes.map((recipe, index) => (
+          <div key={index} className="space-y-2 rounded border border-line p-2" data-testid="sandbox-recipe">
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Name">
+                <Input value={recipe.name} onChange={(event) => patchRecipe(index, { name: event.target.value })} className="mt-1" data-testid="sandbox-recipe-name" />
+              </Field>
+              <Field label="ID" hint={recipe.saved ? 'Sandboxes made from it name it by this, so it stays.' : 'Lowercase letters, digits and dashes.'}>
+                <Input value={recipe.id} onChange={(event) => patchRecipe(index, { id: event.target.value })} disabled={recipe.saved} className="mt-1" spellCheck={false} data-testid="sandbox-recipe-id" />
+              </Field>
+            </div>
+            <Field label="Base image" hint="Debian or Ubuntu based, from any registry Docker can pull from.">
+              <Input value={recipe.image} onChange={(event) => patchRecipe(index, { image: event.target.value })} placeholder="registry.example/golang:1-bookworm" className="mt-1" spellCheck={false} data-testid="sandbox-recipe-image" />
+            </Field>
+            <Field label="Extra APT packages" hint="Separated by spaces, such as pkg-config libssl-dev.">
+              <Input value={recipe.packages} onChange={(event) => patchRecipe(index, { packages: event.target.value })} className="mt-1" spellCheck={false} data-testid="sandbox-recipe-packages" />
+            </Field>
+            <Field label="Environment variables" hint="One NAME=value per line. $NAME uses a value the image already sets, such as $PATH.">
+              <textarea value={recipe.env} onChange={(event) => patchRecipe(index, { env: event.target.value })} rows={3} className={textarea} placeholder={'GOPROXY=https://goproxy.example\nGOTOOLCHAIN=local'} spellCheck={false} data-testid="sandbox-recipe-env" />
+            </Field>
+            {recipe.files.map((file, fileIndex) => (
+              <div key={fileIndex} className="space-y-1 rounded border border-line/70 p-2" data-testid="sandbox-recipe-file">
+                <div className="flex items-end gap-1.5">
+                  <Field label="File">
+                    <Input value={file.path} onChange={(event) => patchFile(index, fileIndex, { path: event.target.value })} placeholder="/home/agent/.cargo/config.toml" className="mt-1 w-[22rem] max-w-full" spellCheck={false} />
+                  </Field>
+                  <Button type="button" size="sm" variant="ghost" aria-label="Remove file" onClick={() => patchRecipe(index, { files: recipe.files.filter((_, at) => at !== fileIndex) })}>
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+                <textarea value={file.content} onChange={(event) => patchFile(index, fileIndex, { content: event.target.value })} rows={4} className={textarea} spellCheck={false} aria-label="File contents" />
+              </div>
+            ))}
+            <div className="flex gap-1.5">
+              <Button type="button" size="sm" variant="ghost" onClick={() => patchRecipe(index, { files: [...recipe.files, { path: '/home/agent/', content: '' }] })} data-testid="sandbox-recipe-add-file">
+                <Plus className="h-3.5 w-3.5" />
+                Add file
+              </Button>
+              <Button type="button" size="sm" variant="ghost" onClick={() => patch({ recipes: form.recipes.filter((_, at) => at !== index) })}>
+                <Trash2 className="h-3.5 w-3.5" />
+                Remove recipe
+              </Button>
+            </div>
+          </div>
+        ))}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" size="sm" variant="secondary" data-testid="sandbox-recipe-add">
+              <Plus className="h-3.5 w-3.5" />
+              Add recipe
+              <ChevronDown className="h-3 w-3 opacity-70" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-72">
+            {SANDBOX_RECIPE_PRESETS.map((preset) => (
+              <DropdownMenuItem key={preset.key} onSelect={() => addRecipe(preset.recipe)} className="items-start" data-testid={`sandbox-recipe-preset-${preset.key}`}>
+                <span className="min-w-0 flex-1">
+                  <span className="block">{preset.label}</span>
+                  <span className="block text-[11px] text-fg-subtle">{preset.description}</span>
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </Group>
 
       {problem && dirty && <p className="text-[11px] text-danger" data-testid="sandbox-settings-problem">{problem}</p>}

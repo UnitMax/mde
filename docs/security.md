@@ -592,7 +592,9 @@ isolation itself is Docker's. What MDE adds:
 - **No route out.** The agent container is only on an `--internal` network created with
   `com.docker.network.bridge.inhibit_ipv4=true`, so it has no gateway and no address of the host's to reach;
   Docker's DNS answers nothing outside the network, and `--dns-search .` keeps the host's search domains out. It runs
-  as uid 1000 with a read-only root, all capabilities dropped, `no-new-privileges`, and pid, memory and CPU limits.
+  as uid 1000 with all capabilities dropped, `no-new-privileges`, and pid, memory and CPU limits. Its root is not
+  read-only, so toolchains can write their caches where the image allows (a uid-1000 user still cannot change files
+  owned by root). It is not a boundary against data leaving: that is the network's job.
   No host folder is mounted: the code goes in as a Git bundle of one branch.
 - **The proxy decides.** Everything leaves through the proxy container (Go standard library, `FROM scratch`,
   uid 65534, read-only, no capabilities). Its policy: deny rules win, then allow rules, and anything else is held
@@ -609,7 +611,11 @@ isolation itself is Docker's. What MDE adds:
   token; OpenCode needs its random password. Both are in `sandboxes.json` (mode 0600).
 - **Generated files.** URLs, image names and mirrors in the settings are refused when they contain whitespace,
   quotes, `$`, backticks or backslashes before they go into a Dockerfile or `settings.xml`; the build proxy is passed
-  as a build argument and not kept in the image.
+  as a build argument and not kept in the image. Image recipes never add Dockerfile text of their own. Package names,
+  variable names and file paths are checked against strict patterns. Variable values cannot contain control
+  characters, and they are written double-quoted with `\` and `"` escaped. File contents go in as base64. The build
+  runs as root in Docker's builder, like the built-in stacks. A recipe chooses what software is in the image, not
+  what the sandbox may reach.
 - **Bringing work back** never runs code from the sandbox on the host: Git only unpacks the bundle
   (`bundle unbundle`, under MDE's hardened Git environment) and moves one branch, which MDE named itself.
 - **Changes, Git graph and Files** run Git and the file listing and reading inside the agent container (`docker exec` as uid 1000), not on the host: the
