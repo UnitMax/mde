@@ -140,11 +140,14 @@ function trustedCertificates(extra: string): string {
 }
 
 /** The policy the proxy enforces, built from the settings and the sandbox's own rules. */
-export function sandboxPolicy(record: SandboxRecord, settings: SandboxSettings, secrets: SandboxSecrets) {
+export function sandboxPolicy(record: Pick<SandboxRecord, 'allow'>, settings: SandboxSettings, secrets: SandboxSecrets) {
+  // Settings and secrets are read separately. Never pair credentials from one read with a different destination.
   const providers = settings.endpoints.map((endpoint) => {
-    const key = secrets.endpoints.find((item) => item.id === endpoint.id)?.key
+    const key = endpoint.hasKey && secrets.endpoints.find((item) => item.id === endpoint.id && item.baseUrl === endpoint.baseUrl)?.key
     return { id: endpoint.id, baseURL: endpoint.baseUrl, ...(key ? { apiKey: key } : {}) }
   })
+  const password = settings.upstream?.hasPassword && secrets.upstream?.url === settings.upstream.url &&
+    secrets.upstream.username === settings.upstream.username ? secrets.upstream.password : ''
   return {
     allow: [...settings.allow, ...record.allow].map(({ host, port, private: privateAccess }) => ({ host, port, ...(privateAccess ? { private: true } : {}) })),
     deny: settings.deny.map(({ host, port }) => ({ host, port })),
@@ -152,7 +155,7 @@ export function sandboxPolicy(record: SandboxRecord, settings: SandboxSettings, 
     ...(settings.upstream ? {
       upstream: {
         url: settings.upstream.url,
-        ...(settings.upstream.username ? { username: settings.upstream.username, password: secrets.upstreamPassword ?? '' } : {}),
+        ...(settings.upstream.username ? { username: settings.upstream.username, password } : {}),
         bypass: settings.upstream.bypass,
       },
     } : {}),

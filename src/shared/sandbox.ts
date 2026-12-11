@@ -153,12 +153,13 @@ export interface SandboxSettings {
 }
 
 export interface SandboxEndpointUpdate extends Omit<SandboxEndpoint, 'hasKey'> {
-  /** A new key, `null` to remove it, or absent to keep the saved one. */
+  /** A new key, `null` to remove it, or absent to keep it only for the same ID and base URL. */
   key?: string | null
 }
 
 export interface SandboxSettingsUpdate extends Omit<SandboxSettings, 'endpoints' | 'upstream'> {
   endpoints: SandboxEndpointUpdate[]
+  /** An omitted password is retained only for the same proxy origin and username. */
   upstream: (Omit<SandboxUpstream, 'hasPassword'> & { password?: string | null }) | null
 }
 
@@ -250,6 +251,15 @@ export function sandboxRuleIsWide(host: string): boolean {
   return UPLOAD_HOSTS.some((pattern) => pattern.startsWith('*.')
     ? value === pattern || value.endsWith(pattern.slice(1))
     : value === pattern || value === `*.${pattern}`)
+}
+
+/** Keep the broker's literal path, including any tenant prefix. Only fold scheme, host, default port and trailing slashes. */
+export function normalizeSandboxBaseUrl(value: string): string {
+  const text = value.trim().replace(/\/+$/, '')
+  const origin = /^https?:\/\/[a-z0-9._-]+(?::\d+)?(?=\/|$)/i.exec(text)?.[0]
+  if (!origin) return text
+  const lower = origin.toLowerCase()
+  return lower.replace(lower.startsWith('https:') ? /:443$/ : /:80$/, '') + text.slice(origin.length)
 }
 
 /** Why an endpoint's base URL cannot be used, or null. */

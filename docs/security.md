@@ -605,7 +605,10 @@ isolation itself is Docker's. What MDE adds:
 - **Keys stay out.** Endpoint keys and the upstream proxy password are stored with `safeStorage` in `sandbox.json`
   (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy; the agent holds a placeholder,
   and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the
-  real key. The broker only reaches the configured base URLs.
+  real key. The broker only reaches the configured base URLs. Main retains a saved key only for the same
+  provider ID and normalized base URL, including its path. It retains a proxy password only for the same
+  proxy origin and case-sensitive user name. A change clears the old credential unless the user supplies a
+  replacement. Main checks these destinations and identities again when building the proxy policy.
 - **The proxy's own ports.** The control API and OpenCode forward are published on 127.0.0.1 and bound in the
   container to its egress address only, so the agent cannot reach them. The control API needs a random 32-byte
   token; OpenCode needs its random password. Both are in `sandboxes.json` (mode 0600).

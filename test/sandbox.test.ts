@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   SANDBOX_DEFAULT_SETTINGS,
+  SANDBOX_LIMITS,
   sandboxHostProblem,
   sandboxImageProblem,
   isSandboxStack,
@@ -20,7 +21,7 @@ import {
 } from '@shared/sandbox'
 import { agentDockerfile, agentImageTag, buildArguments, sandboxImageSpec, sandboxOpenCodeConfig } from '../src/main/sandbox/images'
 import { SANDBOX_RECIPE_PRESETS } from '../src/renderer/components/inbox/sandbox-recipe-presets'
-import { sandboxNames, sandboxPolicy, type SandboxRecord } from '../src/main/sandbox/manager'
+import { sandboxNames, sandboxPolicy } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 
 const dirs: string[] = []
@@ -30,14 +31,12 @@ function store(available = true) {
   const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
   dirs.push(dir)
   const file = join(dir, 'sandbox.json')
-  return {
-    file,
-    store: new SandboxSettingsStore(file, {
-      available: () => available,
-      encrypt: (text) => Buffer.from(`enc:${text}`),
-      decrypt: (data) => data.toString().replace(/^enc:/, ''),
-    }),
-  }
+  const reopen = () => new SandboxSettingsStore(file, {
+    available: () => available,
+    encrypt: (text) => Buffer.from(`enc:${text}`),
+    decrypt: (data) => data.toString().replace(/^enc:/, ''),
+  })
+  return { file, store: reopen(), reopen }
 }
 
 const update = (patch: Partial<SandboxSettingsUpdate> = {}): SandboxSettingsUpdate => ({
@@ -77,6 +76,9 @@ describe('sandbox host patterns', () => {
 })
 
 describe('SandboxSettingsStore', () => {
+  const endpoint = { id: 'models', name: 'Models', baseUrl: 'https://llm.example.net/v1', models: [{ id: 'coder' }] }
+  const proxy = { url: 'http://proxy.example:3128', username: 'user', bypass: [] }
+
   it('stores keys only encrypted and tells the renderer only that one exists', async () => {
     const { file, store: settings } = store()
     const saved = await settings.save(update())
@@ -94,6 +96,70 @@ describe('SandboxSettingsStore', () => {
     expect(kept.endpoints[0]?.hasKey).toBe(true)
     const removed = await settings.save(update({ endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'https://llm.example.net/v1', key: null, models: [{ id: 'coder' }] }] }))
     expect(removed.endpoints[0]?.hasKey).toBe(false)
+  })
+
+  it('retains credentials across equivalent URLs, model edits and bypass changes', async () => {
+    const { store: settings } = store()
+    await settings.save(update({ upstream: { ...proxy, password: 'pw' } }))
+    const saved = await settings.save(update({
+      endpoints: [{ ...endpoint, baseUrl: ' https://LLM.example.net:443/v1/ ', models: [{ id: 'other' }] }],
+      upstream: { ...proxy, url: 'http://PROXY.example:3128/', username: ' user ', bypass: ['internal.example'] },
+    }))
+    expect(saved.endpoints[0]?.hasKey).toBe(true)
+    expect(saved.upstream?.hasPassword).toBe(true)
+    expect(await settings.secrets()).toMatchObject({ endpoints: [{ key: 'sk-secret' }], upstream: { password: 'pw' } })
+    const removed = await settings.save(update({ upstream: { ...proxy, password: null } }))
+    expect(removed.upstream?.hasPassword).toBe(false)
+  })
+
+  it.each([
+    { id: 'other' },
+    { baseUrl: 'https://other.example.net/v1' },
+    { baseUrl: 'http://llm.example.net/v1' },
+    { baseUrl: 'https://llm.example.net:8443/v1' },
+    { baseUrl: 'https://llm.example.net/V1' },
+    { baseUrl: 'https://llm.example.net/other/../v1' },
+  ])('clears the key after an endpoint change %j', async (change) => {
+    const { store: settings, reopen } = store()
+    await settings.save(update())
+    const saved = await settings.save(update({ endpoints: [{ ...endpoint, ...change }] }))
+    expect(saved.endpoints[0]?.hasKey).toBe(false)
+    expect((await reopen().secrets()).endpoints[0]).not.toHaveProperty('key')
+    const restored = await settings.save(update({ endpoints: [endpoint] }))
+    expect(restored.endpoints[0]?.hasKey).toBe(false)
+  })
+
+  it.each([
+    { url: 'http://other.example:3128' },
+    { url: 'http://proxy.example:8080' },
+    { username: 'User' },
+    { username: '' },
+  ])('clears the proxy password after a change %j', async (change) => {
+    const { store: settings, reopen } = store()
+    await settings.save(update({ upstream: { ...proxy, password: 'pw' } }))
+    const saved = await settings.save(update({ upstream: { ...proxy, ...change } }))
+    expect(saved.upstream?.hasPassword).toBe(false)
+    expect((await reopen().secrets()).upstream).toBeUndefined()
+  })
+
+  it('rejects a username that would be truncated to a different account', async () => {
+    const { store: settings } = store()
+    const upstream = { ...proxy, username: 'u'.repeat(SANDBOX_LIMITS.name + 1), password: 'pw' }
+    await expect(settings.save(update({ upstream }))).rejects.toThrow(/user name is too long/)
+  })
+
+  it('accepts explicit replacements with new destinations', async () => {
+    const { store: settings, reopen } = store()
+    await settings.save(update({ upstream: { ...proxy, password: 'pw' } }))
+    const saved = await settings.save(update({
+      endpoints: [{ ...endpoint, baseUrl: 'https://other.example/v1', key: 'replacement' }],
+      upstream: { ...proxy, username: 'other', password: 'replacement-pw' },
+    }))
+    expect(JSON.stringify(saved)).not.toContain('replacement')
+    expect(await reopen().secrets()).toMatchObject({
+      endpoints: [{ baseUrl: 'https://other.example/v1', key: 'replacement' }],
+      upstream: { username: 'other', password: 'replacement-pw' },
+    })
   })
 
   it('refuses a key where nothing can encrypt it', async () => {
@@ -147,15 +213,35 @@ describe('sandbox images and configuration', () => {
   })
 
   it('builds the proxy policy from the settings, the sandbox and the secrets', () => {
-    const record = { id: 'sbx000000000001', allow: [{ host: 'pypi.org', port: 443 }] } as SandboxRecord
+    const record = { allow: [{ host: 'pypi.org', port: 443 }] }
     const settings = { ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'models', name: 'x', baseUrl: 'https://llm.example.net/v1', hasKey: true, models: [{ id: 'm' }] }], deny: [{ host: 'models.dev', port: 0 }], uploadLimitMb: 5, upstream: { url: 'http://proxy.example:3128', username: 'me', hasPassword: true, bypass: ['*.example.net'] } }
-    const policy = sandboxPolicy(record, settings, { endpoints: [{ id: 'models', baseUrl: 'https://llm.example.net/v1', key: 'k' }], upstreamPassword: 'pw' })
+    const policy = sandboxPolicy(record, settings, {
+      endpoints: [{ id: 'models', baseUrl: 'https://llm.example.net/v1', key: 'k' }],
+      upstream: { url: 'http://proxy.example:3128', username: 'me', password: 'pw' },
+    })
     expect(policy.allow).toEqual([{ host: 'pypi.org', port: 443 }])
     expect(policy.deny).toEqual([{ host: 'models.dev', port: 0 }])
     expect(policy.providers).toEqual([{ id: 'models', baseURL: 'https://llm.example.net/v1', apiKey: 'k' }])
     expect(policy.upstream).toEqual({ url: 'http://proxy.example:3128', username: 'me', password: 'pw', bypass: ['*.example.net'] })
     expect(policy.uploadLimit).toBe(5 * 1024 * 1024)
     expect(policy.ca).toContain('BEGIN CERTIFICATE')
+  })
+
+  it('never pairs a policy with credentials read for a different destination or account', async () => {
+    const { store: settings } = store()
+    const record = { allow: [] }
+    const upstream = { url: 'http://proxy.example:3128', username: 'user', password: 'pw', bypass: [] }
+    await settings.save(update({ upstream }))
+    const stale = await settings.secrets()
+    for (const change of [{ url: 'http://other.example:3128' }, { username: 'other' }]) {
+      const current = await settings.save(update({
+        endpoints: [{ ...update().endpoints[0]!, baseUrl: 'https://other.example/v1', key: 'replacement' }],
+        upstream: { ...upstream, ...change, password: 'replacement-pw' },
+      }))
+      const policy = sandboxPolicy(record, current, stale)
+      expect(policy.providers[0]).not.toHaveProperty('apiKey')
+      expect(policy.upstream?.password).toBe('')
+    }
   })
 
   it('builds a recipe: its image, packages, variables and files on top of MDE’s layer', () => {

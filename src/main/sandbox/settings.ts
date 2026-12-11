@@ -3,6 +3,7 @@ import {
   SANDBOX_DEFAULT_SETTINGS,
   SANDBOX_LIMITS,
   SANDBOX_STACKS,
+  normalizeSandboxBaseUrl,
   normalizeSandboxPattern,
   sandboxEndpointIdProblem,
   sandboxImageProblem,
@@ -35,7 +36,7 @@ export interface SandboxEndpointSecret {
 
 export interface SandboxSecrets {
   endpoints: SandboxEndpointSecret[]
-  upstreamPassword?: string
+  upstream?: { url: string; username: string; password: string }
 }
 
 const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g
@@ -153,10 +154,11 @@ export class SandboxSettingsStore {
       const name = endpoint.name.trim().slice(0, SANDBOX_LIMITS.name) || id
       const urlProblem = sandboxUrlProblem(endpoint.baseUrl, `The URL of ${name}`)
       if (urlProblem) throw new Error(urlProblem)
-      let key = current.endpoints.find((item) => item.id === id)?.key
+      const baseUrl = normalizeSandboxBaseUrl(endpoint.baseUrl)
+      let key = current.endpoints.find((item) => item.id === id && normalizeSandboxBaseUrl(item.baseUrl) === baseUrl)?.key
       if (endpoint.key === null) key = undefined
       else if (typeof endpoint.key === 'string' && endpoint.key.trim()) key = this.encrypt(secretText(endpoint.key, 'API key'))
-      return { id, name, baseUrl: endpoint.baseUrl.trim().replace(/\/+$/, ''), models: cleanModels(endpoint.models), ...(key ? { key } : {}) }
+      return { id, name, baseUrl, models: cleanModels(endpoint.models), ...(key ? { key } : {}) }
     })
     let upstream: Stored['upstream'] = null
     if (update.upstream) {
@@ -167,12 +169,14 @@ export class SandboxSettingsStore {
         const rule = cleanRules([{ host, port: 0 }], 'bypass')[0]
         return rule!.host
       })
-      const username = update.upstream.username.trim().slice(0, SANDBOX_LIMITS.name)
+      const url = new URL(update.upstream.url.trim()).origin
+      const username = update.upstream.username.trim()
+      if (username.length > SANDBOX_LIMITS.name) throw new Error('The proxy user name is too long.')
       if (/[:\s\u0000-\u001f]/.test(username)) throw new Error('The user name may not contain a colon or spaces.')
-      let password = current.upstream?.password
+      let password = current.upstream?.url === url && current.upstream.username === username ? current.upstream.password : undefined
       if (update.upstream.password === null || !username) password = undefined
       else if (typeof update.upstream.password === 'string' && update.upstream.password) password = this.encrypt(secretText(update.upstream.password, 'password'))
-      upstream = { url: new URL(update.upstream.url.trim()).origin, username, bypass, ...(password ? { password } : {}) }
+      upstream = { url, username, bypass, ...(password ? { password } : {}) }
     }
     const ca = update.ca.trim()
     if (ca.length > SANDBOX_LIMITS.ca) throw new Error('The certificates are too long.')
@@ -248,7 +252,9 @@ export class SandboxSettingsStore {
         const key = decrypt(endpoint.key)
         return { id: endpoint.id, baseUrl: endpoint.baseUrl, ...(key ? { key } : {}) }
       }),
-      ...(upstreamPassword ? { upstreamPassword } : {}),
+      ...(stored.upstream && upstreamPassword ? {
+        upstream: { url: stored.upstream.url, username: stored.upstream.username, password: upstreamPassword },
+      } : {}),
     }
   }
 

@@ -333,6 +333,10 @@ API keys encrypted by the operating system's key store), the allowed and refused
 password encrypted), extra certificates, image settings, your image recipes (base image, packages, variables and files) and limits. `sandboxes.json` records each sandbox: its
 project, branch, stack, the hosts allowed for it, and the random password and token MDE uses to reach it.
 
+When you save a different provider ID or base URL (including its path), MDE clears the saved API key.
+Changing the upstream proxy address or user name clears its saved password. You can enter a replacement
+in the same edit.
+
 A sandbox's code, work and OpenCode conversations stay in Docker volumes (`mde-<id>-work`, `-home`, `-etc`)
 even after you delete its last Inbox thread. A running sandbox can keep running. To stop it or permanently
 delete its containers and volumes, open **Sandboxes** in the Inbox toolbar. Deleting the sandbox also removes

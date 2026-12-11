@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, LoaderCircle, Plus, Trash2 } from 'lucide-react'
 import {
+  SANDBOX_LIMITS,
   SANDBOX_STACK_LABELS,
   SANDBOX_STACKS,
   SANDBOX_PROXY_HOST,
@@ -8,6 +9,7 @@ import {
   formatSandboxEnv,
   formatSandboxModels,
   formatSandboxRules,
+  normalizeSandboxBaseUrl,
   parseSandboxEnv,
   parseSandboxModels,
   parseSandboxPackages,
@@ -40,7 +42,7 @@ interface EndpointForm {
   baseUrl: string
   models: string
   key: string
-  hasKey: boolean
+  hadKey: boolean
   removeKey: boolean
 }
 
@@ -74,7 +76,6 @@ interface Form {
   upstreamUrl: string
   upstreamUser: string
   upstreamPassword: string
-  upstreamHasPassword: boolean
   upstreamBypass: string
   ca: string
   images: SandboxImageSettings
@@ -93,7 +94,7 @@ function formFrom(settings: Settings): Form {
       baseUrl: endpoint.baseUrl,
       models: formatSandboxModels(endpoint.models),
       key: '',
-      hasKey: endpoint.hasKey,
+      hadKey: endpoint.hasKey,
       removeKey: false,
     })),
     allow: formatSandboxRules(settings.allow),
@@ -101,7 +102,6 @@ function formFrom(settings: Settings): Form {
     upstreamUrl: settings.upstream?.url ?? '',
     upstreamUser: settings.upstream?.username ?? '',
     upstreamPassword: '',
-    upstreamHasPassword: settings.upstream?.hasPassword ?? false,
     upstreamBypass: settings.upstream?.bypass.join('\n') ?? '',
     ca: settings.ca,
     images: { ...settings.images, base: { ...settings.images.base } },
@@ -150,6 +150,7 @@ function updateFrom(form: Form): SandboxSettingsUpdate | string {
   if (form.upstreamUrl.trim()) {
     const problem = sandboxProxyUrlProblem(form.upstreamUrl.trim())
     if (problem) return `Upstream proxy: ${problem}`
+    if (form.upstreamUser.trim().length > SANDBOX_LIMITS.name) return 'The proxy user name is too long.'
     upstream = {
       url: form.upstreamUrl.trim(),
       username: form.upstreamUser.trim(),
@@ -288,6 +289,18 @@ export function SandboxSettingsPanel(): JSX.Element {
   const problem = typeof update === 'string' ? update : null
   const wide = parseSandboxRules(form.allow).rules.filter((rule) => sandboxRuleIsWide(rule.host))
   const dirty = saved !== null && JSON.stringify(formFrom(saved)) !== JSON.stringify(form)
+  const endpoints = form.endpoints.map((endpoint) => {
+    const previous = saved?.endpoints.find((item) => item.id === endpoint.id.trim())
+    const keepsKey = previous?.hasKey && normalizeSandboxBaseUrl(previous.baseUrl) === normalizeSandboxBaseUrl(endpoint.baseUrl)
+    return {
+      ...endpoint,
+      hasKey: keepsKey && !endpoint.removeKey,
+      losesKey: (endpoint.hadKey || previous?.hasKey) && !keepsKey && !endpoint.removeKey && !endpoint.key.trim(),
+    }
+  })
+  const proxy = saved?.upstream
+  const keepsPassword = proxy?.hasPassword && proxy.username === form.upstreamUser.trim() &&
+    !sandboxProxyUrlProblem(form.upstreamUrl) && proxy.url === new URL(form.upstreamUrl.trim()).origin
 
   const save = async (): Promise<void> => {
     if (typeof update === 'string') return
@@ -316,35 +329,38 @@ export function SandboxSettingsPanel(): JSX.Element {
 
       <Group title="Model endpoints" description="OpenAI-compatible servers sandboxes use. The proxy adds the key, so the sandbox never sees it.">
         {form.endpoints.length === 0 && <p className="text-[11px] text-fg-muted">None yet. A sandbox needs at least one.</p>}
-        {form.endpoints.map((endpoint, index) => (
+        {endpoints.map((endpoint, index) => (
           <div key={index} className="space-y-2 rounded border border-line p-2" data-testid="sandbox-endpoint">
             <div className="grid grid-cols-2 gap-2">
               <Field label="Name">
                 <Input value={endpoint.name} onChange={(event) => patchEndpoint(index, { name: event.target.value })} placeholder="My models" className="mt-1" />
               </Field>
               <Field label="ID" hint="The provider name inside the sandbox.">
-                <Input value={endpoint.id} onChange={(event) => patchEndpoint(index, { id: event.target.value })} placeholder="models" className="mt-1" spellCheck={false} />
+                <Input value={endpoint.id} onChange={(event) => patchEndpoint(index, { id: event.target.value, key: '' })} placeholder="models" className="mt-1" spellCheck={false} />
               </Field>
             </div>
             <Field label="Base URL">
-              <Input value={endpoint.baseUrl} onChange={(event) => patchEndpoint(index, { baseUrl: event.target.value })} placeholder="https://llm.example.com/v1" className="mt-1" spellCheck={false} />
+              <Input value={endpoint.baseUrl} onChange={(event) => patchEndpoint(index, { baseUrl: event.target.value, key: '' })} placeholder="https://llm.example.com/v1" className="mt-1" spellCheck={false} />
             </Field>
             <Field label="API key">
               <Input
                 type="password"
                 value={endpoint.key}
                 onChange={(event) => patchEndpoint(index, { key: event.target.value, removeKey: false })}
-                placeholder={endpoint.hasKey && !endpoint.removeKey ? 'Saved. Type a new one to replace it.' : 'None'}
+                placeholder={endpoint.hasKey ? 'Saved. Type a new one to replace it.' : 'None'}
                 className="mt-1"
                 autoComplete="off"
                 spellCheck={false}
               />
             </Field>
+            {endpoint.losesKey && (
+              <p role="status" className="text-[11px] text-warn">Saving this ID or base URL will clear the saved API key. Enter a key if this endpoint needs one.</p>
+            )}
             <Field label="Models" hint="One per line: the model ID, then its context size in tokens if you know it.">
               <textarea value={endpoint.models} onChange={(event) => patchEndpoint(index, { models: event.target.value })} rows={3} className={textarea} placeholder={'qwen2.5-coder-32b 131072'} spellCheck={false} />
             </Field>
             <div className="flex gap-1.5">
-              {endpoint.hasKey && !endpoint.removeKey && (
+              {endpoint.hasKey && (
                 <Button type="button" size="sm" variant="ghost" onClick={() => patchEndpoint(index, { removeKey: true, key: '' })}>Remove key</Button>
               )}
               <Button type="button" size="sm" variant="ghost" onClick={() => patch({ endpoints: form.endpoints.filter((_, at) => at !== index) })}>
@@ -359,7 +375,7 @@ export function SandboxSettingsPanel(): JSX.Element {
           size="sm"
           variant="secondary"
           data-testid="sandbox-endpoint-add"
-          onClick={() => patch({ endpoints: [...form.endpoints, { id: form.endpoints.length ? `endpoint${form.endpoints.length + 1}` : 'models', name: '', baseUrl: '', models: '', key: '', hasKey: false, removeKey: false }] })}
+          onClick={() => patch({ endpoints: [...form.endpoints, { id: form.endpoints.length ? `endpoint${form.endpoints.length + 1}` : 'models', name: '', baseUrl: '', models: '', key: '', hadKey: false, removeKey: false }] })}
         >
           <Plus className="h-3.5 w-3.5" />
           Add endpoint
@@ -391,16 +407,19 @@ export function SandboxSettingsPanel(): JSX.Element {
 
       <Group title="Upstream proxy" description="When this network reaches the internet only through a proxy (CNTLM or another proxy), the sandbox proxy goes through it.">
         <Field label="Proxy URL" hint="http://host:port. A proxy on this computer is host.docker.internal.">
-          <Input value={form.upstreamUrl} onChange={(event) => patch({ upstreamUrl: event.target.value })} placeholder="http://host.docker.internal:3128" className="mt-1" spellCheck={false} />
+          <Input value={form.upstreamUrl} onChange={(event) => patch({ upstreamUrl: event.target.value, upstreamPassword: '' })} placeholder="http://host.docker.internal:3128" className="mt-1" spellCheck={false} />
         </Field>
         <div className="grid grid-cols-2 gap-2">
           <Field label="User name">
-            <Input value={form.upstreamUser} onChange={(event) => patch({ upstreamUser: event.target.value })} className="mt-1" autoComplete="off" spellCheck={false} />
+            <Input value={form.upstreamUser} onChange={(event) => patch({ upstreamUser: event.target.value, upstreamPassword: '' })} className="mt-1" autoComplete="off" spellCheck={false} />
           </Field>
           <Field label="Password">
-            <Input type="password" value={form.upstreamPassword} onChange={(event) => patch({ upstreamPassword: event.target.value })} placeholder={form.upstreamHasPassword ? 'Saved' : ''} className="mt-1" autoComplete="off" />
+            <Input type="password" value={form.upstreamPassword} onChange={(event) => patch({ upstreamPassword: event.target.value })} placeholder={keepsPassword ? 'Saved' : ''} className="mt-1" autoComplete="off" />
           </Field>
         </div>
+        {proxy?.hasPassword && !keepsPassword && !form.upstreamPassword && (
+          <p role="status" className="text-[11px] text-warn">Saving this proxy URL or user name will clear the saved password. Enter a password if this proxy needs one.</p>
+        )}
         <Field label="Reached directly" hint="Hosts that do not go through the upstream proxy, one per line.">
           <textarea value={form.upstreamBypass} onChange={(event) => patch({ upstreamBypass: event.target.value })} rows={2} className={textarea} placeholder="*.example.internal" spellCheck={false} />
         </Field>

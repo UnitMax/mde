@@ -47,6 +47,52 @@ async function type(element: HTMLInputElement | HTMLTextAreaElement, value: stri
 const field = <T extends Element>(id: string): T => document.querySelector<T>(`[data-testid="${id}"]`)!
 const saveButton = (): HTMLButtonElement => field('sandbox-settings-save')
 
+function input(label: string): HTMLInputElement {
+  const field = Array.from(document.querySelectorAll('label')).find((item) => item.firstChild?.textContent === label)
+  return field!.querySelector('input')!
+}
+
+it('warns before clearing saved credentials and accepts replacements for the final destinations', async () => {
+  vi.mocked(window.api.sandbox.settings).mockResolvedValueOnce({
+    ...settings,
+    endpoints: [{ id: 'models', name: 'Models', baseUrl: 'https://models.example/v1', models: [{ id: 'coder' }], hasKey: true }],
+    upstream: { url: 'http://proxy.example:3128', username: 'user', hasPassword: true, bypass: [] },
+  })
+  await act(async () => root.render(createElement(SandboxSettingsPanel)))
+  const key = input('API key')
+  const password = input('Password')
+  expect(key.placeholder).toContain('Saved')
+  expect(password.placeholder).toBe('Saved')
+
+  await type(input('Base URL'), 'https://other.example/v1')
+  await type(input('User name'), 'other')
+  expect(key.placeholder).toBe('None')
+  expect(password.placeholder).toBe('')
+  expect(document.body.textContent).toContain('clear the saved API key')
+  expect(document.body.textContent).toContain('clear the saved password')
+
+  await type(input('Base URL'), 'https://MODELS.example:443/v1/')
+  await type(input('User name'), 'user')
+  expect(document.body.textContent).not.toContain('clear the saved')
+  expect(key.placeholder).toContain('Saved')
+  expect(password.placeholder).toBe('Saved')
+
+  await type(key, 'first-key')
+  await type(password, 'first-password')
+  await type(input('ID'), 'other')
+  await type(input('Proxy URL'), 'http://other.example:3128')
+  expect(key.value).toBe('')
+  expect(password.value).toBe('')
+  expect(document.body.textContent).toContain('clear the saved API key')
+  expect(document.body.textContent).toContain('clear the saved password')
+  await type(key, 'new-key')
+  await type(password, 'new-password')
+  expect(document.body.textContent).not.toContain('clear the saved')
+  await act(async () => saveButton().click())
+  expect(saved?.endpoints[0]).toMatchObject({ id: 'other', key: 'new-key' })
+  expect(saved?.upstream).toMatchObject({ url: 'http://other.example:3128', password: 'new-password' })
+})
+
 it('edits a saved recipe, keeps its ID fixed, and hands the new names to the rest of the app', async () => {
   await act(async () => root.render(createElement(SandboxSettingsPanel)))
   expect(document.querySelectorAll('[data-testid="sandbox-recipe"]')).toHaveLength(1)
