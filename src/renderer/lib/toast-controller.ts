@@ -3,7 +3,7 @@ import { useInboxChat } from '@/store/inbox-chat'
 import { useToasts } from '@/store/toasts'
 import { useWorkspace } from '@/store/workspace'
 import { ALERT_SETTINGS_CHANGE_EVENT, getAlertSettings } from './alert-settings'
-import { automationThreadToast, notify, spawnedThreadToast, threadDisplayTitle, threadToast, titleErrorToastKey } from './toasts'
+import { automationThreadToast, notify, spawnedThreadToast, threadDisplayTitle, threadToast, threadToastKey, titleErrorToastKey } from './toasts'
 
 function projectName(thread: InboxThread): string | undefined {
   return useInboxChat.getState().folders.find((folder) => folder.id === thread.folderId)?.name
@@ -29,6 +29,11 @@ export function startToasts(): () => void {
         if (previous.title !== thread.title) useToasts.getState().dismissKey(titleErrorToastKey(thread.id))
         const toast = threadToast(previous, thread, { project })
         if (toast) notify(toast)
+        // OpenCode names a new thread a moment after it answers, so a "Done" toast can be up with the placeholder
+        // title; the name it gets then goes on the toast already shown.
+        else if (threadDisplayTitle(previous) !== threadDisplayTitle(thread)) {
+          useToasts.getState().retitle(threadToastKey(thread.id), threadDisplayTitle(thread))
+        }
         continue
       }
       const parentId = thread.spawnedBy?.threadId

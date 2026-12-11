@@ -54,6 +54,8 @@ interface Store {
   dismiss: (id: string) => void
   /** Lets the toast with this key play its way out, if one is shown. */
   dismissKey: (key: string) => void
+  /** Changes the title of the toast with this key, if one is shown, without restarting its time. */
+  retitle: (key: string, title: string) => void
   clear: () => void
 }
 
@@ -86,6 +88,12 @@ export const useToasts = create<Store>((set, get) => ({
   dismissKey: (key) => {
     const toast = get().toasts.find((item) => item.key === key && !item.leaving)
     if (toast) get().dismiss(toast.id)
+  },
+
+  retitle: (key, title) => {
+    const toast = get().toasts.find((item) => item.key === key && !item.leaving)
+    if (!toast || toast.title === title) return
+    set((state) => ({ toasts: state.toasts.map((item) => (item.id === toast.id ? { ...item, title } : item)) }))
   },
 
   clear: () => set({ toasts: [] }),

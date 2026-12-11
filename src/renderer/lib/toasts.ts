@@ -39,6 +39,11 @@ export function openThreadFromToast(threadId: string): void {
   if (workspace.inboxThreads.some((thread) => thread.id === threadId)) workspace.selectInboxThread(threadId)
 }
 
+/** The key of a thread's news toast; a newer one about the same thread takes its place. */
+export function threadToastKey(threadId: string): string {
+  return `thread:${threadId}`
+}
+
 export function threadDisplayTitle(thread: InboxThread): string {
   return thread.customTitle?.trim() || thread.title.trim() || 'Untitled thread'
 }
@@ -52,7 +57,7 @@ export interface ThreadToastContext {
 export function threadToast(previous: InboxThread | undefined, next: InboxThread, context: ThreadToastContext = {}): ToastInput | null {
   if (!previous) return null
   const base = {
-    key: `thread:${next.id}`,
+    key: threadToastKey(next.id),
     title: threadDisplayTitle(next),
     ...(context.project ? { detail: context.project } : {}),
     onOpen: () => openThreadFromToast(next.id),
@@ -83,7 +88,7 @@ export function spawnedThreadToast(
   if (!thread.spawnedBy || now - thread.createdAt > FRESH_THREAD_MS) return null
   const from = context.parentTitle ? `From ${context.parentTitle}` : 'From an agent'
   return {
-    key: `thread:${thread.id}`,
+    key: threadToastKey(thread.id),
     tone: 'muted',
     icon: 'agent-thread',
     label: 'Agent started a thread',
@@ -97,7 +102,7 @@ export function spawnedThreadToast(
 export function automationThreadToast(thread: InboxThread, now: number, context: ThreadToastContext = {}): ToastInput | null {
   if (!thread.automationId || now - thread.createdAt > FRESH_THREAD_MS) return null
   return {
-    key: `thread:${thread.id}`,
+    key: threadToastKey(thread.id),
     tone: 'muted',
     icon: 'automation',
     label: 'Automation started a thread',
@@ -110,7 +115,7 @@ export function automationThreadToast(thread: InboxThread, now: number, context:
 /** The toast for a chat the person started in the background (Ctrl+Enter), so they can still jump to it. */
 export function backgroundThreadToast(thread: InboxThread, context: ThreadToastContext = {}): ToastInput {
   return {
-    key: `thread:${thread.id}`,
+    key: threadToastKey(thread.id),
     tone: 'muted',
     icon: 'background',
     label: 'Started in the background',
