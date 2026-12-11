@@ -502,8 +502,10 @@ function InboxThreadRow({
         <AlertDialogContent>
           <AlertDialogTitle>Delete “{thread.customTitle ?? thread.title}” from the Inbox?</AlertDialogTitle>
           <AlertDialogDescription>
-            This removes the thread and any unsent draft from MDE’s Inbox. The OpenCode conversation is kept, and
-            later activity will not restore it to the Inbox.
+            This removes the thread and any unsent draft from MDE’s Inbox.{' '}
+            {thread.sandbox
+              ? 'The sandbox keeps its files and OpenCode conversation. You can still manage it from Sandboxes in the Inbox toolbar.'
+              : 'The OpenCode conversation is kept, and later activity will not restore it to the Inbox.'}
           </AlertDialogDescription>
           {ownsWorktree && (
             <label className="mt-3 flex items-start gap-2 text-xs">

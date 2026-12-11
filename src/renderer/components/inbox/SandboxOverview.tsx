@@ -61,12 +61,9 @@ function dateLabel(time: number): string {
   return new Date(time).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-/** The Inbox toolbar's button: shown once a thread runs in a sandbox. */
-export function SandboxOverviewButton(): JSX.Element | null {
+/** Sandboxes can outlive all their threads, including across app restarts. */
+export function SandboxOverviewButton(): JSX.Element {
   const show = useSandboxOverview((state) => state.show)
-  const any = useWorkspace((state) => state.inboxThreads.some((thread) => thread.sandbox))
-  const open = useSandboxOverview((state) => state.open)
-  if (!any && !open) return null
   return (
     <button
       type="button"
@@ -150,9 +147,8 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   const close = useSandboxOverview((state) => state.close)
   const recipes = useSandboxRecipeNames()
   const [state, setState] = useState<SandboxState | null>(null)
-  const [busy, setBusy] = useState<'start' | 'stop' | 'export' | null>(null)
+  const [busy, setBusy] = useState<'start' | 'stop' | 'export' | 'remove' | null>(null)
   const [confirming, setConfirming] = useState(false)
-  const [removeBusy, setRemoveBusy] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
   const [refusedOnly, setRefusedOnly] = useState(false)
 
@@ -164,24 +160,35 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
     return () => { cancelled = true; off() }
   }, [summary.sandboxId])
 
-  const status = sandboxStatusLabel({ status: state?.status ?? summary.status, containers: summary.containers })
-  const running = (state?.status ?? summary.status) === 'running'
+  const currentStatus = state?.status ?? summary.status
+  const status = sandboxStatusLabel({ status: currentStatus, containers: summary.containers })
+  const running = currentStatus === 'running'
   const containersUp = summary.containers === 'running' || summary.containers === 'partly'
   const inSandbox = threads.filter((thread) => summary.threadIds.includes(thread.id))
+  const pending = busy !== null || currentStatus === 'starting'
 
   const act = (kind: 'start' | 'stop', call: () => Promise<void>, failure: string): void => {
     setBusy(kind)
     call().catch((error) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(error, failure) })).finally(() => { setBusy(null); onChanged() })
   }
   const bringBack = (): void => {
+    setRemoveError(null)
     setBusy('export')
     window.api.sandbox.exportChanges({ sandboxId: summary.sandboxId }).then(
-      (result) => notify({ tone: 'ok', icon: 'done', label: 'Changes brought back', title: `Branch ${result.branch}`, detail: `At ${result.commit.slice(0, 10)}. Your checkout was not changed.` }),
-      (failure) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(failure, 'Could not bring the changes back.') }),
+      (result) => {
+        // Exporting is a separate choice. Deletion always requires a fresh confirmation.
+        setConfirming(false)
+        notify({ tone: 'ok', icon: 'done', label: 'Changes brought back', title: `Branch ${result.branch}`, detail: `At ${result.commit.slice(0, 10)}.` })
+      },
+      (failure) => {
+        const message = ipcErrorMessage(failure, 'Could not bring the changes back.')
+        if (confirming) setRemoveError(message)
+        else notifyActionError({ label: 'Sandbox', title: message })
+      },
     ).finally(() => { setBusy(null); onChanged() })
   }
   const remove = async (): Promise<void> => {
-    setRemoveBusy(true)
+    setBusy('remove')
     setRemoveError(null)
     try {
       // Main removes the sandbox first and its threads after, so a refusal (Docker not reachable) keeps them all.
@@ -191,7 +198,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
     } catch (error) {
       setRemoveError(ipcErrorMessage(error, 'Could not delete the sandbox.'))
     } finally {
-      setRemoveBusy(false)
+      setBusy(null)
     }
   }
   const decide = (question: SandboxQuestion, decision: SandboxDecision): Promise<void> =>
@@ -248,9 +255,9 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
           </Button>
         )}
         <span className="flex-1" />
-        <Button size="sm" variant="danger" onClick={() => { setRemoveError(null); setConfirming(true) }} data-testid="sandbox-overview-delete">
+        <Button size="sm" variant="danger" disabled={pending} onClick={() => { setRemoveError(null); setConfirming(true) }} data-testid="sandbox-overview-delete">
           <Trash2 aria-hidden className="mr-1 h-3.5 w-3.5" />
-          Delete
+          Delete sandbox
         </Button>
       </div>
 
@@ -264,7 +271,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
 
       <Section title={inSandbox.length === 1 ? 'Thread' : `Threads (${inSandbox.length})`}>
         {inSandbox.length === 0 ? (
-          <p className="text-[12px] text-fg-subtle">No thread runs in it any more.</p>
+          <p className="text-[12px] text-fg-subtle">No Inbox threads use this sandbox.</p>
         ) : (
           <ul className="flex flex-col">
             {inSandbox.map((thread) => (
@@ -316,26 +323,40 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
         </dl>
       </Section>
 
-      <AlertDialog open={confirming} onOpenChange={(next) => { if (!next && !removeBusy) setConfirming(false) }}>
+      <AlertDialog open={confirming} onOpenChange={(next) => { if (!next && busy === null) setConfirming(false) }}>
         <AlertDialogContent>
-          <AlertDialogTitle>Delete this sandbox?</AlertDialogTitle>
+          <AlertDialogTitle>Delete sandbox {summary.branch} permanently?</AlertDialogTitle>
           <AlertDialogDescription>
-            {summary.threadIds.length === 0
-              ? 'Its containers and files are removed. Work you did not bring back is lost.'
-              : `Its ${summary.threadIds.length === 1 ? 'thread is' : `${summary.threadIds.length} threads are`} deleted with it, and its containers and files are removed. Work you did not bring back is lost.`}
+            This permanently deletes the sandbox’s containers, files and OpenCode conversations.{' '}
+            {summary.threadIds.length === 1 && 'Its remaining Inbox thread will also be deleted. '}
+            {summary.threadIds.length > 1 && `All ${summary.threadIds.length} remaining Inbox threads will also be deleted. `}
+            Any work you haven’t brought back will be lost.
           </AlertDialogDescription>
+          {summary.containers !== 'missing' && (
+            <Button
+              size="sm"
+              variant="secondary"
+              className="mt-3"
+              disabled={pending}
+              onClick={bringBack}
+              data-testid="sandbox-overview-delete-export"
+            >
+              {busy === 'export' ? <LoaderCircle aria-hidden className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine aria-hidden className="h-3.5 w-3.5" />}
+              Bring back changes and keep sandbox
+            </Button>
+          )}
           {removeError && <p role="alert" className="mt-3 text-xs text-danger">{removeError}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={removeBusy}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={busy !== null}>Cancel</AlertDialogCancel>
             <AlertDialogAction
               data-testid="sandbox-overview-delete-confirm"
-              disabled={removeBusy}
+              disabled={pending}
               onClick={(event) => {
                 event.preventDefault()
                 void remove()
               }}
             >
-              Delete
+              {busy === 'remove' ? 'Deleting…' : 'Delete sandbox'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

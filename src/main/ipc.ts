@@ -620,14 +620,7 @@ export function registerIpcHandlers(
     inboxRecorder.remove(id)
   }
   handle<InboxRemoveRequest, void>(IpcChannels.inboxRemove, async (req) => {
-    const thread = inboxRecorder.list().find((item) => item.id === req.id)
-    // A sandbox goes with the last thread in it (forks share it); work not brought back goes with it. First, so
-    // that a sandbox Docker cannot remove keeps its thread, and nothing is left behind unseen.
-    if (thread?.target.kind === 'sandbox' && inbox.sandboxes) {
-      const sandbox = thread.target.sandbox
-      const others = inboxRecorder.list().some((item) => item.id !== req.id && item.target.kind === 'sandbox' && item.target.sandbox === sandbox)
-      if (!others && await inbox.sandboxes.manager.exists(sandbox)) await inbox.sandboxes.manager.remove(sandbox)
-    }
+    // Even the last thread leaves its sandbox intact. Sandbox deletion has its own sandbox:remove handler.
     // First, so that Git refusing (uncommitted changes) leaves the thread in place to try again.
     if (req.removeWorktree) await chat.removeThreadWorktree(req.id)
     await forgetThread(req.id)

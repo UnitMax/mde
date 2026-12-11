@@ -1,0 +1,79 @@
+// @vitest-environment happy-dom
+import { act, createElement, Fragment } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { SandboxSummary } from '@shared/sandbox'
+import { SandboxOverviewButton, SandboxOverviewDialog } from '../src/renderer/components/inbox/SandboxOverview'
+import { useInboxChat } from '../src/renderer/store/inbox-chat'
+import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
+import { useWorkspace } from '../src/renderer/store/workspace'
+
+const summary: SandboxSummary = {
+  sandboxId: 'sbx0123456789ab', branch: 'mde/sandbox-01234567', base: 'main', folderId: 'fld_app',
+  stack: 'base', createdAt: 1, host: 'This computer', status: 'stopped', containers: 'stopped',
+  questions: 0, uploaded: 0, allow: [], threadIds: [],
+}
+const remove = vi.fn(async (): Promise<string[]> => [])
+const exportChanges = vi.fn(async () => ({ branch: summary.branch, commit: 'a'.repeat(40) }))
+const button = (name: string) => document.querySelector<HTMLButtonElement>(`[data-testid="sandbox-overview-${name}"]`)!
+const click = (name: string) => act(async () => button(name).click())
+const confirmation = () => document.querySelector('[role="alertdialog"]')
+let container: HTMLDivElement
+let root: Root
+
+beforeEach(async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.clearAllMocks()
+  vi.stubGlobal('api', { sandbox: {
+    settings: async () => ({ recipes: [] }),
+    list: async () => [summary],
+    state: async () => ({ ...summary, questions: [], events: [] }),
+    onChanged: () => () => undefined,
+    exportChanges,
+    remove,
+  } })
+  useWorkspace.setState({ inboxThreads: [] })
+  useInboxChat.setState({ folders: [{
+    id: summary.folderId, name: 'App', target: { kind: 'native' }, directory: '/home/me/app', createdAt: 1, lastUsedAt: 1,
+  }] })
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+  await act(async () => root.render(createElement(Fragment, null, createElement(SandboxOverviewButton), createElement(SandboxOverviewDialog))))
+  await click('button')
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+  useSandboxOverview.getState().close()
+  vi.unstubAllGlobals()
+})
+
+it('offers export and reuse with no Inbox threads and requires a separate confirmation after export', async () => {
+  expect(button('new-thread')).toBeTruthy()
+  expect(button('export')).toBeTruthy()
+  await click('delete')
+  expect(confirmation()?.textContent).toContain(summary.branch)
+  expect(confirmation()?.textContent).toContain('permanently deletes')
+  expect(confirmation()?.textContent).toContain('work you haven’t brought back will be lost')
+  await click('delete-export')
+  expect(exportChanges).toHaveBeenCalledExactlyOnceWith({ sandboxId: summary.sandboxId })
+  expect(remove).not.toHaveBeenCalled()
+  expect(confirmation()).toBeNull()
+  await click('delete')
+  await click('delete-confirm')
+  expect(remove).toHaveBeenCalledExactlyOnceWith({ sandboxId: summary.sandboxId })
+})
+
+it('blocks deletion during export and keeps the sandbox when export fails', async () => {
+  const pending = Promise.withResolvers<Awaited<ReturnType<typeof exportChanges>>>()
+  exportChanges.mockReturnValueOnce(pending.promise)
+  await click('delete')
+  await click('delete-export')
+  expect(button('delete-confirm').disabled).toBe(true)
+  await act(async () => pending.reject(new Error('Could not export')))
+  expect(confirmation()?.querySelector('[role="alert"]')?.textContent).toBe('Could not export')
+  expect(button('delete-export').disabled).toBe(false)
+  expect(remove).not.toHaveBeenCalled()
+})

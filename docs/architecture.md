@@ -817,10 +817,9 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   containers, because they keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
   watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers
   its questions and edits its own rules. Its IPC names a sandbox by ID; the thread chip names it through a thread
-  (`SandboxRef`, exactly one of the two). `sandbox:remove` deletes the sandbox, then its threads. Deleting the last
-  thread of a sandbox deletes the sandbox first, too. Either way, when Docker cannot be reached or does not remove
-  a container, network or volume (one already gone counts as removed), the delete is refused and the sandbox and
-  its threads stay, so nothing is left behind in Docker without a record.
+  (`SandboxRef`, exactly one of the two). The Inbox toolbar always offers **Sandboxes**, even with no threads.
+  The overview lists sandbox records independently of the Inbox, so a sandbox with zero threads can still be
+  managed, exported or joined from its project.
 
 - **Target.** A sandbox thread's `target` is `{ kind: 'sandbox', sandbox: <id> }`, and `thread.sandbox` keeps its
   stack, branch and base. `OpenCodeServiceClient` asks the manager instead of service discovery for such a target,
@@ -891,8 +890,12 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
   out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working
   files and current branch are not touched.
-- **Removing.** The sandbox (containers, networks, volumes) goes with the last thread in it. Forks share it.
-  Containers keep running when MDE quits and are watched again on the next request.
+- **Removing.** Deleting an Inbox thread clears its entry, draft and aside history. Even the last thread leaves
+  the sandbox, its files and OpenCode conversations intact. Containers can keep running after thread removal
+  or when MDE quits. **Delete sandbox** in the overview warns about permanent loss. **Bring back changes and
+  keep sandbox** exports to the project branch and dismisses the warning on success. Deletion requires separate
+  confirmation. `sandbox:remove` removes the containers, networks and volumes before clearing remaining threads,
+  including forks. If Docker reports a removal failure, MDE retains the sandbox record and threads for retry.
 
 
 An automation is a message that starts a new Inbox thread on a schedule. It is made on the New thread page:
