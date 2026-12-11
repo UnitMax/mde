@@ -13,6 +13,8 @@ import { sandboxConnections, sandboxHostSummaries, type SandboxHostSummary } fro
 import { cn } from '@/lib/utils'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
+import { useInboxChat } from '@/store/inbox-chat'
+import { inboxThreadFolder } from '@/lib/inbox'
 
 /** A sandbox's state as main reports it: read when the thread opens, then kept by its change events. */
 export function useSandboxState(threadId: string): [SandboxState | null, string | null] {
@@ -193,44 +195,165 @@ export function SandboxQuestions({ thread }: { thread: InboxThread }): JSX.Eleme
   )
 }
 
-const STATUS: Record<SandboxState['status'], { label: string; dot: string; text: string }> = {
+export const SANDBOX_STATUS: Record<SandboxState['status'], { label: string; dot: string; text: string }> = {
   running: { label: 'Running', dot: 'bg-ok', text: 'text-ok' },
   starting: { label: 'Starting', dot: 'bg-warn', text: 'text-warn' },
   failed: { label: 'Failed', dot: 'bg-danger', text: 'text-danger' },
   stopped: { label: 'Stopped', dot: 'bg-fg-subtle', text: 'text-fg-subtle' },
 }
 
+/** Brings a sandbox thread's work back to the project as its branch and says so in a toast, or why not. */
+export function bringBackSandbox(threadId: string): Promise<void> {
+  return window.api.sandbox.exportChanges({ threadId }).then(
+    (result) => notify({ tone: 'ok', icon: 'done', label: 'Changes brought back', title: `Branch ${result.branch}`, detail: `At ${result.commit.slice(0, 10)}. Your checkout was not changed.` }),
+    (reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, 'Could not bring the changes back.') }),
+  )
+}
+
+/** What the sandbox menu needs, shared by the message box's chip and the floating sidebar's row. */
+export interface SandboxMenuModel {
+  state: SandboxState | null
+  error: string | null
+  status: (typeof SANDBOX_STATUS)[SandboxState['status']]
+  refused: number
+  busy: 'export' | 'start' | 'stop' | null
+  run: (kind: 'export' | 'start' | 'stop') => void
+}
+
+/** A sandbox thread's sandbox as main reports it, with Bring back, Start and Stop. */
+export function useSandboxMenu(thread: InboxThread): SandboxMenuModel {
+  const [state, error] = useSandboxState(thread.id)
+  const [busy, setBusy] = useState<SandboxMenuModel['busy']>(null)
+  const run = (kind: 'export' | 'start' | 'stop'): void => {
+    setBusy(kind)
+    if (kind === 'export') {
+      void bringBackSandbox(thread.id).finally(() => setBusy(null))
+      return
+    }
+    const ref = { threadId: thread.id }
+    const call = kind === 'start' ? window.api.sandbox.start(ref) : window.api.sandbox.stop(ref)
+    const failure = kind === 'start' ? 'Could not start the sandbox.' : 'Could not stop the sandbox.'
+    call.catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, failure) })).finally(() => setBusy(null))
+  }
+  return {
+    state,
+    error,
+    status: SANDBOX_STATUS[state?.status ?? 'stopped'],
+    refused: state?.events.filter((event) => event.kind === 'block').length ?? 0,
+    busy,
+    run,
+  }
+}
+
+/** The short name a sandbox goes by: the eight characters its branch mde/sandbox-<name> also carries. */
+export function sandboxShortName(branch: string): string {
+  return branch.replace(/^mde\/sandbox-/, '')
+}
+
+/**
+ * The sandbox menu: what the sandbox is (name, type, state, the project folder and branch it was made from), its
+ * network, Bring back, Stop or Start, a new thread in it and the overview of every sandbox. The message box's chip
+ * and the floating sidebar's Sandbox row open this same menu.
+ */
+export function SandboxMenuContent({
+  thread,
+  model,
+  side = 'top',
+  align = 'end',
+}: {
+  thread: InboxThread
+  model: SandboxMenuModel
+  side?: 'top' | 'bottom' | 'left' | 'right'
+  align?: 'start' | 'center' | 'end'
+}): JSX.Element | null {
+  const showOverview = useSandboxOverview((store) => store.show)
+  const folder = useInboxChat((store) => inboxThreadFolder(thread, store.folders)?.directory)
+  const info = thread.sandbox
+  if (!info) return null
+  const { state, error, status, refused, busy, run } = model
+  return (
+    <DropdownMenuContent side={side} align={align} sideOffset={8} collisionPadding={8} className="w-[28rem] max-w-[calc(100vw-2rem)] p-1" data-testid="sandbox-menu">
+      <div className="flex flex-col gap-1 px-2 py-1.5">
+        <span className="flex items-center gap-1.5 text-[12.5px] text-fg">
+          Sandbox <span className="font-mono text-[12px] text-fg-muted" data-testid="sandbox-menu-name">{sandboxShortName(info.branch)}</span>
+          <span className="text-fg-subtle">·</span>
+          <span data-testid="sandbox-menu-stack">{SANDBOX_STACK_LABELS[info.stack]}</span>
+          <span className={cn('ml-auto flex items-center gap-1 text-[11.5px]', status.text)} data-testid="sandbox-status">
+            <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', status.dot)} />
+            {status.label}
+          </span>
+        </span>
+        <dl className="grid min-w-0 grid-cols-[max-content_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[11.5px]">
+          {folder && (
+            <>
+              <dt className="text-fg-subtle">Made from</dt>
+              <dd className="truncate font-mono text-[11px] text-fg-muted" title={folder} data-testid="sandbox-menu-folder">{folder}</dd>
+            </>
+          )}
+          <dt className="text-fg-subtle">Source branch</dt>
+          <dd className="truncate font-mono text-[11px] text-fg-muted" data-testid="sandbox-menu-base">{info.base}</dd>
+          <dt className="text-fg-subtle">Works on</dt>
+          <dd className="truncate font-mono text-[11px] text-fg-muted" data-testid="sandbox-menu-branch">{info.branch}</dd>
+        </dl>
+        {(state?.error || error) && <span role="alert" className="text-[11.5px] text-danger">{state?.error ?? error}</span>}
+      </div>
+      <DropdownMenuSeparator />
+      <div className="px-1 pb-1">
+        <div className="flex items-center px-1 pb-0.5 pt-1 text-[11px] text-fg-subtle">
+          <span>Network{refused ? <span className="text-danger"> · {refused} refused</span> : null}</span>
+          {state && state.uploaded > 0 && <span className="ml-auto">Sent out: {bytes(state.uploaded)}</span>}
+        </div>
+        {state ? <NetworkHosts events={state.events} /> : <p className="px-1 py-1 text-[12px] text-fg-subtle">Reading…</p>}
+      </div>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem disabled={busy !== null} onSelect={() => run('export')} data-testid="sandbox-export" title={`Bring the sandbox's work back to the project as the branch ${info.branch}, including what is not committed. Your checkout is not changed.`}>
+        <ArrowDownToLine aria-hidden className="h-4 w-4 shrink-0" />
+        Bring back to {info.branch}
+      </DropdownMenuItem>
+      {state?.status === 'running' ? (
+        <DropdownMenuItem disabled={busy !== null} onSelect={() => run('stop')} data-testid="sandbox-stop" title="Stop the sandbox. Sending a message starts it again.">
+          <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Square className="h-3.5 w-3.5" /></span>
+          Stop
+        </DropdownMenuItem>
+      ) : (
+        <DropdownMenuItem disabled={busy !== null || state?.status === 'starting'} onSelect={() => run('start')} data-testid="sandbox-start">
+          <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Play className="h-3.5 w-3.5" /></span>
+          Start
+        </DropdownMenuItem>
+      )}
+      {thread.target.kind === 'sandbox' && (
+        <DropdownMenuItem
+          onSelect={() => { if (thread.target.kind === 'sandbox') void useInboxDrafts.getState().openInSandbox(thread.folderId, thread.target.sandbox) }}
+          data-testid="sandbox-new-thread"
+          title="A new thread in this sandbox: it shares the files and the branch"
+        >
+          <MessageSquarePlus aria-hidden className="h-4 w-4 shrink-0" />
+          New thread in this sandbox
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onSelect={() => showOverview(thread.target.kind === 'sandbox' ? thread.target.sandbox : undefined)} data-testid="sandbox-open-overview">
+        <LayoutList aria-hidden className="h-4 w-4 shrink-0" />
+        All sandboxes…
+      </DropdownMenuItem>
+    </DropdownMenuContent>
+  )
+}
+
 /**
  * Where a sandbox thread runs, as a chip in the message box's toolbar: a box wearing the sandbox's state as a dot,
- * "Sandbox" when there is room, and the count of refused connections. It opens the details: the network log,
- * Bring back, Stop or Start, and the overview of every sandbox.
+ * "Sandbox" when there is room, and the count of refused connections. It opens the sandbox menu.
  */
 export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | null {
   const size = useComposerSize()
-  const [state, error] = useSandboxState(thread.id)
-  const [busy, setBusy] = useState<'export' | 'start' | 'stop' | null>(null)
-  const showOverview = useSandboxOverview((store) => store.show)
-  const info = thread.sandbox
-  if (!info) return null
-
-  const status = STATUS[state?.status ?? 'stopped']
-  const refused = state?.events.filter((event) => event.kind === 'block').length ?? 0
+  const model = useSandboxMenu(thread)
+  if (!thread.sandbox) return null
+  const { state, error, status, refused, busy } = model
   const labelled = atLeast(size, 'medium')
   const description = [
     `Sandbox: ${status.label.toLowerCase()}`,
     ...(refused ? [`${refused} refused`] : []),
     ...(state?.error || error ? [state?.error ?? error ?? ''] : []),
   ].join(' · ')
-
-  const run = (kind: 'export' | 'start' | 'stop'): void => {
-    setBusy(kind)
-    const ref = { threadId: thread.id }
-    const call = kind === 'export'
-      ? window.api.sandbox.exportChanges(ref).then((result) => notify({ tone: 'ok', icon: 'done', label: 'Changes brought back', title: `Branch ${result.branch}`, detail: `At ${result.commit.slice(0, 10)}. Your checkout was not changed.` }))
-      : kind === 'start' ? window.api.sandbox.start(ref) : window.api.sandbox.stop(ref)
-    const failure = kind === 'export' ? 'Could not bring the changes back.' : kind === 'start' ? 'Could not start the sandbox.' : 'Could not stop the sandbox.'
-    call.catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, failure) })).finally(() => setBusy(null))
-  }
 
   return (
     <DropdownMenu>
@@ -254,57 +377,7 @@ export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | 
           {labelled && <HoverChevron />}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-[28rem] max-w-[calc(100vw-2rem)] p-1" data-testid="sandbox-menu">
-        <div className="flex flex-col gap-0.5 px-2 py-1.5">
-          <span className="flex items-center gap-1.5 text-[12.5px] text-fg">
-            Sandbox · {SANDBOX_STACK_LABELS[info.stack]}
-            <span className={cn('ml-auto flex items-center gap-1 text-[11.5px]', status.text)} data-testid="sandbox-status">
-              <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', status.dot)} />
-              {status.label}
-            </span>
-          </span>
-          <span className="truncate font-mono text-[11.5px] text-fg-subtle" title={`Started from ${info.base}`}>{info.branch}</span>
-          {(state?.error || error) && <span role="alert" className="text-[11.5px] text-danger">{state?.error ?? error}</span>}
-        </div>
-        <DropdownMenuSeparator />
-        <div className="px-1 pb-1">
-          <div className="flex items-center px-1 pb-0.5 pt-1 text-[11px] text-fg-subtle">
-            <span>Network{refused ? <span className="text-danger"> · {refused} refused</span> : null}</span>
-            {state && state.uploaded > 0 && <span className="ml-auto">Sent out: {bytes(state.uploaded)}</span>}
-          </div>
-          {state ? <NetworkHosts events={state.events} /> : <p className="px-1 py-1 text-[12px] text-fg-subtle">Reading…</p>}
-        </div>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={busy !== null} onSelect={() => run('export')} data-testid="sandbox-export" title={`Bring the sandbox's work back to the project as the branch ${info.branch}, including what is not committed. Your checkout is not changed.`}>
-          <ArrowDownToLine aria-hidden className="h-4 w-4 shrink-0" />
-          Bring back to {info.branch}
-        </DropdownMenuItem>
-        {state?.status === 'running' ? (
-          <DropdownMenuItem disabled={busy !== null} onSelect={() => run('stop')} data-testid="sandbox-stop" title="Stop the sandbox. Sending a message starts it again.">
-            <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Square className="h-3.5 w-3.5" /></span>
-            Stop
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuItem disabled={busy !== null || state?.status === 'starting'} onSelect={() => run('start')} data-testid="sandbox-start">
-            <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Play className="h-3.5 w-3.5" /></span>
-            Start
-          </DropdownMenuItem>
-        )}
-        {thread.target.kind === 'sandbox' && (
-          <DropdownMenuItem
-            onSelect={() => { if (thread.target.kind === 'sandbox') void useInboxDrafts.getState().openInSandbox(thread.folderId, thread.target.sandbox) }}
-            data-testid="sandbox-new-thread"
-            title="A new thread in this sandbox: it shares the files and the branch"
-          >
-            <MessageSquarePlus aria-hidden className="h-4 w-4 shrink-0" />
-            New thread in this sandbox
-          </DropdownMenuItem>
-        )}
-        <DropdownMenuItem onSelect={() => showOverview(thread.target.kind === 'sandbox' ? thread.target.sandbox : undefined)} data-testid="sandbox-open-overview">
-          <LayoutList aria-hidden className="h-4 w-4 shrink-0" />
-          All sandboxes…
-        </DropdownMenuItem>
-      </DropdownMenuContent>
+      <SandboxMenuContent thread={thread} model={model} />
     </DropdownMenu>
   )
 }

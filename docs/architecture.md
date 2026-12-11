@@ -764,7 +764,8 @@ The right-hand sidebar can float over the conversation instead of standing besid
 **Float as a menu** button (beside Collapse, at the right end of every tab's footer) turns it into a card in the conversation's top right corner, below
 the thread header, and the card's **Dock as sidebar** row turns it back. The choice is kept in `localStorage`
 (`mde.inbox-sidebar-floating`), off by default. The card lists the project, Open in File Explorer (and VS Code where
-offered), Files, Terminal and Browser and, for a thread, its branch (opening the Git graph), Changes with the lines added
+offered), Files, Terminal and Browser and, for a thread, a Sandbox row when it runs in one (its short name and state, opening the same sandbox menu
+as the message box's chip, which also names the project folder and branch the sandbox was made from), its branch (opening the Git graph), Changes with the lines added
 and removed, Tools with how many actions (commands and MCP calls) and failures, and Permissions with how many
 approvals the project has saved (only while it has any), and Lineage with how many threads are in the thread's fork
 tree (only for a thread that has forks or was forked from another). Lineage opens a dialog drawing that tree

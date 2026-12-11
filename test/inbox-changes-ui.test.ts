@@ -16,6 +16,8 @@ import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useInboxMcp } from '../src/renderer/store/inbox-mcp'
 import { useInboxSavedPermissions } from '../src/renderer/store/inbox-saved-permissions'
+import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
+import { useToasts } from '../src/renderer/store/toasts'
 import { mcpKey } from '../src/renderer/lib/mcp'
 import type { ChatMessage, ChatPart, InboxChangeDiff, InboxChangesResponse, InboxThread, DirectoryContext } from '../src/shared/types'
 
@@ -935,6 +937,56 @@ describe('Floating menu', () => {
     await act(async () => (items[1] as HTMLElement).click())
     expect(useWorkspace.getState().selectedInboxThreadId).toBe(fork.id)
     expect(document.body.querySelector('[data-testid="fork-lineage-dialog"]')).toBeNull()
+  })
+
+  it('shows a sandbox thread\'s sandbox as one row that opens the sandbox menu', async () => {
+    const sandboxed: InboxThread = { ...thread, directory: '/workspace', target: { kind: 'sandbox', sandbox: 'sbx_ce90' }, sandbox: { stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch' } }
+    const exportChanges = vi.fn(async () => ({ branch: 'mde/sandbox-ce90a25f', commit: 'f122088aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }))
+    const api = (window as unknown as { api: object }).api
+    vi.stubGlobal('api', { ...api, sandbox: {
+      state: vi.fn(async () => ({ sandboxId: 'sbx_ce90', status: 'running', stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch', events: [], questions: [], allow: [], uploaded: 0 })),
+      onChanged: vi.fn(() => () => undefined),
+      exportChanges,
+    } })
+    useInboxChat.setState({ folders: [{ id: 'fld_app', name: 'app', directory: '/home/me/app', target: { kind: 'native' }, createdAt: 1, lastUsedAt: 1 }] })
+    useWorkspace.setState({ inboxThreads: [sandboxed] })
+    useInboxView.setState({ sidebarFloating: true })
+    await sidebar()
+    const row = (): HTMLElement | null => container.querySelector('[data-testid="inbox-menu-sandbox"]')
+    await vi.waitFor(() => expect(row()?.querySelector('[data-testid="inbox-menu-sandbox-status"]')?.textContent).toBe('Running'))
+    expect(row()?.querySelector('[data-testid="inbox-menu-sandbox-name"]')?.textContent).toBe('ce90a25f')
+    // The row opens the same menu as the message box's chip, which says where the sandbox came from.
+    const open = async (): Promise<HTMLElement> => {
+      await act(async () => {
+        row()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      })
+      return await vi.waitFor(() => {
+        const found = document.body.querySelector<HTMLElement>('[data-testid="sandbox-menu"]')
+        expect(found).not.toBeNull()
+        return found!
+      })
+    }
+    let menuBox = await open()
+    expect(menuBox.querySelector('[data-testid="sandbox-menu-name"]')?.textContent).toBe('ce90a25f')
+    expect(menuBox.querySelector('[data-testid="sandbox-menu-stack"]')?.textContent).toBe('Python')
+    expect(menuBox.querySelector('[data-testid="sandbox-menu-folder"]')?.textContent).toBe('/home/me/app')
+    expect(menuBox.querySelector('[data-testid="sandbox-menu-base"]')?.textContent).toBe('mybranch')
+    expect(menuBox.querySelector('[data-testid="sandbox-menu-branch"]')?.textContent).toBe('mde/sandbox-ce90a25f')
+    await act(async () => menuBox.querySelector<HTMLElement>('[data-testid="sandbox-export"]')!.click())
+    expect(exportChanges).toHaveBeenCalledWith({ threadId: thread.id })
+    await vi.waitFor(() => expect(useToasts.getState().toasts.some((toast) => toast.label === 'Changes brought back')).toBe(true))
+    menuBox = await open()
+    await act(async () => menuBox.querySelector<HTMLElement>('[data-testid="sandbox-open-overview"]')!.click())
+    expect(useSandboxOverview.getState()).toMatchObject({ open: true, sandboxId: 'sbx_ce90' })
+    useSandboxOverview.setState({ open: false, sandboxId: null })
+    useInboxChat.setState({ folders: [] })
+  })
+
+  it('has no sandbox row for a thread outside a sandbox', async () => {
+    useInboxView.setState({ sidebarFloating: true })
+    await sidebar()
+    expect(container.querySelector('[data-testid="inbox-sidebar-menu"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="inbox-menu-sandbox"]')).toBeNull()
   })
 
   it('offers Files and Terminal, but not changes or tools, on the new-thread page', async () => {
