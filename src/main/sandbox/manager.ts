@@ -718,6 +718,24 @@ export class SandboxManager {
     return result
   }
 
+  /**
+   * A login shell in the sandbox's agent container, for a terminal pane: as the agent's user, in the project folder
+   * there, with a terminal. It runs under the sandbox's rules like the agent does (the container's own proxy
+   * settings, no other network). The machine to run it on comes with it. Docker refuses it when the sandbox is not
+   * running; the pane says so and its Restart tries again.
+   */
+  async terminal(sandboxId: string): Promise<{ host: HostTarget; argv: string[] }> {
+    const record = await this.record(sandboxId)
+    return {
+      host: record.host,
+      argv: [
+        'docker', 'exec', '-it', '-u', String(AGENT_UID), '-w', sandboxFolder(record),
+        '-e', 'TERM=xterm-256color', '-e', 'COLORTERM=truecolor',
+        sandboxNames(sandboxId).agent, 'bash', '-l',
+      ],
+    }
+  }
+
   /** Git in the sandbox's checkout, with the same safety options as any checkout. */
   gitRunner(sandboxId: string, priority: SpawnPriority = 'interactive'): GitCommandRunner {
     return createExecGitRunner((argv) => this.inside(sandboxId, argv), priority)

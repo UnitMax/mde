@@ -18,6 +18,7 @@ import { useInboxMcp } from '../src/renderer/store/inbox-mcp'
 import { useInboxSavedPermissions } from '../src/renderer/store/inbox-saved-permissions'
 import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
 import { useToasts } from '../src/renderer/store/toasts'
+import { useInboxTerminal } from '../src/renderer/store/inbox-terminal'
 import { mcpKey } from '../src/renderer/lib/mcp'
 import type { ChatMessage, ChatPart, InboxChangeDiff, InboxChangesResponse, InboxThread, DirectoryContext } from '../src/shared/types'
 
@@ -979,7 +980,42 @@ describe('Floating menu', () => {
     await act(async () => menuBox.querySelector<HTMLElement>('[data-testid="sandbox-open-overview"]')!.click())
     expect(useSandboxOverview.getState()).toMatchObject({ open: true, sandboxId: 'sbx_ce90' })
     useSandboxOverview.setState({ open: false, sandboxId: null })
+    // A terminal in the running sandbox opens at once, as a new pane of the Inbox terminal.
+    const openSandbox = vi.fn()
+    const realOpenSandbox = useInboxTerminal.getState().openSandbox
+    useInboxTerminal.setState({ openSandbox })
+    menuBox = await open()
+    await act(async () => menuBox.querySelector<HTMLElement>('[data-testid="sandbox-open-terminal"]')!.click())
+    await vi.waitFor(() => expect(openSandbox).toHaveBeenCalledExactlyOnceWith('sbx_ce90'))
+    useInboxTerminal.setState({ openSandbox: realOpenSandbox })
     useInboxChat.setState({ folders: [] })
+  })
+
+  it('starts a stopped sandbox before opening a terminal in it', async () => {
+    const sandboxed: InboxThread = { ...thread, directory: '/workspace', target: { kind: 'sandbox', sandbox: 'sbx_ce90' }, sandbox: { stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch' } }
+    const order: string[] = []
+    const api = (window as unknown as { api: object }).api
+    vi.stubGlobal('api', { ...api, sandbox: {
+      state: vi.fn(async () => ({ sandboxId: 'sbx_ce90', status: 'stopped', stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch', events: [], questions: [], allow: [], uploaded: 0 })),
+      onChanged: vi.fn(() => () => undefined),
+      start: vi.fn(async () => { order.push('start') }),
+    } })
+    const realOpenSandbox = useInboxTerminal.getState().openSandbox
+    useInboxTerminal.setState({ openSandbox: (sandboxId: string) => { order.push(`open ${sandboxId}`) } })
+    useWorkspace.setState({ inboxThreads: [sandboxed] })
+    useInboxView.setState({ sidebarFloating: true })
+    await sidebar()
+    const row = (): HTMLElement | null => container.querySelector('[data-testid="inbox-menu-sandbox"]')
+    await vi.waitFor(() => expect(row()?.querySelector('[data-testid="inbox-menu-sandbox-status"]')?.textContent).toBe('Stopped'))
+    await act(async () => { row()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    const item = await vi.waitFor(() => {
+      const found = document.body.querySelector<HTMLElement>('[data-testid="sandbox-open-terminal"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    await act(async () => item.click())
+    await vi.waitFor(() => expect(order).toEqual(['start', 'open sbx_ce90']))
+    useInboxTerminal.setState({ openSandbox: realOpenSandbox })
   })
 
   it('has no sandbox row for a thread outside a sandbox', async () => {

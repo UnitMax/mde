@@ -36,9 +36,14 @@ const TEMP_NAME = /^mde-sandbox-[A-Za-z0-9]{6,}$/
 /** Where Docker usually is when MDE was started from the desktop, whose PATH can be short. */
 const EXTRA_PATH = ['/usr/local/bin', '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin']
 
-function nativeEnv(): NodeJS.ProcessEnv {
+/** MDE's PATH with the usual Docker places added. */
+export function nativeSearchPath(): string {
   const path = (process.env.PATH ?? '').split(':').filter(Boolean)
-  return { ...process.env, PATH: [...path, ...EXTRA_PATH.filter((entry) => !path.includes(entry))].join(':'), LC_ALL: 'C' }
+  return [...path, ...EXTRA_PATH.filter((entry) => !path.includes(entry))].join(':')
+}
+
+function nativeEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, PATH: nativeSearchPath(), LC_ALL: 'C' }
 }
 
 function checkedTemp(path: string): string {

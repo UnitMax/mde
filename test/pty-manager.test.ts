@@ -364,6 +364,19 @@ describe('PtyManager runtime terminal identities', () => {
     expect(manager.directories()).toEqual({ 'pane-b': '/tmp/b' })
   })
 
+  it('runs a launch it is given instead of the session shell, and keeps no directory for it', () => {
+    const events = { onData: vi.fn(), onDirectory: vi.fn(), onExit: vi.fn() }
+    const manager = new PtyManager(events)
+    const spec = { file: '/usr/bin/env', args: ['PATH=/usr/bin', 'docker', 'exec', '-it', 'box', 'bash', '-l'] }
+    manager.ensure('pane-s', sourceSession(), { cols: 80, rows: 24 }, palette, { spec })
+
+    expect(ptyMock.spawn).toHaveBeenCalledWith(spec.file, spec.args, expect.objectContaining({ cwd: homedir() }))
+    // A folder inside the sandbox is not one on this computer: what the shell reports is not taken.
+    ptyMock.children.get('pane-1')?.dataListener?.('\u001b]7;file://localhost/etc\u0007')
+    expect(events.onDirectory).not.toHaveBeenCalled()
+    expect(manager.terminalInfo('pane-s')).toEqual({ sessionId: 'session-1', directory: null })
+  })
+
   it('waits for a WSL shell to report its home directory', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     const events = { onData: vi.fn(), onDirectory: vi.fn(), onExit: vi.fn() }

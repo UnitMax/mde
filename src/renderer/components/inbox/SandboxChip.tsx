@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, Box, Globe, LayoutList, LoaderCircle, MessageSquarePlus, Play, Square } from 'lucide-react'
+import { ArrowDownToLine, Box, Globe, LayoutList, LoaderCircle, MessageSquarePlus, Play, Square, SquareTerminal } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { SANDBOX_STACK_LABELS, sandboxRuleIsWide, type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
 import { useInboxChat } from '@/store/inbox-chat'
+import { useInboxTerminal } from '@/store/inbox-terminal'
 import { inboxThreadFolder } from '@/lib/inbox'
 
 /** A sandbox's state as main reports it: read when the thread opens, then kept by its change events. */
@@ -216,21 +217,34 @@ export interface SandboxMenuModel {
   error: string | null
   status: (typeof SANDBOX_STATUS)[SandboxState['status']]
   refused: number
-  busy: 'export' | 'start' | 'stop' | null
-  run: (kind: 'export' | 'start' | 'stop') => void
+  busy: SandboxMenuAction | null
+  run: (kind: SandboxMenuAction) => void
 }
 
-/** A sandbox thread's sandbox as main reports it, with Bring back, Start and Stop. */
+type SandboxMenuAction = 'export' | 'start' | 'stop' | 'terminal'
+
+/** A sandbox thread's sandbox as main reports it, with Bring back, Start, Stop and a terminal in it. */
 export function useSandboxMenu(thread: InboxThread): SandboxMenuModel {
   const [state, error] = useSandboxState(thread.id)
   const [busy, setBusy] = useState<SandboxMenuModel['busy']>(null)
-  const run = (kind: 'export' | 'start' | 'stop'): void => {
+  const run = (kind: SandboxMenuAction): void => {
     setBusy(kind)
     if (kind === 'export') {
       void bringBackSandbox(thread.id).finally(() => setBusy(null))
       return
     }
     const ref = { threadId: thread.id }
+    if (kind === 'terminal') {
+      // A stopped sandbox is started first: its shell runs in the sandbox's container.
+      const sandboxId = thread.target.kind === 'sandbox' ? thread.target.sandbox : null
+      const ready = state?.status === 'running' ? Promise.resolve() : window.api.sandbox.start(ref)
+      ready.then(() => {
+        if (!sandboxId) throw new Error('This thread does not run in a sandbox.')
+        useInboxTerminal.getState().openSandbox(sandboxId)
+      }).catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, 'Could not open a terminal in the sandbox.') }))
+        .finally(() => setBusy(null))
+      return
+    }
     const call = kind === 'start' ? window.api.sandbox.start(ref) : window.api.sandbox.stop(ref)
     const failure = kind === 'start' ? 'Could not start the sandbox.' : 'Could not stop the sandbox.'
     call.catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, failure) })).finally(() => setBusy(null))
@@ -319,6 +333,17 @@ export function SandboxMenuContent({
         <DropdownMenuItem disabled={busy !== null || state?.status === 'starting'} onSelect={() => run('start')} data-testid="sandbox-start">
           <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Play className="h-3.5 w-3.5" /></span>
           Start
+        </DropdownMenuItem>
+      )}
+      {thread.target.kind === 'sandbox' && (
+        <DropdownMenuItem
+          disabled={busy !== null}
+          onSelect={() => run('terminal')}
+          data-testid="sandbox-open-terminal"
+          title="A shell inside the sandbox, in a new pane of the Inbox terminal. It has the sandbox's network rules."
+        >
+          <SquareTerminal aria-hidden className="h-4 w-4 shrink-0" />
+          Open terminal in sandbox
         </DropdownMenuItem>
       )}
       {thread.target.kind === 'sandbox' && (

@@ -857,6 +857,16 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   (`listCommandFolder`, `readCommandFolderFile` in `files/tree.ts`): the WSL `find` listing and contained read
   script, run in the container, with the content as base64. Their right-click menu offers only Open and Open beside
   the chat there.
+- **Terminal in a sandbox.** The sandbox menu's **Open terminal in sandbox** adds a pane to the Inbox terminal (beside
+  the pane last used, then shown in the sidebar, bottom panel or floating window with the keyboard in it), starting
+  a stopped sandbox first (`useInboxTerminal.openSandbox`). The pane's key is `sandbox-<sandbox id>-<random>`
+  (`@shared/sandbox-terminal`), so it stays a sandbox pane after a restart. For such a key in an Inbox terminal pane,
+  `pty:ensure` and `pty:restart` start `SandboxManager.terminal` instead of a shell on the host: `docker exec -it -u
+  1000 -w /workspace[/<folder>] <agent> bash -l`, run through `env PATH=…` here or `wsl.exe -d <distro> -e` on
+  Windows (`sandbox/terminal.ts`, `PtyLaunchOptions.spec`). Restart starts the sandbox first; a stopped one otherwise
+  makes the pane end with Docker's message. The shell has the container's network rules. Its folders are not the
+  host's, so the PTY keeps no directory for it and ignores the folder it reports (no Git chip, no folder buttons).
+  The pane is framed in the warning colour and its title is a "Sandbox <name>" label with a box.
 - **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
   out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working

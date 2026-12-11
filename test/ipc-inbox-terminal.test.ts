@@ -93,6 +93,58 @@ describe('the Inbox terminal over IPC', () => {
   })
 })
 
+describe('Inbox terminal panes in a sandbox', () => {
+  const sandboxPane = 'inbox-terminal:tab:inbox-terminal:tab:default:pane:sandbox-sbx0123456789ab-a1b2c3d4e5f6'
+  const pty = {
+    ensure: vi.fn((_id: string, _session: Session, _size: unknown, _palette: unknown, _options?: unknown) => 'running'),
+    restart: vi.fn((_id: string, _session: Session, _size: unknown, _palette: unknown, _options?: unknown) => 'running'),
+    savedDirectory: vi.fn(), terminalInfo: vi.fn(), statuses: vi.fn(() => ({})),
+  }
+  const manager = {
+    terminal: vi.fn(async () => ({ host: { kind: 'native' as const }, argv: ['docker', 'exec', '-it', 'mde-sbx0123456789ab-agent', 'bash', '-l'] })),
+    start: vi.fn(async () => undefined),
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    electronMock.handlers.clear()
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
+    pty.terminalInfo.mockReturnValue(null)
+    registerIpcHandlers(security, pty as never, {} as never, {} as never, { sandboxes: { manager } } as never)
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('starts docker exec for a pane whose key names a sandbox, instead of a shell on this computer', async () => {
+    await expect(handler(IpcChannels.ptyEnsure)(trustedEvent, { terminalId: sandboxPane, sessionId: 'inbox-terminal', size, palette })).resolves.toBe('running')
+    expect(manager.terminal).toHaveBeenCalledExactlyOnceWith('sbx0123456789ab')
+    expect(manager.start).not.toHaveBeenCalled()
+    expect(pty.savedDirectory).not.toHaveBeenCalled()
+    const options = pty.ensure.mock.lastCall?.[4] as { spec: { file: string; args: string[] } }
+    expect(options.spec.file).toBe('/usr/bin/env')
+    expect(options.spec.args.slice(1)).toEqual(['docker', 'exec', '-it', 'mde-sbx0123456789ab-agent', 'bash', '-l'])
+  })
+
+  it('starts the sandbox before restarting such a pane, and reattaches a running one without another shell', async () => {
+    await handler(IpcChannels.ptyRestart)(trustedEvent, { terminalId: sandboxPane, sessionId: 'inbox-terminal', size, palette })
+    expect(manager.start).toHaveBeenCalledExactlyOnceWith('sbx0123456789ab')
+    expect(pty.restart.mock.lastCall?.[4]).toHaveProperty('spec')
+
+    pty.terminalInfo.mockReturnValue({ sessionId: 'inbox-terminal', directory: null })
+    manager.terminal.mockClear()
+    await handler(IpcChannels.ptyEnsure)(trustedEvent, { terminalId: sandboxPane, sessionId: 'inbox-terminal', size, palette })
+    expect(manager.terminal).not.toHaveBeenCalled()
+    expect(pty.ensure.mock.lastCall?.[4]).toBeUndefined()
+  })
+
+  it('never runs one for a Sessions pane with the same key', async () => {
+    const session: Session = { id: 'ses-1', name: 'App', kind: 'native', createdAt: '' }
+    workspaceMock.getSession.mockResolvedValue(session)
+    await handler(IpcChannels.ptyEnsure)(trustedEvent, { terminalId: 'ses-1:tab:default:pane:sandbox-sbx0123456789ab-a1b2c3d4e5f6', sessionId: 'ses-1', size, palette })
+    expect(manager.terminal).not.toHaveBeenCalled()
+    expect(pty.ensure.mock.lastCall?.[4]).toBeUndefined()
+  })
+})
+
 describe('choosing the sidebar terminal WSL distribution', () => {
   const terminalId = 'inbox-terminal:tab:inbox-terminal:tab:default:pane:pane-1'
   const request = { terminalId, sessionId: 'inbox-terminal', size, palette }

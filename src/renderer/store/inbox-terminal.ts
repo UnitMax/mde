@@ -4,6 +4,7 @@ import type { PtyExitInfo, Session } from '@shared/types'
 import type { FilesListRequest } from '@shared/ipc'
 import { MDE_MCP_TERMINAL_PANE_LIMIT, type AgentTerminalDecisionKind, type AgentTerminalOpenRequest } from '@shared/mde-mcp'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession } from '@shared/inbox-terminal'
+import { sandboxPaneId } from '@shared/sandbox-terminal'
 import { getInboxTerminalDistro, getInboxTerminalLayout, saveInboxTerminalDistro, saveInboxTerminalLayout } from '@/lib/inbox-settings'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, TOAST_URGENT_DURATION_MS } from '@/lib/toasts'
@@ -84,6 +85,11 @@ interface Store {
    * terminal is hidden); the pane never takes the keyboard and the terminal is not brought into view.
    */
   openForAgent: (request: AgentTerminalOpenRequest) => Promise<void>
+  /**
+   * Adds a pane whose shell runs inside a sandbox, beside the pane last used, and brings the terminal into view with
+   * the keyboard in it. Main starts `docker exec` for it (see `@shared/sandbox-terminal`).
+   */
+  openSandbox: (sandboxId: string) => void
   /** Commands agents asked to run, waiting for the person's approval, by terminal ID. */
   agentCommands: Record<string, { command: string; from: string | null }>
   /** Answers a waiting command's approval bar. */
@@ -314,6 +320,24 @@ export const useInboxTerminal = create<Store>((set, get) => {
           void window.api.agentTerminals.refuse({ requestId: request.requestId, reason: ipcErrorMessage(error, 'MDE could not open the terminal.') }).catch(() => undefined)
         }
       }
+    },
+
+    openSandbox: (sandboxId) => {
+      const side: TerminalSplitSide = useInboxFloatingTerminal.getState().placement !== 'sidebar' ? 'right' : 'bottom'
+      const previous = get().layout
+      const source = previous.panes.find((pane) => pane.terminalId === focused) ?? previous.panes.at(-1)
+      const next = source && splitInboxPane(previous, source.terminalId, side, (panes) => {
+        const used = new Set(panes.map((pane) => pane.paneId))
+        for (;;) {
+          const bytes = crypto.getRandomValues(new Uint8Array(6))
+          const paneId = sandboxPaneId(sandboxId, Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''))
+          if (!used.has(paneId)) return paneId
+        }
+      })
+      const added = next?.panes.find((pane) => !previous.panes.includes(pane))
+      if (!next || !added) throw new Error('The terminal has no room for another pane. Close one first.')
+      commit(next)
+      get().reveal(added.terminalId)
     },
 
     decideAgentCommand: (terminalId, decision) => {

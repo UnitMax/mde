@@ -259,6 +259,22 @@ describe('the Inbox terminal store', () => {
     })
   })
 
+  it('opens a pane in a sandbox below the one last used, saved with the sandbox in its key, and shows the terminal', async () => {
+    const store = await load()
+    const { useInboxChanges } = await import('../src/renderer/store/inbox-changes')
+    store.getState().openSandbox('sbx0123456789ab')
+    const panes = store.getState().layout.panes
+    expect(panes).toHaveLength(2)
+    expect(panes[1]!.paneId).toMatch(/^sandbox-sbx0123456789ab-[0-9a-f]{12}$/)
+    expect(store.getState().layout.tree).toMatchObject({ type: 'split', axis: 'row' })
+    expect(JSON.stringify(stored())).toContain(panes[1]!.paneId!)
+    expect(useInboxChanges.getState().tab).toBe('terminal')
+    expect(focus).toHaveBeenLastCalledWith(panes[1]!.terminalId)
+    // Each opening is a new pane with a key of its own.
+    store.getState().openSandbox('sbx0123456789ab')
+    expect(new Set(store.getState().layout.panes.map((pane) => pane.paneId)).size).toBe(3)
+  })
+
   describe('opening a Files tree folder', () => {
     const wsl = (distro: string) => ({ id: 'inbox-terminal', name: 'Terminal', kind: 'wsl' as const, distro, createdAt: '' })
     const folder = { sessionId: 'ses_thread', path: 'src' }

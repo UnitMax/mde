@@ -1,6 +1,10 @@
 import type { SandboxManager } from './sandbox/manager'
 import type { SandboxSettingsStore } from './sandbox/settings'
 import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxRef, SandboxRule, SandboxSettings, SandboxSettingsUpdate, SandboxState, SandboxSummary } from '@shared/sandbox'
+import { sandboxOfTerminal } from '@shared/sandbox-terminal'
+import { nativeSearchPath } from './sandbox/host'
+import { sandboxTerminalSpec } from './sandbox/terminal'
+import { resolveWslExecutable } from './windows-executable'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from '@shared/tool-reviewer'
 import type { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { testToolReviewer } from './inbox/tool-reviewer'
@@ -475,6 +479,27 @@ export function registerIpcHandlers(
       // A missing folder or unavailable target uses the ordinary home-directory launch.
       return undefined
     }
+  }
+  /**
+   * A pane of the Inbox terminal whose key names a sandbox runs a shell in that sandbox, never on this computer
+   * (`@shared/sandbox-terminal`). The sandbox must be one MDE made. Restarting such a pane starts its sandbox first.
+   */
+  const sandboxShellLaunch = async (terminalId: string, sandboxId: string, restarting: boolean): Promise<PtyLaunchOptions | undefined> => {
+    // Reattaching a live or exited shell does not start another one.
+    if (ptyManager.terminalInfo(terminalId) && !restarting) return undefined
+    if (!inbox.sandboxes) throw new Error('Sandboxes are not available here.')
+    if (restarting) await inbox.sandboxes.manager.start(sandboxId)
+    const { host, argv } = await inbox.sandboxes.manager.terminal(sandboxId)
+    return {
+      spec: sandboxTerminalSpec(host, argv, process.platform, {
+        ...(process.platform === 'win32' ? { wslExecutable: resolveWslExecutable() } : {}),
+        searchPath: nativeSearchPath(),
+      }),
+    }
+  }
+  const paneLaunch = (req: EnsurePtyRequest, session: Session, restarting = false): Promise<PtyLaunchOptions | undefined> => {
+    const sandboxId = req.sessionId === INBOX_TERMINAL_SESSION_ID ? sandboxOfTerminal(req.terminalId) : null
+    return sandboxId ? sandboxShellLaunch(req.terminalId, sandboxId, restarting) : restoredShellLaunch(req, session, restarting)
   }
   // The renderer names a terminal and an expected cwd, never an arbitrary filesystem root.
   const terminalDirectory = async (req: TerminalDirectoryRequest): Promise<DirectoryContext> => {
@@ -958,7 +983,7 @@ export function registerIpcHandlers(
     try {
       const session = await getShellSession(req.sessionId)
       if (!session) return 'none'
-      const launch = await restoredShellLaunch(req, session)
+      const launch = await paneLaunch(req, session)
       if (pendingEnsures.get(req.terminalId) !== pending ||
         (req.sessionId === INBOX_TERMINAL_SESSION_ID && generation !== inboxTerminalGeneration)) return 'none'
       return ptyManager.ensure(
@@ -979,7 +1004,7 @@ export function registerIpcHandlers(
     try {
       const session = await getShellSession(req.sessionId)
       if (!session) return 'none'
-      const launch = await restoredShellLaunch(req, session, true)
+      const launch = await paneLaunch(req, session, true)
       if (pendingEnsures.get(req.terminalId) !== pending ||
         (req.sessionId === INBOX_TERMINAL_SESSION_ID && generation !== inboxTerminalGeneration)) return 'none'
       return ptyManager.restart(

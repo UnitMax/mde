@@ -616,6 +616,10 @@ isolation itself is Docker's. What MDE adds:
   checkout's configuration and hooks are the agent's, so they stay in the container. MDE passes its hardened Git
   options and environment there as well, reads files with the same containment checks as in WSL (no link out of
   the folder), and treats the output like any repository's. Fetch is refused there.
+- **A terminal in a sandbox** is `docker exec` into the agent container as uid 1000, named by an Inbox terminal pane
+  key that main parses itself (`@shared/sandbox-terminal`); only a sandbox in `sandboxes.json` is accepted, and a
+  Sessions pane never becomes one. The shell has the agent's network rules. Folders it reports are ignored, so its
+  output cannot point MDE's host-side Git, Files or folder buttons at a host path.
 - **Known limits.** Data can still leave through anything allowed (a model endpoint included), and allowing hosts
   anyone can upload to (GitHub, package registries) opens such a channel; the settings and the question cards warn
   about the common ones. A container escape through the kernel is not covered by v1; stronger runtimes are planned.
