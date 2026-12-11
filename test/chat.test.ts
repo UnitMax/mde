@@ -139,8 +139,9 @@ describe('chat picker helpers', () => {
 })
 
 describe('live streaming', () => {
-  const assistant = (parts: ChatPart[], id = 'msg_a'): ChatMessage => ({
-    kind: 'assistant', id, time: 1, agent: 'build', model, parts, completed: false,
+  const assistant = (parts: ChatPart[], id = 'msg_a', completedAt?: number): ChatMessage => ({
+    kind: 'assistant', id, time: 1, agent: 'build', model, parts, completed: completedAt !== undefined,
+    ...(completedAt === undefined ? {} : { completedAt }),
   })
 
   it('accumulates deltas per message, part kind and ordinal', () => {
@@ -185,17 +186,32 @@ describe('live streaming', () => {
 
     // The cut shows in the merged message, and the cut fetched message, being as long, takes over.
     expect(mergeLive([assistant([])], live)[0]).toMatchObject({ parts: [{ kind: 'text', truncated: true }] })
-    const fetched = [assistant([{ kind: 'text', text: live[0]!.text, truncated: true }])]
+    const fetched = [assistant([{ kind: 'text', text: live[0]!.text, truncated: true }], 'msg_a', 2)]
     expect(pruneLive(fetched, live)).toEqual([])
   })
 
-  it('forgets streamed text once the fetched message caught up', () => {
+  it('forgets streamed text once the finished message caught up', () => {
     const live = [
       { messageId: 'msg_a', part: 'text' as const, ordinal: 0, text: 'Hello' },
       { messageId: 'msg_b', part: 'text' as const, ordinal: 0, text: 'Pending' },
     ]
-    expect(pruneLive([assistant([{ kind: 'text', text: 'Hello there' }])], live)).toEqual([live[1]])
-    expect(pruneLive([assistant([{ kind: 'text', text: 'He' }])], live)).toEqual(live)
+    const finished = (parts: ChatPart[]): ChatMessage[] => [assistant(parts, 'msg_a', 2)]
+    expect(pruneLive(finished([{ kind: 'text', text: 'Hello there' }]), live)).toEqual([live[1]])
+    expect(pruneLive(finished([{ kind: 'text', text: 'He' }]), live)).toEqual(live)
+  })
+
+  it('keeps a streaming part whole when a fetch catches up between its deltas', () => {
+    const delta = (text: string) => ({ messageId: 'msg_a', part: 'text' as const, ordinal: 0, delta: text })
+    let live = appendLive([], delta('I will use the **Sieve of Eratosthen'))
+    // A fetch while the message still runs has all of it so far, and the next deltas come after.
+    let fetched = [assistant([{ kind: 'text', text: 'I will use the **Sieve of Eratosthen' }])]
+    live = pruneLive(fetched, live)
+    live = appendLive(live, delta('es** \u2014 an ancient, beautifully simple algorithm.'))
+    const text = 'I will use the **Sieve of Eratosthenes** \u2014 an ancient, beautifully simple algorithm.'
+    expect(mergeLive(fetched, live)[0]).toMatchObject({ parts: [{ kind: 'text', text }] })
+    // Once fetched finished and as long, the streamed text goes.
+    fetched = [assistant([{ kind: 'text', text }], 'msg_a', 2)]
+    expect(pruneLive(fetched, live)).toEqual([])
   })
 })
 
