@@ -427,11 +427,16 @@ export function drawnStart(messages: readonly { id: string }[], from: string | n
   return at < 0 ? newest : Math.min(at, newest)
 }
 
-/** Drops streamed text the fetched messages have caught up with. */
+/**
+ * Drops streamed text the fetched messages have caught up with for good: that of a finished message
+ * whose fetched part is as long. A part still streaming keeps its text even when a fetch has caught
+ * up, because the next delta is added to it: dropped, the delta would start a new piece that holds
+ * only the text from there on, and that piece wins over the fetched text once it is longer.
+ */
 export function pruneLive(messages: readonly ChatMessage[], live: readonly LivePart[]): LivePart[] {
   return live.filter((item) => {
     const message = messages.find((entry) => entry.id === item.messageId)
-    if (!message || message.kind !== 'assistant') return true
+    if (!message || message.kind !== 'assistant' || message.completedAt === undefined) return true
     const at = nthPartIndex(message.parts, item.part, item.ordinal)
     return at < 0 || (message.parts[at] as { text: string }).text.length < item.text.length
   })
