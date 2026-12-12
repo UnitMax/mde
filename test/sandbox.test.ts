@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -45,6 +45,22 @@ const update = (patch: Partial<SandboxSettingsUpdate> = {}): SandboxSettingsUpda
   endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'https://llm.example.net/v1/', key: 'sk-secret', models: [{ id: 'coder', contextLimit: 32000 }] }],
   upstream: null,
   ...patch,
+})
+
+it('preserves simultaneous approvals and denials across reloads', async () => {
+  const { store: settings, reopen } = store()
+  const rules = ['one.example', 'two.example', 'three.example'].map((host) => ({ host, port: 443 }))
+  await Promise.all(rules.map((rule, index) => settings.addRule(index === 2 ? 'deny' : 'allow', rule)))
+  expect(await reopen().get()).toMatchObject({ allow: rules.slice(0, 2), deny: rules.slice(2) })
+})
+
+it('leaves unreadable settings intact and retries after repair', async () => {
+  const { store: settings, file } = store()
+  writeFileSync(file, '{')
+  await expect(settings.save(update())).rejects.toThrow(/read sandbox settings/)
+  expect(readFileSync(file, 'utf8')).toBe('{')
+  writeFileSync(file, '{}')
+  await settings.save(update())
 })
 
 describe('sandbox host patterns', () => {
@@ -326,7 +342,6 @@ describe('sandbox image recipes', () => {
     await expect(settings.save(update({ recipes: [recipe({ env: [{ name: 'HOME', value: '/x' }] })] }))).rejects.toThrow(/MDE sets HOME/)
     const stored = JSON.parse(readFileSync(file, 'utf8'))
     stored.recipes.push({ ...recipe({ id: 'bad' }), files: [{ path: '/workspace/x', content: '' }] })
-    const { writeFileSync } = await import('node:fs')
     writeFileSync(file, JSON.stringify(stored))
     const reread = await new SandboxSettingsStore(file, { available: () => true, encrypt: (text) => Buffer.from(text), decrypt: (data) => data.toString() }).get()
     expect(reread.recipes.map((item) => item.id)).toEqual(['go'])
@@ -362,7 +377,6 @@ describe('sandbox overview', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
     dirs.push(dir)
     const file = join(dir, 'sandboxes.json')
-    const { writeFileSync } = await import('node:fs')
     const { SandboxManager } = await import('../src/main/sandbox/manager')
     writeFileSync(file, JSON.stringify([record('sbx000000000001', 'Ubuntu'), record('sbx000000000002', 'Ubuntu'), record('sbx000000000003', 'Ubuntu'), record('sbx000000000004', 'Debian')]))
     const calls: string[] = []
@@ -401,7 +415,6 @@ describe('deleting a sandbox', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
     dirs.push(dir)
     const file = join(dir, 'sandboxes.json')
-    const { writeFileSync } = await import('node:fs')
     const { SandboxManager } = await import('../src/main/sandbox/manager')
     writeFileSync(file, JSON.stringify([{
       id: 'sbx000000000001', host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
@@ -419,6 +432,24 @@ describe('deleting a sandbox', () => {
     })
     return { sandboxes, calls, file }
   }
+
+  it('rejects damaged records without losing the readable entries and retries after repair', async () => {
+    const { sandboxes, file } = await manager(() => ({ code: 0 }))
+    const original = readFileSync(file, 'utf8')
+    writeFileSync(file, JSON.stringify([...JSON.parse(original), {}]))
+    await expect(sandboxes.list()).rejects.toThrow(/read sandbox records/)
+    writeFileSync(file, original)
+    expect(await sandboxes.exists('sbx000000000001')).toBe(true)
+  })
+
+  it('persists concurrent removals without restoring either record', async () => {
+    const { sandboxes, file } = await manager(() => ({ code: 0, stdout: 'amd64' }))
+    const [first] = JSON.parse(readFileSync(file, 'utf8'))
+    const second = { ...first, id: 'sbx000000000002' }
+    writeFileSync(file, JSON.stringify([first, second]))
+    await Promise.all([sandboxes.remove(first.id), sandboxes.remove(second.id)])
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([])
+  })
 
   it('refuses and keeps the sandbox when Docker cannot be reached', async () => {
     const { sandboxes, calls, file } = await manager(() => ({ stderr: 'Cannot connect to the Docker daemon', code: 1 }))

@@ -882,6 +882,9 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
   (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
   denied by policy. The new-thread page lists these models (and the built-in agents) while Sandbox is chosen.
+- **Sandbox storage.** Concurrent readers share initialization for each file. Only a missing file starts with defaults.
+  Record changes and policy delivery share a queue. Settings writes include rule additions in a single queue,
+  and both stores publish changes only after atomic replacement succeeds.
 - **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
   (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
   and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`) is sent to the proxy. The proxy keeps the last

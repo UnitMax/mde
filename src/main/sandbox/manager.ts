@@ -24,6 +24,7 @@ import {
 import { createExecGitRunner, readGitRefs, type GitCommandRunner } from '../git'
 import type { SpawnPriority } from '../spawn-limiter'
 import type { CommandFolder } from '../files/tree'
+import { readSandboxFile } from './storage'
 import { writeTextAtomic } from '../store/atomic-json'
 import type { SandboxHost } from './host'
 import {
@@ -186,7 +187,7 @@ interface Live {
  * docs/architecture.md, "Sandboxes".
  */
 export class SandboxManager {
-  private records: SandboxRecord[] | null = null
+  private records?: Promise<SandboxRecord[]>
   private policyQueue = Promise.resolve()
   private disposed = false
   private readonly live = new Map<string, Live>()
@@ -236,23 +237,24 @@ export class SandboxManager {
 
   // ---------------------------------------------------------------- records
 
-  private async load(): Promise<SandboxRecord[]> {
-    if (this.records) return this.records
-    try {
-      const parsed: unknown = JSON.parse(await fs.readFile(this.dependencies.file, 'utf8'))
-      // Startup reconciliation and the first UI read may finish in either order.
-      this.records ??= Array.isArray(parsed) ? parsed.filter((item): item is SandboxRecord =>
+  private load(): Promise<SandboxRecord[]> {
+    return this.records ??= readSandboxFile(this.dependencies.file, 'records', (parsed) => {
+      if (!Array.isArray(parsed) || !parsed.every((item) =>
         item && typeof item === 'object' && isSandboxId(item.id) && isSandboxStack(item.stack) &&
         item.host && (item.host.kind === 'native' || (item.host.kind === 'wsl' && typeof item.host.distro === 'string')) &&
-        typeof item.password === 'string' && typeof item.token === 'string' && typeof item.branch === 'string') : []
-    } catch {
-      this.records ??= []
-    }
-    return this.records
+        typeof item.password === 'string' && typeof item.token === 'string' && typeof item.branch === 'string' &&
+        Array.isArray(item.allow))) throw new Error('Invalid records')
+      return parsed
+    }, []).catch((error) => {
+      this.records = undefined
+      throw error
+    })
   }
 
-  private async persist(): Promise<void> {
-    await writeTextAtomic(this.dependencies.file, `${JSON.stringify(this.records ?? [], null, 2)}\n`, 0o600)
+  /** All record changes share the policy queue. Publish only after the atomic rename succeeds. */
+  private async persist(records: SandboxRecord[], snapshot = records): Promise<void> {
+    await writeTextAtomic(this.dependencies.file, `${JSON.stringify(snapshot, null, 2)}\n`, 0o600)
+    this.records = Promise.resolve(records)
   }
 
   async exists(id: string): Promise<boolean> {
@@ -369,9 +371,7 @@ export class SandboxManager {
       await this.destroy(record).catch(() => undefined)
       throw error
     }
-    const records = await this.load()
-    records.push(record)
-    await this.persist()
+    await this.queuePolicy(async () => this.persist([...await this.load(), record]))
     await this.endpoint(record.id)
     return { record, directory: sandboxFolder(record) }
   }
@@ -767,7 +767,7 @@ export class SandboxManager {
       live.questions.set(event.id, question)
       void this.dependencies.settings.get().then((settings) => {
         question.expiresAt = this.now() + settings.askSeconds * 1000
-      })
+      }).catch(() => undefined)
     }
     if (event.kind === 'block' || event.kind === 'allow') live.questions.delete(event.id)
   }
@@ -813,14 +813,11 @@ export class SandboxManager {
       const problem = sandboxRuleProblem(rule)
       if (problem) throw new Error(`${rule.host}: ${problem}`)
     }
-    const previous = record.allow
-    record.allow = allow.map((rule) => ({ host: normalizeSandboxPattern(rule.host), port: rule.port, ...(rule.private ? { private: true } : {}) }))
-    try {
-      await this.persist()
-    } catch (error) {
-      record.allow = previous
-      throw error
-    }
+    const next = allow.map((rule) => ({ host: normalizeSandboxPattern(rule.host), port: rule.port, ...(rule.private ? { private: true } : {}) }))
+    const records = await this.load()
+    // Renewals retain the original record reference.
+    await this.persist(records, records.map((item) => item === record ? { ...item, allow: next } : item))
+    record.allow = next
     await this.applyPolicies([record])
     this.changed(record.id)
   }
@@ -1053,8 +1050,7 @@ export class SandboxManager {
     live?.loop?.abort()
     if (live) this.cancelPolicy(live)
     this.live.delete(sandboxId)
-    this.records = (await this.load()).filter((item) => item.id !== sandboxId)
-    await this.persist()
+    await this.queuePolicy(async () => this.persist((await this.load()).filter((item) => item.id !== sandboxId)))
   }
 
   private async destroy(record: SandboxRecord): Promise<void> {
