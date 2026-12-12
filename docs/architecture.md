@@ -916,6 +916,9 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
   out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working
   files and current branch are not touched.
+- **Creation recovery.** MDE saves the sandbox record before creating its networks, volumes or containers.
+  Failed setup removes the record only after cleanup succeeds. A failed first launch leaves the checkout
+  in the overview for retry, export or explicit deletion, even when no thread exists.
 - **Removing.** Deleting an Inbox thread clears its entry, draft and aside history. Even the last thread leaves
   the sandbox, its files and OpenCode conversations intact. Containers can keep running after thread removal
   or when MDE quits. **Delete sandbox** in the overview warns about permanent loss. **Bring back changes and

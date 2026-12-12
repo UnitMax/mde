@@ -365,13 +365,20 @@ export class SandboxManager {
       token: randomBytes(32).toString('base64url'),
     }
     const identity = await this.gitIdentity(git)
+    // Commit the recovery handle before allocating any resources named for this sandbox.
+    await this.queuePolicy(async () => this.persist([...await this.load(), record]))
     try {
       await this.build(record, ref.ref, settings, identity)
     } catch (error) {
-      await this.destroy(record).catch(() => undefined)
+      try {
+        await this.remove(id)
+      } catch {
+        this.changed(id)
+        throw new Error('Sandbox setup and cleanup failed. Open the sandbox overview to retry deletion.', { cause: error })
+      }
       throw error
     }
-    await this.queuePolicy(async () => this.persist([...await this.load(), record]))
+    // Once built, retain the checkout even when the first launch fails.
     await this.endpoint(record.id)
     return { record, directory: sandboxFolder(record) }
   }
@@ -1064,9 +1071,9 @@ export class SandboxManager {
     const removed = async (args: string[], what: string): Promise<void> => {
       const result = await this.docker(record.host, args)
       if (result.code === 0) return
-      const problems = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
-        .filter((line) => !/no such (container|network|volume)|not found/i.test(line))
-      if (problems.length) throw new Error(dockerMessage(problems.join('\n'), `The sandbox was not fully deleted: Docker did not remove its ${what}.`))
+      const lines = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
+      const problems = lines.filter((line) => !/no such (container|network|volume)|(?:network|volume) mde-[^ ]+ not found/i.test(line))
+      if (!lines.length || problems.length) throw new Error(dockerMessage(problems.join('\n'), `The sandbox was not fully deleted: Docker did not remove its ${what}.`))
     }
     await removed(['rm', '-f', '-v', names.agent, names.proxy, names.seeder], 'containers')
     await removed(['network', 'rm', names.internal, names.egress], 'networks')
