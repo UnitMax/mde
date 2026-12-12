@@ -413,3 +413,35 @@ func TestControlNeedsTokenAndValidates(t *testing.T) {
 		t.Fatalf("events %+v", got.Events)
 	}
 }
+
+func TestEventCursorBelongsToOneRun(t *testing.T) {
+	state := NewState()
+	control := &Control{State: state, Token: "test"}
+	read := func(run string) []Event {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/events?after=6&runId="+run, nil)
+		req.Header.Set("Authorization", "Bearer test")
+		w := httptest.NewRecorder()
+		control.ServeHTTP(w, req)
+		var batch struct {
+			RunID  string
+			Events []Event
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &batch); err != nil || batch.RunID != state.runID || batch.RunID == "" {
+			t.Fatalf("unexpected event batch: %s", w.Body.String())
+		}
+		return batch.Events
+	}
+	run := state.runID
+	state.Emit(Event{Kind: "ask"})
+	state.SetPolicy(&Policy{})
+	if events := read(run); len(events) != 0 {
+		t.Fatal("policy change replayed the log")
+	}
+	state = NewState()
+	control.State = state
+	state.Emit(Event{Kind: "ask"})
+	if events := read(run); len(events) != 1 || events[0].Seq != 1 {
+		t.Fatalf("missing first event after restart: %v", events)
+	}
+}

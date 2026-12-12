@@ -92,6 +92,10 @@ func NormalizeWildcard(pattern string) string {
 func (c *Control) events(w http.ResponseWriter, r *http.Request) {
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
+	// Sequence numbers are local to one process. Report a restart even if its log is empty.
+	if run := r.URL.Query().Get("runId"); run != "" && run != c.State.runID {
+		after, wait = 0, 0
+	}
 	if wait < 0 || wait > 30 {
 		wait = 30
 	}
@@ -110,7 +114,7 @@ func (c *Control) events(w http.ResponseWriter, r *http.Request) {
 	if events == nil {
 		events = []Event{}
 	}
-	writeJSON(w, map[string]any{"events": events, "uploaded": c.State.uploaded.Load()})
+	writeJSON(w, map[string]any{"runId": c.State.runID, "events": events, "uploaded": c.State.uploaded.Load()})
 }
 
 func (c *Control) decide(w http.ResponseWriter, r *http.Request) {

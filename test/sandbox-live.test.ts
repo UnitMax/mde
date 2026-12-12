@@ -96,11 +96,14 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(seen.every((request) => request.auth === 'Bearer real-key')).toBe(true)
   }, 15 * 60_000)
 
-  it('asks before any other destination and refuses when told to', async () => {
+  function curl(args: string[]) {
     const names = sandboxNames(sandboxId)
-    const curl = (args: string[]) => new Promise<string>((resolve) => {
+    return new Promise<string>((resolve) => {
       execFile('docker', ['exec', names.agent, 'curl', '-sS', '-o', '/dev/null', '-w', '%{http_code}', '--max-time', '20', ...args], { encoding: 'utf8' }, (_error, stdout, stderr) => resolve(`${stdout}${stderr}`))
     })
+  }
+
+  async function refuseExample() {
     const asked = (async () => {
       for (let attempt = 0; attempt < 40; attempt += 1) {
         const state = await manager.state(sandboxId)
@@ -116,11 +119,22 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     const refused = await curl(['https://example.org/'])
     expect(await asked).toBe(true)
     expect(refused).toMatch(/403|CONNECT/)
+  }
+
+  it('asks before any other destination and refuses when told to', async () => {
+    await refuseExample()
     // Without the proxy there is no way out at all, and no name resolves.
     expect(await curl(['--noproxy', '*', 'https://1.1.1.1/'])).not.toMatch(/^(200|301|302)$/)
     expect(await curl(['--noproxy', '*', `http://${HOST_BRIDGE}:18099/`])).not.toMatch(/^200$/)
     const state = await manager.state(sandboxId)
     expect(state.events.some((event) => event.kind === 'block' && event.host === 'example.org')).toBe(true)
+  }, 120_000)
+
+  it('shows the first permission question after a proxy restart', async () => {
+    expect((await manager.state(sandboxId)).events.length).toBeGreaterThan(1)
+    await manager.stop(sandboxId)
+    await manager.start(sandboxId)
+    await refuseExample()
   }, 120_000)
 
   it('reads the changes and the Git graph inside the sandbox', async () => {

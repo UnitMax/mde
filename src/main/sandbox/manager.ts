@@ -176,7 +176,6 @@ interface Live {
   events: SandboxNetworkEvent[]
   questions: Map<string, SandboxQuestion>
   uploaded: number
-  seq: number
   loop?: AbortController
   starting?: Promise<SandboxEndpoint>
 }
@@ -470,7 +469,7 @@ export class SandboxManager {
   private liveOf(id: string): Live {
     let live = this.live.get(id)
     if (!live) {
-      live = { status: 'stopped', events: [], questions: new Map(), uploaded: 0, seq: 0 }
+      live = { status: 'stopped', events: [], questions: new Map(), uploaded: 0 }
       this.live.set(id, live)
     }
     return live
@@ -499,6 +498,7 @@ export class SandboxManager {
     const record = await this.record(id)
     const live = this.liveOf(id)
     const names = sandboxNames(id)
+    live.loop?.abort()
     live.status = 'starting'
     live.error = undefined
     this.changed(id)
@@ -540,14 +540,14 @@ export class SandboxManager {
     }
   }
 
-  private async control(record: SandboxRecord, live: Live, method: string, path: string, body?: unknown, timeoutMs = 10_000): Promise<unknown> {
+  private async control(record: SandboxRecord, live: Live, method: string, path: string, body?: unknown, timeoutMs = 10_000, signal?: AbortSignal): Promise<unknown> {
     if (!live.control) throw new Error('The sandbox proxy is not running.')
     const response = await this.fetch(`${live.control}${path}`, {
       method,
       headers: { authorization: `Bearer ${record.token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: 'error',
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
     })
     const text = await response.text()
     if (!response.ok) throw new Error(`The sandbox proxy refused: ${text.trim().slice(0, 300) || response.status}`)
@@ -704,19 +704,42 @@ export class SandboxManager {
   /** Reads the proxy's network log as it grows, until the sandbox stops or MDE quits. */
   private watch(record: SandboxRecord): void {
     const live = this.liveOf(record.id)
-    live.loop?.abort()
+    // A new watcher replays the retained log, including on proxies predating run IDs.
+    let seq = 0
+    let runId = ''
+    const reset = () => {
+      seq = 0
+      live.events = []
+      live.questions.clear()
+      live.uploaded = 0
+      this.changed(record.id)
+    }
+    reset()
     const loop = new AbortController()
     live.loop = loop
     void (async () => {
       let failures = 0
       while (!loop.signal.aborted) {
         try {
-          const answer = await this.control(record, live, 'GET', `/events?after=${live.seq}&wait=25`, undefined, 35_000) as { events?: SandboxNetworkEvent[]; uploaded?: number }
+          const path = `/events?after=${seq}&wait=25&runId=${encodeURIComponent(runId)}`
+          const answer = await this.control(record, live, 'GET', path, undefined, 35_000, loop.signal) as {
+            runId?: string
+            events?: SandboxNetworkEvent[]
+            uploaded?: number
+          }
           if (loop.signal.aborted) return
           failures = 0
+          if (answer.runId && answer.runId !== runId) {
+            if (runId) reset()
+            runId = answer.runId
+          }
           const events = Array.isArray(answer?.events) ? answer.events : []
           if (typeof answer?.uploaded === 'number') live.uploaded = answer.uploaded
-          for (const event of events) this.take(record.id, live, event)
+          for (const event of events) {
+            if (!event || typeof event.seq !== 'number' || typeof event.kind !== 'string') continue
+            seq = Math.max(seq, event.seq)
+            this.take(record.id, live, event)
+          }
           if (events.length) this.changed(record.id)
         } catch {
           if (loop.signal.aborted) return
@@ -737,15 +760,13 @@ export class SandboxManager {
   }
 
   private take(id: string, live: Live, event: SandboxNetworkEvent): void {
-    if (!event || typeof event.seq !== 'number' || typeof event.kind !== 'string') return
-    live.seq = Math.max(live.seq, event.seq)
     live.events.push(event)
     if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS)
     if (event.kind === 'ask' && event.host && event.port) {
-      live.questions.set(event.id, { sandboxId: id, id: event.id, host: event.host, port: event.port, expiresAt: this.now() + 60_000 })
+      const question = { sandboxId: id, id: event.id, host: event.host, port: event.port, expiresAt: this.now() + 60_000 }
+      live.questions.set(event.id, question)
       void this.dependencies.settings.get().then((settings) => {
-        const question = live.questions.get(event.id)
-        if (question) question.expiresAt = this.now() + settings.askSeconds * 1000
+        question.expiresAt = this.now() + settings.askSeconds * 1000
       })
     }
     if (event.kind === 'block' || event.kind === 'allow') live.questions.delete(event.id)

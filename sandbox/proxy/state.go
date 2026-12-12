@@ -34,6 +34,7 @@ const policyLease = 30 * time.Second
 
 // State holds the current policy, the event log and the pending questions.
 type State struct {
+	runID    string
 	mu       sync.Mutex
 	policy   *Policy
 	revision string
@@ -49,7 +50,7 @@ type State struct {
 }
 
 func NewState() *State {
-	return &State{policy: &Policy{}, revision: newID(), sockets: map[*outboundConn]struct{}{}, changed: make(chan struct{}), asks: map[string]chan bool{}, now: time.Now}
+	return &State{runID: newID(), policy: &Policy{}, revision: newID(), sockets: map[*outboundConn]struct{}{}, changed: make(chan struct{}), asks: map[string]chan bool{}, now: time.Now}
 }
 
 func (s *State) Policy() *Policy {

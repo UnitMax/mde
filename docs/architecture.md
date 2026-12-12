@@ -885,8 +885,10 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
   (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
   and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`) is sent to the proxy. The proxy keeps the last
-  2000 events in its own memory, so a sandbox that kept running while MDE was closed shows its earlier log again; it
-  starts empty when the sandbox starts. The renderer joins a connection's `allow` and `end` (same ID) into one row
+  2000 events in memory. A new watcher reads that log from the beginning. Each poll sends the proxy run ID
+  alongside the last sequence number. If the proxy restarts, it returns the new run's log from the beginning
+  and the manager clears the previous log, upload count and pending questions before processing it.
+  The manager ignores late replies from cancelled watchers. The renderer joins a connection's `allow` and `end` (same ID) into one row
   (`lib/sandbox-network.ts`): the chip's menu sums them per host, refused hosts first; the overview lists them. "Allow in this sandbox" is kept
   in `sandboxes.json`, "always" and "always deny" in the settings; both push the policy again.
 - **Changes and Git graph.** A sandbox thread's checkout is in its container, so its Changes view, diffs and Git

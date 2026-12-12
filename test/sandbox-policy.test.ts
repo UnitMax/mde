@@ -34,6 +34,8 @@ function harness() {
     docker.push(args)
     const result = (stdout: string) => ({ code: 0, stdout, stderr: '' })
     if (!mode.docker) return { code: 1, stderr: 'offline', stdout: '' }
+    if (args[1] === 'version') return result('amd64')
+    if (args[1] === 'stop') return result('')
     if (args[1] === 'ps') return result(Array.from(running, (id) => sandboxNames(id).proxy + '\trunning').join('\n'))
     if (args[1] === 'port') return result(args[2] === sandboxNames(first).proxy ? '127.0.0.1:8001' : '127.0.0.1:8002')
     if (args[1] === 'kill') return result('')
@@ -43,6 +45,7 @@ function harness() {
     throw new Error('Unexpected Docker operation')
   }
   const requests: string[] = []
+  const polls: { query: URLSearchParams; reply: (response: Response) => void }[] = []
   const revisions = new Map<string, string>()
   const policies: { allow: SandboxRule[]; deny: SandboxRule[] }[] = []
   const manager = new SandboxManager({
@@ -55,7 +58,10 @@ function harness() {
     proxyBinary: () => null, opencodeBinary: async () => '', emit: () => undefined,
     git: () => async () => ({ code: 0, stdout: 'b'.repeat(40) + ' refs/mde/export', stderr: '' }),
     fetch: async (url, init) => {
-      const { port, pathname } = new URL(String(url))
+      const { port, pathname, searchParams } = new URL(String(url))
+      if (pathname === '/api/session/active') return Response.json({})
+      // Allow a delayed response even after cancellation to exercise the watcher guard.
+      if (pathname === '/events') return new Promise<Response>((reply) => polls.push({ query: searchParams, reply }))
       requests.push(port + pathname)
       const current = revisions.get(port) ?? 'start'
       const body = JSON.parse(String(init?.body ?? '{}'))
@@ -81,8 +87,41 @@ function harness() {
     manager.dispose()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { manager, settings, docker, running, mode, requests, revisions, policies }
+  return { manager, settings, docker, running, mode, requests, revisions, policies, polls }
 }
+
+it('discards obsolete polls and scopes questions, uploads and sequence numbers to one proxy run', async () => {
+  const { manager, polls } = harness()
+  function poll(index: number) {
+    const request = polls[index]
+    if (!request) throw new Error(`Missing event poll ${index}`)
+    return request
+  }
+  const ask = { kind: 'ask', host: 'pkg.example', port: 443 }
+  const old = { runId: 'old', uploaded: 500, events: [{ ...ask, id: 'a', seq: 6 }] }
+  await manager.start(first)
+  poll(0).reply(Response.json(old))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(poll(1).query.get('after')).toBe('6')
+  expect(poll(1).query.get('runId')).toBe('old')
+  expect(await manager.state(first)).toMatchObject({ uploaded: 500, questions: [{ id: 'a' }] })
+
+  await manager.stop(first)
+  await manager.start(first)
+  expect(poll(2).query.get('after')).toBe('0')
+  expect(await manager.state(first)).toMatchObject({ uploaded: 0, questions: [], events: [] })
+  poll(2).reply(Response.json({ ...old, runId: 'second' }))
+  await vi.advanceTimersByTimeAsync(0)
+  // The process also restarts under an existing watcher.
+  poll(3).reply(Response.json({ runId: 'third', events: [{ ...ask, id: 'b', seq: 1 }] }))
+  await vi.advanceTimersByTimeAsync(0)
+  poll(1).reply(Response.json(old))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(polls).toHaveLength(5)
+  expect(poll(4).query.get('after')).toBe('1')
+  expect(poll(4).query.get('runId')).toBe('third')
+  expect(await manager.state(first)).toMatchObject({ uploaded: 0, questions: [{ id: 'b' }], events: [{ seq: 1 }] })
+})
 
 it('reconciles an unwatched proxy, serializes local and global saves and never starts a stopped sandbox', async () => {
   const { manager, requests, docker, policies } = harness()
