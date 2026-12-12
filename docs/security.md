@@ -969,7 +969,7 @@ The lockfile includes patched `http-cache-semantics` 4.3.0 and `source-map-js`
 1.2.2. These updates remain within their parents' existing dependency ranges.
 
 The lockfile pins the three `undici` copies used by `node-gyp`, `@electron/get`
-and `jsdom` to 6.29.1, 7.30.1 and 8.12.3, within their parents' ranges.
+and `jsdom` to 8.14.1, 7.30.1 and 8.12.3, within their parents' ranges.
 
 ### Packaging dependency overrides
 
@@ -988,7 +988,8 @@ packaging remain release checks.
 | --- | --- | --- |
 | minimatch 7 through 11.0.11 → 11.0.12 | Updates modern matchers while preserving legacy callable APIs. | Packager dependencies adopt patched modern versions. |
 | @electron/asar → 4.3.4 and glob → 14.0.9 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
-| tar 7 → 8.1.7 | Updates archive handling in the builder and node-gyp. | Both accept patched tar releases. |
+| tar 7 → 8.1.7 | Updates archive handling in the builder. | The builder accepts patched tar releases. |
+| @electron/rebuild → node-gyp 13.2.0 | Uses the tar 8 streaming API when downloading uncached Electron headers. | The rebuild tool selects a compatible node-gyp version. |
 | Mermaid → KaTeX 0.18.2 | Fixes [inherited trust options](https://github.com/advisories/GHSA-238p-pmpm-9mq7). Mermaid's declared 0.16.x range excludes the fix. | Mermaid adopts a patched KaTeX release. |
 | @electron/get → global-agent 4.1.3 | Removes the roarr → sprintf-js chain affected by [unbounded formatting precision](https://github.com/advisories/GHSA-hp3w-g68c-fv3c). global-agent 4 no longer depends on roarr and retains the downloader's `bootstrap()` API. | Electron builder's downloader adopts a version without the vulnerable chain. |
 

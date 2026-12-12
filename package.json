@@ -116,6 +116,9 @@
     "@electron/asar": "4.3.4",
     "glob": "14.0.9",
     "tar@7": "8.1.7",
+    "@electron/rebuild": {
+      "node-gyp": "13.2.0"
+    },
     "node-abi": "4.40.0"
   },
   "desktopName": "mde.desktop"

@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createReadStream, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -50,7 +50,9 @@ describe('patched packaging glob compatibility', () => {
       mkdirSync(cwd)
       writeFileSync(join(dir, 'fixture.txt'), 'fixture')
       await builder('tar').create({ cwd: dir, file, gzip: true }, ['fixture.txt'])
-      await gyp('tar').extract({ cwd, file })
+      // Header downloads use streaming extraction on a cold CI runner.
+      expect(gyp('node-gyp/package.json').version).toBe('13.2.0')
+      await gyp('tar').extract({ cwd, input: createReadStream(file) })
       expect(readFileSync(join(cwd, 'fixture.txt'), 'utf8')).toBe('fixture')
     } finally {
       rmSync(dir, { recursive: true, force: true })
