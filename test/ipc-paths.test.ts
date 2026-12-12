@@ -392,6 +392,14 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
     expect(manager.remove).toHaveBeenCalledExactlyOnceWith(sandboxId)
   })
 
+  it('includes a fork registered while deletion waited for the sandbox', async () => {
+    const threads = [first]
+    const { manager, recorder } = setup(threads)
+    manager.remove.mockImplementationOnce(async () => { threads.push(fork) })
+    await expect(handler(IpcChannels.sandboxRemove)(trustedEvent, { sandboxId })).resolves.toEqual([first.id, fork.id])
+    expect(recorder.list()).toEqual([])
+  })
+
   it('only clears remaining threads of the chosen sandbox after Docker succeeds', async () => {
     const { manager, recorder, chat } = setup([first, fork, other])
     manager.remove.mockRejectedValueOnce(new Error('Docker unavailable'))

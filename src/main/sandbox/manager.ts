@@ -178,7 +178,7 @@ interface Live {
   questions: Map<string, SandboxQuestion>
   uploaded: number
   loop?: AbortController
-  starting?: Promise<SandboxEndpoint>
+  attaching?: SandboxEndpoint
 }
 
 /**
@@ -189,6 +189,7 @@ interface Live {
 export class SandboxManager {
   private records?: Promise<SandboxRecord[]>
   private policyQueue = Promise.resolve()
+  private readonly operations = new Map<string, Promise<void>>()
   private disposed = false
   private readonly live = new Map<string, Live>()
   private readonly fetch: typeof fetch
@@ -199,6 +200,17 @@ export class SandboxManager {
   constructor(private readonly dependencies: SandboxManagerDependencies) {
     this.fetch = dependencies.fetch ?? globalThis.fetch.bind(globalThis)
     this.now = dependencies.now ?? Date.now
+  }
+
+  /** Order operations per checkout without blocking work on other sandboxes. */
+  private serialize<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const result = (this.operations.get(id) ?? Promise.resolve()).then(work)
+    const done = () => {
+      if (this.operations.get(id) === tail) this.operations.delete(id)
+    }
+    const tail = result.then(done, done)
+    this.operations.set(id, tail)
+    return result
   }
 
   private docker(host: HostTarget, args: string[], timeoutMs = DOCKER_TIMEOUT_MS) {
@@ -365,22 +377,24 @@ export class SandboxManager {
       token: randomBytes(32).toString('base64url'),
     }
     const identity = await this.gitIdentity(git)
-    // Commit the recovery handle before allocating any resources named for this sandbox.
-    await this.queuePolicy(async () => this.persist([...await this.load(), record]))
-    try {
-      await this.build(record, ref.ref, settings, identity)
-    } catch (error) {
+    return this.serialize(id, async () => {
+      // Commit the recovery handle before allocating any resources named for this sandbox.
+      await this.queuePolicy(async () => this.persist([...await this.load(), record]))
       try {
-        await this.remove(id)
-      } catch {
-        this.changed(id)
-        throw new Error('Sandbox setup and cleanup failed. Open the sandbox overview to retry deletion.', { cause: error })
+        await this.build(record, ref.ref, settings, identity)
+      } catch (error) {
+        try {
+          await this.removeResources(id)
+        } catch {
+          this.changed(id)
+          throw new Error('Sandbox setup and cleanup failed. Open the sandbox overview to retry deletion.', { cause: error })
+        }
+        throw error
       }
-      throw error
-    }
-    // Once built, retain the checkout even when the first launch fails.
-    await this.endpoint(record.id)
-    return { record, directory: sandboxFolder(record) }
+      // Once built, retain the checkout even when the first launch fails.
+      await this.connect(record.id)
+      return { record, directory: sandboxFolder(record) }
+    })
   }
 
   private async gitIdentity(git: GitCommandRunner): Promise<{ name?: string; email?: string }> {
@@ -484,14 +498,37 @@ export class SandboxManager {
 
   /** The sandbox's OpenCode server, started first when it is not running. */
   endpoint(id: string): Promise<SandboxEndpoint> {
+    // Session creation itself calls service discovery. It already holds the operation queue.
+    const live = this.live.get(id)
+    if (live?.attaching) {
+      if (!live.revision || live.status !== 'running') return Promise.reject(new Error('The sandbox disconnected.'))
+      return Promise.resolve(live.attaching)
+    }
+    return this.serialize(id, () => this.connect(id))
+  }
+
+  private async connect(id: string): Promise<SandboxEndpoint> {
+    const record = await this.record(id)
     const live = this.liveOf(id)
-    if (live.legacyStopped) return Promise.reject(new Error(live.policyWarning))
-    const url = live.status === 'running' && live.revision ? live.opencode : undefined
-    if (url) return this.record(id).then((record) => ({ url, password: record.password }))
-    if (live.starting) return live.starting
-    const starting = this.launch(id).finally(() => { if (live.starting === starting) live.starting = undefined })
-    live.starting = starting
-    return starting
+    if (live.legacyStopped) throw new Error(live.policyWarning)
+    if (live.status === 'running' && live.revision && live.opencode) {
+      return { url: live.opencode, password: record.password }
+    }
+    return this.launch(record)
+  }
+
+  /** Keep the checkout alive from session creation through registration in the Inbox. */
+  withThread<T>(id: string, work: () => Promise<T>): Promise<T> {
+    return this.serialize(id, async () => {
+      const endpoint = await this.connect(id)
+      const live = this.liveOf(id)
+      live.attaching = endpoint
+      try {
+        return await work()
+      } finally {
+        live.attaching = undefined
+      }
+    })
   }
 
   private async port(host: HostTarget, container: string, port: number): Promise<string> {
@@ -501,8 +538,8 @@ export class SandboxManager {
     return `http://${local}`
   }
 
-  private async launch(id: string): Promise<SandboxEndpoint> {
-    const record = await this.record(id)
+  private async launch(record: SandboxRecord): Promise<SandboxEndpoint> {
+    const { id } = record
     const live = this.liveOf(id)
     const names = sandboxNames(id)
     live.loop?.abort()
@@ -950,9 +987,11 @@ export class SandboxManager {
    * session starts it when it is stopped (`endpoint`).
    */
   async join(sandboxId: string, folderId: string): Promise<{ record: SandboxRecord; directory: string }> {
-    const record = await this.record(sandboxId)
-    if (record.folderId !== folderId) throw new Error('This sandbox belongs to another project.')
-    return { record, directory: sandboxFolder(record) }
+    return this.serialize(sandboxId, async () => {
+      const record = await this.record(sandboxId)
+      if (record.folderId !== folderId) throw new Error('This sandbox belongs to another project.')
+      return { record, directory: sandboxFolder(record) }
+    })
   }
 
   /** Starts the sandbox, or connects to it again when its containers kept running while MDE was closed. */
@@ -979,59 +1018,71 @@ export class SandboxManager {
    * whatever is not committed yet. It comes as a bundle that Git only unpacks (no hooks, no checkout), and the
    * branch is then pointed at it. The project's working files are not touched.
    */
-  async exportChanges(sandboxId: string): Promise<SandboxExportResult> {
+  exportChanges(sandboxId: string): Promise<SandboxExportResult> {
+    return this.serialize(sandboxId, () => this.exportCheckout(sandboxId))
+  }
+
+  private async exportCheckout(sandboxId: string): Promise<SandboxExportResult> {
     const record = await this.record(sandboxId)
     const names = sandboxNames(sandboxId)
     // Work in a pre-lease sandbox must remain recoverable with its unsafe proxy stopped.
     const live = this.liveOf(sandboxId)
     if (!live.legacyStopped) {
       try {
-        await this.endpoint(sandboxId)
+        await this.connect(sandboxId)
       } catch (error) {
         if (!live.legacyStopped) throw error
       }
     }
     if (live.legacyStopped) await this.dockerOk(record.host, ['start', names.agent], 'Could not start the sandbox offline to bring back changes.')
+    const nonce = randomBytes(12).toString('hex')
+    const bundle = `/home/agent/.cache/mde/export-${nonce}.bundle`
+    const ref = `refs/mde/export-${nonce}`
     const script = [
       'set -eu',
       'cd /workspace',
       ': "${GIT_AUTHOR_NAME:=MDE sandbox}" "${GIT_AUTHOR_EMAIL:=sandbox@mde.invalid}"',
       ': "${GIT_COMMITTER_NAME:=$GIT_AUTHOR_NAME}" "${GIT_COMMITTER_EMAIL:=$GIT_AUTHOR_EMAIL}"',
       'export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL',
-      'export GIT_INDEX_FILE=/tmp/mde-export-index',
+      `export GIT_INDEX_FILE=/tmp/mde-export-${nonce}`,
+      `trap 'rm -f "$GIT_INDEX_FILE"; git update-ref -d "${ref}"' EXIT`,
       // docker cp cannot read the tmpfs /tmp, so the bundle goes into the home volume.
       'mkdir -p /home/agent/.cache/mde',
-      'rm -f "$GIT_INDEX_FILE" /home/agent/.cache/mde/export.bundle',
       'git read-tree HEAD',
       'git add -A',
       'tree=$(git write-tree)',
       'if [ "$tree" = "$(git rev-parse "HEAD^{tree}")" ]; then commit=$(git rev-parse HEAD); else commit=$(git commit-tree "$tree" -p HEAD -m "Uncommitted changes from the MDE sandbox"); fi',
-      'git update-ref refs/mde/export "$commit"',
-      'if [ "$commit" = "$1" ]; then git bundle create -q /home/agent/.cache/mde/export.bundle refs/mde/export; else git bundle create -q /home/agent/.cache/mde/export.bundle refs/mde/export "^$1"; fi',
+      'git update-ref "$3" "$commit"',
+      'if [ "$commit" = "$1" ]; then git bundle create -q "$2" "$3"; else git bundle create -q "$2" "$3" "^$1"; fi',
       'printf "%s\\n" "$commit"',
     ].join('\n')
-    const exported = await this.dockerOk(record.host, ['exec', '-u', String(AGENT_UID), names.agent, 'sh', '-c', script, 'mde-export', record.seedCommit], 'Could not collect the sandbox’s changes.', 300_000)
-    const commit = exported.trim().split('\n').at(-1) ?? ''
-    if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error('The sandbox reported no commit.')
     const context = await this.dependencies.host.tempDir(record.host)
     try {
-      await this.dockerOk(record.host, ['cp', `${names.agent}:/home/agent/.cache/mde/export.bundle`, `${context}/export.bundle`], 'Could not copy the changes out of the sandbox.', 600_000)
+      const exported = await this.dockerOk(record.host, ['exec', '-u', String(AGENT_UID), names.agent, 'sh', '-c', script, 'mde-export', record.seedCommit, bundle, ref], 'Could not collect the sandbox’s changes.', 300_000)
+      const commit = exported.trim().split('\n').at(-1) ?? ''
+      if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error('The sandbox reported no commit.')
+      await this.dockerOk(record.host, ['cp', `${names.agent}:${bundle}`, `${context}/export.bundle`], 'Could not copy the changes out of the sandbox.', 600_000)
       const git = this.dependencies.git(record.host, record.repository)
       const unpacked = await git(['bundle', 'unbundle', `${context}/export.bundle`])
-      const line = unpacked.stdout.split('\n').find((entry) => entry.trim().endsWith(' refs/mde/export'))
+      const line = unpacked.stdout.split('\n').find((entry) => entry.trim().endsWith(` ${ref}`))
       const sha = line?.trim().split(' ')[0]
       if (unpacked.code !== 0 || sha !== commit) throw new Error('Git could not unpack the sandbox’s changes.')
       const updated = await git(['update-ref', '-m', 'MDE sandbox changes', `refs/heads/${record.branch}`, commit])
       if (updated.code !== 0) throw new Error(`Could not update the branch ${record.branch}.`)
+      return { branch: record.branch, commit }
     } finally {
+      await this.docker(record.host, ['exec', '-u', String(AGENT_UID), names.agent, 'rm', '-f', bundle]).catch(() => undefined)
       await this.dependencies.host.removeTempDir(record.host, context).catch(() => undefined)
     }
-    return { branch: record.branch, commit }
   }
 
   // ---------------------------------------------------------------- stop and remove
 
-  async stop(sandboxId: string): Promise<void> {
+  stop(sandboxId: string): Promise<void> {
+    return this.serialize(sandboxId, () => this.stopContainers(sandboxId))
+  }
+
+  private async stopContainers(sandboxId: string): Promise<void> {
     const record = await this.record(sandboxId)
     const live = this.liveOf(sandboxId)
     live.loop?.abort()
@@ -1050,14 +1101,20 @@ export class SandboxManager {
    * Removes the containers, networks and volumes; the work that was not brought back is lost. Refuses, and keeps
    * the sandbox, when Docker cannot be reached or does not remove them: nothing is left behind unseen.
    */
-  async remove(sandboxId: string): Promise<void> {
+  remove(sandboxId: string): Promise<void> {
+    return this.serialize(sandboxId, () => this.removeResources(sandboxId))
+  }
+
+  private async removeResources(sandboxId: string): Promise<void> {
     const record = await this.record(sandboxId)
     await this.destroy(record)
-    const live = this.live.get(sandboxId)
-    live?.loop?.abort()
-    if (live) this.cancelPolicy(live)
-    this.live.delete(sandboxId)
-    await this.queuePolicy(async () => this.persist((await this.load()).filter((item) => item.id !== sandboxId)))
+    await this.queuePolicy(async () => {
+      const live = this.live.get(sandboxId)
+      live?.loop?.abort()
+      if (live) this.cancelPolicy(live)
+      this.live.delete(sandboxId)
+      await this.persist((await this.load()).filter((item) => item.id !== sandboxId))
+    })
   }
 
   private async destroy(record: SandboxRecord): Promise<void> {

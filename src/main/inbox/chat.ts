@@ -215,12 +215,12 @@ export interface InboxChatDependencies {
    * Which of these paths (relative to the root, a folder's ending in `/`) Git ignores there. Without it, or where
    * it fails (not a repository), nothing counts as ignored.
    */
-  /** Makes and removes MDE sandboxes; absent where Docker sandboxes are not offered. */
+  /** Creates and joins MDE sandboxes; absent where Docker sandboxes are not offered. */
   sandboxes?: {
     create(folder: InboxFolder, base: string, stack: SandboxStack): Promise<{ record: { id: string; stack: SandboxStack; branch: string; base: string }; directory: string }>
     /** An existing sandbox of the folder's project, for another thread in it. */
     join(id: string, folderId: string): Promise<{ record: { id: string; stack: SandboxStack; branch: string; base: string }; directory: string }>
-    remove(id: string): Promise<void>
+    withThread<T>(id: string, work: () => Promise<T>): Promise<T>
   }
   ignored?(root: DirectoryContext, paths: string[]): Promise<Set<string>>
   /**
@@ -682,82 +682,83 @@ export class InboxChatService {
     }
     // A sandbox thread talks to the OpenCode inside its own sandbox; everything else to the folder's.
     // An existing sandbox is joined, not made: it holds other threads' work and stays when this one fails to start.
-    let boxed: { id: string; directory: string; info: NonNullable<InboxThread['sandbox']>; made: boolean } | undefined
+    let boxed: { id: string; directory: string; info: NonNullable<InboxThread['sandbox']> } | undefined
     if (request.sandbox) {
       const sandboxes = this.dependencies.sandboxes
       if (!sandboxes) throw new Error('Sandboxes are not available here.')
-      const joining = 'existing' in request.sandbox
       const got = 'existing' in request.sandbox
         ? await sandboxes.join(request.sandbox.existing, folder.id)
         : await sandboxes.create(folder, request.sandbox.base, request.sandbox.stack)
-      boxed = { id: got.record.id, directory: got.directory, info: { stack: got.record.stack, branch: got.record.branch, base: got.record.base }, made: !joining }
+      boxed = { id: got.record.id, directory: got.directory, info: { stack: got.record.stack, branch: got.record.branch, base: got.record.base } }
     }
-    const target: OpenCodeTarget = boxed ? { kind: 'sandbox', sandbox: boxed.id } : folder.target
-    const directory = boxed?.directory ?? place?.directory ?? folder.directory
-    this.streams.ensure(target)
-    let created: ReturnType<typeof parseCreatedSession>
-    let thread: InboxThread
-    try {
-      created = parseCreatedSession(await this.dependencies.client.request(target, 'session.create', {
-        body: {
-          agent: request.agent,
-          model: modelBody(request.model),
-          location: { directory },
-          // The default mode sends nothing, so the OpenCode configuration decides alone.
-          ...(permissionMode ? { permissions: threadPermissionRules(permissionMode) } : {}),
-        },
-      }))
-      thread = this.dependencies.recorder.recordChatThread({
-        id: created.id,
-        title: created.title,
-        folder,
-        model: request.model,
-        ...(permissionMode ? { permissionMode } : {}),
-        ...(options.spawnedBy ? { spawnedBy: options.spawnedBy } : {}),
-        ...(options.automationId ? { automationId: options.automationId } : {}),
-        // A thread started in a worktree folder runs in it, and carries the folder's worktree record.
-        ...(boxed
-          ? { directory: boxed.directory, sandbox: { target, info: boxed.info } }
-          : place ? { directory: place.directory, worktree: place.worktree } : folder.worktree ? { worktree: folder.worktree } : {}),
-      })
-    } catch (error) {
-      // Nothing has run in the worktree or sandbox, so it goes too rather than being left behind unused.
-      if (place) await this.dependencies.worktrees?.discard(folder.target, place.worktree)
-      if (boxed?.made) await this.dependencies.sandboxes?.remove(boxed.id).catch(() => undefined)
-      throw error
-    }
-    this.dependencies.store.putFolder({ ...folder, lastUsedAt: this.dependencies.now() })
-    if (place) this.addWorktreeFolder(folder, place)
-    if (!unattended) this.dependencies.store.setComposer({ folderId: folder.id, agent: request.agent, model: request.model })
-    if (draftKey) await this.dependencies.drafts?.move(draftKey, `thread:${thread.id}`)
-    try {
-      if (goal) await this.startGoal(target, thread.id, text)
-      else {
-        await this.dependencies.client.request(target, 'session.prompt', {
-          params: { sessionID: created.id },
-          body: await this.promptBody({ target, directory }, text, files),
+    const start = async (): Promise<InboxThread> => {
+      const target: OpenCodeTarget = boxed ? { kind: 'sandbox', sandbox: boxed.id } : folder.target
+      const directory = boxed?.directory ?? place?.directory ?? folder.directory
+      this.streams.ensure(target)
+      let created: ReturnType<typeof parseCreatedSession>
+      let thread: InboxThread
+      try {
+        created = parseCreatedSession(await this.dependencies.client.request(target, 'session.create', {
+          body: {
+            agent: request.agent,
+            model: modelBody(request.model),
+            location: { directory },
+            // The default mode sends nothing, so the OpenCode configuration decides alone.
+            ...(permissionMode ? { permissions: threadPermissionRules(permissionMode) } : {}),
+          },
+        }))
+        thread = this.dependencies.recorder.recordChatThread({
+          id: created.id,
+          title: created.title,
+          folder,
+          model: request.model,
+          ...(permissionMode ? { permissionMode } : {}),
+          ...(options.spawnedBy ? { spawnedBy: options.spawnedBy } : {}),
+          ...(options.automationId ? { automationId: options.automationId } : {}),
+          // A thread started in a worktree folder runs in it, and carries the folder's worktree record.
+          ...(boxed
+            ? { directory: boxed.directory, sandbox: { target, info: boxed.info } }
+            : place ? { directory: place.directory, worktree: place.worktree } : folder.worktree ? { worktree: folder.worktree } : {}),
         })
+      } catch (error) {
+        // A sandbox may already have other owners. Only explicit deletion removes a completed checkout.
+        if (place) await this.dependencies.worktrees?.discard(folder.target, place.worktree)
+        throw error
       }
-    } catch (error) {
-      this.dependencies.recorder.markStatus(thread.id, 'idle')
-      if (goal) {
-        // The box gave the command up when it ran: it goes into the thread's box, unless quotes it left there are in the way.
-        const drafts = this.dependencies.drafts
-        if (drafts && !(await drafts.get(`thread:${thread.id}`).catch(() => null))?.text.trim()) {
-          await drafts.text(`thread:${thread.id}`, `/goal ${text}`).catch(() => undefined)
+      this.dependencies.store.putFolder({ ...folder, lastUsedAt: this.dependencies.now() })
+      if (place) this.addWorktreeFolder(folder, place)
+      if (!unattended) this.dependencies.store.setComposer({ folderId: folder.id, agent: request.agent, model: request.model })
+      if (draftKey) await this.dependencies.drafts?.move(draftKey, `thread:${thread.id}`)
+      try {
+        if (goal) await this.startGoal(target, thread.id, text)
+        else {
+          await this.dependencies.client.request(target, 'session.prompt', {
+            params: { sessionID: created.id },
+            body: await this.promptBody({ target, directory }, text, files),
+          })
         }
-        const unsupported = error instanceof Error && /does not support goals/.test(error.message)
-        return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: unsupported ? error.message : 'Could not set the goal. Run /goal in this thread to try again.' }
+      } catch (error) {
+        this.dependencies.recorder.markStatus(thread.id, 'idle')
+        if (goal) {
+          // The box gave the command up when it ran: it goes into the thread's box, unless quotes it left there are in the way.
+          const drafts = this.dependencies.drafts
+          if (drafts && !(await drafts.get(`thread:${thread.id}`).catch(() => null))?.text.trim()) {
+            await drafts.text(`thread:${thread.id}`, `/goal ${text}`).catch(() => undefined)
+          }
+          const unsupported = error instanceof Error && /does not support goals/.test(error.message)
+          return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: unsupported ? error.message : 'Could not set the goal. Run /goal in this thread to try again.' }
+        }
+        // An agent's or an automation's prompt has no draft behind it; it becomes the thread's draft, so the person can send it.
+        if (unattended) await this.dependencies.drafts?.text(`thread:${thread.id}`, text).catch(() => undefined)
+        if (this.dependencies.drafts) return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: 'Could not send the first message. Your draft has been kept; try sending again.' }
+        throw error
       }
-      // An agent's or an automation's prompt has no draft behind it; it becomes the thread's draft, so the person can send it.
-      if (unattended) await this.dependencies.drafts?.text(`thread:${thread.id}`, text).catch(() => undefined)
-      if (this.dependencies.drafts) return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: 'Could not send the first message. Your draft has been kept; try sending again.' }
-      throw error
+      // The files and quotes a goal did not take stay in the box for the thread's next message.
+      const left = goal ? await this.dependencies.drafts?.get(`thread:${thread.id}`) : undefined
+      if (!left?.attachments.length && !left?.text.trim()) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision)
+      return this.dependencies.store.get(thread.id) ?? thread
     }
-    // The files and quotes a goal did not take stay in the box for the thread's next message.
-    const left = goal ? await this.dependencies.drafts?.get(`thread:${thread.id}`) : undefined
-    if (!left?.attachments.length && !left?.text.trim()) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision)
-    return this.dependencies.store.get(thread.id) ?? thread
+    return boxed ? this.dependencies.sandboxes!.withThread(boxed.id, start) : start()
   }
 
   /** Whether a folder is a Git repository, its current branch, and the branches a worktree can start from. */
@@ -1278,6 +1279,15 @@ export class InboxChatService {
   async fork(request: ChatForkRequest): Promise<ChatForkResult> {
     this.assertEnabled()
     const source = this.liveThread(request.threadId)
+    if (source.target.kind === 'sandbox') {
+      const sandboxes = this.dependencies.sandboxes
+      if (!sandboxes) throw new Error('Sandboxes are not available here.')
+      return sandboxes.withThread(source.target.sandbox, () => this.forkSession(request, source))
+    }
+    return this.forkSession(request, source)
+  }
+
+  private async forkSession(request: ChatForkRequest, source: InboxThread): Promise<ChatForkResult> {
     this.streams.ensure(source.target)
     const { before, text } = request.messageId ? { before: request.messageId, text: undefined } : await this.forkBoundary(source)
     let answer: unknown

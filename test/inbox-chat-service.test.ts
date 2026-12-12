@@ -2765,6 +2765,7 @@ describe('threads an agent starts through the MDE MCP', () => {
 
 describe('Inbox chat service sandboxes', () => {
   const fake = () => ({
+    withThread: <T>(_: string, work: () => Promise<T>) => work(),
     create: vi.fn(async () => ({ record: { id: 'sbx0123456789ab', stack: 'python' as const, branch: 'mde/sandbox-01234567', base: 'main' }, directory: '/workspace' })),
     join: vi.fn(async (id: string) => ({ record: { id, stack: 'rust' as const, branch: 'mde/sandbox-aaaabbbb', base: 'develop' }, directory: '/workspace/app' })),
     remove: vi.fn(async () => {}),
@@ -2802,11 +2803,11 @@ describe('Inbox chat service sandboxes', () => {
     service.stop()
   })
 
-  it('removes the sandbox again when the session cannot be made', async () => {
+  it('keeps the completed sandbox when the first session cannot be made', async () => {
     const sandboxes = fake()
     const { service, folder } = setup({ 'session.create': new Error('no') }, undefined, undefined, sandboxes)
     await expect(service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })).rejects.toThrow()
-    expect(sandboxes.remove).toHaveBeenCalledWith('sbx0123456789ab')
+    expect(sandboxes.remove).not.toHaveBeenCalled()
     service.stop()
   })
 

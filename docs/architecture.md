@@ -912,6 +912,10 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   makes the pane end with Docker's message. The shell has the container's network rules. Its folders are not the
   host's, so the PTY keeps no directory for it and ignores the folder it reports (no Git chip, no folder buttons).
   The pane is framed in the warning colour and its title is a "Sandbox <name>" label with a box.
+- **Lifecycle.** Each sandbox has its own operation queue. Creation, joining, starts, exports, stops and
+  deletion run in order. Session creation and forks keep their place through Inbox registration. A failed
+  session leaves the checkout available to other threads. Deletion collects thread IDs after removal so
+  it includes sessions registered while waiting. Each export uses its own index, Git ref and bundle path.
 - **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
   out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working

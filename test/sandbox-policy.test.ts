@@ -22,7 +22,7 @@ function harness() {
   const dir = mkdtempSync(join(tmpdir(), 'mde-policy-'))
   const file = join(dir, 'sandboxes.json')
   writeFileSync(file, JSON.stringify([first, second].map((id) => ({
-    id, host: { kind: 'native' }, stack: 'base', token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
+    id, folderId: 'project', host: { kind: 'native' }, stack: 'base', token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
   }))))
   const settings = new SandboxSettingsStore(join(dir, 'sandbox.json'), {
     available: () => false, encrypt: () => { throw new Error() }, decrypt: () => { throw new Error() },
@@ -35,6 +35,7 @@ function harness() {
     const result = (stdout: string) => ({ code: 0, stdout, stderr: '' })
     if (!mode.docker) return { code: 1, stderr: 'offline', stdout: '' }
     if (args[1] === 'version') return result('amd64')
+    if (['rm', 'network', 'volume'].includes(args[1]!)) return result('')
     if (args[1] === 'stop') return result('')
     if (args[1] === 'ps') return result(Array.from(running, (id) => sandboxNames(id).proxy + '\trunning').join('\n'))
     if (args[1] === 'port') return result(args[2] === sandboxNames(first).proxy ? '127.0.0.1:8001' : '127.0.0.1:8002')
@@ -56,7 +57,7 @@ function harness() {
       copyIn: async () => { throw new Error('Unexpected file copy') },
     },
     proxyBinary: () => null, opencodeBinary: async () => '', emit: () => undefined,
-    git: () => async () => ({ code: 0, stdout: 'b'.repeat(40) + ' refs/mde/export', stderr: '' }),
+    git: () => async () => ({ code: 0, stdout: 'b'.repeat(40) + ' ' + docker.findLast((args) => args.includes('mde-export'))?.at(-1), stderr: '' }),
     fetch: async (url, init) => {
       const { port, pathname, searchParams } = new URL(String(url))
       if (pathname === '/api/session/active') return Response.json({})
@@ -121,6 +122,40 @@ it('discards obsolete polls and scopes questions, uploads and sequence numbers t
   expect(poll(4).query.get('after')).toBe('1')
   expect(poll(4).query.get('runId')).toBe('third')
   expect(await manager.state(first)).toMatchObject({ uploaded: 0, questions: [{ id: 'b' }], events: [{ seq: 1 }] })
+})
+
+it('serializes exports, thread registration, stop and deletion per sandbox', async () => {
+  const { manager, docker } = harness()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const attached = manager.withThread(first, async () => {
+    expect((await manager.endpoint(first)).url).toContain('8001')
+    await gate
+  })
+  const exports = [manager.exportChanges(first), manager.exportChanges(first)]
+  const join = manager.join(first, 'project')
+  const stop = manager.stop(first)
+  const remove = manager.remove(first)
+  const lateJoin = expect(manager.join(first, 'project')).rejects.toThrow(/no longer exists/)
+  await manager.stop(second)
+  expect(docker.filter((args) => args[1] === 'stop')).toHaveLength(1)
+  expect(docker.some((args) => args.includes('mde-export'))).toBe(false)
+  release()
+  await Promise.all([attached, ...exports, join, stop, remove, lateJoin])
+  const scripts = docker.filter((args) => args.includes('mde-export'))
+  expect(scripts).toHaveLength(2)
+  expect(scripts[0]?.at(-2)).not.toBe(scripts[1]?.at(-2))
+  expect(docker.filter((args) => args.includes('mde-export') || ['cp', 'stop', 'rm'].includes(args[1]!))
+    .map((args) => args[1])).toEqual(['stop', 'exec', 'cp', 'exec', 'cp', 'stop', 'rm'])
+})
+
+it('releases the checkout after a failed thread and refuses new sessions after deletion', async () => {
+  const { manager } = harness()
+  await expect(manager.withThread(first, async () => { throw new Error('session failed') })).rejects.toThrow('session failed')
+  await manager.remove(first)
+  const work = vi.fn(async () => undefined)
+  await expect(manager.withThread(first, work)).rejects.toThrow(/no longer exists/)
+  expect(work).not.toHaveBeenCalled()
 })
 
 it('reconciles an unwatched proxy, serializes local and global saves and never starts a stopped sandbox', async () => {

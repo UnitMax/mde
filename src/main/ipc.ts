@@ -782,8 +782,9 @@ export function registerIpcHandlers(
   handle<SandboxRef, void>(IpcChannels.sandboxStop, (req) => sandboxes().manager.stop(sandboxOf(req)))
   // The sandbox first, so that when Docker cannot remove it, it and its threads all stay.
   handle<{ sandboxId: string }, string[]>(IpcChannels.sandboxRemove, async (req) => {
-    const threads = sandboxThreads(req.sandboxId)
     await sandboxes().manager.remove(req.sandboxId)
+    // Include joins and forks that finished while deletion waited for the sandbox.
+    const threads = sandboxThreads(req.sandboxId)
     for (const id of threads) await forgetThread(id)
     return threads
   })
