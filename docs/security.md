@@ -971,24 +971,24 @@ The lockfile includes patched `http-cache-semantics` 4.3.0 and `source-map-js`
 The lockfile pins the three `undici` copies used by `node-gyp`, `@electron/get`
 and `jsdom` to 6.29.1, 7.30.1 and 8.12.3, within their parents' ranges.
 
-### Patched advisory: minimatch in the packaging toolchain
+### Packaging dependency overrides
 
-The override `minimatch@>=7 <11.0.1` selects exactly 11.0.1 for the affected modern
-copies, including app-builder-lib and @electron/universal. It preserves minimatch
-3/5 for legacy callers that require a callable CommonJS export; forcing the new
-API onto those callers breaks archive creation.
+The builder and universal merger use the named minimatch API. Older callers in
+dir-compare and filelist keep their callable CommonJS exports. The archive
+crawler in @electron/asar 4 uses the promise API provided by current glob.
+The Squirrel installer dependency still brings in rimraf 2 through temp. Its
+literal file cleanup uses glob's `hasMagic` and `sync` APIs. Glob 14 lacks the
+old callback API for wildcard expansion. MDE does not build Squirrel installers.
 
-`test/packager-globs.test.ts` exercises the actual builder matcher, universal
-merger's named matching API and legacy asar matching API. Native Windows/macOS
-packaging remains a release check. Remove this override when upstream ranges
-select patched versions themselves.
-
-Three scoped overrides address advisories while preserving the current direct
-dependency versions:
+`test/packager-globs.test.ts` checks matching, ASAR creation and extraction, and
+a tar round trip between the builder and node-gyp. Native Windows and macOS
+packaging remain release checks.
 
 | Override | Reason | Removal condition |
 | --- | --- | --- |
-| minimatch 7–10 → 11.0.1 | Fixes globparts amplification while retaining legacy callable APIs in older copies. | Packager dependencies adopt patched modern versions. |
+| minimatch 7 through 11.0.11 → 11.0.12 | Updates modern matchers while preserving legacy callable APIs. | Packager dependencies adopt patched modern versions. |
+| @electron/asar → 4.3.4 and glob → 14.0.9 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
+| tar 7 → 8.1.7 | Updates archive handling in the builder and node-gyp. | Both accept patched tar releases. |
 | Mermaid → KaTeX 0.18.2 | Fixes [inherited trust options](https://github.com/advisories/GHSA-238p-pmpm-9mq7). Mermaid's declared 0.16.x range excludes the fix. | Mermaid adopts a patched KaTeX release. |
 | @electron/get → global-agent 4.1.3 | Removes the roarr → sprintf-js chain affected by [unbounded formatting precision](https://github.com/advisories/GHSA-hp3w-g68c-fv3c). global-agent 4 no longer depends on roarr and retains the downloader's `bootstrap()` API. | Electron builder's downloader adopts a version without the vulnerable chain. |
 

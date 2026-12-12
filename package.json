@@ -85,7 +85,7 @@
     "@xterm/xterm": "6.0.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "electron": "45.4.1",
     "electron-builder": "26.18.1",
     "electron-vite": "5.0.0",
@@ -112,7 +112,10 @@
     "@electron/get": {
       "global-agent": "4.1.3"
     },
-    "minimatch@>=7 <11.0.1": "11.0.1",
+    "minimatch@>=7 <11.0.12": "11.0.12",
+    "@electron/asar": "4.3.4",
+    "glob": "14.0.9",
+    "tar@7": "8.1.7",
     "node-abi": "4.40.0"
   },
   "desktopName": "mde.desktop"
