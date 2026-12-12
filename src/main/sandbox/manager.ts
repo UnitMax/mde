@@ -4,6 +4,7 @@ import * as tls from 'node:tls'
 import type { HostTarget, InboxFolder } from '@shared/types'
 import {
   SANDBOX_LIMITS,
+  isSandboxId,
   isSandboxStack,
   normalizeSandboxPattern,
   sandboxRuleProblem,
@@ -94,7 +95,6 @@ export interface SandboxManagerDependencies {
 const DOCKER_TIMEOUT_MS = 120_000
 const BUILD_TIMEOUT_MS = 30 * 60_000
 const MAX_EVENTS = 500
-const SANDBOX_ID = /^sbx[0-9a-f]{12}$/
 
 /** The project folder inside the sandbox: its checkout, or the folder of it the project is. */
 function sandboxFolder(record: SandboxRecord): string {
@@ -103,10 +103,6 @@ function sandboxFolder(record: SandboxRecord): string {
 
 function hostKey(host: HostTarget): string {
   return host.kind === 'wsl' ? `wsl:${host.distro}` : 'native'
-}
-
-export function isSandboxId(value: unknown): value is string {
-  return typeof value === 'string' && SANDBOX_ID.test(value)
 }
 
 /** The names Docker knows a sandbox's pieces by. */

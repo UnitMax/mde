@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, ChevronDown, FolderCog, FolderPlus, Trash2 } from 'lucide-react'
 import type { ChatDraftChoice, ChatModel, InboxFolder, InboxGitBranch, OpenCodeModelRef } from '@shared/types'
-import type { SandboxAvailability, SandboxSettings, SandboxStack, SandboxSummary } from '@shared/sandbox'
+import { sandboxRecipeId, type SandboxAvailability, type SandboxSettings, type SandboxStack, type SandboxSummary } from '@shared/sandbox'
 import { worktreeBranchConflict, worktreeBranchProblem } from '@shared/worktree-branch'
 import { Button } from '@/components/ui/button'
 import {
@@ -32,7 +32,7 @@ import { newThreadCommands } from '@/lib/slash-commands'
 import { defaultWorktreeBase, inboxThreadFolder, inboxWorktreeSource } from '@/lib/inbox'
 import { optionsKey, useInboxChat, type OptionsState } from '@/store/inbox-chat'
 import { ipcErrorMessage } from '@/lib/ipc-error'
-import { useInboxDrafts } from '@/store/inbox-drafts'
+import { useInboxDrafts, type PageDraft } from '@/store/inbox-drafts'
 
 /** Why the chosen name cannot be used for the new branch, judged from what the page already knows. */
 function worktreeBranchError(branches: InboxGitBranch[], name: string): string | null {
@@ -114,12 +114,13 @@ const pickedFrom = (choice: ChatDraftChoice | undefined): Omit<Picked, 'pageId'>
   ...(choice?.model ? { model: choice.model } : {}),
 })
 
-/** Where the thread would run, as picked on one page and for one folder. `base` and `branch` matter in a worktree only. */
+/** Where the thread would run, as picked on one page and for one folder. */
 interface Where {
-  pageId: string
+  page: PageDraft
+  unresolved?: boolean
   folderId: string | undefined
   mode: WorktreeMode
-  /** The branch the worktree is cut from, once one was picked or restored; Git's default until then. */
+  /** The branch the worktree or sandbox is cut from, once one was picked or restored; Git's default until then. */
   base: string | null
   /** The new branch's name; empty means MDE picks one (`mde/<id>`). */
   branch: string
@@ -161,12 +162,50 @@ function sandboxOptions(host: OptionsState | undefined, settings: SandboxSetting
   }
 }
 
-const whereFrom = (choice: ChatDraftChoice | undefined, sandbox?: string): Pick<Where, 'mode' | 'base' | 'branch' | 'existing'> =>
-  sandbox
-    ? { mode: 'sandbox', base: null, branch: '', existing: sandbox }
-    : choice?.worktree
-      ? { mode: 'worktree', base: choice.worktree.base, branch: choice.worktree.branch ?? '' }
-      : { mode: 'current', base: null, branch: '' }
+function whereFrom(page: PageDraft, folderId: string | undefined): Where {
+  const sandbox = page.choice?.sandbox
+  if (sandbox) {
+    const target = { page, folderId: page.folderId, mode: 'sandbox' as const, branch: '' }
+    if ('existing' in sandbox) return { ...target, base: null, existing: sandbox.existing }
+    if ('base' in sandbox) return { ...target, base: sandbox.base, stack: sandbox.stack }
+    return { ...target, base: null, unresolved: true }
+  }
+  const worktree = page.folderId === folderId ? page.choice?.worktree : undefined
+  return worktree
+    ? { page, folderId, mode: 'worktree', base: worktree.base, branch: worktree.branch ?? '' }
+    : { page, folderId, mode: 'current', base: null, branch: '' }
+}
+
+/** Keep results scoped to the current selection, even when two drafts are in the same project. */
+function useSandboxInfo(folderId: string | null, selected: boolean) {
+  const request = useMemo(() => ({ folderId, selected }), [folderId, selected])
+  const [result, setResult] = useState<{
+    request: typeof request
+    availability: SandboxAvailability
+    list: SandboxSummary[] | null
+    settings: SandboxSettings | null
+  } | null>(null)
+  useEffect(() => {
+    if (!folderId) return
+    let cancelled = false
+    const read = async (): Promise<void> => {
+      try {
+        const [availability, list, settings] = await Promise.all([
+          window.api.sandbox.availability({ folderId }),
+          selected ? window.api.sandbox.list() : null,
+          selected ? window.api.sandbox.settings() : null,
+        ])
+        if (!cancelled) setResult({ request, availability, list: list?.filter((item) => item.folderId === folderId) ?? null, settings })
+      } catch (error) {
+        const reason = ipcErrorMessage(error, 'Could not check sandboxes for this project.')
+        if (!cancelled) setResult({ request, availability: { available: false, configured: false, reason }, list: null, settings: null })
+      }
+    }
+    void read()
+    return () => { cancelled = true }
+  }, [request, folderId, selected])
+  return result?.request === request ? result : null
+}
 
 /** The Inbox's start page: pick a folder, a model and an agent, and describe the work. */
 export function NewThreadView(): JSX.Element {
@@ -205,71 +244,59 @@ export function NewThreadView(): JSX.Element {
   const headingIcon = folder
     ? (folder.worktree ? inboxThreadFolder({ folderId: folder.id, worktree: folder.worktree, target: folder.target }, folders) : folder)?.icon
     : undefined
-  const [git, refreshGit] = useInboxGit(folderId)
+  const [git, refreshGit, gitLoading] = useInboxGit(folderId, page.id)
 
   // What was picked on this page. A draft taken from the list brings back how it was left; a blank page has
   // picked nothing, and follows the last choice made anywhere. Kept per page, so another page starts over.
   const [picked, setPicked] = useState<Picked>(() => ({ pageId: page.id, ...pickedFrom(page.choice) }))
   const pick: Picked = picked.pageId === page.id ? picked : { pageId: page.id, ...pickedFrom(page.choice) }
   const permissionMode = pick.permissionMode ?? 'default'
-  // Where the thread runs. Every blank page starts in the folder itself, so a worktree is always a choice; a
-  // draft that had one chosen has it again, and changing the folder takes it away, since the branches differ.
-  const [where, setWhere] = useState<Where>(() => ({ pageId: page.id, folderId, ...whereFrom(page.folderId === folderId ? page.choice : undefined, page.folderId === folderId ? page.sandbox : undefined) }))
-  // A page that was just opened shows what its draft had, unless it is in another folder than the draft's.
-  const here: Where = where.pageId !== page.id
-    ? { pageId: page.id, folderId, ...whereFrom(page.folderId === folderId ? page.choice : undefined, page.folderId === folderId ? page.sandbox : undefined) }
-    : where.folderId === undefined
-      ? { ...where, folderId }
-      : where.folderId !== folderId
-        ? { pageId: page.id, folderId, mode: 'current', base: null, branch: '' }
-        : where
-  const setHere = (patch: Partial<Where>): void => setWhere({ ...here, ...patch })
+  // Sandbox intent belongs to the draft, even while the folder list or Git is unavailable.
+  const [where, setWhere] = useState<Where>(() => whereFrom(page, folderId))
+  const here = where.page !== page ? whereFrom(page, folderId)
+    : where.mode !== 'sandbox' && where.folderId !== folderId
+      ? { page, folderId, mode: 'current' as const, base: null, branch: '' }
+      : where
+  const setHere = (patch: Partial<Where>): void => setWhere({ ...here, ...patch, folderId })
+  const sandboxing = here.mode === 'sandbox'
+  const otherProject = sandboxing && here.folderId !== folderId
   const defaultBase = useMemo(() => (git ? defaultWorktreeBase(git) : null), [git])
-  const base = git && here.base && git.branches.some((branch) => branch.name === here.base) ? here.base : defaultBase
-  // A folder that is itself a worktree has no choice to make: threads started in it run in it.
+  const base = here.base && (sandboxing || git?.branches.some((branch) => branch.name === here.base)) ? here.base : defaultBase
   const locked = Boolean(folder?.worktree)
   const choosing = git !== null && !locked && here.mode === 'worktree'
   const chosenBranch = here.branch.trim()
   const branchProblem = git && choosing && chosenBranch ? worktreeBranchError(git.branches, chosenBranch) : null
   const worktree = choosing && base ? { base, ...(chosenBranch ? { branch: chosenBranch } : {}) } : undefined
-  // Whether this project's host runs sandboxes: asked once per project, only for Git projects.
-  const [sandboxCheck, setSandboxCheck] = useState<{ folderId: string; value: SandboxAvailability } | null>(null)
-  const gitFolder = git && folder && !folder.worktree ? folder.id : null
-  useEffect(() => {
-    if (!gitFolder) return
-    let cancelled = false
-    Promise.resolve().then(() => window.api.sandbox.availability({ folderId: gitFolder })).then(
-      (value) => { if (!cancelled) setSandboxCheck({ folderId: gitFolder, value }) },
-      (error) => { if (!cancelled) setSandboxCheck({ folderId: gitFolder, value: { available: false, configured: false, reason: ipcErrorMessage(error, 'Sandboxes are not available here.') } }) },
-    )
-    return () => { cancelled = true }
-  }, [gitFolder])
-  const sandboxAvailability = sandboxCheck && sandboxCheck.folderId === gitFolder ? sandboxCheck.value : null
-  const sandboxing = git !== null && !locked && here.mode === 'sandbox'
-  const stack: SandboxStack = here.stack ?? 'base'
-  // The project's sandboxes a thread can join, read when Sandbox is chosen.
-  const [projectSandboxes, setProjectSandboxes] = useState<{ folderId: string; list: SandboxSummary[] } | null>(null)
-  useEffect(() => {
-    if (!sandboxing || !folderId) return
-    let cancelled = false
-    Promise.resolve().then(() => window.api.sandbox.list()).then(
-      (list) => { if (!cancelled) setProjectSandboxes({ folderId, list: list.filter((item) => item.folderId === folderId) }) },
-      () => { if (!cancelled) setProjectSandboxes({ folderId, list: [] }) },
-    )
-    return () => { cancelled = true }
-  }, [sandboxing, folderId])
-  const sandboxList = projectSandboxes && projectSandboxes.folderId === folderId ? projectSandboxes.list : null
-  // A chosen sandbox that is gone (deleted, or its containers missing) falls back to a new one.
-  const existing = here.existing && (sandboxList === null || sandboxList.some((item) => item.sandboxId === here.existing && item.containers !== 'missing')) ? here.existing : null
-  const sandbox = !sandboxing ? undefined : existing ? { existing } : base ? { base, stack } : undefined
-  const [sandboxSettings, setSandboxSettings] = useState<SandboxSettings | null>(null)
-  useEffect(() => {
-    if (!sandboxing) return
-    let cancelled = false
-    Promise.resolve().then(() => window.api.sandbox.settings()).then((value) => { if (!cancelled) setSandboxSettings(value) }, () => undefined)
-    return () => { cancelled = true }
-  }, [sandboxing])
-  const options = sandboxing ? sandboxOptions(hostOptions, sandboxSettings) : hostOptions
+  const gitFolder = git && folder && !locked ? folder.id : null
+  const info = useSandboxInfo(gitLoading ? null : gitFolder, sandboxing)
+  const stack = here.stack ?? 'base'
+  const existing = here.existing ?? null
+  const recipe = sandboxRecipeId(stack)
+  const sandbox = existing ? { existing } : base && !here.unresolved ? { base, stack } : undefined
+  const checking = gitLoading || Boolean(gitFolder && !info)
+  const needsDestination = otherProject || Boolean(here.unresolved)
+  const sandboxProblem = (): string | null => {
+    if (!sandboxing) return null
+    if (otherProject) return 'This draft belongs to another project. Choose where to run it here or return to its original project.'
+    if (locked) return 'This worktree cannot run the selected sandbox. Choose a project or switch to the current directory.'
+    if (checking) return 'Checking the sandbox destination…'
+    if (!git) return 'Could not verify the Git project for this sandbox.'
+    if (!info?.availability.available) return info?.availability.reason || 'Sandboxes are unavailable here.'
+    if (!info.availability.configured || !info.settings) return 'Set up a sandbox model endpoint in Settings first.'
+    if (here.unresolved) return 'The saved sandbox selection could not be read. Choose a destination.'
+    if (existing) {
+      const match = info.list?.find((item) => item.sandboxId === existing)
+      if (!match || match.containers === 'missing') return 'This sandbox is no longer available. Choose another sandbox or create a new one.'
+      if (match.containers === 'unknown') return 'Docker could not verify the selected sandbox.'
+      if (match.policyWarning) return match.policyWarning
+    } else {
+      if (!base || !git.branches.some((branch) => branch.name === base)) return 'The sandbox base branch is unavailable. Choose a branch.'
+      if (recipe && !info.settings.recipes.some((item) => item.id === recipe)) return 'The sandbox recipe is unavailable. Choose another stack.'
+    }
+    return null
+  }
+  const problem = branchProblem ?? sandboxProblem()
+  const options = sandboxing ? sandboxOptions(hostOptions, info?.settings ?? null) : hostOptions
 
   useEffect(() => {
     if (folder) void loadOptions({ folderId: folder.id })
@@ -305,33 +332,40 @@ export function NewThreadView(): JSX.Element {
   const now = useNow()
   const pickers = <AutomationPicker value={schedule} onChange={chooseSchedule} count={automationCount} onManage={() => openAutomations()} />
 
+  // Both send paths require a resolved sandbox. Only a deliberate host selection can omit it.
+  const destination = () => {
+    if (problem) throw new Error(problem)
+    if (!sandboxing) return worktree ? { worktree } : {}
+    if (!sandbox) throw new Error('Choose a sandbox before sending.')
+    return { sandbox }
+  }
+
   // `/goal` starts the thread with a goal instead of a message, where and how a message would start it. The other
   // commands work on a conversation, which a thread that is not started does not have yet.
   const startWithGoal = async (objective: string): Promise<void> => {
     if (!folder) return
     if (schedule) throw new Error('An automation cannot start with a goal. Turn off the schedule, or write what every run should do.')
-    if (branchProblem) throw new Error(branchProblem)
     if (!agent || !model) throw new Error('Choose an agent and a model first.')
-    await createThread({ folderId: folder.id, text: objective, goal: true, agent, model, draftId: page.id, ...(worktree ? { worktree } : {}), ...(sandbox ? { sandbox } : {}), ...(permissionMode !== 'default' ? { permissionMode } : {}) })
+    await createThread({ folderId: folder.id, text: objective, goal: true, agent, model, draftId: page.id, ...destination(), ...(permissionMode !== 'default' ? { permissionMode } : {}) })
   }
   const commands = newThreadCommands(startWithGoal)
 
-  // What the draft remembers of how it would start: the agent and model once they are known, and a worktree
-  // when one is chosen, whether or not Git has answered yet. Left out until then, so a draft keeps what it had.
+  // Persist the intended sandbox before Git, Docker or model options have answered.
   const savedBase = here.base ?? base
-  const choice: ChatDraftChoice | undefined = agent && model
+  const choice: ChatDraftChoice | undefined = sandboxing || (agent && model)
     ? {
-        agent,
-        model,
+        agent: agent ?? pick.agent,
+        model: model ?? pick.model,
         ...(permissionMode !== 'default' ? { permissionMode } : {}),
+        ...(sandboxing ? { sandbox: sandbox ?? { unresolved: true } } : {}),
         ...(!locked && here.mode === 'worktree' && savedBase ? { worktree: { base: savedBase, ...(chosenBranch ? { branch: chosenBranch } : {}) } } : {}),
       }
     : undefined
   const choiceKey = JSON.stringify(choice)
   const draftMeta = useMemo(
-    () => (folderId ? { folderId, ...(choice ? { choice } : {}) } : undefined),
+    () => (folderId && !otherProject ? { folderId, ...(choice ? { choice } : {}) } : undefined),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [folderId, choiceKey],
+    [folderId, otherProject, choiceKey],
   )
 
   // Save as draft: what is typed is set aside and the page starts blank. The sidebar's Drafts section has it
@@ -444,7 +478,8 @@ export function NewThreadView(): JSX.Element {
             onRetryOptions={() => void loadOptions({ folderId: folder.id }, true)}
             placeholder={schedule ? 'Describe what every run should do' : 'Describe what you want to build or change'}
             scheduled={schedule ? { label: 'Schedule', title: `Save as an automation: ${automationScheduleLabel(schedule)}` } : undefined}
-            sendBlocked={Boolean(branchProblem)}
+            disabled={otherProject}
+            sendBlocked={Boolean(problem) || (sandboxing && (!agent || !model))}
             commands={commands}
             // The servers of the folder itself: a new worktree loads its own, so then they are shown but not switched.
             // The permissions sit in the box's toolbar, where a thread has them too.
@@ -455,7 +490,7 @@ export function NewThreadView(): JSX.Element {
             </>}
             // The strip under the box is there for every folder: whether it runs on a schedule, and in a Git folder where it runs.
             // The schedule comes first so that it keeps its place when Git's answer adds the rest.
-            footer={git ? (
+            footer={git && !(sandboxing && (locked || needsDestination)) ? (
               <WorktreeBar
                 info={git}
                 folderId={folder.id}
@@ -467,12 +502,12 @@ export function NewThreadView(): JSX.Element {
                 branchProblem={branchProblem}
                 // Choosing a worktree takes the branch it is cut from along, so the draft remembers it though Git's default may change.
                 onModeChange={(next) => setHere({ mode: next, ...(next !== 'current' ? { base: here.base ?? base } : {}) })}
-                sandbox={gitFolder ? sandboxAvailability : undefined}
+                sandbox={gitFolder ? info?.availability ?? null : undefined}
                 stack={stack}
                 onStackChange={(next) => setHere({ stack: next })}
-                sandboxes={sandboxList}
+                sandboxes={info?.list ?? null}
                 existing={existing}
-                onExistingChange={(next) => setHere({ existing: next })}
+                onExistingChange={(next) => setHere({ existing: next, base: here.base ?? defaultBase })}
                 onBaseChange={(next) => setHere({ base: next })}
                 onBranchNameChange={(next) => setHere({ branch: next })}
               >
@@ -507,15 +542,33 @@ export function NewThreadView(): JSX.Element {
                 if (useInboxDrafts.getState().page.id === page.id) useInboxDrafts.getState().leave()
                 return
               }
-              await createThread({ folderId: folder.id, text, agent, model, draftId: page.id, ...attachments, ...(worktree ? { worktree } : {}), ...(sandbox ? { sandbox } : {}), ...(permissionMode !== 'default' ? { permissionMode } : {}) }, { background })
+              await createThread({ folderId: folder.id, text, agent, model, draftId: page.id, ...attachments, ...destination(), ...(permissionMode !== 'default' ? { permissionMode } : {}) }, { background })
               const drafts = useInboxDrafts.getState()
               if (background && drafts.page.id === page.id) {
                 drafts.leave()
                 // Keep where the next thread runs, but give its worktree a fresh branch name.
-                setWhere({ ...here, pageId: useInboxDrafts.getState().page.id, branch: '' })
+                setWhere({ ...here, page: useInboxDrafts.getState().page, branch: '' })
               }
             }}
           />
+          {sandboxing && problem && (
+            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-fg-muted" data-testid="sandbox-destination">
+              <span role={checking ? 'status' : 'alert'} className="min-w-48 flex-1">Sandbox · {problem}</span>
+              {!checking && !locked && (
+                <Button type="button" size="sm" variant="ghost" onClick={refreshGit}>Retry</Button>
+              )}
+              {needsDestination && gitFolder && defaultBase && (
+                <Button type="button" size="sm" variant="secondary" onClick={() => setWhere({ page, folderId, mode: 'sandbox', base: defaultBase, branch: '' })}>
+                  New sandbox in {folder.name}
+                </Button>
+              )}
+              {(!git || locked || needsDestination) && (
+                <Button type="button" size="sm" variant="secondary" data-testid="sandbox-use-host" onClick={() => setWhere({ page, folderId, mode: 'current', base: null, branch: '' })}>
+                  Use current directory
+                </Button>
+              )}
+            </div>
+          )}
           </div>
         )}
         {schedule && !scheduledNow && (

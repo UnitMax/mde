@@ -673,6 +673,7 @@ export class InboxChatService {
     // The files come from the draft this starts from, and that draft is spent once the thread has its message.
     if (request.attachmentIds?.length && !request.draftId) throw new Error('The attachments do not belong to a draft.')
     const draftKey = request.draftId ? `draft:${request.draftId}` as const : undefined
+    if (draftKey) await this.dependencies.drafts?.checkSandbox(draftKey, folder.id, request.sandbox)
     const files = request.attachmentIds?.length && draftKey ? await this.dependencies.drafts?.files(draftKey, request.attachmentIds, request.draftRevision) : undefined
     let place: CreatedWorktree | undefined
     if (request.worktree) {

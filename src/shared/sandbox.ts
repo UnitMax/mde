@@ -10,6 +10,10 @@ export type SandboxBuiltinStack = (typeof SANDBOX_STACKS)[number]
 /** What a sandbox's image is made from: a built-in stack, or `custom:<id>` for one of the person's recipes. */
 export type SandboxStack = SandboxBuiltinStack | `custom:${string}`
 
+export function isSandboxId(value: unknown): value is string {
+  return typeof value === 'string' && /^sbx[0-9a-f]{12}$/.test(value)
+}
+
 export const SANDBOX_STACK_LABELS: Record<SandboxBuiltinStack, string> = {
   base: 'Base (Git and a shell)',
   python: 'Python',

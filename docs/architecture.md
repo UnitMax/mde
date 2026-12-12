@@ -586,7 +586,8 @@ open draft aside and shows a blank page. Choosing New thread on a blank page, or
 typed on, does nothing. A thread started from a draft removes it. The section takes at most 35% of the
 sidebar's height and folds up like Working (`mde.inbox-drafts-collapsed`); the status filter do not
 apply to it, the search does (text, file name and folder). A draft whose folder was removed from the
-Inbox is kept, labelled "Removed folder", and opens in whichever folder the page shows. Unsent
+Inbox is kept, labelled "Removed folder", and opens in whichever folder the page shows. A sandbox
+draft stays blocked until the user chooses a destination for the new project. Unsent
 text in an existing thread is not listed here: it stays in that thread's box, as before, but the
 thread's row in the sidebar carries a **Draft** chip while that box holds a message or a file and the
 thread is not the open one (the open thread shows the text itself). A draft also remembers how it
@@ -810,6 +811,12 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   (`sandbox: { existing }` in `chat:create`; `SandboxManager.join` refuses another project's). The thread shares the
   checkout and branch; a failed start leaves the joined sandbox alone. Overview **New thread here** and the chip's
   **New thread in this sandbox** open the page with it chosen (`useInboxDrafts.openInSandbox`).
+- **Sandbox drafts.** The sidebar rereads the saved draft before opening it. `ChatDraftChoice.sandbox`
+  keeps the existing sandbox ID or the base branch and stack, including a custom recipe ID. The composer
+  saves this choice even while model and Git information is loading. Send, background send and `/goal`
+  wait for a valid destination. If a sandbox, branch, recipe or project disappears, the user must select
+  a destination. Switching to the current directory is an explicit choice. Earlier drafts that never
+  recorded a sandbox have no destination information to recover.
 - **Thread list.** A sandbox thread's row has a line with its stack, the sandbox's short name (as in its branch), a
   status dot and the connections waiting for an answer (`SandboxThreadLine.tsx`; Inbox settings → Thread list →
   Sandboxes, on by default). `store/sandbox-status.ts` reads `sandbox:list` once and then follows `sandbox:changed`.

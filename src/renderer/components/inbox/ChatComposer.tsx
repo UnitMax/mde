@@ -544,7 +544,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       : skillMentions(value, skills.map((skill) => skill.id)).map((mention) => ({ from: mention.start, to: mention.end }))),
     [skills, commands],
   )
-  const canRun = !disabled && !sending && !adding && loaded
+  const canRun = !disabled && !sendBlocked && !sending && !adding && loaded
   const missingArgument = Boolean(invocation?.command.argument?.required && !invocation.args)
   // Text after a command that takes none: Enter says so instead of running it.
   const strayArgument = Boolean(invocation && !invocation.command.argument && invocation.args)

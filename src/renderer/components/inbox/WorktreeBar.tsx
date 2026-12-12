@@ -20,27 +20,28 @@ import { useWorkspace } from '@/store/workspace'
 export type WorktreeMode = 'current' | 'worktree' | 'sandbox'
 
 /**
- * What Git says about a folder, read afresh whenever the folder changes, and again when `reload` is called (after a
- * fetch). Anything that goes wrong (not a repository, Git missing, the folder gone) is the same as no Git: the page
- * just has no worktree bar.
+ * A fresh read per draft, folder or fetch. Until it finishes, a previous result cannot authorize a sandbox.
  */
-export function useInboxGit(folderId: string | undefined): [InboxGitInfo | null, () => void] {
-  const [state, setState] = useState<{ folderId: string; info: InboxGitInfo } | null>(null)
+export function useInboxGit(folderId: string | undefined, draftId: string): [InboxGitInfo | null, () => void, boolean] {
   const [round, setRound] = useState(0)
+  const request = useMemo(() => ({ folderId, draftId, round }), [folderId, draftId, round])
+  const [state, setState] = useState<{ request: typeof request; info: InboxGitInfo | null } | null>(null)
   useEffect(() => {
     if (!folderId) return
     let cancelled = false
     Promise.resolve()
       .then(() => window.api.inbox.gitInfo({ folderId }))
       .then(
-        (info) => { if (!cancelled) setState({ folderId, info }) },
-        () => { if (!cancelled) setState(null) }
+        (info) => { if (!cancelled) setState({ request, info }) },
+        () => { if (!cancelled) setState({ request, info: null }) },
       )
     return () => { cancelled = true }
-  }, [folderId, round])
+  }, [folderId, request])
   const reload = useCallback(() => setRound((value) => value + 1), [])
-  if (!state || state.folderId !== folderId || !state.info.repository) return [null, reload]
-  return [state.info, reload]
+  // Keep the open branch picker mounted during a fetch in this draft. The loading
+  // flag still blocks sandbox dispatch until the refreshed branches arrive.
+  if (!state || state.request.folderId !== folderId || state.request.draftId !== draftId) return [null, reload, Boolean(folderId)]
+  return [state.info?.repository ? state.info : null, reload, state.request !== request]
 }
 
 const MODES: ReadonlyArray<{ id: WorktreeMode; label: string; description: string }> = [
@@ -117,15 +118,15 @@ function SandboxChoice({
   disabled?: boolean
 }): JSX.Element {
   const recipes = useSandboxRecipeNames()
-  const chosen = value ? sandboxes?.find((item) => item.sandboxId === value) : undefined
   // A sandbox that went missing cannot start again; it is not offered.
   const offered = (sandboxes ?? []).filter((item) => item.containers !== 'missing')
+  const chosen = value ? offered.find((item) => item.sandboxId === value) : undefined
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild disabled={disabled}>
-        <button type="button" className={trigger} aria-label="Which sandbox" data-testid="sandbox-choice" title={chosen ? `Start the thread in sandbox ${chosen.sandboxId}` : 'Make a new sandbox for the thread'}>
-          {chosen ? <Box className="h-3.5 w-3.5 shrink-0" /> : <Plus className="h-3.5 w-3.5 shrink-0" />}
-          <span className="truncate">{chosen ? sandboxName(chosen, recipes) : 'New sandbox'}</span>
+        <button type="button" className={trigger} aria-label="Which sandbox" data-testid="sandbox-choice" title={value ?? 'Make a new sandbox for the thread'}>
+          {value ? <Box className="h-3.5 w-3.5 shrink-0" /> : <Plus className="h-3.5 w-3.5 shrink-0" />}
+          <span className="truncate">{chosen ? sandboxName(chosen, recipes) : value ? 'Choose sandbox' : 'New sandbox'}</span>
           <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />
         </button>
       </DropdownMenuTrigger>
@@ -393,7 +394,7 @@ export function WorktreeBar({
 }): JSX.Element {
   const [nameFocused, setNameFocused] = useState(false)
   const canBranch = info.branches.length > 0
-  const joined = existing ? sandboxes?.find((item) => item.sandboxId === existing) : undefined
+  const joined = existing ? sandboxes?.find((item) => item.sandboxId === existing && item.containers !== 'missing') : undefined
 
   return (
     <ComposerBar testId="worktree-bar">
@@ -419,13 +420,13 @@ export function WorktreeBar({
       </div>
       {mode === 'sandbox' ? (
         <div className="ml-auto flex min-w-0 items-center gap-1" data-testid="sandbox-options">
-          <SandboxChoice sandboxes={sandboxes} value={joined ? existing : null} onChange={(next) => onExistingChange?.(next)} disabled={disabled} />
+          <SandboxChoice sandboxes={sandboxes} value={existing} onChange={(next) => onExistingChange?.(next)} disabled={disabled} />
           {joined ? (
             <span className="flex h-6 min-w-0 items-center gap-1.5 px-1.5 text-[12px] text-fg-subtle" data-testid="sandbox-joined-branch" title="The sandbox's branch; its threads share it">
               <GitBranch className="h-3.5 w-3.5 shrink-0" />
               <span className="max-w-[14rem] truncate">{joined.branch}</span>
             </span>
-          ) : (
+          ) : !existing && (
             <>
               <StackPicker value={stack} onChange={(next) => onStackChange?.(next)} disabled={disabled} />
               <BranchPicker branches={info.branches} current={info.branch} value={base} onChange={onBaseChange} folderId={folderId} onFetched={onFetched} disabled={disabled} />

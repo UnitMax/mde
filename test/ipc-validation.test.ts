@@ -745,6 +745,9 @@ it('accepts how a new thread would start with a draft, and nothing it would not 
     { key, action: 'flush', folderId: 'fld_one', choice: {} },
     { key, action: 'flush', folderId: 'fld_one', choice: { agent: 'plan' } },
     { key, action: 'flush', folderId: 'fld_one', choice: { worktree: { base: 'main' } } },
+    { key, action: 'flush', folderId: 'fld_one', choice: { sandbox: { base: 'main', stack: 'custom:go' } } },
+    { key, action: 'flush', folderId: 'fld_one', choice: { sandbox: { existing: 'sbx0123456789ab' } } },
+    { key, action: 'flush', folderId: 'fld_one', choice: { sandbox: { unresolved: true } } },
     // A name still being typed is no reason to lose the text: only the size is checked here.
     { key, action: 'text', text: 'Fix it', folderId: 'fld_one', choice: { ...choice, worktree: { base: 'main', branch: 'topic/' } } },
   ]) expect(() => assertIpcPayload(IpcChannels.chatDraft, payload)).not.toThrow()
@@ -757,6 +760,11 @@ it('accepts how a new thread would start with a draft, and nothing it would not 
     { agent: 7 },
     { model: { id: 'm' } },
     { model: 'free-1' },
+    { sandbox: { existing: 'bad' } },
+    { sandbox: { base: '', stack: 'base' } },
+    { sandbox: { base: 'main', stack: '../invalid' } },
+    { sandbox: { existing: 'sbx0123456789ab', base: 'main', stack: 'base' } },
+    { sandbox: { existing: 'sbx0123456789ab' }, worktree: { base: 'main' } },
     { worktree: 'main' },
     { worktree: {} },
     { worktree: { base: 5 } },

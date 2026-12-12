@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, ChevronRight, GitBranch, Paperclip, PenLine, Trash2 } from 'lucide-react'
+import { Box, ChevronDown, ChevronRight, GitBranch, Paperclip, PenLine, Trash2 } from 'lucide-react'
 import type { ChatDraftSummary, InboxFolder } from '@shared/types'
 import {
   AlertDialog,
@@ -79,6 +79,12 @@ function DraftRow({
           <span className={cn('flex w-full min-w-0 items-center gap-1 text-[11px] text-fg-subtle', titleIcons && 'pl-5')}>
             {!titleIcons && <ProjectIcon icon={project?.icon} />}
             <span className="min-w-0 truncate">{draftFolderLabel(draft, folders)}</span>
+            {draft.choice?.sandbox && (
+              <span title="Sandbox" className="ml-1 inline-flex shrink-0">
+                <Box aria-hidden="true" className="h-3 w-3" />
+                <span className="sr-only">Sandbox</span>
+              </span>
+            )}
             {draft.choice?.worktree && (
               <span
                 data-testid={`inbox-draft-worktree-${draft.id}`}

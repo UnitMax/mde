@@ -1,7 +1,8 @@
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import type { ChatDraft, ChatDraftChoice, ChatDraftKey, ChatDraftSummary } from '@shared/types'
+import type { ChatCreateRequest, ChatDraft, ChatDraftChoice, ChatDraftKey, ChatDraftSummary } from '@shared/types'
+import { isSandboxId, isSandboxStack } from '@shared/sandbox'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { renameOver } from '../store/atomic-json'
 
@@ -44,7 +45,7 @@ const short = (value: unknown, max: number): value is string => typeof value ===
  */
 function cleanChoice(value: unknown): ChatDraftChoice | undefined {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
-  const { agent, model, worktree, permissionMode } = value as Record<string, unknown>
+  const { agent, model, worktree, sandbox, permissionMode } = value as Record<string, unknown>
   const choice: ChatDraftChoice = {}
   if (isThreadPermissionMode(permissionMode) && permissionMode !== 'default') choice.permissionMode = permissionMode
   if (short(agent, 128)) choice.agent = agent
@@ -52,7 +53,17 @@ function cleanChoice(value: unknown): ChatDraftChoice | undefined {
     const { id, providerId, variant } = model as Record<string, unknown>
     if (short(id, 512) && short(providerId, 512)) choice.model = { id, providerId, ...(short(variant, 512) ? { variant } : {}) }
   }
-  if (worktree && typeof worktree === 'object') {
+  if (sandbox !== undefined) {
+    // Dropping a malformed destination would turn a sandbox draft into a host draft.
+    choice.sandbox = { unresolved: true }
+    if (sandbox && typeof sandbox === 'object' && !Array.isArray(sandbox) && worktree === undefined) {
+      const { existing, base, stack } = sandbox as Record<string, unknown>
+      if (isSandboxId(existing) && Object.keys(sandbox).length === 1) choice.sandbox = { existing }
+      if (short(base, 256) && base.trim() && !/[\u0000-\u001f\u007f]/.test(base) && isSandboxStack(stack) && Object.keys(sandbox).length === 2) {
+        choice.sandbox = { base, stack }
+      }
+    }
+  } else if (worktree && typeof worktree === 'object') {
     const { base, branch } = worktree as Record<string, unknown>
     if (short(base, 256)) choice.worktree = { base, ...(short(branch, 256) ? { branch } : {}) }
   }
@@ -330,6 +341,20 @@ export class InboxDraftStore {
       if (!folderChanged && !choiceChanged) return
       this.drafts[key] = this.changed(key, draft, meta)
       await this.persist()
+    })
+  }
+
+  /** Reject stale dispatches before creating a worktree, sandbox or host session. */
+  checkSandbox(key: ChatDraftKey, folderId: string, target: ChatCreateRequest['sandbox']): Promise<void> {
+    return this.run(async () => {
+      const draft = this.drafts[key]
+      const saved = draft?.choice?.sandbox
+      if (!saved) return
+      if (draft.folderId === folderId && target) {
+        if ('existing' in saved && 'existing' in target && saved.existing === target.existing) return
+        if ('base' in saved && 'base' in target && saved.base === target.base && saved.stack === target.stack) return
+      }
+      throw new Error('The sandbox selection changed. Check where this draft should run before sending.')
     })
   }
 

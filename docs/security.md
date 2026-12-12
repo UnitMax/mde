@@ -609,6 +609,9 @@ isolation itself is Docker's. What MDE adds:
   provider ID and normalized base URL, including its path. It retains a proxy password only for the same
   proxy origin and case-sensitive user name. A change clears the old credential unless the user supplies a
   replacement. Main checks these destinations and identities again when building the proxy policy.
+- **Draft destinations.** The renderer blocks sending while the selected sandbox is unresolved. The main
+  process validates the draft target over IPC and rejects thread creation when the requested project or
+  sandbox differs from a saved sandbox choice. An unreadable sandbox selection requires a new choice.
 - **Network rule changes.** MDE checks that the proxy acknowledges the requested revision. The proxy rejects
   updates based on a superseded revision. If delivery fails, MDE requests an immediate network block, warns
   about unconfirmed enforcement and retries. When the control port is unreachable, the previous rules may

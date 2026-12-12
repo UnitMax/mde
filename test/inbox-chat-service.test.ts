@@ -2077,6 +2077,22 @@ describe('Inbox new-thread drafts', () => {
     } finally { await done() }
   })
 
+  it('refuses to dispatch a sandbox draft to a host, another sandbox or a different project', async () => {
+    const { service, folder, request, done } = await withDrafts()
+    try {
+      const sandbox = { existing: 'sbx0123456789ab' }
+      const second = service.addFolder({ directory: '/home/me/other', target: wsl })
+      const key = 'draft:drf_one'
+      await service.draft({ key, action: 'text', text: 'Isolate', folderId: folder.id, choice: { sandbox } })
+      const start = { draftId: 'drf_one', text: 'Isolate', agent: 'build', model, folderId: folder.id }
+      await expect(service.create(start)).rejects.toThrow(/sandbox selection/)
+      await expect(service.create({ ...start, goal: true })).rejects.toThrow(/sandbox selection/)
+      await expect(service.create({ ...start, sandbox: { base: 'main', stack: 'base' } })).rejects.toThrow(/sandbox selection/)
+      await expect(service.create({ ...start, sandbox, folderId: second.id })).rejects.toThrow(/sandbox selection/)
+      expect(request).not.toHaveBeenCalled()
+    } finally { await done() }
+  })
+
   it('needs the folder to start or change a new thread’s draft, and one that is in the Inbox', async () => {
     const { service, folder, done } = await withDrafts()
     try {

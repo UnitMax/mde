@@ -1296,6 +1296,8 @@ export type ChatDraftRequest = (
 export interface ChatDraftChoice {
   agent?: string
   model?: OpenCodeModelRef
+  /** A damaged sandbox selection still requires an explicit destination before sending. */
+  sandbox?: ChatCreateRequest['sandbox'] | { unresolved: true }
   /** The thread would run in a new Git worktree cut from `base`; `branch` is the name typed for it, valid or not yet. */
   worktree?: { base: string; branch?: string }
   /** Left out for `default`. */

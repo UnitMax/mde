@@ -19,6 +19,29 @@ const draftKey = 'draft:drf_one' as const
 const folder = { folderId: 'fld_one' }
 
 describe('Inbox saved drafts', () => {
+  it.each([
+    { base: 'feature/login', stack: 'custom:go' } as const,
+    { base: 'main', stack: 'python' } as const,
+    { existing: 'sbx0123456789ab' },
+  ])('restores sandbox intent from disk before agent or model options are available %j', async (sandbox) => {
+    const { path, store } = await setup()
+    await store.text(draftKey, 'Keep isolated', { ...folder, choice: { sandbox } })
+    await store.save()
+    const reopened = new InboxDraftStore(path)
+    expect((await reopened.list())[0]?.choice).toEqual({ sandbox })
+    await reopened.setMeta(draftKey, { choice: { agent: 'build' } })
+    expect((await new InboxDraftStore(path).list())[0]?.choice).toEqual({ agent: 'build' })
+  })
+
+  it('keeps damaged sandbox choices blocked instead of discarding the target', async () => {
+    const { store, path } = await setup()
+    await store.text(draftKey, 'Keep isolated', { ...folder, choice: { sandbox: { existing: 'bad' } } })
+    await store.save()
+    const reopened = new InboxDraftStore(path)
+    expect((await reopened.list())[0]?.choice).toEqual({ sandbox: { unresolved: true } })
+    await expect(reopened.checkSandbox(draftKey, folder.folderId, undefined)).rejects.toThrow(/sandbox selection/)
+  })
+
   it('keeps typing in memory and writes it only when asked to save, or once typing has paused', async () => {
     const path = await fs.mkdtemp(join(tmpdir(), 'mde-drafts-test-'))
     directories.push(path)

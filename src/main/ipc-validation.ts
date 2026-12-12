@@ -1,4 +1,4 @@
-import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxStack } from '@shared/sandbox'
+import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack } from '@shared/sandbox'
 import { TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
 import { isPersistedTerminalLayout, MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
 import { IpcChannels } from '@shared/ipc'
@@ -119,7 +119,7 @@ const gitRoot = (fields: Record<string, Validator>): Validator => {
 }
 const ptyRequest = { terminalId: id, sessionId: id, size, palette }
 /** Sandbox payloads: shapes and sizes here; what the values mean is checked again where they are saved. */
-const sandboxId: Validator = (value) => typeof value === 'string' && /^sbx[0-9a-f]{12}$/.test(value)
+const sandboxId: Validator = isSandboxId
 /** A thread in the sandbox, or the sandbox's ID: exactly one of the two. */
 function sandboxRef(fields: Record<string, Validator> = {}): Validator {
   const validate = object({ threadId: optional(opencodeSessionId), sandboxId: optional(sandboxId), ...fields })
@@ -189,6 +189,10 @@ const inboxFolderIcon: Validator = (value) =>
 const agentId: Validator = (value) => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)
 /** A branch name as the picker shows it; main matches it against the refs Git itself lists. */
 const worktreeBase = string(256)
+const newSandbox = object({ base: worktreeBase, stack: isSandboxStack })
+const existingSandbox = object({ existing: sandboxId })
+const sandboxTarget: Validator = (value) => newSandbox(value) || existingSandbox(value)
+const unresolvedSandbox = object({ unresolved: (value) => value === true })
 /** A branch name the person chose for the new worktree; main checks the same rules again with a message. */
 const worktreeBranch: Validator = (value) => typeof value === 'string' && worktreeBranchProblem(value) === null
 const modelRef = object({ id: string(512), providerId: string(512), variant: optional(string(512)) })
@@ -197,12 +201,15 @@ const modelRef = object({ id: string(512), providerId: string(512), variant: opt
  * for a real branch name while it is being typed; creating the thread checks it as it does any other.
  */
 const permissionMode: Validator = (value) => isThreadPermissionMode(value)
-const draftChoice = object({
+const draftChoiceFields = object({
   permissionMode: optional((value) => isThreadPermissionMode(value) && value !== 'default'),
   agent: optional(agentId),
   model: optional(modelRef),
   worktree: optional(object({ base: worktreeBase, branch: optional(string(256)) })),
+  sandbox: optional((value) => sandboxTarget(value) || unresolvedSandbox(value)),
 })
+const draftChoice: Validator = (value) => draftChoiceFields(value) &&
+  !('sandbox' in (value as object) && 'worktree' in (value as object))
 /** Prompt text: newlines and tabs are fine, other control characters are not. */
 const promptText: Validator = (value) => typeof value === 'string' && value.length <= PROMPT_TEXT_LIMIT &&
   !PROMPT_CONTROL_CHARACTERS.test(value)
@@ -398,7 +405,7 @@ export const ipcPayloadValidators = {
       object({ key, action: oneOf('remove'), attachmentId: string(64), folderId, choice })(value)
   },
   [IpcChannels.chatDrafts]: noPayload,
-  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional((value) => object({ base: worktreeBase, stack: isSandboxStack })(value) || object({ existing: sandboxId })(value)), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
+  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(sandboxTarget), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
   [IpcChannels.chatMessages]: object({
     threadId: opencodeSessionId,
     sessionId: optional(opencodeSessionId),

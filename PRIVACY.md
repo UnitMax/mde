@@ -362,9 +362,10 @@ These local drafts are not encrypted. They survive app restarts and changes to t
 files. Text being typed is held in memory and written to `index.json` when typing pauses for a few
 seconds, when a draft is opened, when the window loses focus and when MDE quits, so an abrupt
 shutdown can lose the last few seconds of typing. Each thread has its own draft, and any number of unsent new threads are kept as drafts of
-their own, each noting the folder it was written for, how it would start (agent, model, and the
-worktree branch and name if a new worktree was chosen) and when it last changed; the Inbox lists them
-in its sidebar and marks the threads that have an unsent message. Removing an attachment, successfully sending its draft, deleting a new-thread
+their own. Each records the folder, agent, model, permissions and last change time. Worktree drafts
+also record the base and new branch name. Sandbox drafts record the existing sandbox ID or the base
+branch and stack or recipe ID for a new sandbox. The Inbox lists drafts in its sidebar and marks the
+threads that have an unsent message. Removing an attachment, successfully sending its draft, deleting a new-thread
 draft from the sidebar, or removing a thread deletes the relevant copies. Removing a folder from the
 Inbox leaves its drafts. Startup removes orphaned copies and new-thread drafts with nothing in them. Valid drafts do not expire automatically. Saved attachment
 contents are capped at 200 MiB total, with 10 files and 20 MiB per draft. File removal is best effort;
