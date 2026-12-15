@@ -916,6 +916,12 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   deletion run in order. Session creation and forks keep their place through Inbox registration. A failed
   session leaves the checkout available to other threads. Deletion collects thread IDs after removal so
   it includes sessions registered while waiting. Each export uses its own index, Git ref and bundle path.
+- **Stop stays stopped.** Service discovery (`SandboxManager.endpoint`) attaches to running containers, also ones
+  that kept running while MDE was closed, but never starts stopped ones: it answers `SandboxStoppedError`, and an
+  event stream that gets it ends instead of retrying. Only the person's actions start a sandbox: Start, sending,
+  /btw, compacting, goals, revert and redo (`InboxChatService.wake`), new threads, forks and Bring back. Stop closes
+  the sandbox's event streams and forgets its cached address; once it runs again, open threads reconnect and reload.
+  A `docker stop` that fails is reported and leaves the state as it was; containers already gone count as stopped.
 - **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
   out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working

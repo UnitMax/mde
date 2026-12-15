@@ -317,6 +317,8 @@ if (bridgeLaunch) {
       emit: (state) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.sandboxChanged, state)
       },
+      stopped: (id) => inboxChat?.sandboxStopped(id),
+      running: (id) => inboxChat?.sandboxRunning(id),
     })
     // Docker can outlive the app. Reconcile egress even for sandboxes with no open thread.
     void sandboxManager.refreshPolicies().catch(() => console.warn('[app] Could not reconcile sandbox policies.'))

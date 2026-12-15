@@ -2766,6 +2766,7 @@ describe('threads an agent starts through the MDE MCP', () => {
 describe('Inbox chat service sandboxes', () => {
   const fake = () => ({
     withThread: <T>(_: string, work: () => Promise<T>) => work(),
+    start: vi.fn(async () => undefined),
     create: vi.fn(async () => ({ record: { id: 'sbx0123456789ab', stack: 'python' as const, branch: 'mde/sandbox-01234567', base: 'main' }, directory: '/workspace' })),
     join: vi.fn(async (id: string) => ({ record: { id, stack: 'rust' as const, branch: 'mde/sandbox-aaaabbbb', base: 'develop' }, directory: '/workspace/app' })),
     remove: vi.fn(async () => {}),
@@ -2808,6 +2809,36 @@ describe('Inbox chat service sandboxes', () => {
     const { service, folder } = setup({ 'session.create': new Error('no') }, undefined, undefined, sandboxes)
     await expect(service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })).rejects.toThrow()
     expect(sandboxes.remove).not.toHaveBeenCalled()
+    service.stop()
+  })
+
+  it('stops listening to a stopped sandbox, and listens again once it runs', async () => {
+    const sandboxes = fake()
+    const { service, folder, events } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes)
+    await service.create({ folderId: folder.id, text: 'Fix it', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })
+    const target = { kind: 'sandbox' as const, sandbox: 'sbxaaaabbbb0000' }
+    const streams = (service as unknown as { streams: { isOpen(target: unknown): boolean } }).streams
+    service.subscribe('ses_box')
+    expect(streams.isOpen(target)).toBe(true)
+    service.sandboxStopped('sbxaaaabbbb0000')
+    expect(streams.isOpen(target)).toBe(false)
+    events.length = 0
+    service.sandboxRunning('sbxaaaabbbb0000')
+    expect(streams.isOpen(target)).toBe(true)
+    expect(events).toEqual([{ type: 'reconnected', threadId: 'ses_box' }])
+    service.stop()
+  })
+
+  it('starts a stopped sandbox before sending, and only then', async () => {
+    const sandboxes = fake()
+    const { service, folder, request } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes)
+    await service.create({ folderId: folder.id, text: 'Fix it', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })
+    await service.messages({ threadId: 'ses_box' }).catch(() => undefined)
+    expect(sandboxes.start).not.toHaveBeenCalled()
+    request.mockClear()
+    await service.send({ threadId: 'ses_box', text: 'Again' })
+    expect(sandboxes.start).toHaveBeenCalledWith('sbxaaaabbbb0000')
+    expect(sandboxes.start.mock.invocationCallOrder[0]).toBeLessThan(request.mock.invocationCallOrder[0]!)
     service.stop()
   })
 

@@ -133,7 +133,12 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
   it('shows the first permission question after a proxy restart', async () => {
     expect((await manager.state(sandboxId)).events.length).toBeGreaterThan(1)
     await manager.stop(sandboxId)
+    // A reconnecting chat asks for the endpoint: that must not undo Stop.
+    await expect(manager.endpoint(sandboxId)).rejects.toThrow(/sandbox is stopped/)
+    const names = sandboxNames(sandboxId)
+    expect(execFileSync('docker', ['inspect', '--format', '{{.State.Running}}', names.proxy, names.agent], { encoding: 'utf8' }).trim().split(/\s+/)).toEqual(['false', 'false'])
     await manager.start(sandboxId)
+    await manager.endpoint(sandboxId)
     await refuseExample()
   }, 120_000)
 

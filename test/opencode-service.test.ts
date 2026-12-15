@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChatPart } from '../src/shared/types'
 import { turnStats } from '../src/renderer/lib/chat'
+import { SandboxStoppedError } from '../src/main/sandbox/stopped'
 import {
   OpenCodeServiceClient,
   OpenCodeServiceError,
@@ -439,6 +440,15 @@ describe('OpenCode service events', () => {
     })
     failing.ensure(wsl)
     await vi.waitFor(() => expect(failing.isOpen(wsl)).toBe(false))
+
+    // A stopped sandbox is not retried: asking again would only ask Docker again.
+    const openEvents = vi.fn(async () => { throw new SandboxStoppedError() })
+    const stopped = new ServiceEventStreams({ openEvents }, {
+      onEvent: () => {}, backoffMs: () => 1, isFinal: (error) => error instanceof SandboxStoppedError,
+    })
+    stopped.ensure(wsl)
+    await vi.waitFor(() => expect(stopped.isOpen(wsl)).toBe(false))
+    expect(openEvents).toHaveBeenCalledTimes(1)
   })
 })
 

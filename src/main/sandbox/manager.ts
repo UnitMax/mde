@@ -25,6 +25,7 @@ import { createExecGitRunner, readGitRefs, type GitCommandRunner } from '../git'
 import type { SpawnPriority } from '../spawn-limiter'
 import type { CommandFolder } from '../files/tree'
 import { readSandboxFile } from './storage'
+import { SandboxStoppedError } from './stopped'
 import { writeTextAtomic } from '../store/atomic-json'
 import type { SandboxHost } from './host'
 import {
@@ -89,6 +90,10 @@ export interface SandboxManagerDependencies {
   opencodeBinary(host: HostTarget): Promise<string>
   /** Tells the renderer that a sandbox's state changed. */
   emit(state: SandboxState): void
+  /** The sandbox was stopped: threads in it close their event streams and forget its address. */
+  stopped?(id: string): void
+  /** The sandbox's OpenCode answers again: threads open in it reconnect. */
+  running?(id: string): void
   fetch?: typeof fetch
   now?: () => number
 }
@@ -392,7 +397,7 @@ export class SandboxManager {
         throw error
       }
       // Once built, retain the checkout even when the first launch fails.
-      await this.connect(record.id)
+      await this.connect(record.id, true)
       return { record, directory: sandboxFolder(record) }
     })
   }
@@ -496,7 +501,11 @@ export class SandboxManager {
     return live
   }
 
-  /** The sandbox's OpenCode server, started first when it is not running. */
+  /**
+   * The sandbox's OpenCode server, for service discovery. It attaches to running containers (also ones that kept
+   * running while MDE was closed) but never starts stopped ones: event streams and page loads ask here on their own,
+   * and would otherwise undo Stop. `start` and `withThread` start it.
+   */
   endpoint(id: string): Promise<SandboxEndpoint> {
     // Session creation itself calls service discovery. It already holds the operation queue.
     const live = this.live.get(id)
@@ -504,23 +513,31 @@ export class SandboxManager {
       if (!live.revision || live.status !== 'running') return Promise.reject(new Error('The sandbox disconnected.'))
       return Promise.resolve(live.attaching)
     }
-    return this.serialize(id, () => this.connect(id))
+    return this.serialize(id, () => this.connect(id, false))
   }
 
-  private async connect(id: string): Promise<SandboxEndpoint> {
+  private async connect(id: string, start: boolean): Promise<SandboxEndpoint> {
     const record = await this.record(id)
     const live = this.liveOf(id)
     if (live.legacyStopped) throw new Error(live.policyWarning)
     if (live.status === 'running' && live.revision && live.opencode) {
       return { url: live.opencode, password: record.password }
     }
+    if (!start && !await this.containersRunning(record)) throw new SandboxStoppedError()
     return this.launch(record)
+  }
+
+  /** Whether Docker runs both of the sandbox's containers. Anything else, Docker not answering included, is no. */
+  private async containersRunning(record: SandboxRecord): Promise<boolean> {
+    const names = sandboxNames(record.id)
+    const result = await this.docker(record.host, ['inspect', '--format', '{{.State.Running}}', names.proxy, names.agent], 10_000).catch(() => null)
+    return result?.code === 0 && result.stdout.trim().split(/\s+/).join(' ') === 'true true'
   }
 
   /** Keep the checkout alive from session creation through registration in the Inbox. */
   withThread<T>(id: string, work: () => Promise<T>): Promise<T> {
     return this.serialize(id, async () => {
-      const endpoint = await this.connect(id)
+      const endpoint = await this.connect(id, true)
       const live = this.liveOf(id)
       live.attaching = endpoint
       try {
@@ -564,6 +581,7 @@ export class SandboxManager {
       live.opencode = url
       live.status = 'running'
       this.changed(id)
+      this.dependencies.running?.(id)
       return { url, password: record.password }
     } catch (error) {
       live.status = 'failed'
@@ -788,7 +806,7 @@ export class SandboxManager {
         } catch {
           if (loop.signal.aborted) return
           failures += 1
-          // A proxy that stopped answering has stopped; the next request to the sandbox starts it again.
+          // A proxy that stopped answering has stopped. Requests attach again only if Docker says it runs.
           if (failures >= 5) {
             live.status = 'stopped'
             live.control = undefined
@@ -996,7 +1014,7 @@ export class SandboxManager {
 
   /** Starts the sandbox, or connects to it again when its containers kept running while MDE was closed. */
   async start(sandboxId: string): Promise<void> {
-    await this.endpoint(sandboxId)
+    await this.serialize(sandboxId, () => this.connect(sandboxId, true))
   }
 
   /** Batches state changes into one message to the renderer at most every 150 ms. */
@@ -1029,7 +1047,7 @@ export class SandboxManager {
     const live = this.liveOf(sandboxId)
     if (!live.legacyStopped) {
       try {
-        await this.connect(sandboxId)
+        await this.connect(sandboxId, true)
       } catch (error) {
         if (!live.legacyStopped) throw error
       }
@@ -1085,9 +1103,18 @@ export class SandboxManager {
   private async stopContainers(sandboxId: string): Promise<void> {
     const record = await this.record(sandboxId)
     const live = this.liveOf(sandboxId)
-    live.loop?.abort()
     const names = sandboxNames(sandboxId)
-    await this.docker(record.host, ['stop', '-t', '5', names.agent, names.proxy])
+    const result = await this.docker(record.host, ['stop', '-t', '5', names.agent, names.proxy])
+    // A container that is already gone counts as stopped. Anything else leaves the sandbox as it was, and says so.
+    const lines = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
+    const gone = lines.length > 0 && lines.every((line) => /no such container/i.test(line))
+    if (result.code !== 0 && !gone) {
+      live.error = dockerMessage(lines.filter((line) => !/no such container/i.test(line)).join('\n'), 'Could not stop the sandbox.')
+      this.changed(sandboxId)
+      throw new Error(live.error)
+    }
+    live.loop?.abort()
+    live.error = undefined
     this.cancelPolicy(live)
     if (!live.legacyStopped) live.policyWarning = undefined
     live.status = 'stopped'
@@ -1095,6 +1122,7 @@ export class SandboxManager {
     live.opencode = undefined
     live.questions.clear()
     this.changed(sandboxId)
+    this.dependencies.stopped?.(sandboxId)
   }
 
   /**

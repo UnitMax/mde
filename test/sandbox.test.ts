@@ -473,3 +473,62 @@ describe('deleting a sandbox', () => {
     expect(gone.calls.map((argv) => argv[1])).toEqual(['version', 'rm', 'network', 'volume'])
   })
 })
+
+describe('stopping a sandbox', () => {
+  async function manager(run: (argv: string[]) => { stdout?: string; stderr?: string; code: number }) {
+    const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
+    dirs.push(dir)
+    const file = join(dir, 'sandboxes.json')
+    const { SandboxManager } = await import('../src/main/sandbox/manager')
+    writeFileSync(file, JSON.stringify([{
+      id: 'sbx000000000001', host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
+      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw', token: 't',
+    }]))
+    const calls: string[] = []
+    const stopped: string[] = []
+    const sandboxes = new SandboxManager({
+      file,
+      host: { run: async (_host: unknown, argv: string[]) => { calls.push(argv[1]!); return { stdout: '', stderr: '', ...run(argv) } } } as never,
+      settings: {} as never,
+      git: () => { throw new Error('no git') },
+      proxyBinary: () => null,
+      opencodeBinary: async () => '',
+      emit: () => undefined,
+      stopped: (id) => stopped.push(id),
+    })
+    return { sandboxes, calls, stopped }
+  }
+
+  it('is not started again by a reconnect after Stop', async () => {
+    const { SandboxStoppedError } = await import('../src/main/sandbox/stopped')
+    const { sandboxes, calls, stopped } = await manager((argv) => argv[1] === 'inspect' ? { stdout: 'false\nfalse\n', code: 0 } : { code: 0 })
+    await sandboxes.stop('sbx000000000001')
+    expect(stopped).toEqual(['sbx000000000001'])
+    // Service discovery, as an event stream or a page load asks it, attaches but never starts.
+    await expect(sandboxes.endpoint('sbx000000000001')).rejects.toBeInstanceOf(SandboxStoppedError)
+    expect(calls).toEqual(['stop', 'inspect'])
+  })
+
+  it('refuses to attach when Docker does not answer, without starting anything', async () => {
+    const { sandboxes, calls } = await manager(() => ({ stderr: 'Cannot connect to the Docker daemon', code: 1 }))
+    await expect(sandboxes.endpoint('sbx000000000001')).rejects.toThrow(/sandbox is stopped/)
+    expect(calls).toEqual(['inspect'])
+  })
+
+  it('starts on Start', async () => {
+    const { sandboxes, calls } = await manager((argv) => argv[1] === 'version' ? { stdout: 'amd64', code: 0 } : { stderr: 'boom', code: 1 })
+    await expect(sandboxes.start('sbx000000000001')).rejects.toThrow(/Could not start the sandbox proxy/)
+    expect(calls).toEqual(['version', 'start'])
+  })
+
+  it('reports a Stop that Docker refused, and counts containers already gone as stopped', async () => {
+    const refused = await manager(() => ({ stderr: 'Error response from daemon: permission denied', code: 1 }))
+    await expect(refused.sandboxes.stop('sbx000000000001')).rejects.toThrow('Could not stop the sandbox. permission denied')
+    expect(refused.stopped).toEqual([])
+    expect((await refused.sandboxes.state('sbx000000000001')).error).toBe('Could not stop the sandbox. permission denied')
+
+    const gone = await manager(() => ({ stderr: 'Error response from daemon: No such container: mde-sbx000000000001-agent', code: 1 }))
+    await gone.sandboxes.stop('sbx000000000001')
+    expect(gone.stopped).toEqual(['sbx000000000001'])
+  })
+})

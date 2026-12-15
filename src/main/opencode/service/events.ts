@@ -79,6 +79,8 @@ export interface ServiceEventStreamsOptions {
   /** Delay before the next attempt after `failures` consecutive failures. */
   backoffMs?(failures: number): number
   maxFailures?: number
+  /** A failure retrying cannot mend (a stopped sandbox): the stream ends until `ensure` is called again. */
+  isFinal?(error: unknown): boolean
 }
 
 const defaultBackoff = (failures: number): number => Math.min(30_000, 1_000 * 2 ** Math.max(0, failures - 1))
@@ -164,6 +166,10 @@ export class ServiceEventStreams {
       } catch (error) {
         if (state.controller.signal.aborted) return
         this.options.onFailure?.(state.target, error)
+        if (this.options.isFinal?.(error)) {
+          if (this.streams.get(key) === state) this.streams.delete(key)
+          return
+        }
       }
       if (this.streams.get(key) !== state) return
       if (!received) state.failures += 1

@@ -227,10 +227,10 @@ export class OpenCodeServiceClient {
     return pending
   }
 
-  /** Drops a cached endpoint, but only the one a failed request used. */
-  private forget(target: OpenCodeTarget, stale: Promise<OpenCodeServiceEndpoint>): void {
+  /** Drops a target's cached endpoint, or only `stale` when given: the one a failed request used. */
+  forget(target: OpenCodeTarget, stale?: Promise<OpenCodeServiceEndpoint>): void {
     const key = serviceTargetKey(target)
-    if (this.endpoints.get(key) === stale) this.endpoints.delete(key)
+    if (stale === undefined || this.endpoints.get(key) === stale) this.endpoints.delete(key)
   }
 
   /** Forgets every endpoint, e.g. after the executable setting changed. */

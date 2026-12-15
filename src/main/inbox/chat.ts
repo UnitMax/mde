@@ -114,6 +114,7 @@ import { skillMentions } from '@shared/skills'
 import { isMentionablePath } from '@shared/file-mentions'
 import { mentionAttachments, resolveFile } from './file-mentions'
 import type { InboxRecorder } from './recorder'
+import { SandboxStoppedError } from '../sandbox/stopped'
 import { InboxSearch } from './search'
 import { isChatAgentId, type InboxStore } from './store'
 import type { CreatedWorktree, InboxWorktrees, WorktreeRecord } from './worktree'
@@ -198,7 +199,7 @@ export interface InboxChatDependencies {
   /** Git worktrees for threads; without it, worktree mode is unavailable. */
   worktrees?: Pick<InboxWorktrees, 'info' | 'create' | 'remove' | 'discard' | 'list' | 'removeRoot' | 'deleteBranch'>
   thumbnail?(bytes: Buffer): string | undefined
-  client: Pick<OpenCodeServiceClient, 'request' | 'openEvents' | 'reset' | 'endpoint'>
+  client: Pick<OpenCodeServiceClient, 'request' | 'openEvents' | 'reset' | 'endpoint'> & Partial<Pick<OpenCodeServiceClient, 'forget'>>
   store: InboxStore
   recorder: InboxRecorder
   /** Pushes a live change to the renderer. */
@@ -221,6 +222,8 @@ export interface InboxChatDependencies {
     /** An existing sandbox of the folder's project, for another thread in it. */
     join(id: string, folderId: string): Promise<{ record: { id: string; stack: SandboxStack; branch: string; base: string }; directory: string }>
     withThread<T>(id: string, work: () => Promise<T>): Promise<T>
+    /** Starts a stopped sandbox. Only the person's own actions do: looking one up never starts it. */
+    start(id: string): Promise<void>
   }
   ignored?(root: DirectoryContext, paths: string[]): Promise<Set<string>>
   /**
@@ -374,6 +377,8 @@ export class InboxChatService {
     this.searcher = new InboxSearch(dependencies)
     this.streams = new ServiceEventStreams(dependencies.client, {
       onEvent: (target, event) => this.onEvent(event, target),
+      // A stopped sandbox stays stopped until the person starts it; retrying would only ask Docker again.
+      isFinal: (error) => error instanceof SandboxStoppedError,
       onConnected: (target, reconnected) => {
         if (!reconnected) return
         // Servers may have changed while the stream was down, whether or not a thread is open.
@@ -386,6 +391,34 @@ export class InboxChatService {
         }
       },
     })
+  }
+
+  /** The sandbox was stopped: its threads stop listening and forget its address, so nothing reconnects to it. */
+  sandboxStopped(id: string): void {
+    const target: OpenCodeTarget = { kind: 'sandbox', sandbox: id }
+    this.streams.stop(target)
+    this.dependencies.client.forget?.(target)
+  }
+
+  /** The sandbox runs again: threads open in it listen again and reload what they missed. */
+  sandboxRunning(id: string): void {
+    const target: OpenCodeTarget = { kind: 'sandbox', sandbox: id }
+    if (this.streams.isOpen(target)) return
+    const open = [...this.subscribed.keys()].filter((threadId) => {
+      const thread = this.dependencies.store.get(threadId)
+      return thread !== undefined && serviceTargetKey(thread.target) === serviceTargetKey(target)
+    })
+    if (!open.length) return
+    this.streams.ensure(target)
+    for (const threadId of open) this.dependencies.send({ type: 'reconnected', threadId })
+  }
+
+  /** Starts a thread's stopped sandbox before something the person asked for: sending, compacting, reverting. */
+  private async wake(thread: InboxThread): Promise<void> {
+    if (thread.target.kind !== 'sandbox') return
+    const sandboxes = this.dependencies.sandboxes
+    if (!sandboxes) throw new Error('Sandboxes are not available here.')
+    await sandboxes.start(thread.target.sandbox)
   }
 
   /** Starts event streams for targets that have working threads, once the Inbox is usable. */
@@ -1005,6 +1038,7 @@ export class InboxChatService {
     const thread = this.liveThread(request.threadId)
     const text = this.promptText(request.text, request.attachmentIds)
     const files = request.attachmentIds?.length ? await this.dependencies.drafts?.files(`thread:${thread.id}`, request.attachmentIds, request.draftRevision) : undefined
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     await this.applyChoice(thread, request)
     const answer = await this.dependencies.client.request(thread.target, 'session.prompt', {
@@ -1084,6 +1118,7 @@ export class InboxChatService {
     const thread = this.thread(request.threadId)
     const question = request.question.trim()
     if (!question) throw new Error('Ask a question.')
+    await this.wake(thread)
     let answer: unknown
     try {
       answer = await this.dependencies.client.request(thread.target, 'session.generate', {
@@ -1134,6 +1169,7 @@ export class InboxChatService {
   async compact(threadId: string): Promise<void> {
     this.assertEnabled()
     const thread = this.liveThread(threadId)
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     try {
       await this.dependencies.client.request(thread.target, 'session.compact', {
@@ -1184,6 +1220,7 @@ export class InboxChatService {
     } else {
       text = request.action
     }
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     if (request.action === 'set') await this.applyChoice(thread, request)
     await this.startGoal(thread.target, thread.id, text)
@@ -1218,6 +1255,7 @@ export class InboxChatService {
   async redo(threadId: string): Promise<void> {
     this.assertEnabled()
     const thread = this.liveThread(threadId)
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     try {
       await this.dependencies.client.request(thread.target, 'session.revert.clear', { params: { sessionID: thread.id } })
@@ -1242,6 +1280,7 @@ export class InboxChatService {
   async revert(request: ChatRevertRequest): Promise<ChatRevert> {
     this.assertEnabled()
     const thread = this.liveThread(request.threadId)
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     // Interrupting a thread that is idle does nothing.
     await this.dependencies.client.request(thread.target, 'session.interrupt', { params: { sessionID: thread.id } })
