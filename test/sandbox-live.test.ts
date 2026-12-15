@@ -94,6 +94,11 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(seen.some((request) => request.path.startsWith('/v1/chat/completions'))).toBe(true)
     // The agent only ever held a placeholder; the broker sent the real key.
     expect(seen.every((request) => request.auth === 'Bearer real-key')).toBe(true)
+    // Everything OpenCode sends is inference, so the broker never held it for a question (P1.10).
+    const inference = /^\/v1\/(chat\/completions|completions|responses|embeddings|models(\/[^/]+)?)$/
+    expect(seen.map((request) => request.path.split('?')[0] ?? '').filter((path) => !inference.test(path))).toEqual([])
+    const events = (await manager.state(record.id)).events
+    expect(events.filter((event) => event.via === 'broker' && (event.kind === 'ask' || event.kind === 'block'))).toEqual([])
   }, 15 * 60_000)
 
   function curl(args: string[]) {
@@ -189,6 +194,34 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       await manager.setDirectModel(sandboxId, false)
       await manager.setRules(sandboxId, [])
     }
+  }, 120_000)
+
+  it('asks before the broker uses the key for anything but inference', async () => {
+    const call = (path: string) => curl(['-X', 'POST', '-d', '{}', `http://mde-proxy:8081/models/${path}`])
+    const answer = (decision: 'once' | 'deny') => (async () => {
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        const question = (await manager.state(sandboxId)).questions.find((item) => item.api?.path === '/files')
+        if (question) {
+          await expect(manager.decide(sandboxId, question.id, 'sandbox')).rejects.toThrow(/does not fit/)
+          await manager.decide(sandboxId, question.id, decision)
+          return question.api
+        }
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+      return undefined
+    })()
+    const before = seen.length
+    const denied = answer('deny')
+    expect(await call('files')).toMatch(/403/)
+    expect(await denied).toEqual({ provider: 'models', method: 'POST', path: '/files' })
+    expect(seen.slice(before)).toEqual([])
+    const allowed = answer('once')
+    expect(await call('files')).toMatch(/^200$/)
+    expect(await allowed).toBeTruthy()
+    expect(seen.slice(before)).toEqual([expect.objectContaining({ path: '/v1/files', auth: 'Bearer real-key' })])
+    // A trick path is refused without a question.
+    expect(await call('chat/completions/%2e%2e/%2e%2e/files')).toMatch(/403/)
+    expect(seen.slice(before)).toHaveLength(1)
   }, 120_000)
 
   it('shows the first permission question after a proxy restart', async () => {

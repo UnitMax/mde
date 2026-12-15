@@ -882,6 +882,15 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
   (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
   denied by policy. The new-thread page lists these models (and the built-in agents) while Sandbox is chosen.
+- **The broker passes inference only.** Without asking, it forwards `POST` to `chat/completions`, `completions`,
+  `responses` and `embeddings`, and `GET` to `models` and `models/<id>`: everything an OpenAI-compatible client
+  sends for model work. The live test checks that a real OpenCode turn (prompt and title) sends nothing else. Any
+  other method or path would use the person's key for another purpose: files, batches, key management, a gateway's
+  admin routes. It is held as an API-call question (`method` and `path` on the event, `api` on the question) before
+  the key is added. Only `once` or `deny` answers it, because a rule names a host, not a call. When `askSeconds` is 0
+  it is refused as "not an inference request". Dot segments, empty segments, backslashes and control characters in
+  the path are refused without a question, so the card always shows the path that is sent. The network log names
+  such calls by method and path.
 - **Model hosts belong to the broker.** The host of a configured endpoint (on any port) is reached only through the
   broker, which always sends the person's key. A direct connection could carry another key and send the code to a
   different account, so the proxy ignores allow rules for that host while the sandbox's **Direct model access**
@@ -897,7 +906,7 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   and both stores publish changes only after atomic replacement succeeds.
 - **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
   (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
-  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`, or `model` for a model host) is sent to the proxy. The proxy keeps the last
+  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`, `model` for a model host, `once` or `deny` for an API call) is sent to the proxy. The proxy keeps the last
   2000 events in memory. A new watcher reads that log from the beginning. Each poll sends the proxy run ID
   alongside the last sequence number. If the proxy restarts, it returns the new run's log from the beginning
   and the manager clears the previous log, upload count and pending questions before processing it.

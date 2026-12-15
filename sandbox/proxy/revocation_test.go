@@ -134,7 +134,7 @@ func TestRevocationInterruptsHTTPAndBrokerStreams(t *testing.T) {
 				resolve := func(context.Context, string) ([]netip.Addr, error) { return nil, nil }
 				server := httptest.NewServer(&Broker{State: h.state, Dial: dialer.DialContext, Resolve: resolve})
 				defer server.Close()
-				response, err = (&http.Client{Timeout: 5 * time.Second}).Get(server.URL + "/models/stream")
+				response, err = (&http.Client{Timeout: 5 * time.Second}).Get(server.URL + "/models/models") // an inference call, so it passes without a question
 			}
 			if err != nil {
 				t.Fatal(err)

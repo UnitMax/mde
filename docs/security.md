@@ -605,7 +605,9 @@ isolation itself is Docker's. What MDE adds:
 - **Keys stay out.** Endpoint keys and the upstream proxy password are stored with `safeStorage` in `sandbox.json`
   (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy; the agent holds a placeholder,
   and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the
-  real key. The broker only reaches the configured base URLs. The hosts of those URLs are reserved for the broker:
+  real key. The broker only reaches the configured base URLs, and it adds the key on its own only to inference
+  calls (chat and text completions, responses, embeddings, model lists). Any other call, such as files, batches,
+  key management or a gateway's admin routes, waits for the person's Allow once and is refused without it. The hosts of those URLs are reserved for the broker:
   allow rules do not open a direct connection to them, so nothing in the sandbox can use a key of its own to send
   the code to another account. Only the sandbox's Direct model access switch lifts that, which the person turns on
   in the sandbox menu or by accepting a red warning card. MDE cannot tell who started a connection. Main retains a saved key only for the same

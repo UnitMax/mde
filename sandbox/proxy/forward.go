@@ -94,25 +94,10 @@ func (f *Forwarder) authorize(ctx context.Context, policy *Policy, id, host stri
 		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Model: model, Reason: reason})
 		return Rule{}, errors.New(reason)
 	}
-	answer := f.State.Ask(policy, id)
-	defer f.State.Forget(id)
-	f.State.Emit(Event{Kind: "ask", ID: id, Host: host, Port: port, Via: via, Model: model})
-	timer := time.NewTimer(time.Duration(policy.AskSeconds) * time.Second)
-	defer timer.Stop()
-	select {
-	case allow := <-answer:
-		if allow {
-			return Rule{Host: host, Port: port}, nil
-		}
-		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Model: model, Reason: "denied"})
-		return Rule{}, errors.New("denied")
-	case <-timer.C:
-		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Model: model, Reason: "no answer"})
-		return Rule{}, errors.New("no answer")
-	case <-ctx.Done():
-		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: "client left"})
-		return Rule{}, ctx.Err()
+	if err := f.State.AskAndWait(ctx, policy, Event{ID: id, Host: host, Port: port, Via: via, Model: model}); err != nil {
+		return Rule{}, err
 	}
+	return Rule{Host: host, Port: port}, nil
 }
 
 // connect opens a TCP connection to host:port, directly or as a tunnel through the upstream proxy.

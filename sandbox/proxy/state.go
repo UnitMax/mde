@@ -25,6 +25,9 @@ type Event struct {
 	Via      string `json:"via,omitempty"`
 	Provider string `json:"provider,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// Method and Path name a broker request that is not inference: the API call the key would be used for.
+	Method string `json:"method,omitempty"`
+	Path   string `json:"path,omitempty"`
 	// Model marks a direct connection to a provider host, which bypasses the broker.
 	Model    bool  `json:"model,omitempty"`
 	Sent     int64 `json:"sent,omitempty"`
@@ -232,6 +235,34 @@ func (s *State) Ask(policy *Policy, id string) chan bool {
 	}
 	s.mu.Unlock()
 	return answer
+}
+
+// AskAndWait asks the person through MDE about the request the event describes and holds it until the answer,
+// the policy's time limit or the client leaving. Every refusal is logged as a block with the same fields.
+func (s *State) AskAndWait(ctx context.Context, policy *Policy, question Event) error {
+	answer := s.Ask(policy, question.ID)
+	defer s.Forget(question.ID)
+	question.Kind = "ask"
+	s.Emit(question)
+	refuse := func(reason string, err error) error {
+		block := question
+		block.Kind, block.Reason = "block", reason
+		s.Emit(block)
+		return err
+	}
+	timer := time.NewTimer(time.Duration(policy.AskSeconds) * time.Second)
+	defer timer.Stop()
+	select {
+	case allow := <-answer:
+		if allow {
+			return nil
+		}
+		return refuse("denied", errors.New("denied"))
+	case <-timer.C:
+		return refuse("no answer", errors.New("no answer"))
+	case <-ctx.Done():
+		return refuse("client left", ctx.Err())
+	}
 }
 
 func (s *State) Forget(id string) {

@@ -39,3 +39,13 @@ it('keeps the ordinary question for other hosts', async () => {
   expect(container.querySelector('[data-testid="sandbox-model-question"]')).toBeNull()
   expect(buttons()).toContain('sandbox-allow-once')
 })
+
+it('asks about a non-inference API call with the call shown, once at a time', async () => {
+  const onDecide = vi.fn(async (_decision: SandboxDecision) => undefined)
+  await act(async () => root.render(createElement(QuestionCard, { question: { ...question, api: { provider: 'models', method: 'POST', path: '/keys' } }, onDecide })))
+  expect(container.querySelector('[data-testid="sandbox-api-question"]')?.textContent).toContain('POST /keys')
+  expect(container.textContent).toContain('something other than a model request')
+  expect(buttons()).toEqual(['sandbox-api-allow-once', 'sandbox-api-deny'])
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="sandbox-api-allow-once"]')!.click())
+  expect(onDecide).toHaveBeenCalledExactlyOnceWith('once')
+})

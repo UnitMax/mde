@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, Box, Globe, LayoutList, LoaderCircle, MessageSquarePlus, Play, ShieldAlert, Square, SquareTerminal } from 'lucide-react'
+import { ArrowDownToLine, Box, Globe, KeyRound, LayoutList, LoaderCircle, MessageSquarePlus, Play, ShieldAlert, Square, SquareTerminal } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { sandboxRuleIsWide, type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
 import { Button } from '@/components/ui/button'
@@ -75,6 +75,27 @@ export function QuestionCard({ question, onDecide }: { question: SandboxQuestion
     onDecide(decision).finally(() => setPending(null))
   }
   const spinner = (decision: SandboxDecision) => pending === decision && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+  if (question.api) {
+    // The broker passes inference on its own. Anything else would use the person's key for another purpose, so it
+    // is asked about once at a time: a rule names a host, not a call.
+    const { provider, method, path } = question.api
+    return (
+      <RequestCard testId="sandbox-api-question" icon={<KeyRound className="h-4 w-4 text-warn" />} title={`API call: ${provider} · ${method} ${path}`}>
+        <p className="mb-1.5 text-[13px] text-fg-muted">
+          The sandbox wants to use your API key for something other than a model request:
+          {' '}<span className="break-all font-mono text-[12px] text-fg">{method} {path}</span>.
+          {' '}<span className="text-warn">This can cost money, read or change data in your account, or create keys.</span>
+        </p>
+        <p className="mb-2 text-[12px] text-fg-muted">
+          Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span> without an answer.
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          <Button size="sm" disabled={pending !== null} onClick={() => answer('once')} data-testid="sandbox-api-allow-once">{spinner('once')}Allow once</Button>
+          <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-api-deny">{spinner('deny')}Deny</Button>
+        </div>
+      </RequestCard>
+    )
+  }
   if (question.model) {
     // The broker always sends the person's own key. A direct connection could carry any key, so the code could
     // end up in someone else's account. Rules cannot open it: only the sandbox's switch can, and this card sets it.
@@ -191,6 +212,7 @@ export function NetworkLog({ events, refusedOnly = false, className }: { events:
           </span>
           <span className="min-w-0 flex-1 truncate text-fg" title={row.reason}>
             {row.host || row.provider ? <Destination {...(row.host ? { host: row.host } : {})} {...(row.port !== undefined ? { port: row.port } : {})} {...(row.provider ? { provider: row.provider } : {})} /> : row.reason ?? ''}
+            {row.call && <span className="font-mono text-[11px] text-warn" data-testid="sandbox-network-call"> · {row.call}</span>}
           </span>
           {(row.sent !== undefined || row.received !== undefined) && (
             <span className="shrink-0 tabular-nums text-fg-subtle">↑{bytes(row.sent ?? 0)} ↓{bytes(row.received ?? 0)}</span>

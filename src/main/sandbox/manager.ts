@@ -831,8 +831,15 @@ export class SandboxManager {
     live.events.push(event)
     if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS)
     if (event.kind === 'ask' && event.host && event.port) {
+      const api = event.via === 'broker' && typeof event.provider === 'string' && typeof event.method === 'string' &&
+        /^[A-Z]{1,16}$/.test(event.method) && typeof event.path === 'string' && event.path.length <= 210
+        ? { provider: event.provider, method: event.method, path: event.path }
+        : undefined
       const question: SandboxQuestion = {
-        sandboxId: id, id: event.id, host: event.host, port: event.port, ...(event.model === true ? { model: true } : {}), expiresAt: this.now() + 60_000,
+        sandboxId: id, id: event.id, host: event.host, port: event.port,
+        ...(event.model === true ? { model: true } : {}),
+        ...(api ? { api } : {}),
+        expiresAt: this.now() + 60_000,
       }
       live.questions.set(event.id, question)
       void this.dependencies.settings.get().then((settings) => {
@@ -856,6 +863,8 @@ export class SandboxManager {
     if (question.model ? decision !== 'model' && decision !== 'deny' : decision === 'model') {
       throw new Error('That answer does not fit this connection.')
     }
+    // An API call is allowed once at a time: a rule names a host, not a call.
+    if (question.api && decision !== 'once' && decision !== 'deny') throw new Error('That answer does not fit this connection.')
     const rule: SandboxRule = { host: question.host, port: question.port }
     const allow = decision === 'once' || decision === 'sandbox' || decision === 'always' || decision === 'model'
     // A card can still be visible after a policy change cancelled the question. Never persist that grant.

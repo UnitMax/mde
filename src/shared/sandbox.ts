@@ -416,6 +416,9 @@ export interface SandboxNetworkEvent {
   reason?: string
   /** A direct connection to a model host, which bypasses the broker and so could use another API key. */
   model?: boolean
+  /** A broker request that is not inference: the API call the person's key would be used for. */
+  method?: string
+  path?: string
   sent?: number
   received?: number
 }
@@ -431,6 +434,11 @@ export interface SandboxQuestion {
    * direct model access on for this sandbox) or "deny" answers it.
    */
   model?: boolean
+  /**
+   * A call through the broker that is not inference (files, keys, admin routes and so on): it would use the
+   * person's key for something other than a model request. Only "once" or "deny" answers it.
+   */
+  api?: { provider: string; method: string; path: string }
   /** When the proxy gives up and refuses it, on this computer's clock. */
   expiresAt: number
 }

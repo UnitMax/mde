@@ -277,3 +277,23 @@ it('answers a model-host question only with Deny or by turning direct model acce
   await manager.setDirectModel(first, false)
   expect(policies).toHaveLength(sent)
 })
+
+it('carries a broker API call into its question and answers it only once or with Deny', async () => {
+  const { manager, polls, decisions } = harness()
+  await manager.start(first)
+  polls[0]!.reply(Response.json({ runId: 'run', events: [
+    { kind: 'ask', id: 'c0000000000000003', seq: 1, host: 'llm.example', port: 443, via: 'broker', provider: 'models', method: 'POST', path: '/keys' },
+    { kind: 'ask', id: 'c0000000000000004', seq: 2, host: 'llm.example', port: 443, via: 'broker', provider: 'models', method: 'post; rm', path: '/x' },
+  ] }))
+  await vi.advanceTimersByTimeAsync(0)
+  const [call, odd] = (await manager.state(first)).questions
+  expect(call?.api).toEqual({ provider: 'models', method: 'POST', path: '/keys' })
+  // A method that is not a plain verb is not shown as a call.
+  expect(odd?.api).toBeUndefined()
+  for (const decision of ['sandbox', 'always', 'deny-always', 'model'] as const) {
+    await expect(manager.decide(first, 'c0000000000000003', decision)).rejects.toThrow(/does not fit/)
+  }
+  await manager.decide(first, 'c0000000000000003', 'once')
+  expect(decisions).toEqual([{ id: 'c0000000000000003', allow: true }])
+  expect((await manager.state(first)).allow).toEqual([])
+})

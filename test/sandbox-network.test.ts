@@ -17,6 +17,14 @@ const log: SandboxNetworkEvent[] = [
 ]
 
 describe('sandbox network log', () => {
+  it('names a non-inference broker call by method and path', () => {
+    const rows = sandboxConnections([
+      event('block', 'c9', 50, { host: 'openrouter.ai', port: 443, via: 'broker', provider: 'openrouter', method: 'POST', path: '/keys', reason: 'denied' }),
+      event('allow', 'c10', 51, { host: 'openrouter.ai', port: 443, via: 'broker', provider: 'openrouter' }),
+    ])
+    expect(rows.map((row) => row.call ?? null)).toEqual(['POST /keys', null])
+  })
+
   it('makes one row of a connection’s opening and end, keeps refusals, and drops questions', () => {
     const rows = sandboxConnections(log)
     expect(rows.map((row) => [row.id, row.kind, row.open, row.sent ?? null])).toEqual([

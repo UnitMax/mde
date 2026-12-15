@@ -98,6 +98,29 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if portNumber == 0 {
 		portNumber = map[string]int{"http": 80, "https": 443}[target.Scheme]
 	}
+	// Only inference passes on its own. Any other use of the person's key (files, batches, key management, admin
+	// routes of a gateway) is asked about first, before the key is added, and refused without an answer.
+	if problem := brokerPathProblem(path); problem != "" {
+		b.State.Emit(Event{Kind: "block", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Reason: problem})
+		http.Error(w, "Blocked by the MDE sandbox: "+problem, http.StatusForbidden)
+		return
+	}
+	// The log names a non-inference call by method and path, from the question to its end.
+	var method, callPath string
+	if !isInferenceCall(r.Method, path) {
+		method, callPath = r.Method, shortPath(path)
+		question := Event{ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath}
+		if policy.AskSeconds <= 0 {
+			question.Kind, question.Reason = "block", "not an inference request"
+			b.State.Emit(question)
+			http.Error(w, "Blocked by the MDE sandbox: not an inference request", http.StatusForbidden)
+			return
+		}
+		if err := b.State.AskAndWait(r.Context(), policy, question); err != nil {
+			http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusForbidden)
+			return
+		}
+	}
 	sent := &countingBody{body: r.Body, state: b.State}
 	r.Body = sent
 	var received int64
@@ -127,13 +150,60 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			b.State.Emit(Event{Kind: "block", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Reason: err.Error()})
+			b.State.Emit(Event{Kind: "block", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath, Reason: err.Error()})
 			http.Error(w, "The inference endpoint could not be reached.", http.StatusBadGateway)
 		},
 	}
-	b.State.Emit(Event{Kind: "allow", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id})
+	b.State.Emit(Event{Kind: "allow", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath})
 	proxy.ServeHTTP(w, r)
-	b.State.Emit(Event{Kind: "end", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Sent: sent.count, Received: received})
+	b.State.Emit(Event{Kind: "end", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath, Sent: sent.count, Received: received})
+}
+
+// inferenceCalls are the requests that pass the broker without a question: everything an OpenAI-compatible
+// client sends for model work, so OpenCode is never held up (the live test checks what it really sends).
+var inferenceCalls = map[string]string{
+	"chat/completions": http.MethodPost,
+	"completions":      http.MethodPost,
+	"responses":        http.MethodPost,
+	"embeddings":       http.MethodPost,
+	"models":           http.MethodGet,
+}
+
+func isInferenceCall(method, path string) bool {
+	if expected, ok := inferenceCalls[path]; ok {
+		return method == expected
+	}
+	// One model's details: models/<id>.
+	id, found := strings.CutPrefix(path, "models/")
+	return found && method == http.MethodGet && id != "" && !strings.Contains(id, "/")
+}
+
+// brokerPathProblem refuses paths that would reach somewhere other than what the question shows: dot segments,
+// empty segments, backslashes and control characters. The path is already decoded, and it is sent re-encoded.
+func brokerPathProblem(path string) string {
+	if strings.ContainsAny(path, "\\") {
+		return "invalid API path"
+	}
+	for _, char := range path {
+		if char < 0x20 || char == 0x7f {
+			return "invalid API path"
+		}
+	}
+	segments := strings.Split(strings.TrimSuffix(path, "/"), "/")
+	for i, segment := range segments {
+		if segment == "." || segment == ".." || (segment == "" && !(i == 0 && len(segments) == 1)) {
+			return "invalid API path"
+		}
+	}
+	return ""
+}
+
+// shortPath is the path as a question shows it, with a leading slash and at most 200 characters.
+func shortPath(path string) string {
+	if len(path) > 200 {
+		path = strings.ToValidUTF8(path[:200], "") + "…"
+	}
+	return "/" + path
 }
 
 // countingBody counts the request body that goes out and stops it at the upload limit.
