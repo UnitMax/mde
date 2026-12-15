@@ -1,3 +1,4 @@
+import { X509Certificate } from 'node:crypto'
 import { readSandboxFile } from './storage'
 import {
   SANDBOX_DEFAULT_SETTINGS,
@@ -44,6 +45,29 @@ const PEM_BLOCK = /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/
 /** The certificates in a PEM text, or a message when there is text but no certificate in it. */
 export function parseCertificates(text: string): string[] {
   return text.match(PEM_BLOCK) ?? []
+}
+
+/**
+ * The certificates text as it is saved: Unix line endings, every certificate readable. Damaged text is refused here,
+ * with the certificate it is in, rather than failing later in an image build or being skipped by the proxy.
+ */
+export function cleanCertificates(text: string): string {
+  const ca = text.replace(/\r\n?/g, '\n').trim()
+  if (!ca) return ''
+  if (ca.length > SANDBOX_LIMITS.ca) throw new Error('The certificates are too long.')
+  const certificates = parseCertificates(ca)
+  if (certificates.length === 0) throw new Error('No PEM certificate (-----BEGIN CERTIFICATE-----) was found.')
+  if ((ca.match(/-----BEGIN CERTIFICATE-----/g) ?? []).length !== certificates.length) {
+    throw new Error(`Certificate ${certificates.length + 1} has no -----END CERTIFICATE----- line.`)
+  }
+  certificates.forEach((pem, index) => {
+    try {
+      new X509Certificate(pem)
+    } catch {
+      throw new Error(`Certificate ${index + 1} could not be read. Paste it again as PEM text.`)
+    }
+  })
+  return ca
 }
 
 function cleanRules(rules: unknown, label: string): SandboxRule[] {
@@ -189,9 +213,7 @@ export class SandboxSettingsStore {
       else if (typeof update.upstream.password === 'string' && update.upstream.password) password = this.encrypt(secretText(update.upstream.password, 'password'))
       upstream = { url, username, bypass, ...(password ? { password } : {}) }
     }
-    const ca = update.ca.trim()
-    if (ca.length > SANDBOX_LIMITS.ca) throw new Error('The certificates are too long.')
-    if (ca && parseCertificates(ca).length === 0) throw new Error('No PEM certificate (-----BEGIN CERTIFICATE-----) was found.')
+    const ca = cleanCertificates(update.ca)
     const base = { ...SANDBOX_DEFAULT_SETTINGS.images.base }
     for (const stack of SANDBOX_STACKS) {
       const image = (update.images.base[stack] ?? '').trim() || base[stack]

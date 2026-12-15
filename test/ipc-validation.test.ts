@@ -241,6 +241,15 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.sandboxSave, { ...save, recipes: [{ ...save.recipes[0], dockerfile: 'RUN x' }] })
   })
 
+  it('takes certificates as the multi-line PEM text they are, with any line endings, but no other control characters', () => {
+    const save = validPayloads[IpcChannels.sandboxSave]
+    const pem = '-----BEGIN CERTIFICATE-----\nMIIB\tAA==\n-----END CERTIFICATE-----\n'
+    expect(() => assertIpcPayload(IpcChannels.sandboxSave, { ...save, ca: pem })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.sandboxSave, { ...save, ca: pem.replace(/\n/g, '\r\n') })).not.toThrow()
+    rejects(IpcChannels.sandboxSave, { ...save, ca: `${pem}\u0000` })
+    rejects(IpcChannels.sandboxSave, { ...save, ca: `${pem}\u001b[31m` })
+  })
+
   it('takes browser tabs by their own IDs, finite bounds and only the known actions', () => {
     const tabId = 'brt_123e4567-e89b-12d3-a456-426614174000'
     expect(() => assertIpcPayload(IpcChannels.browserBounds, { bounds: null })).not.toThrow()

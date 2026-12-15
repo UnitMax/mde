@@ -118,11 +118,22 @@ export function agentDockerfile(spec: SandboxImageSpec, images: SandboxImageSett
       `if [ "$ID" = ubuntu ]; then printf "deb %s %s main universe\\ndeb %s %s-updates main universe\\n" ${mirror} "$VERSION_CODENAME" ${mirror} "$VERSION_CODENAME" > /etc/apt/sources.list; rm -f /etc/apt/sources.list.d/*; fi`,
     )
   }
+  if (certificateCount > 0) {
+    // apt downloads before update-ca-certificates runs, so it is told about the extra authorities first: behind a
+    // proxy that inspects HTTPS, the package mirror's certificate is signed by one of them. The image's own list
+    // comes along when it has one.
+    install.push(
+      'cat $(ls /etc/ssl/certs/ca-certificates.crt 2>/dev/null) /usr/local/share/ca-certificates/mde/*.crt > /etc/mde-apt-ca.pem',
+      `printf 'Acquire::https::CAInfo "/etc/mde-apt-ca.pem";\\n' > /etc/apt/apt.conf.d/99mde-ca`,
+    )
+  }
   install.push(
     'export DEBIAN_FRONTEND=noninteractive',
     'apt-get update',
     `apt-get install -y --no-install-recommends ${['ca-certificates', 'git', 'bash', 'procps', 'less', 'ripgrep', 'curl', ...spec.packages].join(' ')}`,
     'update-ca-certificates',
+    // From here on the system's list holds them; apt's temporary one goes.
+    ...(certificateCount > 0 ? ['rm -f /etc/apt/apt.conf.d/99mde-ca /etc/mde-apt-ca.pem'] : []),
     'rm -rf /var/lib/apt/lists/*',
     `if ! getent passwd ${AGENT_UID} >/dev/null; then useradd -m -u ${AGENT_UID} -s /bin/bash agent; fi`,
     'mkdir -p /home/agent /workspace /etc/mde',

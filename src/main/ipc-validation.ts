@@ -152,7 +152,8 @@ const sandboxSettingsUpdate = object({
     password: optional(nullable(string(SANDBOX_LIMITS.key))),
     bypass: array(string(SANDBOX_LIMITS.host), SANDBOX_LIMITS.bypass),
   })),
-  ca: string(SANDBOX_LIMITS.ca, true),
+  // PEM is several lines: line breaks and tabs pass, other control characters do not. Main reads each certificate.
+  ca: (value) => typeof value === 'string' && value.length <= SANDBOX_LIMITS.ca && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(value),
   images: object({
     base: object(Object.fromEntries(SANDBOX_STACKS.map((stack) => [stack, string(SANDBOX_LIMITS.image)]))),
     buildProxy: sandboxUrl,

@@ -2,7 +2,7 @@
 // talks to OpenCode inside, so it only runs when asked: MDE_SANDBOX_LIVE=1 npx vitest run test/sandbox-live.test.ts
 // Needs Docker, a Linux OpenCode on the PATH and `npm run sandbox-proxy`.
 import { execFile, execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
@@ -54,6 +54,8 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       ...current,
       upstream: null,
       askSeconds: 5,
+      // Every image here is built trusting an extra authority, the way it is behind a proxy that inspects HTTPS.
+      ca: readFileSync(join(__dirname, 'fixtures', 'sandbox', 'test-ca.pem'), 'utf8'),
       endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'http://host.docker.internal:18099/v1', key: 'real-key', models: [{ id: 'coder' }] }],
       recipes: [SANDBOX_RECIPE_PRESETS.find((preset) => preset.key === 'go')!.recipe],
     })
@@ -125,6 +127,15 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(await asked).toBe(true)
     expect(refused).toMatch(/403|CONNECT/)
   }
+
+  it('trusts the extra authority system-wide and leaves no build-time apt setting behind', async () => {
+    const pem = readFileSync(join(__dirname, 'fixtures', 'sandbox', 'test-ca.pem'), 'utf8').trim()
+    const body = pem.split('\n').slice(1, -1).join('\n')
+    const agent = sandboxNames(sandboxId).agent
+    const bundle = execFileSync('docker', ['exec', agent, 'cat', '/etc/ssl/certs/ca-certificates.crt'], { encoding: 'utf8' })
+    expect(bundle).toContain(body)
+    expect(execFileSync('docker', ['exec', agent, 'sh', '-c', 'ls /etc/apt/apt.conf.d/99mde-ca /etc/mde-apt-ca.pem 2>/dev/null; true'], { encoding: 'utf8' })).toBe('')
+  }, 60_000)
 
   it('asks before any other destination and refuses when told to', async () => {
     await refuseExample()

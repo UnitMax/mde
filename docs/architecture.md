@@ -839,7 +839,11 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   tools, the extra certificates and package mirrors, a uid-1000 user, the start script, and the host's own Linux
   OpenCode binary (found through the login shell, like service discovery). Every base image must be Debian or
   Ubuntu (the build stops with that message when it has no `apt-get`); a JDK in it also gets the extra certificates
-  in Java's store. Then `git bundle create` of the chosen
+  in Java's store. apt trusts the extra certificates for its own downloads before `update-ca-certificates` runs:
+  the build points `Acquire::https::CAInfo` at the image's list plus them and removes that setting afterwards.
+  Settings take the certificates as multi-line PEM text (line breaks pass IPC validation, other control characters
+  do not); main saves them with Unix line endings and reads each one with `X509Certificate`, naming the one it
+  cannot read. Then `git bundle create` of the chosen
   branch, two networks (`--internal` with `inhibit_ipv4`, and an egress bridge for the proxy), three volumes
   (workspace, home, read-only settings with the bundle and `opencode.json`), and the two containers. The thread's
   directory is `/workspace` plus the project's folder inside the repository.

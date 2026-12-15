@@ -191,6 +191,19 @@ describe('SandboxSettingsStore', () => {
     await expect(settings.save(update({ ca: 'not a certificate' }))).rejects.toThrow(/PEM/)
   })
 
+  it('saves real certificates with Unix line endings and names the one that cannot be read', async () => {
+    const { store: settings } = store()
+    const pem = readFileSync(join(__dirname, 'fixtures', 'sandbox', 'test-ca.pem'), 'utf8').trim()
+    const saved = await settings.save(update({ ca: `${pem.replace(/\n/g, '\r\n')}\r\n` }))
+    expect(saved.ca).toBe(pem)
+    expect((await settings.save(update({ ca: `# Test authority\n${pem}\n${pem}` }))).ca).toContain('# Test authority')
+    const damaged = pem.replace(/^(-----BEGIN CERTIFICATE-----\n)MII/, '$1XXX')
+    await expect(settings.save(update({ ca: `${pem}\n${damaged}` }))).rejects.toThrow(/Certificate 2 could not be read/)
+    await expect(settings.save(update({ ca: `${pem}\n-----BEGIN CERTIFICATE-----\nMIIB` }))).rejects.toThrow(/Certificate 2 has no -----END/)
+    // A refused save keeps what was saved before.
+    expect((await settings.get()).ca).toContain('# Test authority')
+  })
+
   it('normalizes and deduplicates rules', async () => {
     const { store: settings } = store()
     const saved = await settings.save(update({ allow: [{ host: 'PyPI.org', port: 443 }, { host: 'pypi.org', port: 443 }, { host: '*.Crates.IO', port: 0 }] }))
@@ -226,6 +239,13 @@ describe('sandbox images and configuration', () => {
     expect(dockerfile).toContain('COPY certificates/ /usr/local/share/ca-certificates/mde/')
     expect(dockerfile).toContain('keytool -importcert')
     expect(dockerfile).toContain('/home/agent/.m2/settings.xml')
+    // apt trusts them for its own downloads before update-ca-certificates runs, and only until then.
+    const at = (text: string) => dockerfile.indexOf(text)
+    expect(at('/etc/apt/apt.conf.d/99mde-ca')).toBeGreaterThan(-1)
+    expect(at('Acquire::https::CAInfo "/etc/mde-apt-ca.pem"')).toBeLessThan(at('apt-get update'))
+    expect(at('rm -f /etc/apt/apt.conf.d/99mde-ca')).toBeGreaterThan(at('update-ca-certificates'))
+    const plain = agentDockerfile(sandboxImageSpec('java', SANDBOX_DEFAULT_SETTINGS), SANDBOX_DEFAULT_SETTINGS.images, 0)
+    expect(plain).not.toContain('mde-apt-ca')
   })
 
   it('builds the proxy policy from the settings, the sandbox and the secrets', () => {
