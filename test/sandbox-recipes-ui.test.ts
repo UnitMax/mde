@@ -69,7 +69,7 @@ it('distinguishes a saved edit from unconfirmed network access and clears the al
   const onChanged = vi.mocked(window.api.sandbox.onChanged).mock.calls[0]![0]
   act(() => onChanged({
     sandboxId, status: 'running', stack: 'base', base: 'main', branch: 'work',
-    questions: [], events: [], allow: [], uploaded: 0,
+    questions: [], events: [], allow: [], directModel: false, uploaded: 0,
   }))
   expect(document.querySelector('[role="alert"]')).toBeNull()
 })

@@ -25,8 +25,10 @@ type Event struct {
 	Via      string `json:"via,omitempty"`
 	Provider string `json:"provider,omitempty"`
 	Reason   string `json:"reason,omitempty"`
-	Sent     int64  `json:"sent,omitempty"`
-	Received int64  `json:"received,omitempty"`
+	// Model marks a direct connection to a provider host, which bypasses the broker.
+	Model    bool  `json:"model,omitempty"`
+	Sent     int64 `json:"sent,omitempty"`
+	Received int64 `json:"received,omitempty"`
 }
 
 const maxEvents = 2000
@@ -70,6 +72,10 @@ func (s *State) Revision() string {
 func onlyAddsPermissions(old, next Policy) bool {
 	before, after := old.Allow, next.Allow
 	old.Allow, next.Allow = nil, nil
+	// Turning direct model access on only adds permissions; turning it off takes them away.
+	if next.DirectModelAccess {
+		old.DirectModelAccess = true
+	}
 	if !reflect.DeepEqual(old, next) || len(before) > len(after) {
 		return false
 	}

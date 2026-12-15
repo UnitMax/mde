@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -48,7 +48,8 @@ function harness() {
   const requests: string[] = []
   const polls: { query: URLSearchParams; reply: (response: Response) => void }[] = []
   const revisions = new Map<string, string>()
-  const policies: { allow: SandboxRule[]; deny: SandboxRule[] }[] = []
+  const policies: { allow: SandboxRule[]; deny: SandboxRule[]; directModelAccess?: boolean }[] = []
+  const decisions: { id: string; allow: boolean }[] = []
   const manager = new SandboxManager({
     file, settings,
     host: {
@@ -80,6 +81,10 @@ function harness() {
         revisions.delete(port)
         return Response.json({ blocked: true })
       }
+      if (pathname === '/decide') {
+        decisions.push(body)
+        return Response.json({ pending: true })
+      }
       if (pathname === '/renew') return Response.json({ ok: mode.renew && current === body.revision, revision: current })
       throw new Error('Unexpected proxy request')
     },
@@ -88,7 +93,7 @@ function harness() {
     manager.dispose()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { manager, settings, docker, running, mode, requests, revisions, policies, polls }
+  return { manager, settings, docker, running, mode, requests, revisions, policies, polls, decisions, file }
 }
 
 it('discards obsolete polls and scopes questions, uploads and sequence numbers to one proxy run', async () => {
@@ -233,4 +238,42 @@ it('checks the combined proxy limit before persisting either side of a rule chan
   await manager.saveSettings({ ...SANDBOX_DEFAULT_SETTINGS, allow: rules.slice(0, 299) })
   await expect(manager.setRules(first, rules)).rejects.toThrow(/500/)
   expect((await manager.state(first)).allow).toHaveLength(201)
+})
+
+it('answers a model-host question only with Deny or by turning direct model access on, which it saves and sends', async () => {
+  const { manager, polls, policies, decisions, file } = harness()
+  await manager.start(first)
+  polls[0]!.reply(Response.json({ runId: 'run', events: [
+    { kind: 'ask', id: 'c0000000000000001', seq: 1, host: 'api.model.example', port: 443, model: true },
+    { kind: 'ask', id: 'c0000000000000002', seq: 2, host: 'pkg.example', port: 443 },
+  ] }))
+  await vi.advanceTimersByTimeAsync(0)
+  const state = await manager.state(first)
+  expect(state.directModel).toBe(false)
+  expect(state.questions).toEqual([
+    expect.objectContaining({ id: 'c0000000000000001', model: true }),
+    expect.not.objectContaining({ model: true }),
+  ])
+  // Rules cannot open a model host, so rule answers do not fit it; the switch answer fits nothing else.
+  for (const decision of ['once', 'sandbox', 'always', 'deny-always'] as const) {
+    await expect(manager.decide(first, 'c0000000000000001', decision)).rejects.toThrow(/does not fit/)
+  }
+  await expect(manager.decide(first, 'c0000000000000002', 'model')).rejects.toThrow(/does not fit/)
+  expect(decisions).toEqual([])
+
+  await manager.decide(first, 'c0000000000000001', 'model')
+  expect(decisions).toEqual([{ id: 'c0000000000000001', allow: true }])
+  expect(policies.at(-1)?.directModelAccess).toBe(true)
+  expect(policies.at(-1)?.allow).toEqual([])
+  expect((await manager.state(first)).directModel).toBe(true)
+  expect(JSON.parse(readFileSync(file, 'utf8')).find((item: { id: string }) => item.id === first).directModel).toBe(true)
+
+  await manager.setDirectModel(first, false)
+  expect(policies.at(-1)).not.toHaveProperty('directModelAccess')
+  expect((await manager.state(first)).directModel).toBe(false)
+  expect(JSON.parse(readFileSync(file, 'utf8')).find((item: { id: string }) => item.id === first)).not.toHaveProperty('directModel')
+  // Setting what is already set sends nothing.
+  const sent = policies.length
+  await manager.setDirectModel(first, false)
+  expect(policies).toHaveLength(sent)
 })

@@ -50,6 +50,10 @@ type Policy struct {
 	AskSeconds int `json:"askSeconds"`
 	// UploadLimit is the most bytes the sandbox may send out in total; 0 means no limit.
 	UploadLimit int64 `json:"uploadLimit,omitempty"`
+	// DirectModelAccess lets ordinary rules decide connections to provider hosts. Without it they are reached
+	// only through the broker, which always sends the person's key: a direct connection could carry another key
+	// and send the code to a different account. Such a connection is still asked about, as a model-host question.
+	DirectModelAccess bool `json:"directModelAccess,omitempty"`
 }
 
 var hostLabel = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$`)
@@ -202,6 +206,16 @@ func (p *Policy) ViaUpstream(host string) bool {
 		}
 	}
 	return true
+}
+
+// IsProviderHost reports whether host (already normalized) is the host of a broker provider, on any port.
+func (p *Policy) IsProviderHost(host string) bool {
+	for _, provider := range p.Providers {
+		if parsed, err := url.Parse(provider.BaseURL); err == nil && NormalizeHost(parsed.Hostname()) == host {
+			return true
+		}
+	}
+	return false
 }
 
 // ProviderByID finds a broker provider.

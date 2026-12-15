@@ -414,6 +414,8 @@ export interface SandboxNetworkEvent {
   via?: 'connect' | 'http' | 'broker'
   provider?: string
   reason?: string
+  /** A direct connection to a model host, which bypasses the broker and so could use another API key. */
+  model?: boolean
   sent?: number
   received?: number
 }
@@ -424,11 +426,16 @@ export interface SandboxQuestion {
   id: string
   host: string
   port: number
+  /**
+   * The host of a model endpoint, reached directly instead of through the broker. Only "model" (allow it and turn
+   * direct model access on for this sandbox) or "deny" answers it.
+   */
+  model?: boolean
   /** When the proxy gives up and refuses it, on this computer's clock. */
   expiresAt: number
 }
 
-export type SandboxDecision = 'once' | 'sandbox' | 'always' | 'deny' | 'deny-always'
+export type SandboxDecision = 'once' | 'sandbox' | 'always' | 'deny' | 'deny-always' | 'model'
 
 export interface SandboxDecideRequest {
   sandboxId: string
@@ -450,6 +457,8 @@ export interface SandboxState {
   questions: SandboxQuestion[]
   /** Allowed for this sandbox only, beyond the settings' rules. */
   allow: SandboxRule[]
+  /** Whether model hosts may be reached directly, not only through the broker. Off unless the person turns it on. */
+  directModel: boolean
   uploaded: number
 }
 
@@ -475,6 +484,7 @@ export interface SandboxSummary {
   questions: number
   uploaded: number
   allow: SandboxRule[]
+  directModel: boolean
   /** The Inbox threads that run in it (forks share their sandbox). */
   threadIds: string[]
 }

@@ -163,6 +163,7 @@ const validPayloads = {
   [IpcChannels.sandboxState]: { threadId: 'ses_1' },
   [IpcChannels.sandboxDecide]: { threadId: 'ses_1', id: 'c0123456789abcdef', decision: 'sandbox' },
   [IpcChannels.sandboxSetRules]: { threadId: 'ses_1', allow: [{ host: 'example.org', port: 0, private: true }] },
+  [IpcChannels.sandboxSetDirectModel]: { threadId: 'ses_1', on: true },
   [IpcChannels.sandboxExport]: { threadId: 'ses_1' },
   [IpcChannels.sandboxStop]: { threadId: 'ses_1' },
   [IpcChannels.sandboxList]: undefined,
@@ -530,6 +531,13 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.sandboxStop, { sandboxId: 'sbx../escape' })
     rejects(IpcChannels.sandboxStart, { sandboxId: 'SBX0123456789AB' })
     rejects(IpcChannels.sandboxRemove, { threadId: 'ses_1' })
+  })
+
+  it('takes the model-host answer and a plain on/off for direct model access', () => {
+    expect(() => assertIpcPayload(IpcChannels.sandboxDecide, { sandboxId: 'sbx0123456789ab', id: 'c0123456789abcdef', decision: 'model' })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.sandboxSetDirectModel, { sandboxId: 'sbx0123456789ab', on: false })).not.toThrow()
+    rejects(IpcChannels.sandboxSetDirectModel, { sandboxId: 'sbx0123456789ab', on: 'yes' })
+    rejects(IpcChannels.sandboxSetDirectModel, { sandboxId: 'sbx0123456789ab' })
   })
 
   it('names exactly one place and a plain server name in the MCP requests', () => {

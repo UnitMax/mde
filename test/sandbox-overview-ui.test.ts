@@ -11,10 +11,11 @@ import { useWorkspace } from '../src/renderer/store/workspace'
 const summary: SandboxSummary = {
   sandboxId: 'sbx0123456789ab', branch: 'mde/sandbox-01234567', base: 'main', folderId: 'fld_app',
   stack: 'base', createdAt: 1, host: 'This computer', status: 'stopped', containers: 'stopped',
-  questions: 0, uploaded: 0, allow: [], threadIds: [],
+  questions: 0, uploaded: 0, allow: [], directModel: false, threadIds: [],
 }
 const remove = vi.fn(async (): Promise<string[]> => [])
 const exportChanges = vi.fn(async () => ({ branch: summary.branch, commit: 'a'.repeat(40) }))
+const setDirectModel = vi.fn(async (_req: { sandboxId: string; on: boolean }) => undefined)
 const button = (name: string) => document.querySelector<HTMLButtonElement>(`[data-testid="sandbox-overview-${name}"]`)!
 const click = (name: string) => act(async () => button(name).click())
 const confirmation = () => document.querySelector('[role="alertdialog"]')
@@ -31,6 +32,7 @@ beforeEach(async () => {
     onChanged: () => () => undefined,
     exportChanges,
     remove,
+    setDirectModel,
   } })
   useWorkspace.setState({ inboxThreads: [] })
   useInboxChat.setState({ folders: [{
@@ -76,4 +78,12 @@ it('blocks deletion during export and keeps the sandbox when export fails', asyn
   expect(confirmation()?.querySelector('[role="alert"]')?.textContent).toBe('Could not export')
   expect(button('delete-export').disabled).toBe(false)
   expect(remove).not.toHaveBeenCalled()
+})
+
+it('turns direct model access on from the overview, off by default', async () => {
+  const box = document.querySelector<HTMLInputElement>('[data-testid="sandbox-overview-direct-model"]')!
+  expect(box.checked).toBe(false)
+  expect(document.body.textContent).toContain('only through the broker')
+  await act(async () => box.click())
+  expect(setDirectModel).toHaveBeenCalledExactlyOnceWith({ sandboxId: summary.sandboxId, on: true })
 })

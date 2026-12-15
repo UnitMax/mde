@@ -882,12 +882,22 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
   (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
   denied by policy. The new-thread page lists these models (and the built-in agents) while Sandbox is chosen.
+- **Model hosts belong to the broker.** The host of a configured endpoint (on any port) is reached only through the
+  broker, which always sends the person's key. A direct connection could carry another key and send the code to a
+  different account, so the proxy ignores allow rules for that host while the sandbox's **Direct model access**
+  switch (`directModel` on the record, `directModelAccess` in the policy) is off. Deny rules still win. Such a
+  connection is held as a model-host question (`model: true` on the event and the question): a red card that only
+  `deny` or `model` answers, where `model` allows it and turns the switch on. When `askSeconds` is 0 it is refused
+  as "model host: only through the broker". With the switch on, ordinary rules and questions decide. The switch is
+  in the sandbox menu and the overview, and the chip shows "Direct model" while it is on. Turning it on only
+  adds permission, so the proxy keeps open connections; turning it off is a restriction and closes them all,
+  the agent's model stream included. The reservation follows the policy, so editing an endpoint moves it.
 - **Sandbox storage.** Concurrent readers share initialization for each file. Only a missing file starts with defaults.
   Record changes and policy delivery share a queue. Settings writes include rule additions in a single queue,
   and both stores publish changes only after atomic replacement succeeds.
 - **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
   (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
-  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`) is sent to the proxy. The proxy keeps the last
+  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`, or `model` for a model host) is sent to the proxy. The proxy keeps the last
   2000 events in memory. A new watcher reads that log from the beginning. Each poll sends the proxy run ID
   alongside the last sequence number. If the proxy restarts, it returns the new run's log from the beginning
   and the manager clears the previous log, upload count and pending questions before processing it.

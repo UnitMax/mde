@@ -1,0 +1,41 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type { SandboxDecision, SandboxQuestion } from '@shared/sandbox'
+import { QuestionCard } from '../src/renderer/components/inbox/SandboxChip'
+
+let container: HTMLDivElement
+let root: Root
+const question: SandboxQuestion = { sandboxId: 'sbx0123456789ab', id: 'c0123456789abcdef', host: 'api.model.example', port: 443, expiresAt: Date.now() + 60_000 }
+
+beforeEach(() => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  container.remove()
+  vi.unstubAllGlobals()
+})
+
+const buttons = () => Array.from(container.querySelectorAll('button'), (item) => item.dataset.testid)
+
+it('warns about a direct model-host connection and offers only Deny or turning the switch on', async () => {
+  const onDecide = vi.fn(async (_decision: SandboxDecision) => undefined)
+  await act(async () => root.render(createElement(QuestionCard, { question: { ...question, model: true }, onDecide })))
+  expect(container.querySelector('[data-testid="sandbox-model-question"]')).toBeTruthy()
+  expect(container.textContent).toContain('cannot tell whether you or the agent started it')
+  expect(buttons()).toEqual(['sandbox-model-deny', 'sandbox-model-allow'])
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="sandbox-model-allow"]')!.click())
+  expect(onDecide).toHaveBeenCalledExactlyOnceWith('model')
+})
+
+it('keeps the ordinary question for other hosts', async () => {
+  await act(async () => root.render(createElement(QuestionCard, { question, onDecide: async () => undefined })))
+  expect(container.querySelector('[data-testid="sandbox-model-question"]')).toBeNull()
+  expect(buttons()).toContain('sandbox-allow-once')
+})

@@ -221,6 +221,7 @@ const api: RendererApi = {
     state: (req) => ipcRenderer.invoke(IpcChannels.sandboxState, req),
     decide: (req) => ipcRenderer.invoke(IpcChannels.sandboxDecide, req),
     setRules: (req) => ipcRenderer.invoke(IpcChannels.sandboxSetRules, req),
+    setDirectModel: (req) => ipcRenderer.invoke(IpcChannels.sandboxSetDirectModel, req),
     exportChanges: (req) => ipcRenderer.invoke(IpcChannels.sandboxExport, req),
     list: () => ipcRenderer.invoke(IpcChannels.sandboxList),
     start: (req) => ipcRenderer.invoke(IpcChannels.sandboxStart, req),

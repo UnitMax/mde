@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, Box, LoaderCircle, MessageSquare, MessageSquarePlus, Play, RefreshCw, Settings, Square, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, Box, LoaderCircle, MessageSquare, MessageSquarePlus, Play, RefreshCw, Settings, ShieldAlert, Square, Trash2 } from 'lucide-react'
 import {
   formatSandboxRules,
   parseSandboxRules,
@@ -135,6 +135,35 @@ function SandboxRules({ summary }: { summary: SandboxSummary }): JSX.Element {
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * The sandbox's switch for reaching model hosts around the broker (P1.29). Off, they are reached only through the
+ * broker, which always sends the person's key; on, a direct connection could carry any key to any account.
+ */
+function DirectModelAccess({ sandboxId, on }: { sandboxId: string; on: boolean }): JSX.Element {
+  const [busy, setBusy] = useState(false)
+  const toggle = (next: boolean): void => {
+    setBusy(true)
+    window.api.sandbox.setDirectModel({ sandboxId, on: next })
+      .catch((failure) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(failure, next ? 'Could not turn on direct model access.' : 'Could not turn off direct model access.') }))
+      .finally(() => setBusy(false))
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <label className={cn('flex cursor-pointer items-center gap-2 text-[12.5px]', on ? 'text-danger' : 'text-fg')}>
+        <input type="checkbox" checked={on} disabled={busy} onChange={(event) => toggle(event.target.checked)} className="accent-[var(--color-danger)]" data-testid="sandbox-overview-direct-model" />
+        <ShieldAlert aria-hidden className="h-3.5 w-3.5 shrink-0" />
+        Direct model access
+        {busy && <LoaderCircle aria-hidden className="h-3 w-3 motion-safe:animate-spin" />}
+      </label>
+      <p className="text-[11px] text-fg-subtle">
+        {on
+          ? 'On: the sandbox can reach your model hosts around the broker, with any API key, so it could send your code to another account. Your network rules still decide. Turning it off cuts every open connection.'
+          : 'Off: your model hosts are reached only through the broker, which always sends your own key. A direct connection asks with a warning first.'}
+      </p>
     </div>
   )
 }
@@ -297,6 +326,10 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
         <SandboxRules summary={summary} />
       </Section>
 
+      <Section title="Model hosts">
+        <DirectModelAccess sandboxId={summary.sandboxId} on={state ? state.directModel : summary.directModel} />
+      </Section>
+
       <Section
         title="Network"
         aside={(
@@ -399,7 +432,7 @@ export function SandboxOverviewDialog(): JSX.Element {
     // What MDE itself changes (a start, a question, an answer) shows at once, without asking Docker.
     const off = window.api.sandbox.onChanged((state) => {
       setSummaries((list) => list?.map((item) => item.sandboxId === state.sandboxId
-        ? { ...item, status: state.status, error: state.error, policyWarning: state.policyWarning, questions: state.questions.length, uploaded: state.uploaded, allow: state.allow }
+        ? { ...item, status: state.status, error: state.error, policyWarning: state.policyWarning, questions: state.questions.length, uploaded: state.uploaded, allow: state.allow, directModel: state.directModel }
         : item) ?? list)
     })
     return () => { clearInterval(timer); off() }

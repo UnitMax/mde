@@ -73,20 +73,30 @@ func (f *Forwarder) authorize(ctx context.Context, policy *Policy, id, host stri
 		return Rule{}, errors.New("upload limit reached")
 	}
 	verdict, rule := policy.Decide(host, port)
+	// A provider host skips the broker only with direct model access on; no allow rule stands in for it.
+	// Deny rules still win.
+	model := !policy.DirectModelAccess && policy.IsProviderHost(host)
+	if model && verdict == VerdictAllow {
+		verdict = VerdictAsk
+	}
 	switch verdict {
 	case VerdictAllow:
 		return rule, nil
 	case VerdictDeny:
-		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: "denied by a rule"})
+		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Model: model, Reason: "denied by a rule"})
 		return Rule{}, errors.New("denied by a rule")
 	}
 	if policy.AskSeconds <= 0 {
-		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: "not allowed"})
-		return Rule{}, errors.New("not allowed")
+		reason := "not allowed"
+		if model {
+			reason = "model host: only through the broker"
+		}
+		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Model: model, Reason: reason})
+		return Rule{}, errors.New(reason)
 	}
 	answer := f.State.Ask(policy, id)
 	defer f.State.Forget(id)
-	f.State.Emit(Event{Kind: "ask", ID: id, Host: host, Port: port, Via: via})
+	f.State.Emit(Event{Kind: "ask", ID: id, Host: host, Port: port, Via: via, Model: model})
 	timer := time.NewTimer(time.Duration(policy.AskSeconds) * time.Second)
 	defer timer.Stop()
 	select {
@@ -94,10 +104,10 @@ func (f *Forwarder) authorize(ctx context.Context, policy *Policy, id, host stri
 		if allow {
 			return Rule{Host: host, Port: port}, nil
 		}
-		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: "denied"})
+		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Model: model, Reason: "denied"})
 		return Rule{}, errors.New("denied")
 	case <-timer.C:
-		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: "no answer"})
+		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Model: model, Reason: "no answer"})
 		return Rule{}, errors.New("no answer")
 	case <-ctx.Done():
 		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: "client left"})

@@ -280,6 +280,7 @@ export const IpcChannels = {
   sandboxState: 'sandbox:state',
   sandboxDecide: 'sandbox:decide',
   sandboxSetRules: 'sandbox:set-rules',
+  sandboxSetDirectModel: 'sandbox:set-direct-model',
   sandboxExport: 'sandbox:export',
   sandboxStop: 'sandbox:stop',
   sandboxList: 'sandbox:list',
@@ -858,6 +859,8 @@ export interface RendererApi {
     state(req: SandboxRef): Promise<SandboxState>
     decide(req: SandboxRef & { id: string; decision: SandboxDecision }): Promise<void>
     setRules(req: SandboxRef & { allow: SandboxRule[] }): Promise<void>
+    /** Lets model hosts be reached directly, outside the broker, or not. Off cuts every open connection. */
+    setDirectModel(req: SandboxRef & { on: boolean }): Promise<void>
     exportChanges(req: SandboxRef): Promise<SandboxExportResult>
     start(req: SandboxRef): Promise<void>
     stop(req: SandboxRef): Promise<void>

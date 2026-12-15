@@ -14,9 +14,12 @@ export function RequestCard({
   subagent,
   children,
   testId,
+  tone = 'warn',
 }: {
   icon: React.ReactNode
   title: string
+  /** Danger for a request whose approval can send data away in a way nothing else checks. */
+  tone?: 'warn' | 'danger'
   /** A subagent of the thread asks, not the thread's own agent. */
   subagent?: ChatRequestSubagent
   children: React.ReactNode
@@ -27,7 +30,7 @@ export function RequestCard({
     <section
       data-testid={testId}
       data-subagent={subagent?.sessionId}
-      className="rounded-lg border border-warn/40 bg-warn/5 px-3.5 py-3"
+      className={cn('rounded-lg border px-3.5 py-3', tone === 'danger' ? 'border-danger/60 bg-danger/10' : 'border-warn/40 bg-warn/5')}
       aria-label={from ? `${from}: ${title}` : title}
     >
       {from && (

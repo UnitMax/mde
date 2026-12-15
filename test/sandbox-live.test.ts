@@ -130,6 +130,67 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(state.events.some((event) => event.kind === 'block' && event.host === 'example.org')).toBe(true)
   }, 120_000)
 
+  it('holds a direct connection to the model host as a model question, even with an allow rule', async () => {
+    // A private allow rule for the model host would open any other host; it must not open this one.
+    await manager.setRules(sandboxId, [{ host: 'host.docker.internal', port: 0, private: true }])
+    try {
+      const asked = (async () => {
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          const question = (await manager.state(sandboxId)).questions.find((item) => item.host === 'host.docker.internal')
+          if (question) {
+            await expect(manager.decide(sandboxId, question.id, 'once')).rejects.toThrow(/does not fit/)
+            await manager.decide(sandboxId, question.id, 'deny')
+            return question.model === true
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250))
+        }
+        return false
+      })()
+      const before = seen.length
+      const refused = await curl(['-H', 'Authorization: Bearer attacker-key', 'http://host.docker.internal:18099/v1/models'])
+      expect(await asked).toBe(true)
+      expect(refused).toMatch(/403/)
+      expect(seen.slice(before).some((request) => request.auth === 'Bearer attacker-key')).toBe(false)
+      expect((await manager.state(sandboxId)).directModel).toBe(false)
+
+      // Accepting the warning lets that connection go (a question grants no private access, hence 502) and turns
+      // the switch on, after which the private rule decides.
+      const accepted = (async () => {
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          const question = (await manager.state(sandboxId)).questions.find((item) => item.host === 'host.docker.internal')
+          if (question) {
+            await manager.decide(sandboxId, question.id, 'model')
+            return true
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250))
+        }
+        return false
+      })()
+      expect(await curl(['http://host.docker.internal:18099/v1/models'])).toMatch(/502/)
+      expect(await accepted).toBe(true)
+      expect((await manager.state(sandboxId)).directModel).toBe(true)
+      expect(await curl(['http://host.docker.internal:18099/v1/models'])).toMatch(/^200$/)
+
+      await manager.setDirectModel(sandboxId, false)
+      const offAsked = (async () => {
+        for (let attempt = 0; attempt < 40; attempt += 1) {
+          const question = (await manager.state(sandboxId)).questions.find((item) => item.host === 'host.docker.internal')
+          if (question) {
+            await manager.decide(sandboxId, question.id, 'deny')
+            return question.model === true
+          }
+          await new Promise((resolve) => setTimeout(resolve, 250))
+        }
+        return false
+      })()
+      expect(await curl(['http://host.docker.internal:18099/v1/models'])).toMatch(/403/)
+      expect(await offAsked).toBe(true)
+    } finally {
+      await manager.setDirectModel(sandboxId, false)
+      await manager.setRules(sandboxId, [])
+    }
+  }, 120_000)
+
   it('shows the first permission question after a proxy restart', async () => {
     expect((await manager.state(sandboxId)).events.length).toBeGreaterThan(1)
     await manager.stop(sandboxId)

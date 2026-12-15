@@ -777,6 +777,8 @@ export function registerIpcHandlers(
     sandboxes().manager.decide(sandboxOf(req), req.id, req.decision))
   handle<SandboxRef & { allow: SandboxRule[] }, void>(IpcChannels.sandboxSetRules, (req) =>
     sandboxes().manager.setRules(sandboxOf(req), req.allow))
+  handle<SandboxRef & { on: boolean }, void>(IpcChannels.sandboxSetDirectModel, (req) =>
+    sandboxes().manager.setDirectModel(sandboxOf(req), req.on))
   handle<SandboxRef, SandboxExportResult>(IpcChannels.sandboxExport, (req) => sandboxes().manager.exportChanges(sandboxOf(req)))
   handle<SandboxRef, void>(IpcChannels.sandboxStart, (req) => sandboxes().manager.start(sandboxOf(req)))
   handle<SandboxRef, void>(IpcChannels.sandboxStop, (req) => sandboxes().manager.stop(sandboxOf(req)))

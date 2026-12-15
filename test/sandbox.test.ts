@@ -241,6 +241,9 @@ describe('sandbox images and configuration', () => {
     expect(policy.upstream).toEqual({ url: 'http://proxy.example:3128', username: 'me', password: 'pw', bypass: ['*.example.net'] })
     expect(policy.uploadLimit).toBe(5 * 1024 * 1024)
     expect(policy.ca).toContain('BEGIN CERTIFICATE')
+    // Model hosts stay reserved for the broker unless the sandbox turned direct access on.
+    expect(policy).not.toHaveProperty('directModelAccess')
+    expect(sandboxPolicy({ ...record, directModel: true }, settings, { endpoints: [] }).directModelAccess).toBe(true)
   })
 
   it('never pairs a policy with credentials read for a different destination or account', async () => {

@@ -68,6 +68,11 @@ export interface SandboxRecord {
   proxyImage: string
   /** Allowed for this sandbox only. */
   allow: SandboxRule[]
+  /**
+   * Whether model hosts may be reached directly, outside the broker (P1.29). Absent means off: a direct connection
+   * could carry another API key and send the code to a different account.
+   */
+  directModel?: boolean
   /** OpenCode's server password and the proxy's control token; both reach only the loopback-published ports. */
   password: string
   token: string
@@ -145,7 +150,7 @@ function trustedCertificates(extra: string): string {
 }
 
 /** The policy the proxy enforces, built from the settings and the sandbox's own rules. */
-export function sandboxPolicy(record: Pick<SandboxRecord, 'allow'>, settings: SandboxSettings, secrets: SandboxSecrets) {
+export function sandboxPolicy(record: Pick<SandboxRecord, 'allow' | 'directModel'>, settings: SandboxSettings, secrets: SandboxSecrets) {
   // Settings and secrets are read separately. Never pair credentials from one read with a different destination.
   const providers = settings.endpoints.map((endpoint) => {
     const key = endpoint.hasKey && secrets.endpoints.find((item) => item.id === endpoint.id && item.baseUrl === endpoint.baseUrl)?.key
@@ -167,6 +172,7 @@ export function sandboxPolicy(record: Pick<SandboxRecord, 'allow'>, settings: Sa
     ca: trustedCertificates(settings.ca),
     askSeconds: settings.askSeconds,
     ...(settings.uploadLimitMb > 0 ? { uploadLimit: settings.uploadLimitMb * 1024 * 1024 } : {}),
+    ...(record.directModel === true ? { directModelAccess: true } : {}),
   }
 }
 
@@ -825,7 +831,9 @@ export class SandboxManager {
     live.events.push(event)
     if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS)
     if (event.kind === 'ask' && event.host && event.port) {
-      const question = { sandboxId: id, id: event.id, host: event.host, port: event.port, expiresAt: this.now() + 60_000 }
+      const question: SandboxQuestion = {
+        sandboxId: id, id: event.id, host: event.host, port: event.port, ...(event.model === true ? { model: true } : {}), expiresAt: this.now() + 60_000,
+      }
       live.questions.set(event.id, question)
       void this.dependencies.settings.get().then((settings) => {
         question.expiresAt = this.now() + settings.askSeconds * 1000
@@ -844,13 +852,18 @@ export class SandboxManager {
     const live = this.liveOf(sandboxId)
     const question = live.questions.get(id)
     if (!question || !live.revision) throw new Error('That connection is no longer waiting.')
+    // A model host has its own answers: rules would not open it, so only the switch can.
+    if (question.model ? decision !== 'model' && decision !== 'deny' : decision === 'model') {
+      throw new Error('That answer does not fit this connection.')
+    }
     const rule: SandboxRule = { host: question.host, port: question.port }
-    const allow = decision === 'once' || decision === 'sandbox' || decision === 'always'
+    const allow = decision === 'once' || decision === 'sandbox' || decision === 'always' || decision === 'model'
     // A card can still be visible after a policy change cancelled the question. Never persist that grant.
     const answer = await this.control(record, live, 'POST', '/decide', { id, allow }) as { pending?: boolean }
     live.questions.delete(id)
     this.changed(sandboxId)
     if (answer?.pending !== true) throw new Error('That connection is no longer waiting.')
+    if (decision === 'model') await this.saveDirectModel(record, true)
     if (decision === 'sandbox' && !record.allow.some((item) => item.host === rule.host && item.port === rule.port)) {
       await this.saveRules(record, [...record.allow, rule])
     }
@@ -864,6 +877,27 @@ export class SandboxManager {
   /** Adds or removes a rule of this sandbox only, from its Network tab. */
   setRules(sandboxId: string, allow: SandboxRule[]): Promise<void> {
     return this.queuePolicy(async () => this.saveRules(await this.record(sandboxId), allow))
+  }
+
+  /**
+   * Turns direct connections to model hosts on or off for this sandbox. On applies at once without cutting anything;
+   * off is a restriction, so the proxy closes every open connection, the agent's model stream included.
+   */
+  setDirectModel(sandboxId: string, on: boolean): Promise<void> {
+    return this.queuePolicy(async () => this.saveDirectModel(await this.record(sandboxId), on))
+  }
+
+  private async saveDirectModel(record: SandboxRecord, on: boolean): Promise<void> {
+    if ((record.directModel === true) === on) return
+    const records = await this.load()
+    const next = { ...record }
+    if (on) next.directModel = true
+    else delete next.directModel
+    await this.persist(records, records.map((item) => item === record ? next : item))
+    if (on) record.directModel = true
+    else delete record.directModel
+    await this.applyPolicies([record])
+    this.changed(record.id)
   }
 
   private async saveRules(record: SandboxRecord, allow: SandboxRule[]): Promise<void> {
@@ -898,6 +932,7 @@ export class SandboxManager {
       events: live.events.slice(-200),
       questions: [...live.questions.values()],
       allow: record.allow,
+      directModel: record.directModel === true,
       uploaded: live.uploaded,
     }
   }
@@ -951,6 +986,7 @@ export class SandboxManager {
         questions: live.questions.size,
         uploaded: live.uploaded,
         allow: record.allow,
+        directModel: record.directModel === true,
       }
     })
   }
