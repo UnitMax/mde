@@ -6,6 +6,7 @@ import { SANDBOX_DEFAULT_SETTINGS, type SandboxRule } from '@shared/sandbox'
 import { SandboxManager, sandboxNames } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 import type { SandboxHost } from '../src/main/sandbox/host'
+import { localDocker } from './helpers/local-docker'
 
 const first = 'sbx000000000001'
 const second = 'sbx000000000002'
@@ -30,7 +31,7 @@ function harness() {
   const docker: string[][] = []
   const running = new Set([first])
   const mode = { docker: true, fail: '', renew: true }
-  const run: SandboxHost['run'] = async (_host, args) => {
+  const run: SandboxHost['run'] = localDocker(async (_host, args) => {
     docker.push(args)
     const result = (stdout: string) => ({ code: 0, stdout, stderr: '' })
     if (!mode.docker) return { code: 1, stderr: 'offline', stdout: '' }
@@ -44,7 +45,7 @@ function harness() {
     if (args[1] === 'start' || args[1] === 'cp') return result('')
     if (args[1] === 'exec') return result('b'.repeat(40))
     throw new Error('Unexpected Docker operation')
-  }
+  })
   const requests: string[] = []
   const polls: { query: URLSearchParams; reply: (response: Response) => void }[] = []
   const revisions = new Map<string, string>()

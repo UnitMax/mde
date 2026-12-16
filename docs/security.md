@@ -596,6 +596,12 @@ isolation itself is Docker's. What MDE adds:
   read-only, so toolchains can write their caches where the image allows (a uid-1000 user still cannot change files
   owned by root). It is not a boundary against data leaving: that is the network's job.
   No host folder is mounted: the code goes in as a Git bundle of one branch.
+- **Docker on this computer only.** The `docker` command follows `DOCKER_HOST` and the current context, which can
+  name another machine. Before a sandbox is made, MDE reads the endpoint afresh (`docker context inspect`) and accepts
+  only a Unix socket, a Windows named pipe or TCP to a loopback address (`dockerEndpointProblem`). This happens before
+  it reads the project or builds anything. The endpoint is saved with the sandbox, and every later command, including
+  terminals, exports and deletion, names it with `docker --host`, so a context switch cannot redirect them. A saved
+  endpoint is checked again at each use.
 - **The proxy decides.** Everything leaves through the proxy container (Go standard library, `FROM scratch`,
   uid 65534, read-only, no capabilities). Its policy: deny rules win, then allow rules, and anything else is held
   until the person answers or the time runs out (then refused). It resolves names itself, refuses loopback,

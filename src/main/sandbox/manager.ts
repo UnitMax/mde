@@ -69,6 +69,8 @@ export interface SandboxRecord {
   proxyImage: string
   /** Allowed for this sandbox only. */
   allow: SandboxRule[]
+  /** The local Docker daemon it was made on (`unix://…`, `npipe://…` or loopback `tcp://`); every command names it. */
+  docker?: string
   /**
    * Whether model hosts may be reached directly, outside the broker (P1.29). Absent means off: a direct connection
    * could carry another API key and send the code to a different account.
@@ -130,6 +132,26 @@ export function sandboxNames(id: string) {
     home: `${prefix}-home`,
     seed: `${prefix}-etc`,
   }
+}
+
+/** Where a Docker command runs: a host (its checked endpoint is read), or a host bound to the daemon a sandbox uses. */
+type DockerTarget = HostTarget | { host: HostTarget; docker?: string | undefined }
+
+/** How long a host's checked Docker endpoint is reused before it is read again. */
+const ENDPOINT_TTL_MS = 30_000
+
+/**
+ * Why MDE will not use this Docker endpoint, or null for one on this computer: a Unix socket, a Windows named pipe,
+ * or TCP to a loopback address. SSH and TCP to other hosts would run the sandbox, and receive the project, elsewhere.
+ */
+export function dockerEndpointProblem(endpoint: string): string | null {
+  const value = endpoint.trim()
+  if (/^(unix|npipe):\/\/\S+$/i.test(value)) return null
+  const tcp = /^tcp:\/\/(\[[^\]]+\]|[^/:]+)(?::\d{1,5})?\/?$/i.exec(value)
+  const host = tcp?.[1]?.toLowerCase().replace(/^\[|\]$/g, '')
+  if (host && (host === 'localhost' || host === '::1' || /^127(?:\.\d{1,3}){3}$/.test(host))) return null
+  const shown = value.replace(/^([a-z]+:\/\/)[^@/]*@/i, '$1').slice(0, 120)
+  return `Docker points to another machine (${shown}). Sandboxes need Docker on this computer: switch the Docker context or unset DOCKER_HOST, then try again.`
 }
 
 function dockerMessage(stderr: string, fallback: string): string {
@@ -204,6 +226,7 @@ export class SandboxManager {
   private readonly operations = new Map<string, Promise<void>>()
   private disposed = false
   private readonly live = new Map<string, Live>()
+  private readonly endpoints = new Map<string, { at: number; endpoint: Promise<string> }>()
   private readonly fetch: typeof fetch
   private readonly now: () => number
   private emitTimer: NodeJS.Timeout | null = null
@@ -225,19 +248,55 @@ export class SandboxManager {
     return result
   }
 
-  private docker(host: HostTarget, args: string[], timeoutMs = DOCKER_TIMEOUT_MS) {
-    return this.dependencies.host.run(host, ['docker', ...args], { timeoutMs, maxBuffer: 16 * 1024 * 1024 })
+  /**
+   * The Docker daemon MDE talks to on a host, checked to be on this computer. The `docker` command follows
+   * `DOCKER_HOST` and the current context, which can name another machine; builds and copies would then carry the
+   * project there before anything failed. Kept for a short while, since reading it is a process (in WSL, wsl.exe).
+   */
+  private endpointFor(host: HostTarget, fresh = false): Promise<string> {
+    const key = hostKey(host)
+    const cached = this.endpoints.get(key)
+    if (!fresh && cached && this.now() - cached.at < ENDPOINT_TTL_MS) return cached.endpoint
+    const endpoint = (async () => {
+      const result = await this.dependencies.host.run(host, ['docker', 'context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'], { timeoutMs: 20_000 })
+      const value = result.stdout.trim()
+      if (result.code !== 0 || !value) {
+        const where = host.kind === 'wsl' ? ` in ${host.distro}` : ''
+        throw new Error(`Docker is not installed${where}, or MDE cannot read which Docker it uses.`)
+      }
+      const problem = dockerEndpointProblem(value)
+      if (problem) throw new Error(problem)
+      return value
+    })()
+    this.endpoints.set(key, { at: this.now(), endpoint })
+    endpoint.catch(() => {
+      if (this.endpoints.get(key)?.endpoint === endpoint) this.endpoints.delete(key)
+    })
+    return endpoint
   }
 
-  private async dockerOk(host: HostTarget, args: string[], failure: string, timeoutMs?: number): Promise<string> {
-    const result = await this.docker(host, args, timeoutMs)
+  /**
+   * Runs a Docker command against a checked local daemon, named outright with `--host`. A sandbox's commands use the
+   * daemon it was made on, so a later context switch cannot send them elsewhere.
+   */
+  private async docker(on: DockerTarget, args: string[], timeoutMs = DOCKER_TIMEOUT_MS, maxBuffer?: number) {
+    const host = 'host' in on ? on.host : on
+    const endpoint = ('host' in on ? on.docker : undefined) ?? await this.endpointFor(host)
+    const problem = dockerEndpointProblem(endpoint)
+    if (problem) throw new Error(problem)
+    return this.dependencies.host.run(host, ['docker', '--host', endpoint, ...args], { timeoutMs, maxBuffer: Math.max(maxBuffer ?? 0, 16 * 1024 * 1024) })
+  }
+
+  private async dockerOk(on: DockerTarget, args: string[], failure: string, timeoutMs?: number): Promise<string> {
+    const result = await this.docker(on, args, timeoutMs)
     if (result.code !== 0) throw new Error(dockerMessage(result.stderr, failure))
     return result.stdout
   }
 
   /** Whether Docker answers on the host, and which architecture its daemon runs. */
-  private async dockerArch(host: HostTarget): Promise<string> {
-    const result = await this.docker(host, ['version', '--format', '{{.Server.Arch}}'], 20_000)
+  private async dockerArch(on: DockerTarget): Promise<string> {
+    const host = 'host' in on ? on.host : on
+    const result = await this.docker(on, ['version', '--format', '{{.Server.Arch}}'], 20_000)
     const arch = result.stdout.trim()
     if (result.code !== 0 || !arch) {
       const where = host.kind === 'wsl' ? ` in ${host.distro}` : ''
@@ -267,7 +326,7 @@ export class SandboxManager {
         item && typeof item === 'object' && isSandboxId(item.id) && isSandboxStack(item.stack) &&
         item.host && (item.host.kind === 'native' || (item.host.kind === 'wsl' && typeof item.host.distro === 'string')) &&
         typeof item.password === 'string' && typeof item.token === 'string' && typeof item.branch === 'string' &&
-        Array.isArray(item.allow))) throw new Error('Invalid records')
+        Array.isArray(item.allow) && (item.docker === undefined || typeof item.docker === 'string'))) throw new Error('Invalid records')
       return parsed
     }, []).catch((error) => {
       this.records = undefined
@@ -293,23 +352,25 @@ export class SandboxManager {
 
   // ---------------------------------------------------------------- images
 
-  private async ensureProxyImage(host: HostTarget, arch: string): Promise<string> {
+  private async ensureProxyImage(on: { host: HostTarget; docker?: string | undefined }, arch: string): Promise<string> {
+    const { host } = on
     const binary = this.dependencies.proxyBinary(arch)
     if (!binary) throw new Error(`This MDE build has no sandbox proxy for ${arch}.`)
     const tag = proxyImageTag(shortHash(await fs.readFile(binary)))
-    if ((await this.docker(host, ['image', 'inspect', '--format', '{{.Id}}', tag])).code === 0) return tag
+    if ((await this.docker(on, ['image', 'inspect', '--format', '{{.Id}}', tag])).code === 0) return tag
     const context = await this.dependencies.host.tempDir(host)
     try {
       await this.dependencies.host.copyIn(host, binary, `${context}/mde-sandbox-proxy`, 0o755)
       await this.dependencies.host.writeFile(host, `${context}/Dockerfile`, PROXY_DOCKERFILE)
-      await this.dockerOk(host, ['build', '-q', '-t', tag, '--label', 'mde.sandbox.image=proxy', context], 'Could not build the sandbox proxy image.', BUILD_TIMEOUT_MS)
+      await this.dockerOk(on, ['build', '-q', '-t', tag, '--label', 'mde.sandbox.image=proxy', context], 'Could not build the sandbox proxy image.', BUILD_TIMEOUT_MS)
     } finally {
       await this.dependencies.host.removeTempDir(host, context).catch(() => undefined)
     }
     return tag
   }
 
-  private async ensureAgentImage(host: HostTarget, stack: SandboxStack, settings: SandboxSettings): Promise<string> {
+  private async ensureAgentImage(on: { host: HostTarget; docker?: string | undefined }, stack: SandboxStack, settings: SandboxSettings): Promise<string> {
+    const { host } = on
     const opencode = await this.dependencies.opencodeBinary(host)
     const hashed = await this.dependencies.host.run(host, ['sha256sum', '--', opencode], { timeoutMs: 60_000 })
     const opencodeHash = hashed.stdout.split(/\s/)[0] ?? ''
@@ -318,7 +379,7 @@ export class SandboxManager {
     const certificates = certificateFiles(settings)
     const dockerfile = agentDockerfile(spec, settings.images, certificates.length)
     const tag = agentImageTag(spec.name, dockerfile, opencodeHash, certificates.map((item) => item.contents))
-    if ((await this.docker(host, ['image', 'inspect', '--format', '{{.Id}}', tag])).code === 0) return tag
+    if ((await this.docker(on, ['image', 'inspect', '--format', '{{.Id}}', tag])).code === 0) return tag
     const context = await this.dependencies.host.tempDir(host)
     try {
       const copied = await this.dependencies.host.run(host, ['cp', '-L', '--', opencode, `${context}/opencode`], { timeoutMs: 120_000 })
@@ -330,7 +391,7 @@ export class SandboxManager {
         if (made.code !== 0) throw new Error('Could not prepare the certificates for the sandbox image.')
         for (const certificate of certificates) await this.dependencies.host.writeFile(host, `${context}/certificates/${certificate.name}`, certificate.contents)
       }
-      await this.dockerOk(host, ['build', '-q', '-t', tag, '--label', `mde.sandbox.image=${spec.name}`, ...buildArguments(settings.images), context], `Could not build the ${spec.name} sandbox image.`, BUILD_TIMEOUT_MS)
+      await this.dockerOk(on, ['build', '-q', '-t', tag, '--label', `mde.sandbox.image=${spec.name}`, ...buildArguments(settings.images), context], `Could not build the ${spec.name} sandbox image.`, BUILD_TIMEOUT_MS)
     } finally {
       await this.dependencies.host.removeTempDir(host, context).catch(() => undefined)
     }
@@ -350,7 +411,10 @@ export class SandboxManager {
     const settings = await this.dependencies.settings.get()
     if (!settings.endpoints.length) throw new Error('Set up an inference endpoint for sandboxes first (Settings, Sandboxes).')
     sandboxImageSpec(stack, settings)
-    const arch = await this.dockerArch(host)
+    // Read afresh: nothing of the project goes to Docker until it is known to run on this computer.
+    const docker = await this.endpointFor(host, true)
+    const pinned = { host, docker }
+    const arch = await this.dockerArch(pinned)
 
     const git = this.dependencies.git(host, folder.directory)
     const refs = await readGitRefs(git)
@@ -370,7 +434,7 @@ export class SandboxManager {
     const branch = `mde/sandbox-${id.slice(3, 11)}`
     const taken = await git(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`])
     if (taken.code === 0) throw new Error('Please try again.')
-    const [proxyImage, agentImage] = await Promise.all([this.ensureProxyImage(host, arch), this.ensureAgentImage(host, stack, settings)])
+    const [proxyImage, agentImage] = await Promise.all([this.ensureProxyImage(pinned, arch), this.ensureAgentImage(pinned, stack, settings)])
     const record: SandboxRecord = {
       id,
       host,
@@ -385,6 +449,7 @@ export class SandboxManager {
       agentImage,
       proxyImage,
       allow: [],
+      docker,
       password: randomBytes(24).toString('base64url'),
       token: randomBytes(32).toString('base64url'),
     }
@@ -432,20 +497,20 @@ export class SandboxManager {
       if (bundled.code !== 0) throw new Error('Could not pack the branch for the sandbox.')
       await this.dependencies.host.writeFile(host, `${context}/seed/config/opencode.json`, sandboxOpenCodeConfig(settings.endpoints))
 
-      await this.dockerOk(host, ['network', 'create', '--internal', '-o', 'com.docker.network.bridge.inhibit_ipv4=true', ...label, names.internal], 'Could not create the sandbox network.')
-      await this.dockerOk(host, ['network', 'create', ...label, names.egress], 'Could not create the sandbox’s outside network.')
-      const subnet = (await this.dockerOk(host, ['network', 'inspect', '--format', '{{(index .IPAM.Config 0).Subnet}}', names.internal], 'Could not read the sandbox network.')).trim()
+      await this.dockerOk(record, ['network', 'create', '--internal', '-o', 'com.docker.network.bridge.inhibit_ipv4=true', ...label, names.internal], 'Could not create the sandbox network.')
+      await this.dockerOk(record, ['network', 'create', ...label, names.egress], 'Could not create the sandbox’s outside network.')
+      const subnet = (await this.dockerOk(record, ['network', 'inspect', '--format', '{{(index .IPAM.Config 0).Subnet}}', names.internal], 'Could not read the sandbox network.')).trim()
       if (!/^[0-9.]+\/\d{1,2}$/.test(subnet)) throw new Error('Docker gave the sandbox network no IPv4 subnet.')
       for (const volume of [names.work, names.home, names.seed]) {
-        await this.dockerOk(host, ['volume', 'create', ...label, volume], 'Could not create a sandbox volume.')
+        await this.dockerOk(record, ['volume', 'create', ...label, volume], 'Could not create a sandbox volume.')
       }
 
       // The settings volume is filled through a container that never runs, then mounted read-only in the agent.
-      await this.dockerOk(host, ['create', '--name', names.seeder, ...label, '--network', 'none', '--entrypoint', '/bin/true', '-v', `${names.seed}:/seed`, record.agentImage], 'Could not prepare the sandbox.')
-      await this.dockerOk(host, ['cp', `${context}/seed/.`, `${names.seeder}:/seed/`], 'Could not copy the checkout into the sandbox.', 600_000)
-      await this.docker(host, ['rm', '-f', names.seeder])
+      await this.dockerOk(record, ['create', '--name', names.seeder, ...label, '--network', 'none', '--entrypoint', '/bin/true', '-v', `${names.seed}:/seed`, record.agentImage], 'Could not prepare the sandbox.')
+      await this.dockerOk(record, ['cp', `${context}/seed/.`, `${names.seeder}:/seed/`], 'Could not copy the checkout into the sandbox.', 600_000)
+      await this.docker(record, ['rm', '-f', names.seeder])
 
-      await this.dockerOk(host, [
+      await this.dockerOk(record, [
         'create', '--name', names.proxy, ...label, '--label', 'mde.sandbox.policy=lease-v1',
         '--network', names.egress,
         '-p', `127.0.0.1::${OPENCODE_FORWARD_PORT}`, '-p', `127.0.0.1::${CONTROL_PORT}`,
@@ -458,7 +523,7 @@ export class SandboxManager {
         '-e', `MDE_AGENT_ADDRESS=${names.agent}:${AGENT_OPENCODE_PORT}`,
         record.proxyImage,
       ], 'Could not create the sandbox proxy.')
-      await this.dockerOk(host, ['network', 'connect', '--alias', PROXY_ALIAS, names.internal, names.proxy], 'Could not connect the sandbox proxy.')
+      await this.dockerOk(record, ['network', 'connect', '--alias', PROXY_ALIAS, names.internal, names.proxy], 'Could not connect the sandbox proxy.')
 
       const proxy = `http://${PROXY_ALIAS}:${PROXY_PORT}`
       const noProxy = `${PROXY_ALIAS},localhost,127.0.0.1`
@@ -473,7 +538,7 @@ export class SandboxManager {
         ...(identity.email ? [`GIT_AUTHOR_EMAIL=${identity.email}`, `GIT_COMMITTER_EMAIL=${identity.email}`] : []),
         ...(record.stack === 'java' ? [`JAVA_TOOL_OPTIONS=-Dhttp.proxyHost=${PROXY_ALIAS} -Dhttp.proxyPort=${PROXY_PORT} -Dhttps.proxyHost=${PROXY_ALIAS} -Dhttps.proxyPort=${PROXY_PORT} -Dhttp.nonProxyHosts=localhost`] : []),
       ]
-      await this.dockerOk(host, [
+      await this.dockerOk(record, [
         'create', '--name', names.agent, ...label,
         '--network', names.internal,
         '--hostname', 'sandbox',
@@ -537,7 +602,7 @@ export class SandboxManager {
   /** Whether Docker runs both of the sandbox's containers. Anything else, Docker not answering included, is no. */
   private async containersRunning(record: SandboxRecord): Promise<boolean> {
     const names = sandboxNames(record.id)
-    const result = await this.docker(record.host, ['inspect', '--format', '{{.State.Running}}', names.proxy, names.agent], 10_000).catch(() => null)
+    const result = await this.docker(record, ['inspect', '--format', '{{.State.Running}}', names.proxy, names.agent], 10_000).catch(() => null)
     return result?.code === 0 && result.stdout.trim().split(/\s+/).join(' ') === 'true true'
   }
 
@@ -555,8 +620,8 @@ export class SandboxManager {
     })
   }
 
-  private async port(host: HostTarget, container: string, port: number): Promise<string> {
-    const shown = (await this.dockerOk(host, ['port', container, `${port}/tcp`], 'The sandbox proxy has no published port.', 10_000)).split('\n').map((line) => line.trim())
+  private async port(on: DockerTarget, container: string, port: number): Promise<string> {
+    const shown = (await this.dockerOk(on, ['port', container, `${port}/tcp`], 'The sandbox proxy has no published port.', 10_000)).split('\n').map((line) => line.trim())
     const local = shown.find((line) => /^127\.0\.0\.1:\d+$/.test(line))
     if (!local) throw new Error('The sandbox proxy is not published on this computer only.')
     return `http://${local}`
@@ -571,15 +636,15 @@ export class SandboxManager {
     live.error = undefined
     this.changed(id)
     try {
-      await this.dockerArch(record.host)
-      await this.dockerOk(record.host, ['start', names.proxy], 'Could not start the sandbox proxy.')
-      live.control = await this.port(record.host, names.proxy, CONTROL_PORT)
+      await this.dockerArch(record)
+      await this.dockerOk(record, ['start', names.proxy], 'Could not start the sandbox proxy.')
+      live.control = await this.port(record, names.proxy, CONTROL_PORT)
       await this.waitFor(() => this.control(record, live, 'GET', '/health').then(() => true), 'The sandbox proxy did not start.')
       await this.queuePolicy(() => this.applyPolicy(record))
       if (!live.revision) throw new Error(live.policyWarning ?? 'The sandbox proxy did not confirm the network rules.')
       this.watch(record)
-      await this.dockerOk(record.host, ['start', names.agent], 'Could not start the sandbox.')
-      const url = await this.port(record.host, names.proxy, OPENCODE_FORWARD_PORT)
+      await this.dockerOk(record, ['start', names.agent], 'Could not start the sandbox.')
+      const url = await this.port(record, names.proxy, OPENCODE_FORWARD_PORT)
       const authorization = `Basic ${Buffer.from(`opencode:${record.password}`).toString('base64')}`
       await this.waitFor(async () => {
         const response = await this.fetch(`${url}/api/session/active`, { headers: { authorization }, signal: AbortSignal.timeout(3000) })
@@ -700,8 +765,8 @@ export class SandboxManager {
       const live = this.liveOf(record.id)
       if (live.control && !live.policyWarning) return this.applyPolicy(record)
       this.cancelPolicy(live)
-      const key = hostKey(record.host)
-      if (!discovery.has(key)) discovery.set(key, this.containerStates(record.host))
+      const key = `${hostKey(record.host)}\n${record.docker ?? ''}`
+      if (!discovery.has(key)) discovery.set(key, this.containerStates(record))
       const states = await discovery.get(key)!
       const name = sandboxNames(record.id).proxy
       const status = states?.get(name)
@@ -711,7 +776,7 @@ export class SandboxManager {
         return
       }
       if (status === 'running') {
-        live.control = await this.port(record.host, name, CONTROL_PORT).catch(() => undefined)
+        live.control = await this.port(record, name, CONTROL_PORT).catch(() => undefined)
       }
       await this.applyPolicy(record)
     }))
@@ -743,11 +808,11 @@ export class SandboxManager {
         // The control port itself may be down. Only stop a running, positively identified
         // MDE proxy that predates leases. Never infer that from a Docker timeout.
         const format = '{{.State.Running}} {{index .Config.Labels "mde.sandbox"}} {{index .Config.Labels "mde.sandbox.policy"}}'
-        const info = await this.docker(record.host, ['inspect', '--format', format, sandboxNames(record.id).proxy], 5000).catch(() => null)
+        const info = await this.docker(record, ['inspect', '--format', format, sandboxNames(record.id).proxy], 5000).catch(() => null)
         if (info?.code === 0 && info.stdout.trim() === `true ${record.id}`) supportsLease = false
       }
       if (supportsLease === false) {
-        const stopped = await this.docker(record.host, ['kill', sandboxNames(record.id).proxy], 10_000).catch(() => null)
+        const stopped = await this.docker(record, ['kill', sandboxNames(record.id).proxy], 10_000).catch(() => null)
         if (stopped?.code === 0) {
           live.legacyStopped = true
           live.loop?.abort()
@@ -965,8 +1030,8 @@ export class SandboxManager {
     }
   }
 
-  private async containerStates(host: HostTarget): Promise<Map<string, string> | null> {
-    const result = await this.docker(host, ['ps', '-a', '--filter', 'name=^mde-sbx', '--format', '{{.Names}}\t{{.State}}'], 20_000).catch(() => null)
+  private async containerStates(on: DockerTarget): Promise<Map<string, string> | null> {
+    const result = await this.docker(on, ['ps', '-a', '--filter', 'name=^mde-sbx', '--format', '{{.Names}}\t{{.State}}'], 20_000).catch(() => null)
     if (!result || result.code !== 0) return null
     const found = new Map<string, string>()
     for (const line of result.stdout.split('\n')) {
@@ -978,20 +1043,21 @@ export class SandboxManager {
 
   /**
    * Every sandbox for the overview, with what Docker says about its containers: they keep running when MDE quits,
-   * so a sandbox MDE is not watching can still be running. One `docker ps` per host.
+   * so a sandbox MDE is not watching can still be running. One `docker ps` per host and Docker daemon.
    */
   async list(): Promise<Omit<SandboxSummary, 'threadIds'>[]> {
     const records = await this.load()
-    const hosts = new Map<string, HostTarget>()
-    for (const record of records) hosts.set(hostKey(record.host), record.host)
+    const daemonKey = (record: SandboxRecord) => `${hostKey(record.host)}\n${record.docker ?? ''}`
+    const daemons = new Map<string, DockerTarget>()
+    for (const record of records) daemons.set(daemonKey(record), { host: record.host, docker: record.docker })
     const states = new Map<string, Map<string, string> | null>()
-    await Promise.all([...hosts].map(async ([key, host]) => {
-      states.set(key, await this.containerStates(host))
+    await Promise.all([...daemons].map(async ([key, on]) => {
+      states.set(key, await this.containerStates(on))
     }))
     return records.map((record) => {
       const live = this.liveOf(record.id)
       const names = sandboxNames(record.id)
-      const found = states.get(hostKey(record.host))
+      const found = states.get(daemonKey(record))
       const agent = found?.get(names.agent)
       const proxy = found?.get(names.proxy)
       const containers: SandboxSummary['containers'] = !found ? 'unknown'
@@ -1026,10 +1092,7 @@ export class SandboxManager {
   private async inside(sandboxId: string, argv: string[], maxBuffer?: number): Promise<{ stdout: string; stderr: string; code: number }> {
     const record = await this.record(sandboxId)
     const names = sandboxNames(sandboxId)
-    const result = await this.dependencies.host.run(record.host, ['docker', 'exec', '-u', String(AGENT_UID), '-w', sandboxFolder(record), names.agent, ...argv], {
-      timeoutMs: 60_000,
-      maxBuffer: Math.max(maxBuffer ?? 0, 16 * 1024 * 1024),
-    })
+    const result = await this.docker(record, ['exec', '-u', String(AGENT_UID), '-w', sandboxFolder(record), names.agent, ...argv], 60_000, maxBuffer)
     if (result.code !== 0 && /is not running|No such container|Cannot connect to the Docker daemon/i.test(result.stderr)) {
       throw new Error('The sandbox is not running. Start it to see its files and changes.')
     }
@@ -1044,10 +1107,13 @@ export class SandboxManager {
    */
   async terminal(sandboxId: string): Promise<{ host: HostTarget; argv: string[] }> {
     const record = await this.record(sandboxId)
+    const endpoint = record.docker ?? await this.endpointFor(record.host)
+    const problem = dockerEndpointProblem(endpoint)
+    if (problem) throw new Error(problem)
     return {
       host: record.host,
       argv: [
-        'docker', 'exec', '-it', '-u', String(AGENT_UID), '-w', sandboxFolder(record),
+        'docker', '--host', endpoint, 'exec', '-it', '-u', String(AGENT_UID), '-w', sandboxFolder(record),
         '-e', 'TERM=xterm-256color', '-e', 'COLORTERM=truecolor',
         sandboxNames(sandboxId).agent, 'bash', '-l',
       ],
@@ -1116,7 +1182,7 @@ export class SandboxManager {
         if (!live.legacyStopped) throw error
       }
     }
-    if (live.legacyStopped) await this.dockerOk(record.host, ['start', names.agent], 'Could not start the sandbox offline to bring back changes.')
+    if (live.legacyStopped) await this.dockerOk(record, ['start', names.agent], 'Could not start the sandbox offline to bring back changes.')
     const nonce = randomBytes(12).toString('hex')
     const bundle = `/home/agent/.cache/mde/export-${nonce}.bundle`
     const ref = `refs/mde/export-${nonce}`
@@ -1140,10 +1206,10 @@ export class SandboxManager {
     ].join('\n')
     const context = await this.dependencies.host.tempDir(record.host)
     try {
-      const exported = await this.dockerOk(record.host, ['exec', '-u', String(AGENT_UID), names.agent, 'sh', '-c', script, 'mde-export', record.seedCommit, bundle, ref], 'Could not collect the sandbox’s changes.', 300_000)
+      const exported = await this.dockerOk(record, ['exec', '-u', String(AGENT_UID), names.agent, 'sh', '-c', script, 'mde-export', record.seedCommit, bundle, ref], 'Could not collect the sandbox’s changes.', 300_000)
       const commit = exported.trim().split('\n').at(-1) ?? ''
       if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error('The sandbox reported no commit.')
-      await this.dockerOk(record.host, ['cp', `${names.agent}:${bundle}`, `${context}/export.bundle`], 'Could not copy the changes out of the sandbox.', 600_000)
+      await this.dockerOk(record, ['cp', `${names.agent}:${bundle}`, `${context}/export.bundle`], 'Could not copy the changes out of the sandbox.', 600_000)
       const git = this.dependencies.git(record.host, record.repository)
       const unpacked = await git(['bundle', 'unbundle', `${context}/export.bundle`])
       const line = unpacked.stdout.split('\n').find((entry) => entry.trim().endsWith(` ${ref}`))
@@ -1153,7 +1219,7 @@ export class SandboxManager {
       if (updated.code !== 0) throw new Error(`Could not update the branch ${record.branch}.`)
       return { branch: record.branch, commit }
     } finally {
-      await this.docker(record.host, ['exec', '-u', String(AGENT_UID), names.agent, 'rm', '-f', bundle]).catch(() => undefined)
+      await this.docker(record, ['exec', '-u', String(AGENT_UID), names.agent, 'rm', '-f', bundle]).catch(() => undefined)
       await this.dependencies.host.removeTempDir(record.host, context).catch(() => undefined)
     }
   }
@@ -1168,7 +1234,7 @@ export class SandboxManager {
     const record = await this.record(sandboxId)
     const live = this.liveOf(sandboxId)
     const names = sandboxNames(sandboxId)
-    const result = await this.docker(record.host, ['stop', '-t', '5', names.agent, names.proxy])
+    const result = await this.docker(record, ['stop', '-t', '5', names.agent, names.proxy])
     // A container that is already gone counts as stopped. Anything else leaves the sandbox as it was, and says so.
     const lines = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
     const gone = lines.length > 0 && lines.every((line) => /no such container/i.test(line))
@@ -1212,13 +1278,13 @@ export class SandboxManager {
   private async destroy(record: SandboxRecord): Promise<void> {
     const names = sandboxNames(record.id)
     try {
-      await this.dockerArch(record.host)
+      await this.dockerArch(record)
     } catch (error) {
       throw new Error(`The sandbox was not deleted. ${error instanceof Error ? error.message : String(error)}`)
     }
     // What is already gone counts as removed (a sandbox whose containers went missing can still be deleted).
     const removed = async (args: string[], what: string): Promise<void> => {
-      const result = await this.docker(record.host, args)
+      const result = await this.docker(record, args)
       if (result.code === 0) return
       const lines = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
       const problems = lines.filter((line) => !/no such (container|network|volume)|(?:network|volume) mde-[^ ]+ not found/i.test(line))

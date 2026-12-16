@@ -22,8 +22,9 @@ import {
 } from '@shared/sandbox'
 import { agentDockerfile, agentImageTag, buildArguments, sandboxImageSpec, sandboxOpenCodeConfig } from '../src/main/sandbox/images'
 import { SANDBOX_RECIPE_PRESETS } from '../src/renderer/components/inbox/sandbox-recipe-presets'
-import { sandboxNames, sandboxPolicy } from '../src/main/sandbox/manager'
+import { dockerEndpointProblem, sandboxNames, sandboxPolicy } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
+import { localDocker } from './helpers/local-docker'
 
 const dirs: string[] = []
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
@@ -411,10 +412,10 @@ describe('sandbox overview', () => {
     const manager = new SandboxManager({
       file,
       host: {
-        run: async (host: { kind: string; distro?: string }, argv: string[]) => {
+        run: localDocker(async (host: { kind: string; distro?: string }, argv: string[]) => {
           calls.push(`${host.kind === 'wsl' ? host.distro : 'native'} ${argv.join(' ')}`)
           return host.kind === 'wsl' && host.distro === 'Ubuntu' ? { stdout: ps, stderr: '', code: 0 } : { stdout: '', stderr: 'no docker', code: 1 }
-        },
+        }),
       } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },
@@ -447,7 +448,7 @@ describe('deleting a sandbox', () => {
     const calls: string[][] = []
     const sandboxes = new SandboxManager({
       file,
-      host: { run: async (_host: unknown, argv: string[]) => { calls.push(argv); return { stdout: '', stderr: '', ...run(argv) } } } as never,
+      host: { run: localDocker(async (_host: unknown, argv: string[]) => { calls.push(argv); return { stdout: '', stderr: '', ...run(argv) } }) } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },
       proxyBinary: () => null,
@@ -512,7 +513,7 @@ describe('stopping a sandbox', () => {
     const stopped: string[] = []
     const sandboxes = new SandboxManager({
       file,
-      host: { run: async (_host: unknown, argv: string[]) => { calls.push(argv[1]!); return { stdout: '', stderr: '', ...run(argv) } } } as never,
+      host: { run: localDocker(async (_host: unknown, argv: string[]) => { calls.push(argv[1]!); return { stdout: '', stderr: '', ...run(argv) } }) } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },
       proxyBinary: () => null,
@@ -567,5 +568,17 @@ describe('sandbox tool reviewer', () => {
     expect(sandboxReviewerProblem('https://llm.example.net/v1', [])).toMatch(/model endpoints/)
     // Without a reviewer nothing is sent.
     expect(sandboxReviewerProblem('', [])).toBeNull()
+  })
+})
+
+describe('dockerEndpointProblem', () => {
+  it('accepts only a Docker on this computer', () => {
+    for (const local of ['unix:///var/run/docker.sock', 'unix:///home/me/.colima/default/docker.sock', 'npipe:////./pipe/docker_engine', 'tcp://127.0.0.1:2375', 'tcp://localhost:2375', 'tcp://[::1]:2376', 'tcp://127.0.0.1']) {
+      expect(dockerEndpointProblem(local)).toBeNull()
+    }
+    for (const remote of ['ssh://me@buildserver', 'tcp://10.0.0.5:2376', 'tcp://docker.example:2375', 'tcp://127.0.0.1.example:2375', 'tcp://localhost.example', 'http://127.0.0.1:2375', '', 'unix://']) {
+      expect(dockerEndpointProblem(remote)).toMatch(/another machine/)
+    }
+    expect(dockerEndpointProblem('ssh://me:hunter2@buildserver')).not.toContain('hunter2')
   })
 })

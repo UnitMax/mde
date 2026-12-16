@@ -807,6 +807,12 @@ renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and 
 beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from the Inbox
 toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
 
+- **Docker endpoint.** Docker commands go through `SandboxManager.docker`, which adds `--host <endpoint>`. For a host,
+  the endpoint is read from `docker context inspect` and checked by `dockerEndpointProblem` (Unix socket, named
+  pipe or loopback TCP only), and reused for 30 s. `create` reads it afresh before anything else and saves it as
+  `SandboxRecord.docker`. Image builds, the checkout copy, ports, `exec`, the terminal argv, the overview's `docker ps`
+  (one per host and daemon) and removal then use the saved endpoint. Records made before this field existed fall
+  back to the checked endpoint of their host. A remote endpoint makes Sandbox unavailable with the reason.
 - **Sharing a sandbox.** The new-thread page offers New sandbox or one of the project's sandboxes
   (`sandbox: { existing }` in `chat:create`; `SandboxManager.join` refuses another project's). The thread shares the
   checkout and branch; a failed start leaves the joined sandbox alone. Overview **New thread here** and the chip's

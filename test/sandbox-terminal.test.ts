@@ -57,7 +57,7 @@ describe('the sandbox shell command', () => {
     const file = join(dir, 'sandboxes.json')
     writeFileSync(file, JSON.stringify([{
       id: SANDBOX, host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: 'web', base: 'main',
-      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-01234567', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw', token: 't',
+      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-01234567', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], docker: 'unix:///var/run/docker.sock', password: 'pw', token: 't',
     }]))
     const manager = new SandboxManager({
       file,
@@ -70,7 +70,7 @@ describe('the sandbox shell command', () => {
     })
     expect(await manager.terminal(SANDBOX)).toEqual({
       host: { kind: 'wsl', distro: 'Ubuntu' },
-      argv: ['docker', 'exec', '-it', '-u', '1000', '-w', '/workspace/web', '-e', 'TERM=xterm-256color', '-e', 'COLORTERM=truecolor', `mde-${SANDBOX}-agent`, 'bash', '-l'],
+      argv: ['docker', '--host', 'unix:///var/run/docker.sock', 'exec', '-it', '-u', '1000', '-w', '/workspace/web', '-e', 'TERM=xterm-256color', '-e', 'COLORTERM=truecolor', `mde-${SANDBOX}-agent`, 'bash', '-l'],
     })
     await expect(manager.terminal('sbx999999999999')).rejects.toThrow(/no longer exists/)
   })
