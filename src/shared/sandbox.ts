@@ -104,6 +104,8 @@ export interface SandboxModel {
   outputLimit?: number
 }
 
+export type SandboxModelProvider = Pick<SandboxEndpoint, 'id' | 'name' | 'models'>
+
 /** An OpenAI-compatible inference endpoint sandboxes may use, reached only through the proxy's broker. */
 export interface SandboxEndpoint {
   /** Also the provider ID inside the sandbox's OpenCode. */

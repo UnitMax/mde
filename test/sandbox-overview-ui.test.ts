@@ -15,6 +15,7 @@ const summary: SandboxSummary = {
 }
 const remove = vi.fn(async (): Promise<string[]> => [])
 const exportChanges = vi.fn(async () => ({ status: 'done' as const, branch: summary.branch, commit: 'a'.repeat(40) }))
+const updateModels = vi.fn(async () => undefined)
 const setDirectModel = vi.fn(async (_req: { sandboxId: string; on: boolean }) => undefined)
 const button = (name: string) => document.querySelector<HTMLButtonElement>(`[data-testid="sandbox-overview-${name}"]`)!
 const click = (name: string) => act(async () => button(name).click())
@@ -32,6 +33,7 @@ beforeEach(async () => {
     onChanged: () => () => undefined,
     exportChanges,
     remove,
+    updateModels,
     setDirectModel,
   } })
   useWorkspace.setState({ inboxThreads: [] })
@@ -78,6 +80,23 @@ it('blocks deletion during export and keeps the sandbox when export fails', asyn
   expect(confirmation()?.querySelector('[role="alert"]')?.textContent).toBe('Could not export')
   expect(button('delete-export').disabled).toBe(false)
   expect(remove).not.toHaveBeenCalled()
+})
+
+it('updates the selected sandbox without starting a stopped agent', async () => {
+  expect(button('update-models').textContent).toBe('Update models from Settings')
+  await click('update-models')
+  expect(updateModels).toHaveBeenCalledExactlyOnceWith({ sandboxId: summary.sandboxId, restart: false })
+  expect(useSandboxOverview.getState().modelsUpdated).toEqual({ sandboxId: summary.sandboxId })
+})
+
+it('warns about interruption before updating a running sandbox', async () => {
+  const running = { ...summary, status: 'running' as const, containers: 'running' as const }
+  vi.stubGlobal('api', { sandbox: { ...window.api.sandbox, list: async () => [running] } })
+  await act(async () => document.querySelector<HTMLButtonElement>('[aria-label="Refresh"]')!.click())
+  expect(button('update-models').textContent).toContain('restart agent')
+  expect(document.body.textContent).toContain('interrupts running tasks and terminals')
+  await click('update-models')
+  expect(updateModels).toHaveBeenCalledExactlyOnceWith({ sandboxId: summary.sandboxId, restart: true })
 })
 
 it('turns direct model access on from the overview, off by default', async () => {

@@ -325,6 +325,37 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(execFileSync('git', ['-C', repo, 'show', `${result.branch}-2:result.txt`], { encoding: 'utf8' }).trim()).toBe('made-in-sandbox')
   }, 120_000)
 
+  it('updates only the selected sandbox and reads its configured models without starting it', async () => {
+    const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
+    const { record } = await manager.create(folder, 'main', 'base')
+    const original = await manager.settingsView()
+    const ids = async (id: string) => (await manager.models(id)).flatMap((provider) => provider.models.map((model) => model.id))
+    try {
+      await manager.stop(record.id)
+      await manager.saveSettings({ ...original, endpoints: original.endpoints.map((provider) => ({ ...provider, models: [{ id: 'new-model' }] })) })
+      expect(await ids(record.id)).toEqual(['coder'])
+      await manager.updateModels(record.id, false)
+      expect(await ids(record.id)).toEqual(['new-model'])
+      await expect(manager.endpoint(record.id)).rejects.toThrow(/stopped/)
+      expect(await ids(sandboxId)).toEqual(['coder'])
+      await manager.start(record.id)
+      const listed = async () => {
+        const { url, password } = await manager.endpoint(record.id)
+        const headers = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}` }
+        return (await fetch(`${url}/api/model?directory=/workspace`, { headers })).text()
+      }
+      await vi.waitFor(async () => expect(await listed()).toContain('new-model'), { timeout: 10000 })
+      await manager.saveSettings(original)
+      await expect(manager.updateModels(record.id, false)).rejects.toThrow(/running/)
+      await manager.updateModels(record.id, true)
+      await vi.waitFor(async () => expect(await listed()).toContain('coder'), { timeout: 10000 })
+      expect(await listed()).not.toContain('new-model')
+    } finally {
+      await manager.saveSettings(original)
+      await manager.remove(record.id)
+    }
+  }, 120_000)
+
   it('expires unattended access and enforces saved changes after reconnecting without opening a thread', async () => {
     const probe = async () => (await promisify(execFile)('docker', [
       'exec', sandboxNames(sandboxId).agent, 'curl', '--max-time', '10', '-sS', '-o', '/dev/null', '-w', '%{http_code}',

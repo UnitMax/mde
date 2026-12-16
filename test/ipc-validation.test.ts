@@ -167,6 +167,8 @@ const validPayloads = {
   [IpcChannels.sandboxExport]: { threadId: 'ses_1' },
   [IpcChannels.sandboxStop]: { threadId: 'ses_1' },
   [IpcChannels.sandboxList]: undefined,
+  [IpcChannels.sandboxModels]: { sandboxId: 'sbx0123456789ab' },
+  [IpcChannels.sandboxUpdateModels]: { sandboxId: 'sbx0123456789ab', restart: false },
   [IpcChannels.sandboxStart]: { sandboxId: 'sbx0123456789ab' },
   [IpcChannels.sandboxRemove]: { sandboxId: 'sbx0123456789ab' },
   [IpcChannels.agentTerminalClaim]: { requestId: 'req-1', terminalId: 'inbox-terminal:tab:default:pane:2', palette },
@@ -538,6 +540,9 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.sandboxState, {})
     rejects(IpcChannels.sandboxState, { threadId: 'ses_1', sandboxId: 'sbx0123456789ab' })
     rejects(IpcChannels.sandboxStop, { sandboxId: 'sbx../escape' })
+    rejects(IpcChannels.sandboxModels, { sandboxId: 'other' })
+    rejects(IpcChannels.sandboxUpdateModels, { sandboxId: 'sbx0123456789ab', restart: 'yes' })
+    rejects(IpcChannels.sandboxUpdateModels, { sandboxId: 'sbx0123456789ab', restart: false, endpoints: [] })
     rejects(IpcChannels.sandboxStart, { sandboxId: 'SBX0123456789AB' })
     rejects(IpcChannels.sandboxRemove, { threadId: 'ses_1' })
   })

@@ -342,7 +342,7 @@ export function SandboxSettingsPanel(): JSX.Element {
         Keep MDE open for network access. If the proxy loses contact with MDE for 30 seconds, it closes outbound connections until MDE reconnects.
       </p>
 
-      <Group title="Model endpoints" description="OpenAI-compatible servers sandboxes use. The proxy adds the key, so the sandbox never sees it.">
+      <Group title="Model endpoints" description="OpenAI-compatible servers sandboxes use. The proxy adds the key, so the sandbox never sees it. New sandboxes use this model list. To update an existing one, choose Update models from Settings in its Sandboxes overview.">
         {form.endpoints.length === 0 && <p className="text-[11px] text-fg-muted">None yet. A sandbox needs at least one.</p>}
         {endpoints.map((endpoint, index) => (
           <div key={index} className="space-y-2 rounded border border-line p-2" data-testid="sandbox-endpoint">

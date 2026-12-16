@@ -337,6 +337,11 @@ When you save a different provider ID or base URL (including its path), MDE clea
 Changing the upstream proxy address or user name clears its saved password. You can enter a replacement
 in the same edit.
 
+When you join a sandbox or update its models, MDE uses a temporary folder on the Docker host to transfer
+the generated OpenCode configuration. It contains model names and IDs, limits, broker addresses and placeholder
+keys. MDE removes the temporary folder after the operation. Updating models replaces the selected sandbox’s
+configuration in its settings volume.
+
 A sandbox's code, work and OpenCode conversations stay in Docker volumes (`mde-<id>-work`, `-home`, `-etc`)
 even after you delete its last Inbox thread. A running sandbox can keep running. To stop it or permanently
 delete its containers and volumes, open **Sandboxes** in the Inbox toolbar. Deleting the sandbox also removes

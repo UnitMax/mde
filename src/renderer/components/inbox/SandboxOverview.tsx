@@ -26,7 +26,7 @@ import { NetworkLog, QuestionCard, bytes } from '@/components/inbox/SandboxChip'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, notifyActionError, threadDisplayTitle } from '@/lib/toasts'
 import { cn } from '@/lib/utils'
-import { useInboxChat } from '@/store/inbox-chat'
+import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
 import { useSandboxRecipeNames } from '@/store/sandbox-recipes'
@@ -177,7 +177,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   const close = useSandboxOverview((state) => state.close)
   const recipes = useSandboxRecipeNames()
   const [state, setState] = useState<SandboxState | null>(null)
-  const [busy, setBusy] = useState<'start' | 'stop' | 'export' | 'remove' | null>(null)
+  const [busy, setBusy] = useState<'start' | 'stop' | 'export' | 'remove' | 'models' | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
   const [refusedOnly, setRefusedOnly] = useState(false)
@@ -201,6 +201,34 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   const act = (kind: 'start' | 'stop', call: () => Promise<void>, failure: string): void => {
     setBusy(kind)
     call().catch((error) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(error, failure) })).finally(() => { setBusy(null); onChanged() })
+  }
+  const restart = containersUp || running
+  const updateModels = async (): Promise<void> => {
+    const { sandboxId } = summary
+    setBusy('models')
+    try {
+      await window.api.sandbox.updateModels({ sandboxId, restart })
+      useSandboxOverview.setState({ modelsUpdated: { sandboxId } })
+      // A stopped sandbox has no service to query. Its threads reload on open or reconnect.
+      if (!restart) {
+        useInboxChat.setState((chat) => {
+          const options = { ...chat.options }
+          for (const threadId of summary.threadIds) delete options[optionsKey({ threadId })]
+          return { options }
+        })
+      } else {
+        const chat = useInboxChat.getState()
+        for (const threadId of summary.threadIds) {
+          if (chat.options[optionsKey({ threadId })]) void chat.loadOptions({ threadId }, true)
+        }
+      }
+      notify({ tone: 'ok', icon: 'done', label: 'Sandbox', title: 'Models updated from Settings' })
+    } catch (error) {
+      notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(error, 'Could not update the sandbox models.') })
+    } finally {
+      setBusy(null)
+      onChanged()
+    }
   }
   const bringBack = (): void => {
     setRemoveError(null)
@@ -331,6 +359,20 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
       <Section title="Allowed for this sandbox">
         <SandboxRules summary={summary} />
       </Section>
+
+      {summary.containers !== 'missing' && (
+        <Section title="Models">
+          <p className="text-[12px] text-fg-muted">
+            This sandbox keeps its own model list. Update it from Settings for all threads in this sandbox.
+            {restart && ' This restarts the agent and interrupts running tasks and terminals. Save your work first.'}
+          </p>
+          <Button size="sm" variant="secondary" className="self-start" disabled={pending || summary.containers === 'unknown'}
+            onClick={() => void updateModels()} data-testid="sandbox-overview-update-models">
+            {busy === 'models' && <LoaderCircle aria-hidden className="mr-1 h-3.5 w-3.5 motion-safe:animate-spin" />}
+            {restart ? 'Update models from Settings and restart agent' : 'Update models from Settings'}
+          </Button>
+        </Section>
+      )}
 
       <Section title="Model hosts">
         <DirectModelAccess sandboxId={summary.sandboxId} on={state ? state.directModel : summary.directModel} />

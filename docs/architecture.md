@@ -896,7 +896,15 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   The local control port and OpenCode forward remain available for recovery.
 - **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
   (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
-  denied by policy. The new-thread page lists these models (and the built-in agents) while Sandbox is chosen.
+  denied by policy. New sandboxes use the current model settings. When joining an existing sandbox,
+  `sandbox:models` reads its generated OpenCode configuration with `docker cp`, even when stopped. The picker
+  omits providers removed from the broker and blocks sending if the configuration cannot be read.
+- **Update models from Settings.** The overview sends the selected ID and restart choice to `sandbox:update-models`.
+  Main reads the saved settings and serializes the operation with starts, stops and deletion. A temporary helper
+  with no network renames a staged file in the settings volume. The agent still mounts that volume read-only.
+  A running agent restarts with a warning about interrupted work. Its threads reload their model choices.
+  A stopped agent stays stopped. The proxy keeps its upload count. Network rules and credentials continue to
+  update separately when Settings are saved.
 - **The broker passes inference only.** Without asking, it forwards `POST` to `chat/completions`, `completions`,
   `responses` and `embeddings`, and `GET` to `models` and `models/<id>`: everything an OpenAI-compatible client
   sends for model work. The live test checks that a real OpenCode turn (prompt and title) sends nothing else. Any

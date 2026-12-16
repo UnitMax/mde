@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CalendarClock, ChevronDown, FolderCog, FolderPlus, Trash2 } from 'lucide-react'
 import type { ChatDraftChoice, ChatModel, InboxFolder, InboxGitBranch, OpenCodeModelRef } from '@shared/types'
-import { sandboxRecipeId, type SandboxAvailability, type SandboxSettings, type SandboxStack, type SandboxSummary } from '@shared/sandbox'
+import { sandboxRecipeId, type SandboxAvailability, type SandboxModelProvider, type SandboxSettings, type SandboxStack, type SandboxSummary } from '@shared/sandbox'
 import { worktreeBranchConflict, worktreeBranchProblem } from '@shared/worktree-branch'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,6 +21,7 @@ import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
 import { McpChip } from '@/components/inbox/McpChip'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { PermissionModePicker } from '@/components/inbox/PermissionModePicker'
+import { useSandboxOverview } from '@/store/sandbox-overview'
 import { useSandboxReviewerProblem } from '@/components/inbox/sandbox-reviewer'
 import type { ThreadPermissionMode } from '@shared/permission-modes'
 import { nextAutomationRun, type AutomationSchedule, type InboxAutomation } from '@shared/automations'
@@ -135,13 +136,13 @@ interface Where {
 const SANDBOX_AGENTS = new Set(['build', 'plan'])
 
 /**
- * What the box offers for a thread in a new sandbox: the models of the sandbox endpoints (the only providers its
+ * What the box offers for a sandbox thread: the models configured for this sandbox (the only providers its
  * OpenCode has) and OpenCode's built-in agents. Skills come from the host's folder, which the sandbox cannot see.
  */
-function sandboxOptions(host: OptionsState | undefined, settings: SandboxSettings | null): OptionsState | undefined {
+function sandboxOptions(host: OptionsState | undefined, providers: SandboxModelProvider[] | null): OptionsState | undefined {
   if (!host || host.status !== 'ready') return host
-  if (!settings) return { status: 'loading' }
-  const models: ChatModel[] = settings.endpoints.flatMap((endpoint) => endpoint.models.map((item) => ({
+  if (!providers) return { status: 'loading' }
+  const models: ChatModel[] = providers.flatMap((endpoint) => endpoint.models.map((item) => ({
     id: item.id,
     providerId: endpoint.id,
     providerName: endpoint.name,
@@ -178,12 +179,15 @@ function whereFrom(page: PageDraft, folderId: string | undefined): Where {
 }
 
 /** Keep results scoped to the current selection, even when two drafts are in the same project. */
-function useSandboxInfo(folderId: string | null, selected: boolean) {
-  const request = useMemo(() => ({ folderId, selected }), [folderId, selected])
+function useSandboxInfo(folderId: string | null, selected: boolean, existing: string | null) {
+  const updated = useSandboxOverview((state) => state.modelsUpdated?.sandboxId === existing ? state.modelsUpdated : null)
+  const request = useMemo(() => ({ folderId, selected, existing, updated }), [folderId, selected, existing, updated])
   const [result, setResult] = useState<{
     request: typeof request
     availability: SandboxAvailability
     list: SandboxSummary[] | null
+    modelError?: string
+    providers: SandboxModelProvider[] | null
     settings: SandboxSettings | null
   } | null>(null)
   useEffect(() => {
@@ -196,15 +200,32 @@ function useSandboxInfo(folderId: string | null, selected: boolean) {
           selected ? window.api.sandbox.list() : null,
           selected ? window.api.sandbox.settings() : null,
         ])
-        if (!cancelled) setResult({ request, availability, list: list?.filter((item) => item.folderId === folderId) ?? null, settings })
+        const project = list?.filter((item) => item.folderId === folderId) ?? null
+        const match = project?.find((item) => item.sandboxId === existing)
+        let providers: SandboxModelProvider[] | null = settings?.endpoints ?? null
+        let modelError: string | undefined
+        if (existing) {
+          providers = null
+          if (!cancelled && match && match.containers !== 'missing' && match.containers !== 'unknown') {
+            try {
+              const configured = await window.api.sandbox.models({ sandboxId: existing })
+              // Removed providers have no route through the broker, even if OpenCode still lists them.
+              providers = configured.filter((provider) => settings?.endpoints.some((item) => item.id === provider.id))
+              if (!providers.length) modelError = 'Update models from Settings in the Sandboxes overview.'
+            } catch (error) {
+              modelError = ipcErrorMessage(error, 'Could not read the sandbox models.')
+            }
+          }
+        }
+        if (!cancelled) setResult({ request, availability, list: project, settings, providers, modelError })
       } catch (error) {
         const reason = ipcErrorMessage(error, 'Could not check sandboxes for this project.')
-        if (!cancelled) setResult({ request, availability: { available: false, configured: false, reason }, list: null, settings: null })
+        if (!cancelled) setResult({ request, availability: { available: false, configured: false, reason }, list: null, settings: null, providers: null })
       }
     }
     void read()
     return () => { cancelled = true }
-  }, [request, folderId, selected])
+  }, [request, folderId, selected, existing])
   return result?.request === request ? result : null
 }
 
@@ -270,9 +291,9 @@ export function NewThreadView(): JSX.Element {
   const branchProblem = git && choosing && chosenBranch ? worktreeBranchError(git.branches, chosenBranch) : null
   const worktree = choosing && base ? { base, ...(chosenBranch ? { branch: chosenBranch } : {}) } : undefined
   const gitFolder = git && folder && !locked ? folder.id : null
-  const info = useSandboxInfo(gitLoading ? null : gitFolder, sandboxing)
   const stack = here.stack ?? 'base'
   const existing = here.existing ?? null
+  const info = useSandboxInfo(gitLoading ? null : gitFolder, sandboxing, sandboxing ? existing : null)
   const recipe = sandboxRecipeId(stack)
   const sandbox = existing ? { existing } : base && !here.unresolved ? { base, stack } : undefined
   const checking = gitLoading || Boolean(gitFolder && !info)
@@ -291,6 +312,7 @@ export function NewThreadView(): JSX.Element {
       if (!match || match.containers === 'missing') return 'This sandbox is no longer available. Choose another sandbox or create a new one.'
       if (match.containers === 'unknown') return 'Docker could not verify the selected sandbox.'
       if (match.policyWarning) return match.policyWarning
+      if (info.modelError) return info.modelError
     } else {
       if (!base || !git.branches.some((branch) => branch.name === base)) return 'The sandbox base branch is unavailable. Choose a branch.'
       if (recipe && !info.settings.recipes.some((item) => item.id === recipe)) return 'The sandbox recipe is unavailable. Choose another stack.'
@@ -298,7 +320,7 @@ export function NewThreadView(): JSX.Element {
     return null
   }
   const problem = branchProblem ?? sandboxProblem()
-  const options = sandboxing ? sandboxOptions(hostOptions, info?.settings ?? null) : hostOptions
+  const options = sandboxing ? sandboxOptions(hostOptions, info?.providers ?? null) : hostOptions
 
   useEffect(() => {
     if (folder) void loadOptions({ folderId: folder.id })

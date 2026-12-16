@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { SANDBOX_PROXY_HOST, SANDBOX_PROXY_PORT, sandboxRecipeId, type SandboxImageSettings, type SandboxRecipeEnv, type SandboxRecipeFile, type SandboxSettings, type SandboxStack } from '@shared/sandbox'
+import { SANDBOX_PROXY_HOST, SANDBOX_PROXY_PORT, sandboxRecipeId, type SandboxImageSettings, type SandboxModelProvider, type SandboxRecipeEnv, type SandboxRecipeFile, type SandboxSettings, type SandboxStack } from '@shared/sandbox'
 import { parseCertificates } from './settings'
 
 /** The proxy's name on every sandbox network, so images can refer to it without knowing the sandbox. */
@@ -206,10 +206,19 @@ export function buildArguments(images: SandboxImageSettings): string[] {
   return args
 }
 
-export interface SandboxOpenCodeEndpoint {
-  id: string
-  name: string
-  models: Array<{ id: string; name?: string; contextLimit?: number; outputLimit?: number }>
+/** Read only the model labels and limits from the configuration MDE puts in the read-only settings volume. */
+export function sandboxModelProviders(text: string): SandboxModelProvider[] {
+  const { providers } = JSON.parse(text) as { providers: Record<string, {
+    name: string
+    models: Record<string, { name: string; limit: { context: number; output: number } }>
+  }> }
+  return Object.entries(providers).map(([id, provider]) => ({
+    id,
+    name: provider.name,
+    models: Object.entries(provider.models).map(([id, model]) => ({
+      id, name: model.name, contextLimit: model.limit.context, outputLimit: model.limit.output,
+    })),
+  }))
 }
 
 /**
@@ -217,7 +226,7 @@ export interface SandboxOpenCodeEndpoint {
  * proxy's broker with a placeholder key (the broker adds the real one). OpenCode's own hosted provider is refused,
  * and nothing else (no MCP servers, no plugins) comes along from the host's configuration.
  */
-export function sandboxOpenCodeConfig(endpoints: SandboxOpenCodeEndpoint[]): string {
+export function sandboxOpenCodeConfig(endpoints: SandboxModelProvider[]): string {
   const providers: Record<string, unknown> = {}
   for (const endpoint of endpoints) {
     const models: Record<string, unknown> = {}

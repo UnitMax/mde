@@ -707,6 +707,9 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
           patchThread(event.threadId, { goal: event.goal })
           return
         case 'reconnected':
+          if (useWorkspace.getState().inboxThreads.some((thread) => thread.id === event.threadId && thread.target.kind === 'sandbox')) {
+            void get().loadOptions({ threadId: event.threadId })
+          }
           scheduleRefresh(event.threadId)
           void get().refreshRequests(event.threadId)
           void get().refreshGoal(event.threadId)

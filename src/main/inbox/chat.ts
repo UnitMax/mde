@@ -401,6 +401,9 @@ export class InboxChatService {
   /** The sandbox was stopped: its threads stop listening and forget its address, so nothing reconnects to it. */
   sandboxStopped(id: string): void {
     const target: OpenCodeTarget = { kind: 'sandbox', sandbox: id }
+    // A restart can pick up a new model configuration for every folder in this sandbox.
+    const prefix = `${serviceTargetKey(target)}\n`
+    for (const key of this.options.keys()) if (key.startsWith(prefix)) this.options.delete(key)
     this.streams.stop(target)
     this.dependencies.client.forget?.(target)
   }

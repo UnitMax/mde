@@ -82,6 +82,11 @@ your user in the `docker` group, and a Linux OpenCode there. Building MDE builds
 Go image through Docker when Go is not installed (`npm run sandbox-proxy`); set `MDE_SKIP_SANDBOX_PROXY=1` to build
 without it. `MDE_SANDBOX_LIVE=1 npx vitest run test/sandbox-live.test.ts` runs an end-to-end check against Docker.
 
+New sandboxes use the model list in Settings. When you join an existing sandbox, the picker shows its own
+configured models for providers still available through the broker. To replace that list for all its threads,
+open **Sandboxes**, select the sandbox and choose **Update models from Settings**. A stopped sandbox stays
+stopped. Updating a running one restarts its agent and interrupts active tasks and terminals.
+
 Keep MDE open for sandbox network access. The proxy closes outbound connections if MDE stops confirming
 the network rules for 30 seconds. MDE reconnects to running proxies on startup. If MDE reports that an old
 proxy cannot confirm rules, bring back the sandbox's changes and create a new sandbox with the updated proxy.

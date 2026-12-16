@@ -2851,6 +2851,26 @@ describe('Inbox chat service sandboxes', () => {
     service.stop()
   })
 
+  it('forgets cached sandbox models on agent restart without dropping host models', async () => {
+    const { service, folder, calls } = setup({
+      'session.create': { data: { id: 'ses_box' } },
+      'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] },
+      'provider.list': { data: [{ id: 'provider-1', name: 'Provider' }] },
+      'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] },
+      'model.default': { data: { id: 'model-1', providerID: 'provider-1' } },
+    }, undefined, undefined, fake())
+    await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })
+    await service.chatOptions({ folderId: folder.id })
+    await service.chatOptions({ threadId: 'ses_box' })
+    service.sandboxStopped('sbxaaaabbbb0000')
+    const before = calls.length
+    await service.chatOptions({ folderId: folder.id })
+    expect(calls).toHaveLength(before)
+    await service.chatOptions({ threadId: 'ses_box' })
+    expect(calls.length).toBeGreaterThan(before)
+    service.stop()
+  })
+
   it('stops listening to a stopped sandbox, and listens again once it runs', async () => {
     const sandboxes = fake()
     const { service, folder, events } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes)

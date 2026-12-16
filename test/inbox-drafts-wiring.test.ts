@@ -708,6 +708,7 @@ describe('Sandbox draft destinations', () => {
   const mode = () => q('[data-testid="worktree-mode-picker"]')
   const sandboxApi = () => ({
     availability: vi.fn(async () => ({ available: true, configured: true })),
+    models: vi.fn(async () => [{ id: 'company', name: 'Company', models: [{ id: 'original' }] }]),
     list: vi.fn(async () => [summary]),
     settings: vi.fn(async () => ({
       recipes: [{ id: 'go', name: 'Go' }],
@@ -790,7 +791,7 @@ describe('Sandbox draft destinations', () => {
     await vi.waitFor(() => expect(problem()).toBeNull())
     await pressMessageKey(box, 'Enter')
     await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
-    expect(create.mock.calls[0]![0]).toMatchObject({ goal: true, text: 'Keep isolated', sandbox: { existing } })
+    expect(create.mock.calls[0]![0]).toMatchObject({ goal: true, text: 'Keep isolated', sandbox: { existing }, model: { id: 'original', providerId: 'company' } })
   })
 
   it('keeps the existing ID if the sandbox is deleted until a new sandbox is explicitly chosen', async () => {
@@ -825,8 +826,10 @@ describe('Sandbox draft destinations', () => {
     expect(create.mock.calls[0]![0].sandbox).toBeUndefined()
   })
 
-  it.each(['git', 'list', 'settings', 'availability', 'missing', 'unknown', 'branch', 'recipe'])('keeps the draft blocked after a %s failure', async (failure) => {
-    const target = failure === 'missing' || failure === 'unknown' ? { existing } : sandbox
+  it.each(['git', 'list', 'settings', 'availability', 'missing', 'unknown', 'models', 'removed-provider', 'branch', 'recipe'])('keeps the draft blocked after a %s failure', async (failure) => {
+    const target = ['missing', 'unknown', 'models', 'removed-provider'].includes(failure) ? { existing } : sandbox
+    if (failure === 'models') checks.models.mockRejectedValue(new Error('Read failed'))
+    if (failure === 'removed-provider') checks.models.mockResolvedValue([{ id: 'old', name: 'Old', models: [{ id: 'original' }] }])
     restore(target)
     if (failure === 'git') vi.mocked(window.api.inbox.gitInfo).mockRejectedValueOnce(new Error('Git failed'))
     if (failure === 'list' || failure === 'settings' || failure === 'availability') checks[failure].mockRejectedValue(new Error('Unavailable'))

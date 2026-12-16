@@ -13,6 +13,7 @@ import {
   type SandboxDecision,
   type SandboxExportResult,
   type SandboxExported,
+  type SandboxModelProvider,
   type SandboxNetworkEvent,
   type SandboxQuestion,
   type SandboxRule,
@@ -45,6 +46,7 @@ import {
   certificateFiles,
   proxyImageTag,
   sandboxImageSpec,
+  sandboxModelProviders,
   sandboxOpenCodeConfig,
   shortHash,
 } from './images'
@@ -610,6 +612,60 @@ export class SandboxManager {
     } finally {
       await this.dependencies.host.removeTempDir(host, context).catch(() => undefined)
     }
+  }
+
+  /** Docker can copy the mounted configuration even when the agent is stopped. */
+  models(id: string): Promise<SandboxModelProvider[]> {
+    return this.serialize(id, async () => {
+      const record = await this.record(id)
+      const { host } = this.dependencies
+      const dir = await host.tempDir(record.host)
+      try {
+        const path = `${dir}/opencode.json`
+        await this.dockerOk(record, ['cp', `${sandboxNames(id).agent}:/etc/mde/config/opencode.json`, path], 'Could not read the sandbox models.')
+        const result = await host.run(record.host, ['cat', '--', path], { maxBuffer: 16 * 1024 * 1024 })
+        if (result.code !== 0) throw new Error('Could not read the sandbox models.')
+        return sandboxModelProviders(result.stdout)
+      } finally {
+        await host.removeTempDir(record.host, dir).catch(() => undefined)
+      }
+    })
+  }
+
+  /** Replace the config atomically through the seed volume. Never restart the proxy or reset its upload budget. */
+  updateModels(id: string, restart: boolean): Promise<void> {
+    return this.serialize(id, async () => {
+      const record = await this.record(id)
+      const { host, settings } = this.dependencies
+      const { endpoints } = await settings.get()
+      if (!endpoints.length) throw new Error('Set up a sandbox model endpoint in Settings first.')
+      const names = sandboxNames(id)
+      const running = (await this.dockerOk(record, ['inspect', '--format', '{{.State.Running}}', names.agent], 'Could not check the sandbox.')).trim() === 'true'
+      if (running && !restart) throw new Error('The sandbox is now running. Refresh and confirm the restart.')
+      const dir = await host.tempDir(record.host)
+      try {
+        await host.writeFile(record.host, `${dir}/opencode.json`, sandboxOpenCodeConfig(endpoints))
+        await this.dockerOk(record, [
+          'create', '--name', names.seeder, '--network', 'none', '--user', `${AGENT_UID}:${AGENT_UID}`, '--read-only',
+          '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pull', 'never',
+          '--entrypoint', '/bin/mv', '-v', `${names.seed}:/seed`, record.agentImage,
+          '/seed/config/models.tmp', '/seed/config/opencode.json',
+        ], 'Could not prepare the model update.')
+        try {
+          await this.dockerOk(record, ['cp', `${dir}/opencode.json`, `${names.seeder}:/seed/config/models.tmp`], 'Could not copy the sandbox models.')
+          await this.dockerOk(record, ['start', '-a', names.seeder], 'Could not replace the sandbox models.')
+        } finally {
+          await this.docker(record, ['rm', '-f', '-v', names.seeder]).catch(() => undefined)
+        }
+      } finally {
+        await host.removeTempDir(record.host, dir).catch(() => undefined)
+      }
+      if (running) {
+        await this.dockerOk(record, ['stop', '-t', '5', names.agent], 'Models saved. Stop and start the sandbox to apply them.')
+        this.dependencies.stopped?.(id)
+        await this.launch(record)
+      }
+    })
   }
 
   // ---------------------------------------------------------------- run
