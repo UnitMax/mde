@@ -5,10 +5,11 @@ import { sandboxRuleIsWide, type SandboxDecision, type SandboxNetworkEvent, type
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSwitchItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { RequestCard } from '@/components/inbox/ChatRequestCards'
+import { bringBackSandbox } from '@/components/inbox/SandboxBringBack'
 import { HoverChevron, toolbarChip, useComposerSize } from '@/components/inbox/composer-toolbar'
 import { atLeast } from '@/lib/composer-size'
 import { ipcErrorMessage } from '@/lib/ipc-error'
-import { notify, notifyActionError } from '@/lib/toasts'
+import { notifyActionError } from '@/lib/toasts'
 import { sandboxConnections, sandboxHostSummaries, type SandboxHostSummary } from '@/lib/sandbox-network'
 import { cn } from '@/lib/utils'
 import { useInboxDrafts } from '@/store/inbox-drafts'
@@ -248,14 +249,6 @@ export const SANDBOX_STATUS: Record<SandboxState['status'], { label: string; dot
   stopped: { label: 'Stopped', dot: 'bg-fg-subtle', text: 'text-fg-subtle' },
 }
 
-/** Brings a sandbox thread's work back to the project as its branch and says so in a toast, or why not. */
-export function bringBackSandbox(threadId: string): Promise<void> {
-  return window.api.sandbox.exportChanges({ threadId }).then(
-    (result) => notify({ tone: 'ok', icon: 'done', label: 'Changes brought back', title: `Branch ${result.branch}`, detail: `At ${result.commit.slice(0, 10)}. Your checkout was not changed.` }),
-    (reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, 'Could not bring the changes back.') }),
-  )
-}
-
 /** What the sandbox menu needs, shared by the message box's chip and the floating sidebar's row. */
 export interface SandboxMenuModel {
   state: SandboxState | null
@@ -275,7 +268,7 @@ export function useSandboxMenu(thread: InboxThread): SandboxMenuModel {
   const run = (kind: SandboxMenuAction): void => {
     setBusy(kind)
     if (kind === 'export') {
-      void bringBackSandbox(thread.id).finally(() => setBusy(null))
+      void bringBackSandbox({ threadId: thread.id }).finally(() => setBusy(null))
       return
     }
     const ref = { threadId: thread.id }

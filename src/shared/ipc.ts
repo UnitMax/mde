@@ -861,7 +861,7 @@ export interface RendererApi {
     setRules(req: SandboxRef & { allow: SandboxRule[] }): Promise<void>
     /** Lets model hosts be reached directly, outside the broker, or not. Off cuts every open connection. */
     setDirectModel(req: SandboxRef & { on: boolean }): Promise<void>
-    exportChanges(req: SandboxRef): Promise<SandboxExportResult>
+    exportChanges(req: SandboxRef & { newBranch?: boolean }): Promise<SandboxExportResult>
     start(req: SandboxRef): Promise<void>
     stop(req: SandboxRef): Promise<void>
     /** Removes the sandbox, then its threads, and returns their IDs; refuses, keeping both, when Docker cannot. */

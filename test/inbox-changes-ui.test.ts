@@ -942,7 +942,7 @@ describe('Floating menu', () => {
 
   it('shows a sandbox thread\'s sandbox as one row that opens the sandbox menu', async () => {
     const sandboxed: InboxThread = { ...thread, directory: '/workspace', target: { kind: 'sandbox', sandbox: 'sbx_ce90' }, sandbox: { stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch' } }
-    const exportChanges = vi.fn(async () => ({ branch: 'mde/sandbox-ce90a25f', commit: 'f122088aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }))
+    const exportChanges = vi.fn(async () => ({ status: 'done' as const, branch: 'mde/sandbox-ce90a25f', commit: 'f122088aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }))
     const api = (window as unknown as { api: object }).api
     vi.stubGlobal('api', { ...api, sandbox: {
       state: vi.fn(async () => ({ sandboxId: 'sbx_ce90', status: 'running', stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch', events: [], questions: [], allow: [], uploaded: 0 })),

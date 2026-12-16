@@ -361,7 +361,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.sandboxDecide]: sandboxRef({ id: sandboxEventId, decision: oneOf('once', 'sandbox', 'always', 'deny', 'deny-always', 'model') }),
   [IpcChannels.sandboxSetRules]: sandboxRef({ allow: array(sandboxRule, SANDBOX_LIMITS.rules) }),
   [IpcChannels.sandboxSetDirectModel]: sandboxRef({ on: boolean }),
-  [IpcChannels.sandboxExport]: sandboxRef(),
+  [IpcChannels.sandboxExport]: sandboxRef({ newBranch: optional(boolean) }),
   [IpcChannels.sandboxStart]: sandboxRef(),
   [IpcChannels.sandboxStop]: sandboxRef(),
   [IpcChannels.sandboxRemove]: object({ sandboxId }),

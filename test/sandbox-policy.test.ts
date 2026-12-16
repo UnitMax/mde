@@ -52,6 +52,8 @@ function harness() {
   const policies: { allow: SandboxRule[]; deny: SandboxRule[]; directModelAccess?: boolean }[] = []
   const decisions: { id: string; allow: boolean }[] = []
   const externals: unknown[] = []
+  // A test may answer Git itself; unanswered calls get the unbundled export commit.
+  const git: { handler?: (args: string[]) => { code: number; stdout: string; stderr: string } | undefined } = {}
   const manager = new SandboxManager({
     file, settings,
     host: {
@@ -60,7 +62,7 @@ function harness() {
       copyIn: async () => { throw new Error('Unexpected file copy') },
     },
     proxyBinary: () => null, opencodeBinary: async () => '', emit: () => undefined,
-    git: () => async () => ({ code: 0, stdout: 'b'.repeat(40) + ' ' + docker.findLast((args) => args.includes('mde-export'))?.at(-1), stderr: '' }),
+    git: () => async (args) => git.handler?.(args) ?? ({ code: 0, stdout: 'b'.repeat(40) + ' ' + docker.findLast((item) => item.includes('mde-export'))?.at(-1), stderr: '' }),
     fetch: async (url, init) => {
       const { port, pathname, searchParams } = new URL(String(url))
       if (pathname === '/api/session/active') return Response.json({})
@@ -99,8 +101,87 @@ function harness() {
     manager.dispose()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { manager, settings, docker, running, mode, requests, revisions, policies, polls, decisions, file, externals }
+  return { manager, settings, docker, running, mode, requests, revisions, policies, polls, decisions, file, externals, git }
 }
+
+/** A project repository for Bring back: its branches, which ones worktrees have open, and the branch moves asked for. */
+function project(harnessGit: ReturnType<typeof harness>['git'], docker: string[][]) {
+  const tips = new Map<string, string>()
+  const checkedOut = new Set<string>()
+  const moves: string[][] = []
+  const ok = (stdout = '') => ({ code: 0, stdout, stderr: '' })
+  harnessGit.handler = (args) => {
+    if (args[0] === 'for-each-ref') return ok([...tips].map(([name, sha]) => `${sha} refs/heads/${name}`).join('\n'))
+    if (args[0] === 'worktree') return ok(['worktree /repo', 'HEAD ' + 'c'.repeat(40), ...[...checkedOut].map((name) => `branch refs/heads/${name}`)].join('\n'))
+    if (args[0] === 'update-ref') {
+      moves.push(args)
+      const [ref, next, old] = args.slice(-3) as [string, string, string]
+      const name = ref.replace('refs/heads/', '')
+      if ((tips.get(name) ?? '0'.repeat(40)) !== old) return { code: 128, stdout: '', stderr: 'cannot lock ref' }
+      tips.set(name, next)
+      return ok()
+    }
+    if (args[0] === 'bundle') return ok('b'.repeat(40) + ' ' + docker.findLast((item) => item.includes('mde-export'))?.at(-1))
+    return undefined
+  }
+  return { tips, checkedOut, moves }
+}
+
+it('moves the branch only while it is where the last Bring back left it and no worktree has it open (P1.7)', async () => {
+  const { manager, docker, git, file } = harness()
+  const repo = project(git, docker)
+  const zeros = '0'.repeat(40)
+  const b = 'b'.repeat(40)
+
+  // First Bring back: the branch must not exist yet.
+  await expect(manager.exportChanges(first)).resolves.toEqual({ status: 'done', branch: 'main', commit: b })
+  expect(repo.moves.at(-1)?.slice(-3)).toEqual(['refs/heads/main', b, zeros])
+  expect(JSON.parse(readFileSync(file, 'utf8'))[0].exported).toEqual({ branch: 'main', commit: b })
+
+  // Again, untouched: moved with the last commit as the expected old value.
+  await expect(manager.exportChanges(first)).resolves.toMatchObject({ status: 'done' })
+  expect(repo.moves.at(-1)?.slice(-1)).toEqual([b])
+
+  // Open in a worktree: left alone.
+  repo.checkedOut.add('main')
+  const moves = repo.moves.length
+  await expect(manager.exportChanges(first)).resolves.toEqual({ status: 'conflict', reason: 'checked-out', branch: 'main', suggestion: 'main-2' })
+  repo.checkedOut.delete('main')
+
+  // A commit of the person's own on it: left alone.
+  repo.tips.set('main', 'd'.repeat(40))
+  await expect(manager.exportChanges(first)).resolves.toMatchObject({ status: 'conflict', reason: 'changed', branch: 'main' })
+  expect(repo.moves).toHaveLength(moves)
+  expect(repo.tips.get('main')).toBe('d'.repeat(40))
+
+  // A new branch skips the names already taken, and later Bring backs follow it.
+  repo.tips.set('main-2', 'e'.repeat(40))
+  await expect(manager.exportChanges(first, true)).resolves.toEqual({ status: 'done', branch: 'main-3', commit: b })
+  expect(repo.moves.at(-1)?.slice(-3)).toEqual(['refs/heads/main-3', b, zeros])
+  await expect(manager.exportChanges(first)).resolves.toMatchObject({ status: 'done', branch: 'main-3' })
+  expect(repo.tips.get('main')).toBe('d'.repeat(40))
+})
+
+it('treats a branch that moved between the check and the move as changed', async () => {
+  const { manager, docker, git } = harness()
+  const repo = project(git, docker)
+  const handler = git.handler!
+  git.handler = (args) => {
+    // Someone commits on the branch right after MDE read it.
+    if (args[0] === 'update-ref') repo.tips.set('main', 'f'.repeat(40))
+    return handler(args)
+  }
+  await expect(manager.exportChanges(first)).resolves.toEqual({ status: 'conflict', reason: 'changed', branch: 'main', suggestion: 'main-2' })
+  expect(repo.tips.get('main')).toBe('f'.repeat(40))
+})
+
+it('leaves an existing branch alone on the first Bring back, since MDE cannot tell whose commits it holds', async () => {
+  const { manager, docker, git } = harness()
+  const repo = project(git, docker)
+  repo.tips.set('main', 'd'.repeat(40))
+  await expect(manager.exportChanges(first)).resolves.toMatchObject({ status: 'conflict', reason: 'changed' })
+  expect(repo.moves).toEqual([])
+})
 
 it('discards obsolete polls and scopes questions, uploads and sequence numbers to one proxy run', async () => {
   const { manager, polls } = harness()

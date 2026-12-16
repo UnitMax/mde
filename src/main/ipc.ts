@@ -779,7 +779,7 @@ export function registerIpcHandlers(
     sandboxes().manager.setRules(sandboxOf(req), req.allow))
   handle<SandboxRef & { on: boolean }, void>(IpcChannels.sandboxSetDirectModel, (req) =>
     sandboxes().manager.setDirectModel(sandboxOf(req), req.on))
-  handle<SandboxRef, SandboxExportResult>(IpcChannels.sandboxExport, (req) => sandboxes().manager.exportChanges(sandboxOf(req)))
+  handle<SandboxRef & { newBranch?: boolean }, SandboxExportResult>(IpcChannels.sandboxExport, (req) => sandboxes().manager.exportChanges(sandboxOf(req), req.newBranch === true))
   handle<SandboxRef, void>(IpcChannels.sandboxStart, (req) => sandboxes().manager.start(sandboxOf(req)))
   handle<SandboxRef, void>(IpcChannels.sandboxStop, (req) => sandboxes().manager.stop(sandboxOf(req)))
   // The sandbox first, so that when Docker cannot remove it, it and its threads all stay.

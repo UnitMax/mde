@@ -962,8 +962,14 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   A `docker stop` that fails is reported and leaves the state as it was; containers already gone count as stopped.
 - **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
   temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
-  out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch>`. The project's working
-  files and current branch are not touched.
+  out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch> <commit> <expected>`.
+  The project's working files and current branch are not touched. The record keeps where the last Bring back went
+  (`SandboxRecord.exported`: branch and commit), and the branch moves only while no worktree of the project has it
+  checked out (`git worktree list --porcelain`) and it is still at that commit, or does not exist yet (all zeros as
+  the expected value, so a move that races a commit fails in Git). Otherwise the answer is a conflict
+  (`checked-out` or `changed`) and nothing changes: moving it would leave a worktree's files behind, or drop the
+  person's own commits. `SandboxBringBackDialog` then offers the next free `<branch>-<n>`; bringing back there
+  (`newBranch`) makes it the branch later Bring backs follow.
 - **Creation recovery.** MDE saves the sandbox record before creating its networks, volumes or containers.
   Failed setup removes the record only after cleanup succeeds. A failed first launch leaves the checkout
   in the overview for retry, export or explicit deletion, even when no thread exists.

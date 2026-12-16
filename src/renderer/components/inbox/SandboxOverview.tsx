@@ -31,6 +31,7 @@ import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
 import { useSandboxRecipeNames } from '@/store/sandbox-recipes'
 import { useWorkspace } from '@/store/workspace'
+import { useSandboxBringBack } from '@/components/inbox/SandboxBringBack'
 
 /** How often the open overview asks Docker again, for containers that changed outside MDE. */
 const REFRESH_MS = 5000
@@ -206,6 +207,11 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
     setBusy('export')
     window.api.sandbox.exportChanges({ sandboxId: summary.sandboxId }).then(
       (result) => {
+        // The branch was in use: the shared dialog asks about a new one and reports the outcome itself.
+        if (result.status === 'conflict') {
+          useSandboxBringBack.setState({ pending: { ref: { sandboxId: summary.sandboxId }, conflict: result } })
+          return
+        }
         // Exporting is a separate choice. Deletion always requires a fresh confirmation.
         setConfirming(false)
         notify({ tone: 'ok', icon: 'done', label: 'Changes brought back', title: `Branch ${result.branch}`, detail: `At ${result.commit.slice(0, 10)}.` })

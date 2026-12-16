@@ -507,8 +507,19 @@ export interface SandboxAvailability {
   configured: boolean
 }
 
-/** The result of bringing a sandbox's work back into the project. */
-export interface SandboxExportResult {
+/**
+ * The result of bringing a sandbox's work back into the project: the branch it now is on, or why the branch was
+ * left alone. `checked-out` means a worktree of the project has the branch open, so moving it would leave that
+ * folder's files behind; `changed` means the branch is no longer where the last Bring back put it (someone
+ * committed on it, or it existed before), so moving it would drop those commits. Bringing back again with
+ * `newBranch` puts the work on `suggestion`, the next free `<branch>-<n>`.
+ */
+export type SandboxExportResult =
+  | { status: 'done'; branch: string; commit: string }
+  | { status: 'conflict'; reason: 'checked-out' | 'changed'; branch: string; suggestion: string }
+
+/** What a sandbox's work came back to last: the branch and the commit MDE put there. */
+export interface SandboxExported {
   branch: string
   commit: string
 }

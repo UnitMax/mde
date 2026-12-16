@@ -42,6 +42,7 @@ import { isTodoNewTaskShortcut, isTodoSearchShortcut } from '@/lib/todo-search'
 import { startAlerts } from '@/lib/alert-controller'
 import { startToasts } from '@/lib/toast-controller'
 import { Toaster } from '@/components/Toaster'
+import { SandboxBringBackDialog } from '@/components/inbox/SandboxBringBack'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { useWorkspace } from '@/store/workspace'
 import { useInboxView } from '@/store/inbox-view'
@@ -1018,6 +1019,7 @@ export function App(): JSX.Element {
         <InboxSearchDialog open={inboxSearchOpen} onOpenChange={setInboxSearchOpen} />
       </div>
       <Toaster />
+      <SandboxBringBackDialog />
     </div>
   )
 }

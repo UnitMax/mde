@@ -298,10 +298,31 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
 
   it('brings the work back to the project as the sandbox branch', async () => {
     const result = await manager.exportChanges(sandboxId)
+    if (result.status !== 'done') throw new Error(`Bring back answered ${result.reason}`)
     const shown = execFileSync('git', ['-C', repo, 'show', `${result.branch}:result.txt`], { encoding: 'utf8' })
     expect(shown.trim()).toBe('made-in-sandbox')
     // The project's own checkout is untouched.
     expect(execFileSync('git', ['-C', repo, 'status', '--porcelain'], { encoding: 'utf8' })).toBe('')
+    // Untouched since, it moves again.
+    expect(await manager.exportChanges(sandboxId)).toMatchObject({ status: 'done', branch: result.branch })
+
+    // Open in a worktree of the project: left alone (P1.7).
+    const worktree = mkdtempSync(join(tmpdir(), 'mde-live-worktree-'))
+    rmSync(worktree, { recursive: true })
+    execFileSync('git', ['-C', repo, 'worktree', 'add', '-q', worktree, result.branch])
+    try {
+      expect(await manager.exportChanges(sandboxId)).toMatchObject({ status: 'conflict', reason: 'checked-out', branch: result.branch })
+      // A commit of the person's own on it: still left alone once the worktree is gone.
+      execFileSync('git', ['-C', worktree, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', 'Mine'])
+    } finally {
+      execFileSync('git', ['-C', repo, 'worktree', 'remove', '--force', worktree])
+    }
+    const mine = execFileSync('git', ['-C', repo, 'rev-parse', result.branch], { encoding: 'utf8' }).trim()
+    expect(await manager.exportChanges(sandboxId)).toMatchObject({ status: 'conflict', reason: 'changed', suggestion: `${result.branch}-2` })
+    expect(execFileSync('git', ['-C', repo, 'rev-parse', result.branch], { encoding: 'utf8' }).trim()).toBe(mine)
+    const moved = await manager.exportChanges(sandboxId, true)
+    expect(moved).toMatchObject({ status: 'done', branch: `${result.branch}-2` })
+    expect(execFileSync('git', ['-C', repo, 'show', `${result.branch}-2:result.txt`], { encoding: 'utf8' }).trim()).toBe('made-in-sandbox')
   }, 120_000)
 
   it('expires unattended access and enforces saved changes after reconnecting without opening a thread', async () => {

@@ -12,6 +12,7 @@ import {
   type SandboxAvailability,
   type SandboxDecision,
   type SandboxExportResult,
+  type SandboxExported,
   type SandboxNetworkEvent,
   type SandboxQuestion,
   type SandboxRule,
@@ -76,6 +77,11 @@ export interface SandboxRecord {
    * could carry another API key and send the code to a different account.
    */
   directModel?: boolean
+  /**
+   * Where the last Bring back put the work: the next one moves this branch only while it is still at this commit
+   * (P1.7). Absent until the first Bring back, which then goes to `branch`.
+   */
+  exported?: SandboxExported
   /** OpenCode's server password and the proxy's control token; both reach only the loopback-published ports. */
   password: string
   token: string
@@ -121,6 +127,33 @@ export function sandboxHostProblem(host: HostTarget, platform: NodeJS.Platform):
 const DOCKER_TIMEOUT_MS = 120_000
 const BUILD_TIMEOUT_MS = 30 * 60_000
 const MAX_EVENTS = 500
+
+/** The project's local branches with their commits, and the ones some worktree has checked out. */
+async function readBranches(git: GitCommandRunner): Promise<{ tips: Map<string, string>; checkedOut: Set<string> }> {
+  const refs = await git(['for-each-ref', '--format=%(objectname) %(refname)', 'refs/heads/'])
+  if (refs.code !== 0) throw new Error('Could not read the project’s branches.')
+  const tips = new Map<string, string>()
+  for (const line of refs.stdout.split('\n')) {
+    const match = /^([0-9a-f]{40,64}) refs\/heads\/(.+)$/.exec(line.trim())
+    if (match) tips.set(match[2]!, match[1]!)
+  }
+  const worktrees = await git(['worktree', 'list', '--porcelain'])
+  if (worktrees.code !== 0) throw new Error('Could not read the project’s worktrees.')
+  const checkedOut = new Set<string>()
+  for (const line of worktrees.stdout.split('\n')) {
+    const match = /^branch refs\/heads\/(.+)$/.exec(line.trim())
+    if (match) checkedOut.add(match[1]!)
+  }
+  return { tips, checkedOut }
+}
+
+/** The first `<branch>-<n>` (n from 2) that is neither a branch nor checked out. */
+export function freeBranch(branch: string, branches: { tips: Map<string, string>; checkedOut: Set<string> }): string {
+  for (let n = 2; ; n += 1) {
+    const candidate = `${branch}-${n}`
+    if (!branches.tips.has(candidate) && !branches.checkedOut.has(candidate)) return candidate
+  }
+}
 
 /** The project folder inside the sandbox: its checkout, or the folder of it the project is. */
 function sandboxFolder(record: SandboxRecord): string {
@@ -340,7 +373,8 @@ export class SandboxManager {
         item && typeof item === 'object' && isSandboxId(item.id) && isSandboxStack(item.stack) &&
         item.host && (item.host.kind === 'native' || (item.host.kind === 'wsl' && typeof item.host.distro === 'string')) &&
         typeof item.password === 'string' && typeof item.token === 'string' && typeof item.branch === 'string' &&
-        Array.isArray(item.allow) && (item.docker === undefined || typeof item.docker === 'string'))) throw new Error('Invalid records')
+        Array.isArray(item.allow) && (item.docker === undefined || typeof item.docker === 'string') &&
+        (item.exported === undefined || (typeof item.exported?.branch === 'string' && typeof item.exported?.commit === 'string')))) throw new Error('Invalid records')
       return parsed
     }, []).catch((error) => {
       this.records = undefined
@@ -1181,12 +1215,16 @@ export class SandboxManager {
    * Brings the sandbox's work back to the project as its branch: the checkout's commits plus, as one more commit,
    * whatever is not committed yet. It comes as a bundle that Git only unpacks (no hooks, no checkout), and the
    * branch is then pointed at it. The project's working files are not touched.
+   *
+   * The branch is moved only while no worktree of the project has it checked out and it is still where the last
+   * Bring back left it (or does not exist yet); otherwise the answer is a conflict and nothing changes in the
+   * project. `newBranch` puts the work on the next free `<branch>-<n>` instead, and later Bring backs follow it.
    */
-  exportChanges(sandboxId: string): Promise<SandboxExportResult> {
-    return this.serialize(sandboxId, () => this.exportCheckout(sandboxId))
+  exportChanges(sandboxId: string, newBranch = false): Promise<SandboxExportResult> {
+    return this.serialize(sandboxId, () => this.exportCheckout(sandboxId, newBranch))
   }
 
-  private async exportCheckout(sandboxId: string): Promise<SandboxExportResult> {
+  private async exportCheckout(sandboxId: string, newBranch: boolean): Promise<SandboxExportResult> {
     const record = await this.record(sandboxId)
     const names = sandboxNames(sandboxId)
     // Work in a pre-lease sandbox must remain recoverable with its unsafe proxy stopped.
@@ -1231,13 +1269,40 @@ export class SandboxManager {
       const line = unpacked.stdout.split('\n').find((entry) => entry.trim().endsWith(` ${ref}`))
       const sha = line?.trim().split(' ')[0]
       if (unpacked.code !== 0 || sha !== commit) throw new Error('Git could not unpack the sandbox’s changes.')
-      const updated = await git(['update-ref', '-m', 'MDE sandbox changes', `refs/heads/${record.branch}`, commit])
-      if (updated.code !== 0) throw new Error(`Could not update the branch ${record.branch}.`)
-      return { branch: record.branch, commit }
+      const target = await this.exportTarget(record, git, newBranch)
+      if ('conflict' in target) return target.conflict
+      // The old value makes Git refuse the move if the branch changed since it was read. All zeros means it must not
+      // exist yet (an empty argument might not survive wsl.exe).
+      const expected = target.expected ?? '0'.repeat(commit.length)
+      const updated = await git(['update-ref', '-m', 'MDE sandbox changes', `refs/heads/${target.branch}`, commit, expected])
+      if (updated.code !== 0) {
+        const branches = await readBranches(git)
+        return { status: 'conflict', reason: 'changed', branch: target.branch, suggestion: freeBranch(record.branch, branches) }
+      }
+      const last = { branch: target.branch, commit }
+      await this.queuePolicy(async () => {
+        const records = await this.load()
+        await this.persist(records, records.map((item) => item === record ? { ...record, exported: last } : item))
+        record.exported = last
+      })
+      return { status: 'done', branch: target.branch, commit }
     } finally {
       await this.docker(record, ['exec', '-u', String(AGENT_UID), names.agent, 'rm', '-f', bundle]).catch(() => undefined)
       await this.dependencies.host.removeTempDir(record.host, context).catch(() => undefined)
     }
+  }
+
+  /** The branch a Bring back may move and the value it must still have, or the conflict that leaves it alone. */
+  private async exportTarget(record: SandboxRecord, git: GitCommandRunner, newBranch: boolean): Promise<{ branch: string; expected: string | null } | { conflict: SandboxExportResult }> {
+    const branches = await readBranches(git)
+    if (newBranch) return { branch: freeBranch(record.branch, branches), expected: null }
+    const branch = record.exported?.branch ?? record.branch
+    const suggestion = freeBranch(record.branch, branches)
+    if (branches.checkedOut.has(branch)) return { conflict: { status: 'conflict', reason: 'checked-out', branch, suggestion } }
+    const current = branches.tips.get(branch)
+    if (current === undefined) return { branch, expected: null }
+    if (record.exported?.branch === branch && record.exported.commit === current) return { branch, expected: current }
+    return { conflict: { status: 'conflict', reason: 'changed', branch, suggestion } }
   }
 
   // ---------------------------------------------------------------- stop and remove

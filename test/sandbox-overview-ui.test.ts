@@ -14,7 +14,7 @@ const summary: SandboxSummary = {
   questions: 0, uploaded: 0, allow: [], directModel: false, threadIds: [],
 }
 const remove = vi.fn(async (): Promise<string[]> => [])
-const exportChanges = vi.fn(async () => ({ branch: summary.branch, commit: 'a'.repeat(40) }))
+const exportChanges = vi.fn(async () => ({ status: 'done' as const, branch: summary.branch, commit: 'a'.repeat(40) }))
 const setDirectModel = vi.fn(async (_req: { sandboxId: string; on: boolean }) => undefined)
 const button = (name: string) => document.querySelector<HTMLButtonElement>(`[data-testid="sandbox-overview-${name}"]`)!
 const click = (name: string) => act(async () => button(name).click())
