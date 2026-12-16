@@ -902,9 +902,11 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   sends for model work. The live test checks that a real OpenCode turn (prompt and title) sends nothing else. Any
   other method or path would use the person's key for another purpose: files, batches, key management, a gateway's
   admin routes. It is held as an API-call question (`method` and `path` on the event, `api` on the question) before
-  the key is added. Only `once` or `deny` answers it, because a rule names a host, not a call. When `askSeconds` is 0
+  the key is added. Main identifies these questions by their broker origin. If any call details are missing or
+  unreadable, the card still shows the destination and API-key warning and asks for Allow once or Deny. Neither
+  answer can save a host rule. When `askSeconds` is 0
   it is refused as "not an inference request". Dot segments, empty segments, backslashes and control characters in
-  the path are refused without a question, so the card always shows the path that is sent. The network log names
+  the path are refused without a question. The network log names
   such calls by method and path.
 - **Model hosts belong to the broker.** The host of a configured endpoint (on any port) is reached only through the
   broker, which always sends the person's key. A direct connection could carry another key and send the code to a

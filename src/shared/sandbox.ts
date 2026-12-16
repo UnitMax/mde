@@ -438,8 +438,9 @@ export interface SandboxQuestion {
   /**
    * A call through the broker that is not inference (files, keys, admin routes and so on): it would use the
    * person's key for something other than a model request. Only "once" or "deny" answers it.
+   * Present for every broker question, even when some details cannot be displayed.
    */
-  api?: { provider: string; method: string; path: string }
+  api?: { provider?: string; method?: string; path?: string }
   /** When the proxy gives up and refuses it, on this computer's clock. */
   expiresAt: number
 }

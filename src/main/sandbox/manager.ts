@@ -947,15 +947,19 @@ export class SandboxManager {
     live.events.push(event)
     if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS)
     if (event.kind === 'ask' && event.host && event.port) {
-      const api = event.via === 'broker' && typeof event.provider === 'string' && typeof event.method === 'string' &&
-        /^[A-Z]{1,16}$/.test(event.method) && typeof event.path === 'string' && event.path.length <= 210
-        ? { provider: event.provider, method: event.method, path: event.path }
-        : undefined
+      // The broker determines the kind of approval. Missing display details must never offer a host rule.
       const question: SandboxQuestion = {
         sandboxId: id, id: event.id, host: event.host, port: event.port,
-        ...(event.model === true ? { model: true } : {}),
-        ...(api ? { api } : {}),
         expiresAt: this.now() + 60_000,
+      }
+      if (event.via === 'broker') {
+        const { provider, method, path } = event
+        question.api = {}
+        if (typeof provider === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(provider)) question.api.provider = provider
+        if (typeof method === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(method)) question.api.method = method
+        if (typeof path === 'string' && path.startsWith('/') && path.length <= 210 && !/[\u0000-\u001f\u007f]/.test(path)) question.api.path = path
+      } else if (event.model === true) {
+        question.model = true
       }
       live.questions.set(event.id, question)
       void this.dependencies.settings.get().then((settings) => {

@@ -370,18 +370,44 @@ it('carries a broker API call into its question and answers it only once or with
   await manager.start(first)
   polls[0]!.reply(Response.json({ runId: 'run', events: [
     { kind: 'ask', id: 'c0000000000000003', seq: 1, host: 'llm.example', port: 443, via: 'broker', provider: 'models', method: 'POST', path: '/keys' },
-    { kind: 'ask', id: 'c0000000000000004', seq: 2, host: 'llm.example', port: 443, via: 'broker', provider: 'models', method: 'post; rm', path: '/x' },
   ] }))
   await vi.advanceTimersByTimeAsync(0)
-  const [call, odd] = (await manager.state(first)).questions
+  const [call] = (await manager.state(first)).questions
   expect(call?.api).toEqual({ provider: 'models', method: 'POST', path: '/keys' })
-  // A method that is not a plain verb is not shown as a call.
-  expect(odd?.api).toBeUndefined()
   for (const decision of ['sandbox', 'always', 'deny-always', 'model'] as const) {
     await expect(manager.decide(first, 'c0000000000000003', decision)).rejects.toThrow(/does not fit/)
   }
   await manager.decide(first, 'c0000000000000003', 'once')
   expect(decisions).toEqual([{ id: 'c0000000000000003', allow: true }])
+  expect((await manager.state(first)).allow).toEqual([])
+})
+
+it('keeps unusual and incomplete broker requests on the API card without granting host rules', async () => {
+  const { manager, polls, decisions } = harness()
+  await manager.start(first)
+  const ask = { kind: 'ask', host: 'llm.example', port: 443, via: 'broker' }
+  polls[0]!.reply(Response.json({ runId: 'run', events: [
+    { ...ask, id: 'a', seq: 1, provider: 'models', method: 'VERSION-CONTROL', path: '/files' },
+    { ...ask, id: 'b', seq: 2, method: 'post; rm', path: '/' + 'x'.repeat(211) },
+    { ...ask, id: 'c', seq: 3, model: true, method: 'post' },
+  ] }))
+  await vi.advanceTimersByTimeAsync(0)
+  const questions = (await manager.state(first)).questions
+  expect(questions.map((question) => question.api)).toEqual([
+    { provider: 'models', method: 'VERSION-CONTROL', path: '/files' },
+    {},
+    { method: 'post' },
+  ])
+  expect(decisions).toEqual([])
+  for (const question of questions) {
+    for (const decision of ['sandbox', 'always', 'deny-always', 'model'] as const) {
+      await expect(manager.decide(first, question.id, decision)).rejects.toThrow(/does not fit/)
+    }
+  }
+  await manager.decide(first, 'a', 'deny')
+  await manager.decide(first, 'b', 'once')
+  await manager.decide(first, 'c', 'once')
+  expect(decisions).toEqual([{ id: 'a', allow: false }, { id: 'b', allow: true }, { id: 'c', allow: true }])
   expect((await manager.state(first)).allow).toEqual([])
 })
 

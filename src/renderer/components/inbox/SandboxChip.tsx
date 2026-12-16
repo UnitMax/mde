@@ -80,11 +80,15 @@ export function QuestionCard({ question, onDecide }: { question: SandboxQuestion
     // The broker passes inference on its own. Anything else would use the person's key for another purpose, so it
     // is asked about once at a time: a rule names a host, not a call.
     const { provider, method, path } = question.api
+    const complete = provider && method && path
+    const details = [!complete && provider, method, path].filter(Boolean).join(' ')
+    const title = complete ? `API call: ${provider} · ${method} ${path}` : `Unrecognized API request · ${hostPort(question.host, question.port)}`
     return (
-      <RequestCard testId="sandbox-api-question" icon={<KeyRound className="h-4 w-4 text-warn" />} title={`API call: ${provider} · ${method} ${path}`}>
+      <RequestCard testId="sandbox-api-question" icon={<KeyRound className="h-4 w-4 text-warn" />} title={title}>
         <p className="mb-1.5 text-[13px] text-fg-muted">
-          The sandbox wants to use your API key for something other than a model request:
-          {' '}<span className="break-all font-mono text-[12px] text-fg">{method} {path}</span>.
+          The sandbox wants to use your API key for something other than a model request.
+          {!complete && ' MDE could not identify all the request details.'}
+          {details && <span className="block break-all font-mono text-[12px] text-fg">{details}</span>}
           {' '}<span className="text-warn">This can cost money, read or change data in your account, or create keys.</span>
         </p>
         <p className="mb-2 text-[12px] text-fg-muted">

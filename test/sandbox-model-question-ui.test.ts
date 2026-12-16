@@ -49,3 +49,15 @@ it('asks about a non-inference API call with the call shown, once at a time', as
   await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="sandbox-api-allow-once"]')!.click())
   expect(onDecide).toHaveBeenCalledExactlyOnceWith('once')
 })
+
+it('still asks about API key use when the broker cannot describe the call', async () => {
+  const onDecide = vi.fn(async (_decision: SandboxDecision) => undefined)
+  await act(async () => root.render(createElement(QuestionCard, { question: { ...question, api: {} }, onDecide })))
+  expect(container.textContent).toContain('Unrecognized API request')
+  expect(container.textContent).toContain(question.host)
+  expect(container.textContent).toContain('use your API key')
+  expect(buttons()).toEqual(['sandbox-api-allow-once', 'sandbox-api-deny'])
+  expect(onDecide).not.toHaveBeenCalled()
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="sandbox-api-deny"]')!.click())
+  expect(onDecide).toHaveBeenCalledExactlyOnceWith('deny')
+})
