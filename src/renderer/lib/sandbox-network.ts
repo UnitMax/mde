@@ -10,6 +10,8 @@ export interface SandboxConnection {
   provider?: string
   /** A broker call that is not inference, as "POST /files". */
   call?: string
+  /** Sent by MDE's tool reviewer from outside the sandbox, not by the sandbox itself. */
+  reviewer?: true
   reason?: string
   /** Still open: allowed, not ended yet. */
   open: boolean
@@ -42,6 +44,7 @@ export function sandboxConnections(events: readonly SandboxNetworkEvent[]): Sand
       ...(event.port !== undefined ? { port: event.port } : {}),
       ...(event.provider ? { provider: event.provider } : {}),
       ...(event.method && event.path ? { call: `${event.method} ${event.path}` } : {}),
+      ...(event.via === 'reviewer' ? { reviewer: true as const } : {}),
       ...(event.reason ? { reason: event.reason } : {}),
       ...(event.sent !== undefined ? { sent: event.sent } : {}),
       ...(event.received !== undefined ? { received: event.received } : {}),

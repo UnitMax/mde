@@ -450,7 +450,9 @@ attached, such as an edit's patch or an MCP tool's input, cut to 4,000 character
 one. Nothing else from the conversation is sent: no replies of the agent and no tool output. The request uses https
 (plain http only for `localhost`), refuses redirects and gives up after 20 seconds. **Test** in the settings sends
 a fixed sample instead. Which provider then sees and keeps this data is up to the endpoint you chose; a local server
-such as Ollama or LM Studio keeps it on your machine. Threads in other modes send nothing to it.
+such as Ollama or LM Studio keeps it on your machine. Threads in other modes send nothing to it. A sandbox thread
+uses the reviewer only when it runs on the host of one of the sandbox's model endpoints, and each request is counted
+against the sandbox's upload limit and listed in its network log.
 
 The MDE browser in the Inbox sidebar loads the pages you open in it. Its pages can connect only to local
 addresses (`localhost` and its subdomains, `127.0.0.0/8`, `[::1]`, `0.0.0.0`) and to the hosts you allowed in

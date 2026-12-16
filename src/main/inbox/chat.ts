@@ -68,7 +68,7 @@ import { OpenCodeServiceError, type OpenCodeServiceClient } from '../opencode/se
 import { listBackgroundTasks } from '../opencode/service/background'
 import { BackgroundHold } from './background-hold'
 import { ReviewGate, type GateRequest } from './review-gate'
-import type { ReviewEndpoint } from './tool-reviewer'
+import { ReviewerUnavailableError, type ReviewEndpoint } from './tool-reviewer'
 import { serviceTargetKey } from '../opencode/service/discovery'
 import { normalizeInboxFolderIcon } from '@shared/inbox-folder-icons'
 import { goalObjectiveProblem } from '@shared/goal'
@@ -224,6 +224,10 @@ export interface InboxChatDependencies {
     withThread<T>(id: string, work: () => Promise<T>): Promise<T>
     /** Starts a stopped sandbox. Only the person's own actions do: looking one up never starts it. */
     start(id: string): Promise<void>
+    /** Why the tool reviewer at this URL may not judge sandbox threads, or null when it may. */
+    reviewerProblem(reviewerUrl: string | null): Promise<string | null>
+    /** Has the sandbox's proxy allow, count and log a review request MDE sends for it; throws when it refuses. */
+    sendReviewer(id: string, url: string, bytes: number): Promise<void>
   }
   ignored?(root: DirectoryContext, paths: string[]): Promise<Set<string>>
   /**
@@ -350,6 +354,7 @@ export class InboxChatService {
       readRequest: (threadId, sessionId, requestId) => this.gateRequest(threadId, sessionId, requestId),
       context: (threadId) => this.reviewContext(threadId),
       endpoint: async () => await dependencies.reviewer?.endpoint() ?? null,
+      sendCheck: (threadId) => this.reviewSendCheck(threadId),
       approve: (threadId, sessionId, requestId, revision) => this.replyPermission({
         threadId,
         requestId,
@@ -703,6 +708,7 @@ export class InboxChatService {
     if (!isChatAgentId(request.agent)) throw new Error('Choose an agent.')
     if (request.permissionMode !== undefined && !isThreadPermissionMode(request.permissionMode)) throw new Error('Choose a permission mode.')
     const permissionMode = request.permissionMode && request.permissionMode !== 'default' ? request.permissionMode : undefined
+    if (request.sandbox && permissionMode === 'reviewed') await this.assertSandboxReviewer()
     // The files come from the draft this starts from, and that draft is spent once the thread has its message.
     if (request.attachmentIds?.length && !request.draftId) throw new Error('The attachments do not belong to a draft.')
     const draftKey = request.draftId ? `draft:${request.draftId}` as const : undefined
@@ -1377,6 +1383,7 @@ export class InboxChatService {
     this.assertEnabled()
     if (!isThreadPermissionMode(request.mode)) throw new Error('Choose a permission mode.')
     const thread = this.liveThread(request.threadId)
+    if (thread.target.kind === 'sandbox' && request.mode === 'reviewed') await this.assertSandboxReviewer()
     this.streams.ensure(thread.target)
     try {
       await this.dependencies.client.request(thread.target, 'session.update', {
@@ -1487,6 +1494,36 @@ export class InboxChatService {
         ? { reviewedCalls: Object.fromEntries(reviewedCalls.map((call) => [call.callId, { reason: call.reason, by: call.by }])) }
         : {}),
     }
+  }
+
+  /**
+   * MDE sends a sandbox thread's review requests from outside the sandbox, so its sandbox decides first: only to one of
+   * its model endpoints, within its upload limit, and logged with its connections. Other threads need no check.
+   */
+  private reviewSendCheck(threadId: string): ((url: string, bytes: number) => Promise<void>) | undefined {
+    const target = this.dependencies.store.get(threadId)?.target
+    if (target?.kind !== 'sandbox') return undefined
+    const sandboxId = target.sandbox
+    return async (url, bytes) => {
+      const sandboxes = this.dependencies.sandboxes
+      if (!sandboxes) throw new ReviewerUnavailableError('Sandboxes are not available here.')
+      const problem = await sandboxes.reviewerProblem(url)
+      if (problem) throw new ReviewerUnavailableError(problem)
+      try {
+        await sandboxes.sendReviewer(sandboxId, url, bytes)
+      } catch (error) {
+        throw new ReviewerUnavailableError(error instanceof Error && error.message ? error.message : 'The sandbox did not allow the review request.')
+      }
+    }
+  }
+
+  /** Refuses "Auto (reviewed)" for a sandbox thread while the reviewer is not on one of the sandbox's model endpoints. */
+  private async assertSandboxReviewer(): Promise<void> {
+    const sandboxes = this.dependencies.sandboxes
+    if (!sandboxes) throw new Error('Sandboxes are not available here.')
+    const endpoint = await this.dependencies.reviewer?.endpoint() ?? null
+    const problem = await sandboxes.reviewerProblem(endpoint?.baseUrl ?? null)
+    if (problem) throw new Error(problem)
   }
 
   /** Whether a thread's permission requests go to the tool reviewer first. */

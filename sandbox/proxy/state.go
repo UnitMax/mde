@@ -21,7 +21,8 @@ type Event struct {
 	ID   string `json:"id"`
 	Host string `json:"host,omitempty"`
 	Port int    `json:"port,omitempty"`
-	// Via is connect (HTTPS tunnel), http (plain HTTP) or broker (inference endpoint).
+	// Via is connect (HTTPS tunnel), http (plain HTTP), broker (inference endpoint) or reviewer (MDE's tool
+	// reviewer, sent from outside the sandbox and only to a model endpoint).
 	Via      string `json:"via,omitempty"`
 	Provider string `json:"provider,omitempty"`
 	Reason   string `json:"reason,omitempty"`
@@ -294,6 +295,28 @@ func (s *State) AddUpload(n int64) bool {
 		return false
 	}
 	return true
+}
+
+// SendExternal is asked by MDE before it sends something on the sandbox's behalf from outside it (the tool
+// reviewer). It refuses unless the destination is one of the policy's provider hosts, which the sandbox reaches
+// anyway, and unless the bytes fit the upload limit. What it allows is counted and logged like any connection.
+func (s *State) SendExternal(via, host string, port int, sent int64) (bool, string) {
+	id := newID()
+	policy := s.Policy()
+	refuse := func(reason string) (bool, string) {
+		s.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: via, Reason: reason})
+		return false, reason
+	}
+	if !policy.IsProviderHost(host) {
+		return refuse("not a model endpoint of this sandbox")
+	}
+	if limit := policy.UploadLimit; limit > 0 && s.uploaded.Load()+sent > limit {
+		return refuse("upload limit reached")
+	}
+	s.uploaded.Add(sent)
+	s.Emit(Event{Kind: "allow", ID: id, Host: host, Port: port, Via: via})
+	s.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: via, Sent: sent})
+	return true, ""
 }
 
 // OverLimit reports whether the upload limit has already been passed.

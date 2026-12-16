@@ -50,6 +50,7 @@ function harness() {
   const revisions = new Map<string, string>()
   const policies: { allow: SandboxRule[]; deny: SandboxRule[]; directModelAccess?: boolean }[] = []
   const decisions: { id: string; allow: boolean }[] = []
+  const externals: unknown[] = []
   const manager = new SandboxManager({
     file, settings,
     host: {
@@ -81,6 +82,10 @@ function harness() {
         revisions.delete(port)
         return Response.json({ blocked: true })
       }
+      if (pathname === '/external') {
+        externals.push(body)
+        return Response.json(body.host === 'llm.example' ? { ok: true, reason: '' } : { ok: false, reason: 'not a model endpoint of this sandbox' })
+      }
       if (pathname === '/decide') {
         decisions.push(body)
         return Response.json({ pending: true })
@@ -93,7 +98,7 @@ function harness() {
     manager.dispose()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { manager, settings, docker, running, mode, requests, revisions, policies, polls, decisions, file }
+  return { manager, settings, docker, running, mode, requests, revisions, policies, polls, decisions, file, externals }
 }
 
 it('discards obsolete polls and scopes questions, uploads and sequence numbers to one proxy run', async () => {
@@ -296,4 +301,20 @@ it('carries a broker API call into its question and answers it only once or with
   await manager.decide(first, 'c0000000000000003', 'once')
   expect(decisions).toEqual([{ id: 'c0000000000000003', allow: true }])
   expect((await manager.state(first)).allow).toEqual([])
+})
+
+it('asks the proxy before a review request leaves for a sandbox thread and refuses with its reason', async () => {
+  const { manager, externals, settings } = harness()
+  await manager.start(first)
+  await manager.sendReviewer(first, 'https://llm.example/v1/chat/completions', 512)
+  await expect(manager.sendReviewer(first, 'http://cloud.example:8080/v1/chat/completions', 5)).rejects.toThrow(/not a model endpoint/)
+  expect(externals).toEqual([
+    { via: 'reviewer', host: 'llm.example', port: 443, sent: 512 },
+    { via: 'reviewer', host: 'cloud.example', port: 8080, sent: 5 },
+  ])
+  // The reviewer has to be on one of the settings' model endpoints.
+  expect(await manager.reviewerProblem('https://llm.example/v1')).toMatch(/model endpoints/)
+  await settings.save({ ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'models', name: 'Models', baseUrl: 'https://LLM.example/api/v1', models: [{ id: 'm' }] }] })
+  expect(await manager.reviewerProblem('https://llm.example/v1')).toBeNull()
+  expect(await manager.reviewerProblem(null)).toBeNull()
 })

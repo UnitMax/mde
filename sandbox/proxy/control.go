@@ -45,6 +45,8 @@ func (c *Control) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.events(w, r)
 	case r.URL.Path == "/decide" && r.Method == http.MethodPost:
 		c.decide(w, r)
+	case r.URL.Path == "/external" && r.Method == http.MethodPost:
+		c.external(w, r)
 	default:
 		http.Error(w, "not found", http.StatusNotFound)
 	}
@@ -129,6 +131,28 @@ func (c *Control) decide(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]any{"pending": c.State.Answer(body.ID, body.Allow)})
+}
+
+// external is MDE asking to send data for the sandbox from outside it; see State.SendExternal.
+func (c *Control) external(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Via  string `json:"via"`
+		Host string `json:"host"`
+		Port int    `json:"port"`
+		Sent int64  `json:"sent"`
+	}
+	decoder := json.NewDecoder(io.LimitReader(r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	host := ""
+	if decoder.Decode(&body) == nil {
+		host = NormalizeHost(body.Host)
+	}
+	if body.Via != "reviewer" || host == "" || body.Port < 1 || body.Port > 65535 || body.Sent < 0 || body.Sent > 64<<20 {
+		http.Error(w, "invalid request", http.StatusBadRequest)
+		return
+	}
+	ok, reason := c.State.SendExternal(body.Via, host, body.Port, body.Sent)
+	writeJSON(w, map[string]any{"ok": ok, "reason": reason})
 }
 
 func writeJSON(w http.ResponseWriter, value any) {

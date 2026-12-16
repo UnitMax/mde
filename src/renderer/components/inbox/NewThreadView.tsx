@@ -21,6 +21,7 @@ import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
 import { McpChip } from '@/components/inbox/McpChip'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { PermissionModePicker } from '@/components/inbox/PermissionModePicker'
+import { useSandboxReviewerProblem } from '@/components/inbox/sandbox-reviewer'
 import type { ThreadPermissionMode } from '@shared/permission-modes'
 import { nextAutomationRun, type AutomationSchedule, type InboxAutomation } from '@shared/automations'
 import { AutomationPicker, useNow } from '@/components/inbox/AutomationSchedule'
@@ -259,6 +260,7 @@ export function NewThreadView(): JSX.Element {
       : where
   const setHere = (patch: Partial<Where>): void => setWhere({ ...here, ...patch, folderId })
   const sandboxing = here.mode === 'sandbox'
+  const sandboxReviewer = useSandboxReviewerProblem(sandboxing)
   const otherProject = sandboxing && here.folderId !== folderId
   const defaultBase = useMemo(() => (git ? defaultWorktreeBase(git) : null), [git])
   const base = here.base && (sandboxing || git?.branches.some((branch) => branch.name === here.base)) ? here.base : defaultBase
@@ -484,7 +486,7 @@ export function NewThreadView(): JSX.Element {
             // The servers of the folder itself: a new worktree loads its own, so then they are shown but not switched.
             // The permissions sit in the box's toolbar, where a thread has them too.
             extraPickers={<>
-              <PermissionModePicker value={permissionMode} onChange={choosePermissionMode} />
+              <PermissionModePicker value={permissionMode} onChange={choosePermissionMode} {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})} />
               {/* A sandbox has no MCP servers: its OpenCode gets only the endpoints. */}
               {!sandboxing && <McpChip place={{ request: { folderId: folder.id }, target: folder.target, directory: folder.directory }} readOnly={choosing} />}
             </>}

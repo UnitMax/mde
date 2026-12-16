@@ -7,6 +7,7 @@ import {
   isSandboxId,
   isSandboxStack,
   normalizeSandboxPattern,
+  sandboxReviewerProblem,
   sandboxRuleProblem,
   type SandboxAvailability,
   type SandboxDecision,
@@ -881,6 +882,24 @@ export class SandboxManager {
       await this.dependencies.settings.addRule(allow ? 'allow' : 'deny', rule, Math.max(0, ...records.map((item) => item.allow.length)))
       await this.applyPolicies(records)
     }
+  }
+
+  /** Why the tool reviewer at this URL may not judge sandbox threads, or null; see sandboxReviewerProblem. */
+  async reviewerProblem(reviewerUrl: string | null): Promise<string | null> {
+    return sandboxReviewerProblem(reviewerUrl, (await this.dependencies.settings.get()).endpoints)
+  }
+
+  /**
+   * Asks the sandbox's proxy before MDE sends a review request for one of its threads: the proxy allows it only to one
+   * of its model endpoints and within the upload limit, counts it, and logs it. Throws with the reason otherwise.
+   */
+  async sendReviewer(sandboxId: string, url: string, bytes: number): Promise<void> {
+    const record = await this.record(sandboxId)
+    const live = this.liveOf(sandboxId)
+    const target = new URL(url)
+    const port = Number(target.port) || (target.protocol === 'http:' ? 80 : 443)
+    const answer = await this.control(record, live, 'POST', '/external', { via: 'reviewer', host: target.hostname, port, sent: bytes }) as { ok?: boolean; reason?: string }
+    if (answer?.ok !== true) throw new Error(answer?.reason ? `The sandbox refused it: ${answer.reason}.` : 'The sandbox refused it.')
   }
 
   /** Adds or removes a rule of this sandbox only, from its Network tab. */

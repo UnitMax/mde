@@ -674,6 +674,14 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
 - **The person stays in charge.** While a request is reviewed its card says so and can be answered; the review then
   gives way (`permission.replied` settles it). A request that arrived while MDE was not listening is shown
   unreviewed. Let-through calls are marked on their tool rows with the reason, in memory only.
+- **Sandbox threads stay inside their sandbox's boundary.** MDE sends review requests from the host, past the
+  sandbox's proxy, and the action's text (a command, a patch) comes from the agent. So for a sandbox thread the
+  reviewer must be on the host of one of the sandbox's model endpoints, which already sees what the sandbox sends.
+  Main refuses "Auto (reviewed)" otherwise when a thread is created or its mode changes. Before every request it
+  asks the sandbox's proxy (`POST /external`), which allows it only to one of its provider hosts and within the upload
+  limit, counts the bytes and logs the call as `reviewer`. A refusal, including a sandbox whose policy was
+  revoked, leaves the request to the person with the reason. This check at send time also covers forks and a
+  reviewer setting changed after a thread began.
 - **The key stays in main.** It is stored with `safeStorage` (`tool-reviewer.json`, mode 0600), sent only as the
   `Authorization` header to the configured endpoint, and never returned over IPC: `tool-reviewer:settings` says only
   whether one is saved. The endpoint must be https, or http on `localhost`, `127.0.0.1` or `[::1]`, with no

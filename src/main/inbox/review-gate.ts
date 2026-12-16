@@ -1,6 +1,6 @@
 import type { ChatPermission } from '@shared/types'
 import type { ChatPermissionReview } from '@shared/tool-reviewer'
-import { reviewRequest, type ReviewEndpoint, type ReviewVerdict } from './tool-reviewer'
+import { reviewRequest, type ReviewEndpoint, type ReviewSendCheck, type ReviewVerdict } from './tool-reviewer'
 
 /** A permission request as the gate reads it: what the card shows, OpenCode's details and the tool call it is for. */
 export interface GateRequest {
@@ -23,6 +23,8 @@ export interface ReviewGateDependencies {
   /** The folder the thread works in and the person's latest messages in it. */
   context(threadId: string): Promise<{ directory: string; userMessages: string[] }>
   endpoint(): Promise<ReviewEndpoint | null>
+  /** A check run before each request leaves for the reviewer, for threads whose sandbox must allow and count it. */
+  sendCheck?(threadId: string): ReviewSendCheck | undefined
   /** Answers the request "once", refused when it changed since it was read (its revision). */
   approve(threadId: string, sessionId: string, requestId: string, revision: string): Promise<void>
   /** Lets the held `permission.asked` through, as if it had just come: the thread needs input. */
@@ -117,6 +119,7 @@ export class ReviewGate {
           context,
           endpoint,
           this.dependencies.fetch,
+          this.dependencies.sendCheck?.(threadId),
         )
       }
     } catch {

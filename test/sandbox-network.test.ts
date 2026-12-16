@@ -25,6 +25,11 @@ describe('sandbox network log', () => {
     expect(rows.map((row) => row.call ?? null)).toEqual(['POST /keys', null])
   })
 
+  it('marks what the tool reviewer of MDE sent for the sandbox', () => {
+    const rows = sandboxConnections([event('allow', 'c11', 60, { host: 'llm.example', port: 443, via: 'reviewer' }), event('end', 'c11', 60, { host: 'llm.example', port: 443, via: 'reviewer', sent: 900 })])
+    expect(rows).toEqual([expect.objectContaining({ reviewer: true, sent: 900, open: false })])
+  })
+
   it('makes one row of a connection’s opening and end, keeps refusals, and drops questions', () => {
     const rows = sandboxConnections(log)
     expect(rows.map((row) => [row.id, row.kind, row.open, row.sent ?? null])).toEqual([

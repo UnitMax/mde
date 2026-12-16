@@ -213,6 +213,7 @@ export function NetworkLog({ events, refusedOnly = false, className }: { events:
           <span className="min-w-0 flex-1 truncate text-fg" title={row.reason}>
             {row.host || row.provider ? <Destination {...(row.host ? { host: row.host } : {})} {...(row.port !== undefined ? { port: row.port } : {})} {...(row.provider ? { provider: row.provider } : {})} /> : row.reason ?? ''}
             {row.call && <span className="font-mono text-[11px] text-warn" data-testid="sandbox-network-call"> · {row.call}</span>}
+            {row.reviewer && <span className="text-fg-subtle" title="Sent by MDE's tool reviewer from outside the sandbox" data-testid="sandbox-network-reviewer"> · tool reviewer</span>}
           </span>
           {(row.sent !== undefined || row.received !== undefined) && (
             <span className="shrink-0 tabular-nums text-fg-subtle">↑{bytes(row.sent ?? 0)} ↓{bytes(row.received ?? 0)}</span>

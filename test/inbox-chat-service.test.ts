@@ -18,7 +18,7 @@ const revisionOf = (request: Record<string, unknown>): string => parsePermission
 const wsl = { kind: 'wsl' as const, distro: 'Ubuntu-24.04' }
 const model = { id: 'model-1', providerId: 'provider-1' }
 
-function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees'], sandboxes?: InboxChatDependencies['sandboxes']) {
+function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees'], sandboxes?: InboxChatDependencies['sandboxes'], reviewer?: InboxChatDependencies['reviewer']) {
   let now = 1_000
   let enabled = true
   let nextId = 0
@@ -45,6 +45,7 @@ function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, draft
     drafts,
     worktrees,
     sandboxes,
+    ...(reviewer ? { reviewer } : {}),
     client: { request, openEvents, reset: vi.fn(), endpoint: async () => ({ url: 'http://127.0.0.1:49374', password: 'test-password' }) },
     store,
     recorder,
@@ -2770,6 +2771,44 @@ describe('Inbox chat service sandboxes', () => {
     create: vi.fn(async () => ({ record: { id: 'sbx0123456789ab', stack: 'python' as const, branch: 'mde/sandbox-01234567', base: 'main' }, directory: '/workspace' })),
     join: vi.fn(async (id: string) => ({ record: { id, stack: 'rust' as const, branch: 'mde/sandbox-aaaabbbb', base: 'develop' }, directory: '/workspace/app' })),
     remove: vi.fn(async () => {}),
+    // Only a reviewer on the sandbox's model host may judge its threads.
+    reviewerProblem: vi.fn(async (url: string | null) => url && !url.startsWith('https://llm.example/') ? 'In a sandbox, the tool reviewer must run on one of the sandbox\'s model endpoints.' : null),
+    sendReviewer: vi.fn(async (_id: string, _url: string, _bytes: number) => undefined),
+  })
+  const reviewerAt = (baseUrl: string): InboxChatDependencies['reviewer'] => ({
+    endpoint: async () => ({ baseUrl, model: 'm', askMediumRisk: true }),
+  })
+
+  it('refuses "Auto (reviewed)" in a sandbox while the reviewer is outside its model endpoints, on creation and on change', async () => {
+    const sandboxes = fake()
+    const outside = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes, reviewerAt('https://cloud.example/v1'))
+    await expect(outside.service.create({ folderId: outside.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' }, permissionMode: 'reviewed' }))
+      .rejects.toThrow(/model endpoints/)
+    expect(sandboxes.create).not.toHaveBeenCalled()
+    await outside.service.create({ folderId: outside.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })
+    await expect(outside.service.setPermissionMode({ threadId: 'ses_box', mode: 'reviewed' })).rejects.toThrow(/model endpoints/)
+    outside.service.stop()
+
+    const inside = setup({ 'session.create': { data: { id: 'ses_ok' } } }, undefined, undefined, fake(), reviewerAt('https://llm.example/v1'))
+    await expect(inside.service.create({ folderId: inside.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' }, permissionMode: 'reviewed' })).resolves.toBeTruthy()
+    inside.service.stop()
+  })
+
+  it('has the sandbox allow and count every review request of its threads, and leaves other threads alone', async () => {
+    const sandboxes = fake()
+    const { service, folder } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes, reviewerAt('https://llm.example/v1'))
+    await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })
+    const checkOf = (threadId: string) => (service as unknown as { reviewSendCheck(id: string): ((url: string, bytes: number) => Promise<void>) | undefined }).reviewSendCheck(threadId)
+    expect(checkOf('ses_unknown')).toBeUndefined()
+    const check = checkOf('ses_box')!
+    await check('https://llm.example/v1/chat/completions', 321)
+    expect(sandboxes.sendReviewer).toHaveBeenCalledWith('sbx0123456789ab', 'https://llm.example/v1/chat/completions', 321)
+    // A reviewer moved outside after the thread began is refused before anything is sent.
+    await expect(check('https://cloud.example/v1/chat/completions', 10)).rejects.toThrow(/model endpoints/)
+    expect(sandboxes.sendReviewer).toHaveBeenCalledTimes(1)
+    sandboxes.sendReviewer.mockRejectedValueOnce(new Error('The sandbox refused it: upload limit reached.'))
+    await expect(check('https://llm.example/v1/chat/completions', 10)).rejects.toThrow(/upload limit/)
+    service.stop()
   })
 
   it('starts a thread in an existing sandbox of the project, beside its other threads', async () => {

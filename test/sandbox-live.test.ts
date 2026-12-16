@@ -7,7 +7,7 @@ import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { join } from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import type { InboxFolder } from '@shared/types'
 import { createGitMutationRunner } from '../src/main/git'
 import { listCommandFolder, readCommandFolderFile } from '../src/main/files/tree'
@@ -206,6 +206,21 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       await manager.setRules(sandboxId, [])
     }
   }, 120_000)
+
+  it('lets MDE send review requests only to a model endpoint, counted and logged', async () => {
+    const before = (await manager.state(sandboxId)).uploaded
+    await manager.sendReviewer(sandboxId, 'http://host.docker.internal:18099/v1/chat/completions', 1234)
+    await expect(manager.sendReviewer(sandboxId, 'https://reviewer.example/v1/chat/completions', 10)).rejects.toThrow(/not a model endpoint/)
+    await vi.waitFor(async () => {
+      const state = await manager.state(sandboxId)
+      expect(state.uploaded).toBe(before + 1234)
+      expect(state.events.filter((event) => event.via === 'reviewer').map((event) => [event.kind, event.host, event.sent ?? null])).toEqual([
+        ['allow', 'host.docker.internal', null],
+        ['end', 'host.docker.internal', 1234],
+        ['block', 'reviewer.example', null],
+      ])
+    }, { timeout: 10_000 })
+  }, 60_000)
 
   it('asks before the broker uses the key for anything but inference', async () => {
     const call = (path: string) => curl(['-X', 'POST', '-d', '{}', `http://mde-proxy:8081/models/${path}`])

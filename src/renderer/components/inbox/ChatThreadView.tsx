@@ -12,6 +12,7 @@ import { ChatComposer, type ChatComposerHandle } from '@/components/inbox/ChatCo
 import { ChatGoalCard, type GoalAction } from '@/components/inbox/ChatGoalCard'
 import { McpChip } from '@/components/inbox/McpChip'
 import { PermissionModePicker } from '@/components/inbox/PermissionModePicker'
+import { useSandboxReviewerProblem } from '@/components/inbox/sandbox-reviewer'
 import { ChatFileSourceContext, McpServerNamesContext, ReviewedCallsContext } from '@/components/inbox/mcp-context'
 import { ChatMessageView } from '@/components/inbox/ChatMessageView'
 import { ChatPendingView } from '@/components/inbox/ChatPendingView'
@@ -80,6 +81,7 @@ type UserMessage = Extract<ChatMessage, { kind: 'user' }>
 export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element {
   const openThread = useInboxChat((state) => state.openThread)
   const setPermissionMode = useInboxChat((state) => state.setPermissionMode)
+  const sandboxReviewer = useSandboxReviewerProblem(thread.target.kind === 'sandbox')
   const state = useInboxChat((store) => store.threads[thread.id])
   const options = useInboxChat((store) => store.options[optionsKey({ threadId: thread.id })])
   const remembered = useInboxChat((store) => store.composer)
@@ -738,8 +740,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           extraPickers={<>
             {thread.sandbox && <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />}
             <PermissionModePicker
-             
               value={thread.permissionMode ?? 'default'}
+              {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})}
               running={running}
               onChange={(mode) => setPermissionMode(thread.id, mode)}
             />

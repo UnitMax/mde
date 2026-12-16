@@ -188,6 +188,12 @@ const REVIEW_SCHEMA = {
 export class ReviewerUnavailableError extends Error {}
 
 /**
+ * Called before each request to the reviewer with its URL and size. It throws a ReviewerUnavailableError to stop the
+ * request; that message becomes the reason on the card.
+ */
+export type ReviewSendCheck = (url: string, bytes: number) => Promise<void>
+
+/**
  * Asks the model at `endpoint` about one request and returns its text. A response format is asked for; an endpoint
  * that refuses one (as some models do) is asked again without it, since the answer is read strictly either way.
  */
@@ -196,6 +202,7 @@ export async function askReviewModel(
   prompt: string,
   fetcher: typeof fetch = fetch,
   timeoutMs = REVIEW_TIMEOUT_MS,
+  onSend?: ReviewSendCheck,
 ): Promise<string> {
   const url = `${endpoint.baseUrl.trim().replace(/\/+$/, '')}/chat/completions`
   const base = {
@@ -206,6 +213,11 @@ export async function askReviewModel(
     max_tokens: 2000,
   }
   const send = async (structured: boolean): Promise<Response> => {
+    const body = JSON.stringify(structured
+      ? { ...base, response_format: { type: 'json_schema', json_schema: { name: 'review', strict: true, schema: REVIEW_SCHEMA } } }
+      : base)
+    // A sandbox thread's request is checked and counted by its sandbox first; a refusal there is the review's answer.
+    if (onSend) await onSend(url, Buffer.byteLength(body))
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
@@ -215,9 +227,7 @@ export async function askReviewModel(
           'Content-Type': 'application/json',
           ...(endpoint.key ? { Authorization: `Bearer ${endpoint.key}` } : {}),
         },
-        body: JSON.stringify(structured
-          ? { ...base, response_format: { type: 'json_schema', json_schema: { name: 'review', strict: true, schema: REVIEW_SCHEMA } } }
-          : base),
+        body,
         signal: controller.signal,
         redirect: 'error',
       })
@@ -269,13 +279,14 @@ export async function reviewRequest(
   context: ReviewContext,
   endpoint: ReviewEndpoint | null,
   fetcher: typeof fetch = fetch,
+  onSend?: ReviewSendCheck,
 ): Promise<ReviewVerdict | { verdict: 'unavailable'; reason: string }> {
   // Without a reviewer the mode is "Ask first": the rules alone approve nothing.
   if (!endpoint) return { verdict: 'unavailable', reason: 'No reviewer is set up. Set one up in Settings → OpenCode.' }
   const screened = screenRequest(request, context)
   if (screened) return screened
   try {
-    return readReviewAnswer(await askReviewModel(endpoint, reviewPrompt(request, context), fetcher), endpoint.askMediumRisk)
+    return readReviewAnswer(await askReviewModel(endpoint, reviewPrompt(request, context), fetcher, REVIEW_TIMEOUT_MS, onSend), endpoint.askMediumRisk)
   } catch (error) {
     return { verdict: 'unavailable', reason: error instanceof ReviewerUnavailableError ? error.message : 'The reviewer could not be asked.' }
   }

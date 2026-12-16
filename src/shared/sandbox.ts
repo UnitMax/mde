@@ -411,7 +411,8 @@ export interface SandboxNetworkEvent {
   id: string
   host?: string
   port?: number
-  via?: 'connect' | 'http' | 'broker'
+  /** reviewer: MDE's tool reviewer, sent from outside the sandbox to one of its model endpoints and counted. */
+  via?: 'connect' | 'http' | 'broker' | 'reviewer'
   provider?: string
   reason?: string
   /** A direct connection to a model host, which bypasses the broker and so could use another API key. */
@@ -551,4 +552,23 @@ export function parseSandboxModels(text: string): { models: SandboxModel[]; prob
     models.push({ id, ...(context ? { contextLimit: Number(context) } : {}) })
   }
   return { models, problem: null }
+}
+
+/**
+ * Why the tool reviewer may not judge a sandbox thread's requests, or null when it may. MDE sends them from outside
+ * the sandbox, so only a reviewer on the host of one of the sandbox's model endpoints is allowed: it already sees
+ * what the sandbox sends. Without a reviewer set up nothing is sent, so nothing is in the way.
+ */
+export function sandboxReviewerProblem(reviewerUrl: string | null | undefined, endpoints: ReadonlyArray<{ baseUrl: string }>): string | null {
+  if (!reviewerUrl?.trim()) return null
+  const host = (url: string): string | null => {
+    try {
+      return new URL(url.trim()).hostname.toLowerCase().replace(/\.$/, '')
+    } catch {
+      return null
+    }
+  }
+  const reviewer = host(reviewerUrl)
+  if (reviewer && endpoints.some((endpoint) => host(endpoint.baseUrl) === reviewer)) return null
+  return 'In a sandbox, the tool reviewer must run on one of the sandbox\'s model endpoints (Settings → Sandboxes), because MDE sends it the requests from outside the sandbox.'
 }

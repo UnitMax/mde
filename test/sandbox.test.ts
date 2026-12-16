@@ -13,6 +13,7 @@ import {
   sandboxFilePathProblem,
   sandboxProxyUrlProblem,
   sandboxRecipeProblem,
+  sandboxReviewerProblem,
   sandboxRuleIsWide,
   sandboxStackLabel,
   type SandboxRecipe,
@@ -553,5 +554,18 @@ describe('stopping a sandbox', () => {
     const gone = await manager(() => ({ stderr: 'Error response from daemon: No such container: mde-sbx000000000001-agent', code: 1 }))
     await gone.sandboxes.stop('sbx000000000001')
     expect(gone.stopped).toEqual(['sbx000000000001'])
+  })
+})
+
+describe('sandbox tool reviewer', () => {
+  it('lets only a reviewer on the host of one of the sandbox\'s model endpoints judge its threads', () => {
+    const endpoints = [{ baseUrl: 'https://llm.example.net/v1' }, { baseUrl: 'http://10.0.0.5:8000/v1' }]
+    expect(sandboxReviewerProblem('https://LLM.example.net./other/v1', endpoints)).toBeNull()
+    expect(sandboxReviewerProblem('http://10.0.0.5:9000', endpoints)).toBeNull()
+    expect(sandboxReviewerProblem('https://openrouter.ai/api/v1', endpoints)).toMatch(/model endpoints/)
+    expect(sandboxReviewerProblem('not a url', endpoints)).toMatch(/model endpoints/)
+    expect(sandboxReviewerProblem('https://llm.example.net/v1', [])).toMatch(/model endpoints/)
+    // Without a reviewer nothing is sent.
+    expect(sandboxReviewerProblem('', [])).toBeNull()
   })
 })
