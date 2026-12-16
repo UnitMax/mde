@@ -11,7 +11,7 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
 })
 
-async function setup() {
+async function setup(platform?: NodeJS.Platform) {
   const dir = mkdtempSync(join(tmpdir(), 'mde-creation-'))
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'sandboxes.json')
@@ -33,6 +33,7 @@ async function setup() {
   function open() {
     const manager = new SandboxManager({
       file, settings, proxyBinary: () => binary, opencodeBinary: async () => 'opencode', emit: () => undefined,
+      ...(platform ? { platform } : {}),
       git: () => async (args) => {
         gitCalls += 1
         if (args.includes('for-each-ref')) return result('refs/heads/main')
@@ -103,6 +104,17 @@ it('drops a failed setup record when cleanup succeeds', async () => {
   fail.build = true
   await expect(create()).rejects.toThrow(/create a sandbox volume/)
   expect(await open().list()).toEqual([])
+})
+
+it('offers no sandbox on macOS and refuses one before touching Docker or Git', async () => {
+  const { manager, create, argvs, gitCalls, file } = await setup('darwin')
+  expect(await manager.availability({ kind: 'native' })).toEqual({
+    available: false, configured: true, reason: 'Sandboxes run only in WSL on Windows for now.',
+  })
+  await expect(create()).rejects.toThrow('Sandboxes run only in WSL on Windows for now.')
+  expect(argvs).toEqual([])
+  expect(gitCalls()).toBe(0)
+  expect(() => readFileSync(file, 'utf8')).toThrow()
 })
 
 it('refuses a Docker on another machine before reading or sending anything of the project', async () => {

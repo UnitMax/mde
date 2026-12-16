@@ -807,6 +807,11 @@ renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and 
 beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from the Inbox
 toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
 
+- **Platforms.** Sandboxes run only in WSL on Windows for now. `sandboxHostProblem` makes a macOS project's
+  availability answer "Sandboxes run only in WSL on Windows for now." (the place picker greys Sandbox out with it),
+  and `create` refuses before Docker or Git is touched. Two things are missing on macOS: a Linux OpenCode for the
+  container (the host's is a Mac build), and a check of Docker Desktop's network (`host.docker.internal`, its VM's
+  port forwarding) against the sandbox's rules. Native Linux runs no Inbox.
 - **Docker endpoint.** Docker commands go through `SandboxManager.docker`, which adds `--host <endpoint>`. For a host,
   the endpoint is read from `docker context inspect` and checked by `dockerEndpointProblem` (Unix socket, named
   pipe or loopback TCP only), and reused for 30 s. `create` reads it afresh before anything else and saves it as

@@ -104,6 +104,18 @@ export interface SandboxManagerDependencies {
   running?(id: string): void
   fetch?: typeof fetch
   now?: () => number
+  /** The platform MDE runs on; `process.platform` unless a test says otherwise. */
+  platform?: NodeJS.Platform
+}
+
+/**
+ * Why sandboxes cannot run on a host of this computer, or null when they can. Only WSL on Windows is supported for
+ * now: on macOS the host's OpenCode is a Mac build that cannot run in the Linux container, and Docker Desktop's
+ * network has not been checked against the sandbox's rules. Native Linux runs no Inbox at all.
+ */
+export function sandboxHostProblem(host: HostTarget, platform: NodeJS.Platform): string | null {
+  if (host.kind === 'native' && platform === 'darwin') return 'Sandboxes run only in WSL on Windows for now.'
+  return null
 }
 
 const DOCKER_TIMEOUT_MS = 120_000
@@ -309,6 +321,8 @@ export class SandboxManager {
   async availability(host: HostTarget): Promise<SandboxAvailability> {
     const settings = await this.dependencies.settings.get()
     const configured = settings.endpoints.some((endpoint) => endpoint.models.length > 0)
+    const problem = sandboxHostProblem(host, this.dependencies.platform ?? process.platform)
+    if (problem) return { available: false, configured, reason: problem }
     try {
       const arch = await this.dockerArch(host)
       if (!this.dependencies.proxyBinary(arch)) return { available: false, configured, reason: `This MDE build has no sandbox proxy for ${arch}.` }
@@ -408,6 +422,8 @@ export class SandboxManager {
     if (folder.target.kind === 'sandbox') throw new Error('A sandbox cannot be made from inside another.')
     if (folder.worktree) throw new Error('Start the sandbox from the project itself, not from one of its worktrees.')
     const host: HostTarget = folder.target
+    const problem = sandboxHostProblem(host, this.dependencies.platform ?? process.platform)
+    if (problem) throw new Error(problem)
     const settings = await this.dependencies.settings.get()
     if (!settings.endpoints.length) throw new Error('Set up an inference endpoint for sandboxes first (Settings, Sandboxes).')
     sandboxImageSpec(stack, settings)
