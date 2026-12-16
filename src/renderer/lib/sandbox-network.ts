@@ -61,6 +61,8 @@ export interface SandboxHostSummary {
   host: string
   port: number
   provider?: string
+  /** What MDE's tool reviewer sent to this host, kept apart from the sandbox's own connections. */
+  reviewer?: true
   refused: boolean
   count: number
   open: number
@@ -76,10 +78,11 @@ export function sandboxHostSummaries(events: readonly SandboxNetworkEvent[]): Sa
     if (!row.host) continue
     const refused = row.kind !== 'allowed'
     const port = row.port ?? 0
-    const key = `${refused ? 'refused' : 'allowed'}:${row.host}:${port}`
+    const key = `${refused ? 'refused' : 'allowed'}:${row.reviewer ? 'reviewer:' : ''}${row.host}:${port}`
     const summary = byKey.get(key) ?? {
       key, host: row.host, port, refused, count: 0, open: 0, sent: 0, received: 0, last: 0,
       ...(row.provider ? { provider: row.provider } : {}),
+      ...(row.reviewer ? { reviewer: true as const } : {}),
     }
     summary.count += 1
     if (row.open) summary.open += 1

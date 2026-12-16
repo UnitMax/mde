@@ -166,6 +166,7 @@ export function NetworkHosts({ events }: { events: SandboxNetworkEvent[] }): JSX
     <li key={host.key} className="flex items-center gap-2 px-1 py-0.5" data-testid="sandbox-network-host">
       <span className={cn('min-w-0 flex-1 truncate', host.refused ? 'text-danger' : 'text-fg')} title={host.host}>
         <Destination host={host.host} port={host.port} short {...(host.provider ? { provider: host.provider } : {})} />
+        {host.reviewer && <span className="text-fg-subtle" title="Sent by MDE's tool reviewer from outside the sandbox" data-testid="sandbox-network-host-reviewer"> · tool reviewer</span>}
       </span>
       <span className="w-9 shrink-0 text-right tabular-nums text-fg-muted" title={`${host.count} ${host.count === 1 ? 'connection' : 'connections'}${host.open ? `, ${host.open} open` : ''}`}>
         {host.open > 0 && <span aria-hidden className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-ok align-middle" />}

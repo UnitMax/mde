@@ -2409,7 +2409,8 @@ in `@shared/sandbox`). `create` and `setPermissionMode` refuse "Auto (reviewed)"
 out with the reason (`useSandboxReviewerProblem`). Before each request, the gate's `sendCheck` checks the host again
 and asks the sandbox's proxy (`SandboxManager.sendReviewer` → `POST /external`). The proxy allows only its provider
 hosts within the upload limit, counts the bytes, and logs `allow`/`end` (or `block`) events with `via: reviewer`,
-which the network log marks as "tool reviewer". A refusal makes the review unavailable with that reason.
+which the network log marks as "tool reviewer" and the sandbox menu sums in a row of their own, apart from the
+model requests to the same host. A refusal makes the review unavailable with that reason.
 
 **Composer dock.** `ComposerDock` is the tray tucked behind the top edge of the message box (the thread's and the
 new-thread page's), matching the worktree strip below the new-thread box. It holds rows that draw themselves or

@@ -30,6 +30,18 @@ describe('sandbox network log', () => {
     expect(rows).toEqual([expect.objectContaining({ reviewer: true, sent: 900, open: false })])
   })
 
+  it('sums tool reviewer calls apart from the connections of the sandbox itself to the same host', () => {
+    const hosts = sandboxHostSummaries([
+      event('allow', 'm1', 70, { host: 'openrouter.ai', port: 443, via: 'broker', provider: 'openrouter' }),
+      event('end', 'm1', 71, { host: 'openrouter.ai', port: 443, via: 'broker', provider: 'openrouter', sent: 100 }),
+      event('allow', 'r1', 72, { host: 'openrouter.ai', port: 443, via: 'reviewer' }),
+      event('end', 'r1', 72, { host: 'openrouter.ai', port: 443, via: 'reviewer', sent: 2000 }),
+      event('allow', 'r2', 73, { host: 'openrouter.ai', port: 443, via: 'reviewer' }),
+      event('end', 'r2', 73, { host: 'openrouter.ai', port: 443, via: 'reviewer', sent: 2200 }),
+    ])
+    expect(hosts.map((host) => [host.reviewer ?? false, host.count, host.sent])).toEqual([[true, 2, 4200], [false, 1, 100]])
+  })
+
   it('makes one row of a connection’s opening and end, keeps refusals, and drops questions', () => {
     const rows = sandboxConnections(log)
     expect(rows.map((row) => [row.id, row.kind, row.open, row.sent ?? null])).toEqual([
