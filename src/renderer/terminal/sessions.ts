@@ -2,6 +2,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import type { PtySize } from '@shared/types'
+import { sandboxOfTerminal } from '@shared/sandbox-terminal'
 import {
   createTerminalPrimarySelectionStore,
   decodeOsc52Clipboard,
@@ -156,6 +157,8 @@ function createSession(
   // Terminal output must never be able to reach the host clipboard on its own.
   // See `./osc52` for the policy these values feed.
   let osc52Granted = false
+  // A sandbox pane asks about every write and keeps no grant (see `osc52ClipboardDecision`).
+  const osc52Sandboxed = sandboxOfTerminal(terminalId) !== null
   let osc52LastUserInputAt = Number.NEGATIVE_INFINITY
   let osc52Pending: { text: string; token: number } | null = null
   let osc52PromptTimer: number | undefined
@@ -201,7 +204,7 @@ function createSession(
 
     // The click is itself the authorisation, so the focus and recency gates are
     // not re-applied here: answering the prompt necessarily takes time.
-    if (scope === 'terminal') osc52Granted = true
+    if (scope === 'terminal' && !osc52Sandboxed) osc52Granted = true
     writeOsc52Clipboard(pending.text)
   }
 
@@ -219,6 +222,7 @@ function createSession(
     const decision = osc52ClipboardDecision({
       policy: getTerminalSettings().osc52Policy,
       granted: osc52Granted,
+      sandboxed: osc52Sandboxed,
       attached: container.isConnected,
       windowFocused: document.hasFocus(),
       terminalFocused: active !== null && container.contains(active),
@@ -244,6 +248,7 @@ function createSession(
         kind: 'prompt',
         prompt: {
           preview: osc52Preview(decoded.text),
+          sandboxed: osc52Sandboxed,
           approve: (scope) => resolveOsc52Prompt(token, scope),
           deny: () => resolveOsc52Prompt(token, null)
         }

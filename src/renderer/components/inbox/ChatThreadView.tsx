@@ -717,6 +717,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           key={thread.id}
           draftKey={`thread:${thread.id}`}
           fileScope={{ threadId: thread.id }}
+          terminalDrops={!thread.sandbox}
           onPreviousMessage={previousMessage}
           draftReload={draftReload}
           onDraftReloaded={(id) => clearDraftReload(thread.id, id)}

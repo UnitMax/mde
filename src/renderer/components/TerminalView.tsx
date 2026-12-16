@@ -595,6 +595,11 @@ export function TerminalSurface({
                 {osc52Prompt.preview.length}
                 {osc52Prompt.preview.length === 1 ? ' character' : ' characters'}
               </p>
+              {osc52Prompt.sandboxed && (
+                <p className="mt-1 text-fg-subtle" data-testid="terminal-osc52-sandbox">
+                  This terminal runs in a sandbox, so MDE asks every time.
+                </p>
+              )}
               {osc52Prompt.preview.endsWithNewline && (
                 <p className="mt-1 font-medium text-danger">
                   Ends with a newline: pasting this into a shell runs it immediately.
@@ -604,9 +609,11 @@ export function TerminalSurface({
                 <Button size="sm" variant="secondary" onClick={() => osc52Prompt.approve('once')}>
                   Allow once
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => osc52Prompt.approve('terminal')}>
-                  Allow in this terminal
-                </Button>
+                {!osc52Prompt.sandboxed && (
+                  <Button size="sm" variant="secondary" onClick={() => osc52Prompt.approve('terminal')}>
+                    Allow in this terminal
+                  </Button>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => osc52Prompt.deny()}>
                   Block
                 </Button>

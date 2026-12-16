@@ -382,7 +382,8 @@ and small raster thumbnails in memory; MDE does not persist conversation attachm
 
 The Inbox right-click menus write to the system clipboard when you choose Copy, Cut, or one of the
 "Copy …" items. The terminal also writes copied selections, and its OSC 52 support can accept a
-terminal program's clipboard-write request subject to the configured policy and interaction checks.
+terminal program's clipboard-write request subject to the configured policy and interaction checks; in a sandbox
+terminal pane every such request asks first.
 Clipboard history managers and operating-system clipboard synchronization can retain or transmit copies.
 
 Paste asks the operating system to paste into the focused terminal or message box. The renderer's

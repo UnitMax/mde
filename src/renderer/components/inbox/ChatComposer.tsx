@@ -200,6 +200,11 @@ export interface ChatComposerProps {
    */
   fileScope?: { folderId: string } | { threadId: string }
   /**
+   * Whether an Inbox terminal pane can be dropped into the message. A sandbox thread has no MDE MCP to read it
+   * through, so its box takes none: it does not light up, and a pane let go over it is not put in.
+   */
+  terminalDrops?: boolean
+  /**
    * The message suggested next, shown as ghost text while the box is empty (nothing typed, quoted or attached).
    * Tab (or the right arrow) takes it into the box to send or change; Enter never sends it untaken.
    */
@@ -255,6 +260,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
   commands = NO_COMMANDS,
   onEscape,
   fileScope,
+  terminalDrops = true,
   suggestion = null,
   onDismissSuggestion,
 }: ChatComposerProps, ref: ForwardedRef<ChatComposerHandle>): JSX.Element {
@@ -367,7 +373,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       // OpenCode's configuration could not be read: nothing to say for sure.
     }
   }
-  const dropReady = !disabled && !sending && loaded
+  const dropReady = terminalDrops && !disabled && !sending && loaded
   const dropReadyRef = useRef(dropReady)
   dropReadyRef.current = dropReady
   useEffect(() => {
@@ -918,7 +924,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       <div
         ref={composerRef}
         data-testid="chat-composer"
-        {...{ [TERMINAL_DROP_ATTRIBUTE]: '' }}
+        {...(terminalDrops ? { [TERMINAL_DROP_ATTRIBUTE]: '' } : {})}
         onDragOver={(event) => { if (isFileDrop(event.dataTransfer)) { event.preventDefault(); setDragging(true) } }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false) }}
         onDropCapture={(event) => {

@@ -469,6 +469,7 @@ export function NewThreadView(): JSX.Element {
             draftKey={`draft:${page.id}`}
             draftMeta={draftMeta}
             fileScope={{ folderId: folder.id }}
+            terminalDrops={!sandboxing}
             onSaveDraft={saveDraft}
             allowBackgroundSend
             autoFocus

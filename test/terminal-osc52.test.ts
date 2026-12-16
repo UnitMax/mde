@@ -80,6 +80,13 @@ describe('OSC 52 policy', () => {
     expect(osc52ClipboardDecision(active({ policy: 'ask', granted: true }))).toBe('allow')
   })
 
+  it('asks about every write in a sandbox pane, whatever the grant, unless the policy is off', () => {
+    expect(osc52ClipboardDecision(active({ policy: 'notify', sandboxed: true }))).toBe('ask')
+    expect(osc52ClipboardDecision(active({ policy: 'ask', granted: true, sandboxed: true }))).toBe('ask')
+    expect(osc52ClipboardDecision(active({ policy: 'never', sandboxed: true }))).toBe('deny-policy')
+    expect(osc52ClipboardDecision(active({ policy: 'notify', sandboxed: true, terminalFocused: false }))).toBe('deny-inactive')
+  })
+
   it('validates persisted policy values', () => {
     expect(isOsc52Policy('ask')).toBe(true)
     expect(isOsc52Policy('always')).toBe(false)

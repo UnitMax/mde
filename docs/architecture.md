@@ -940,7 +940,11 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   Windows (`sandbox/terminal.ts`, `PtyLaunchOptions.spec`). Restart starts the sandbox first; a stopped one otherwise
   makes the pane end with Docker's message. The shell has the container's network rules. Its folders are not the
   host's, so the PTY keeps no directory for it and ignores the folder it reports (no Git chip, no folder buttons).
-  The pane is framed in the warning colour and its title is a "Sandbox <name>" label with a box.
+  The pane is framed in the warning colour and its title is a "Sandbox <name>" label with a box. An OSC 52
+  clipboard write from such a pane is always asked about, whatever the policy short of Never, and the prompt has no
+  grant for the whole terminal (`osc52ClipboardDecision`, `sandboxed`): a command placed on the clipboard would reach
+  the host when pasted. Copying a selection by hand is unchanged. Terminal panes cannot be dropped into a sandbox
+  thread's message box (or the new-thread box with a sandbox chosen): the sandbox has no MDE MCP to read them through.
 - **Lifecycle.** Each sandbox has its own operation queue. Creation, joining, starts, exports, stops and
   deletion run in order. Session creation and forks keep their place through Inbox registration. A failed
   session leaves the checkout available to other threads. Deletion collects thread IDs after removal so
