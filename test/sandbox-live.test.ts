@@ -250,9 +250,18 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(seen.slice(before)).toHaveLength(1)
   }, 120_000)
 
+  it('measures the sandbox volumes and writable layers while running', async () => {
+    const usage = await manager.diskUsage(sandboxId)
+    expect(usage.workspace).toBeGreaterThan(0)
+    expect(usage.home).toBeGreaterThan(0)
+    expect(usage.settings).toBeGreaterThan(0)
+    expect(usage.containers).toBeGreaterThanOrEqual(0)
+  })
+
   it('shows the first permission question after a proxy restart', async () => {
     expect((await manager.state(sandboxId)).events.length).toBeGreaterThan(1)
     await manager.stop(sandboxId)
+    expect((await manager.diskUsage(sandboxId)).workspace).toBeGreaterThan(0)
     // A reconnecting chat asks for the endpoint: that must not undo Stop.
     await expect(manager.endpoint(sandboxId)).rejects.toThrow(/sandbox is stopped/)
     const names = sandboxNames(sandboxId)

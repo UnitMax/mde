@@ -362,6 +362,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.sandboxSetRules]: sandboxRef({ allow: array(sandboxRule, SANDBOX_LIMITS.rules) }),
   [IpcChannels.sandboxSetDirectModel]: sandboxRef({ on: boolean }),
   [IpcChannels.sandboxExport]: sandboxRef({ newBranch: optional(boolean) }),
+  [IpcChannels.sandboxDiskUsage]: object({ sandboxId }),
   [IpcChannels.sandboxModels]: object({ sandboxId }),
   [IpcChannels.sandboxUpdateModels]: object({ sandboxId, restart: boolean }),
   [IpcChannels.sandboxStart]: sandboxRef(),

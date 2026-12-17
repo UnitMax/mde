@@ -30,13 +30,14 @@ function harness() {
   })
   const docker: string[][] = []
   const running = new Set([first])
-  const mode = { docker: true, fail: '', renew: true }
+  const mode = { docker: true, fail: '', renew: true, usage: '' }
   const run: SandboxHost['run'] = localDocker(async (_host, args) => {
     docker.push(args)
     const result = (stdout: string) => ({ code: 0, stdout, stderr: '' })
     if (!mode.docker) return { code: 1, stderr: 'offline', stdout: '' }
     if (args[1] === 'version') return result('amd64')
     if (['rm', 'network', 'volume'].includes(args[1]!)) return result('')
+    if (args[1] === 'system' && args[2] === 'df') return result(mode.usage)
     if (args[1] === 'stop') return result('')
     if (args[1] === 'ps') return result(Array.from(running, (id) => sandboxNames(id).proxy + '\trunning').join('\n'))
     if (args[1] === 'port') return result(args[2] === sandboxNames(first).proxy ? '127.0.0.1:8001' : '127.0.0.1:8002')
@@ -466,4 +467,22 @@ it('asks the proxy before a review request leaves for a sandbox thread and refus
   await settings.save({ ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'models', name: 'Models', baseUrl: 'https://LLM.example/api/v1', models: [{ id: 'm' }] }] })
   expect(await manager.reviewerProblem('https://llm.example/v1')).toBeNull()
   expect(await manager.reviewerProblem(null)).toBeNull()
+})
+
+it('measures only the selected sandbox volumes and writable layers with a read-only Docker query', async () => {
+  const { manager, mode, docker } = harness()
+  const names = sandboxNames(first)
+  mode.usage = [
+    `volume ${names.work} 1.25GB`,
+    `volume ${names.home} 24.5MB`,
+    `volume ${names.seed} 3.2kB`,
+    `container ${names.agent} 400B (virtual 9GB)`,
+    `container ${names.proxy} 0B`,
+    `container ${names.work} 3GB`,
+    `volume ${sandboxNames(second).work} 900GB`,
+  ].join('\r\n')
+  expect(await manager.diskUsage(first)).toEqual({ workspace: 1_250_000_000, home: 24_500_000, settings: 3200, containers: 400 })
+  mode.usage = `volume ${names.home} 0B\nvolume ${names.work} N/A`
+  expect(await manager.diskUsage(first)).toEqual({ workspace: null, home: 0, settings: null, containers: null })
+  expect(docker.map((args) => args.slice(1, 3))).toEqual([['system', 'df'], ['system', 'df']])
 })

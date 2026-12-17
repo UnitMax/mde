@@ -4,6 +4,7 @@ import {
   formatSandboxRules,
   parseSandboxRules,
   type SandboxDecision,
+  type SandboxDiskUsage,
   type SandboxQuestion,
   type SandboxState,
   type SandboxSummary,
@@ -166,6 +167,58 @@ function DirectModelAccess({ sandboxId, on }: { sandboxId: string; on: boolean }
           : 'Off: your model hosts are reached only through the broker, which always sends your own key. A direct connection asks with a warning first.'}
       </p>
     </div>
+  )
+}
+
+function diskSize(value: number | null): string {
+  if (value === null) return 'Unavailable'
+  if (value < 1000) return `${value} B`
+  const power = Math.min(4, Math.floor(Math.log10(value) / 3))
+  return `${(value / 1000 ** power).toFixed(1)} ${['B', 'KB', 'MB', 'GB', 'TB'][power]}`
+}
+
+function DiskUsage({ sandboxId }: { sandboxId: string }): JSX.Element {
+  const [usage, setUsage] = useState<SandboxDiskUsage | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [refresh, setRefresh] = useState(0)
+
+  useEffect(() => {
+    let cancelled = false
+    setLoading(true)
+    window.api.sandbox.diskUsage({ sandboxId }).then(
+      (result) => { if (!cancelled) setUsage(result) },
+      () => { if (!cancelled) setUsage(null) },
+    ).finally(() => { if (!cancelled) setLoading(false) })
+    return () => { cancelled = true }
+  }, [sandboxId, refresh])
+
+  const total = usage && usage.workspace !== null && usage.home !== null && usage.settings !== null && usage.containers !== null
+    ? usage.workspace + usage.home + usage.settings + usage.containers
+    : null
+
+  return (
+    <Section title="Disk usage" aside={(
+      <Button size="sm" variant="secondary" disabled={loading} onClick={() => setRefresh((n) => n + 1)}
+        aria-label="Refresh disk usage" data-testid="sandbox-overview-refresh-disk">
+        <RefreshCw aria-hidden className={cn('mr-1 h-3 w-3', loading && 'motion-safe:animate-spin')} />
+        Refresh
+      </Button>
+    )}>
+      <div role="status" className="text-[12px] text-fg-muted" data-testid="sandbox-overview-disk">
+        {loading ? 'Measuring disk usage…' : !usage ? 'Docker could not measure disk usage. Try refreshing.' : (
+          <>
+            <p className="font-medium tabular-nums text-fg">{total === null ? 'Total unavailable' : `About ${diskSize(total)} total`}</p>
+            <dl className="my-1 grid grid-cols-2 gap-x-4 gap-y-0.5">
+              <div className="flex justify-between"><dt>Workspace</dt><dd>{diskSize(usage.workspace)}</dd></div>
+              <div className="flex justify-between"><dt>Agent data</dt><dd>{diskSize(usage.home)}</dd></div>
+              <div className="flex justify-between"><dt>Settings and seed</dt><dd>{diskSize(usage.settings)}</dd></div>
+              <div className="flex justify-between"><dt>Container changes</dt><dd>{diskSize(usage.containers)}</dd></div>
+            </dl>
+            <p className="text-fg-subtle">Excludes shared images and Docker logs. Stopping keeps these files. Deleting the sandbox removes them.</p>
+          </>
+        )}
+      </div>
+    </Section>
   )
 }
 
@@ -355,6 +408,8 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
           </ul>
         )}
       </Section>
+
+      <DiskUsage sandboxId={summary.sandboxId} />
 
       <Section title="Allowed for this sandbox">
         <SandboxRules summary={summary} />

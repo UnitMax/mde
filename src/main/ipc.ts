@@ -1,5 +1,5 @@
 import type { SandboxManager } from './sandbox/manager'
-import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from '@shared/sandbox'
+import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from '@shared/sandbox'
 import { sandboxOfTerminal } from '@shared/sandbox-terminal'
 import { nativeSearchPath } from './sandbox/host'
 import { sandboxTerminalSpec } from './sandbox/terminal'
@@ -780,6 +780,7 @@ export function registerIpcHandlers(
   handle<SandboxRef & { on: boolean }, void>(IpcChannels.sandboxSetDirectModel, (req) =>
     sandboxes().manager.setDirectModel(sandboxOf(req), req.on))
   handle<SandboxRef & { newBranch?: boolean }, SandboxExportResult>(IpcChannels.sandboxExport, (req) => sandboxes().manager.exportChanges(sandboxOf(req), req.newBranch === true))
+  handle<{ sandboxId: string }, SandboxDiskUsage>(IpcChannels.sandboxDiskUsage, (req) => sandboxes().manager.diskUsage(req.sandboxId))
   handle<{ sandboxId: string }, SandboxModelProvider[]>(IpcChannels.sandboxModels, (req) => sandboxes().manager.models(req.sandboxId))
   handle<{ sandboxId: string; restart: boolean }, void>(IpcChannels.sandboxUpdateModels, (req) => sandboxes().manager.updateModels(req.sandboxId, req.restart))
   handle<SandboxRef, void>(IpcChannels.sandboxStart, (req) => sandboxes().manager.start(sandboxOf(req)))

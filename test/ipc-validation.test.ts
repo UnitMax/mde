@@ -167,6 +167,7 @@ const validPayloads = {
   [IpcChannels.sandboxExport]: { threadId: 'ses_1' },
   [IpcChannels.sandboxStop]: { threadId: 'ses_1' },
   [IpcChannels.sandboxList]: undefined,
+  [IpcChannels.sandboxDiskUsage]: { sandboxId: 'sbx0123456789ab' },
   [IpcChannels.sandboxModels]: { sandboxId: 'sbx0123456789ab' },
   [IpcChannels.sandboxUpdateModels]: { sandboxId: 'sbx0123456789ab', restart: false },
   [IpcChannels.sandboxStart]: { sandboxId: 'sbx0123456789ab' },
@@ -540,6 +541,7 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.sandboxState, {})
     rejects(IpcChannels.sandboxState, { threadId: 'ses_1', sandboxId: 'sbx0123456789ab' })
     rejects(IpcChannels.sandboxStop, { sandboxId: 'sbx../escape' })
+    rejects(IpcChannels.sandboxDiskUsage, { sandboxId: 'other' })
     rejects(IpcChannels.sandboxModels, { sandboxId: 'other' })
     rejects(IpcChannels.sandboxUpdateModels, { sandboxId: 'sbx0123456789ab', restart: 'yes' })
     rejects(IpcChannels.sandboxUpdateModels, { sandboxId: 'sbx0123456789ab', restart: false, endpoints: [] })

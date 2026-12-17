@@ -1,4 +1,4 @@
-import type { SandboxAvailability, SandboxDecision, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
+import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
@@ -284,6 +284,7 @@ export const IpcChannels = {
   sandboxExport: 'sandbox:export',
   sandboxStop: 'sandbox:stop',
   sandboxList: 'sandbox:list',
+  sandboxDiskUsage: 'sandbox:disk-usage',
   sandboxModels: 'sandbox:models',
   sandboxUpdateModels: 'sandbox:update-models',
   sandboxStart: 'sandbox:start',
@@ -864,6 +865,7 @@ export interface RendererApi {
     /** Lets model hosts be reached directly, outside the broker, or not. Off cuts every open connection. */
     setDirectModel(req: SandboxRef & { on: boolean }): Promise<void>
     exportChanges(req: SandboxRef & { newBranch?: boolean }): Promise<SandboxExportResult>
+    diskUsage(req: { sandboxId: string }): Promise<SandboxDiskUsage>
     models(req: { sandboxId: string }): Promise<SandboxModelProvider[]>
     updateModels(req: { sandboxId: string; restart: boolean }): Promise<void>
     start(req: SandboxRef): Promise<void>

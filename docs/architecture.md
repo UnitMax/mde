@@ -993,6 +993,12 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Creation recovery.** MDE saves the sandbox record before creating its networks, volumes or containers.
   Failed setup removes the record only after cleanup succeeds. A failed first launch leaves the checkout
   in the overview for retry, export or explicit deletion, even when no thread exists.
+- **Disk usage.** Opening a sandbox in the overview or choosing Refresh requests `sandbox:disk-usage`.
+  Main runs `docker system df --verbose` on the saved daemon and matches the selected sandbox's volume
+  and container names. The estimate sums the workspace, agent home, settings and seed volume, and both
+  writable container layers. Docker rounds these sizes. Shared images, build cache and Docker logs are
+  excluded. Missing measurements leave the total unavailable. Measuring a stopped sandbox leaves it stopped.
+  Stop keeps this storage. MDE imposes no persistent storage quota and never clears caches automatically.
 - **Removing.** Deleting an Inbox thread clears its entry, draft and aside history. Even the last thread leaves
   the sandbox, its files and OpenCode conversations intact. Containers can keep running after thread removal
   or when MDE quits. **Delete sandbox** in the overview warns about permanent loss. **Bring back changes and

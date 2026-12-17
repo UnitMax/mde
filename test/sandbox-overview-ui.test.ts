@@ -2,7 +2,7 @@
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { SandboxSummary } from '@shared/sandbox'
+import type { SandboxDiskUsage, SandboxSummary } from '@shared/sandbox'
 import { SandboxOverviewButton, SandboxOverviewDialog } from '../src/renderer/components/inbox/SandboxOverview'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
@@ -13,6 +13,9 @@ const summary: SandboxSummary = {
   stack: 'base', createdAt: 1, host: 'This computer', status: 'stopped', containers: 'stopped',
   questions: 0, uploaded: 0, allow: [], directModel: false, threadIds: [],
 }
+const diskUsage = vi.fn(async (): Promise<SandboxDiskUsage> => ({
+  workspace: 1_500_000_000, home: 400_000_000, settings: 0, containers: 100_000_000,
+}))
 const remove = vi.fn(async (): Promise<string[]> => [])
 const exportChanges = vi.fn(async () => ({ status: 'done' as const, branch: summary.branch, commit: 'a'.repeat(40) }))
 const updateModels = vi.fn(async () => undefined)
@@ -31,6 +34,7 @@ beforeEach(async () => {
     list: async () => [summary],
     state: async () => ({ ...summary, questions: [], events: [] }),
     onChanged: () => () => undefined,
+    diskUsage,
     exportChanges,
     remove,
     updateModels,
@@ -105,4 +109,23 @@ it('turns direct model access on from the overview, off by default', async () =>
   expect(document.body.textContent).toContain('only through the broker')
   await act(async () => box.click())
   expect(setDirectModel).toHaveBeenCalledExactlyOnceWith({ sandboxId: summary.sandboxId, on: true })
+})
+
+it('shows estimated disk usage and refreshes without changing the sandbox or hiding Delete', async () => {
+  const disk = () => document.querySelector('[data-testid="sandbox-overview-disk"]')!.textContent
+  expect(diskUsage).toHaveBeenCalledExactlyOnceWith({ sandboxId: summary.sandboxId })
+  expect(disk()).toContain('About 2.0 GB total')
+  expect(disk()).toContain('Workspace1.5 GB')
+  expect(disk()).toContain('Agent data400.0 MB')
+  diskUsage.mockResolvedValueOnce({ workspace: null, home: 0, settings: 0, containers: 0 })
+  await click('refresh-disk')
+  expect(disk()).toContain('Total unavailable')
+  expect(disk()).toContain('WorkspaceUnavailable')
+  diskUsage.mockRejectedValueOnce(new Error('offline'))
+  await click('refresh-disk')
+  expect(disk()).toContain('could not measure')
+  expect(button('delete').disabled).toBe(false)
+  expect(remove).not.toHaveBeenCalled()
+  await click('refresh-disk')
+  expect(disk()).toContain('About 2.0 GB total')
 })

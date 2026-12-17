@@ -405,6 +405,14 @@ export function parseSandboxPackages(text: string): { packages: string[]; proble
   return { packages, problem: packages.map(sandboxPackageProblem).find(Boolean) ?? null }
 }
 
+/** Approximate bytes reported by Docker. A missing measurement is different from zero. */
+export interface SandboxDiskUsage {
+  workspace: number | null
+  home: number | null
+  settings: number | null
+  containers: number | null
+}
+
 /** One line of a sandbox's network log, as the proxy reports it. */
 export interface SandboxNetworkEvent {
   seq: number

@@ -11,6 +11,7 @@ import {
   sandboxRuleProblem,
   type SandboxAvailability,
   type SandboxDecision,
+  type SandboxDiskUsage,
   type SandboxExportResult,
   type SandboxExported,
   type SandboxModelProvider,
@@ -179,6 +180,14 @@ export function sandboxNames(id: string) {
     home: `${prefix}-home`,
     seed: `${prefix}-etc`,
   }
+}
+
+// Docker reports rounded decimal sizes. Only the writable part precedes "(virtual …)".
+function dockerBytes(size: string): number | null {
+  const match = /^(\d+(?:\.\d+)?)\s*([kKMGTPE]?)B(?: \(virtual [^)]+\))?$/.exec(size)
+  if (!match) return null
+  const bytes = Math.round(Number(match[1]) * 1000 ** ' KMGTPE'.indexOf(match[2]!.toUpperCase()))
+  return Number.isSafeInteger(bytes) ? bytes : null
 }
 
 /** Where a Docker command runs: a host (its checked endpoint is read), or a host bound to the daemon a sandbox uses. */
@@ -611,6 +620,31 @@ export class SandboxManager {
       ], 'Could not create the sandbox container.')
     } finally {
       await this.dependencies.host.removeTempDir(host, context).catch(() => undefined)
+    }
+  }
+
+  /** Read daemon metadata only. No helper container, agent start or file access is needed. */
+  async diskUsage(id: string): Promise<SandboxDiskUsage> {
+    const record = await this.record(id)
+    const names = sandboxNames(id)
+    const format = [
+      '{{range .Volumes}}{{println "volume" .Name .Size}}{{end}}',
+      '{{range .Containers}}{{println "container" .Names .Size}}{{end}}',
+    ].join('')
+    const result = await this.docker(record, ['system', 'df', '--verbose', '--format', format], 60_000)
+    if (result.code !== 0) throw new Error('Docker could not measure disk usage.')
+    const sizes = new Map<string, number | null>()
+    for (const line of result.stdout.split(/\r?\n/)) {
+      const match = /^(volume|container) (\S+) (.+)$/.exec(line)
+      if (match) sizes.set(match[1] + ':' + match[2], dockerBytes(match[3]!))
+    }
+    const agent = sizes.get('container:' + names.agent)
+    const proxy = sizes.get('container:' + names.proxy)
+    return {
+      workspace: sizes.get('volume:' + names.work) ?? null,
+      home: sizes.get('volume:' + names.home) ?? null,
+      settings: sizes.get('volume:' + names.seed) ?? null,
+      containers: agent != null && proxy != null ? agent + proxy : null,
     }
   }
 
