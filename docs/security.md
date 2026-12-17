@@ -586,8 +586,11 @@ cannot start a pile of agents.
 ### Sandbox boundary
 
 Sandbox threads (`src/main/sandbox/`, `sandbox/proxy/`) are meant to keep a project's code from leaving the computer
-through the agent, while it still reaches the model it needs. Version 1 uses plain Docker (runc); the container
-isolation itself is Docker's. What MDE adds:
+through the agent, while it still reaches the model it needs. The boundary is this computer, not the container:
+MDE itself reads the sandbox's changes, files, Git history and terminal output to show them, and Bring back copies
+one branch into the project, but none of that leaves the computer. Version 1 supports sandboxes only in WSL on
+Windows; on macOS MDE refuses to create one, and on native Linux the Inbox is off. It uses plain Docker (runc); the
+container isolation itself is Docker's. What MDE adds:
 
 - **No route out.** The agent container is only on an `--internal` network created with
   `com.docker.network.bridge.inhibit_ipv4=true`, so it has no gateway and no address of the host's to reach;
@@ -625,7 +628,8 @@ isolation itself is Docker's. What MDE adds:
   rules separately. The list is advisory. Unlisted hosts can also receive data, and the warnings do
   not change how the proxy enforces rules.
 - **Keys stay out.** Endpoint keys and the upstream proxy password are stored with `safeStorage` in `sandbox.json`
-  (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy; the agent holds a placeholder,
+  (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy, and holds them in memory only:
+  they are gone when the proxy stops, is blocked or its 30-second lease runs out. The agent holds a placeholder,
   and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the
   real key. The broker only reaches the configured base URLs, and it adds the key on its own only to inference
   calls (chat and text completions, responses, embeddings, model lists). Any other call, such as files, batches,
@@ -663,7 +667,10 @@ isolation itself is Docker's. What MDE adds:
 - **Bringing work back** uses the saved local image without pulling or starting OpenCode. A temporary helper
   runs Git as UID 1000 with networking disabled, all capabilities dropped and no host mounts. It mounts the
   workspace and, if present, the sandbox home read-only for Git configuration. On the host, Git unpacks the bundle
-  (`bundle unbundle`, under MDE's hardened Git environment) and moves one branch, which MDE named itself.
+  (`bundle unbundle`, under MDE's hardened Git environment) and moves one branch, which MDE named itself. It moves
+  that branch only while no worktree has it checked out and it is still at the commit the last Bring back left
+  (`git update-ref` with the expected value, so a commit landing in between also fails). Otherwise the project is
+  left as it was and MDE offers a new `<branch>-<n>`.
 - **Changes, Git graph and Files** run Git and the file listing and reading inside the agent container (`docker exec` as uid 1000), not on the host: the
   checkout's configuration and hooks are the agent's, so they stay in the container. MDE passes its hardened Git
   options and environment there as well, reads files with the same containment checks as in WSL (no link out of
@@ -671,7 +678,11 @@ isolation itself is Docker's. What MDE adds:
 - **A terminal in a sandbox** is `docker exec` into the agent container as uid 1000, named by an Inbox terminal pane
   key that main parses itself (`@shared/sandbox-terminal`); only a sandbox in `sandboxes.json` is accepted, and a
   Sessions pane never becomes one. The shell has the agent's network rules. Folders it reports are ignored, so its
-  output cannot point MDE's host-side Git, Files or folder buttons at a host path.
+  output cannot point MDE's host-side Git, Files or folder buttons at a host path. A clipboard write it asks for
+  (OSC 52) always needs the person's approval, whatever the OSC 52 setting, and Inbox terminal panes cannot be
+  dropped into a sandbox thread's message box, since nothing in the sandbox could read them.
+- **No host integrations.** A sandbox has no MDE MCP bridge, so its agent cannot start threads, open terminals or
+  read terminals on the host, and agents elsewhere cannot start threads in a sandbox.
 - **Known limits.** Data can still leave through anything allowed (a model endpoint included), and allowing hosts
   anyone can upload to (GitHub, package registries) opens such a channel; the settings and the question cards warn
   about the common ones. A container escape through the kernel is not covered by v1; stronger runtimes are planned.

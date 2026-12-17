@@ -841,9 +841,11 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 
 - **Target.** A sandbox thread's `target` is `{ kind: 'sandbox', sandbox: <id> }`, and `thread.sandbox` keeps its
   stack, branch and base. `OpenCodeServiceClient` asks the manager instead of service discovery for such a target,
-  so every OpenCode request and event stream goes to the sandbox's OpenCode with no other change. Features that run
-  on the host (Changes, Git graph, files, MCP, open folder, branch reading) refuse or hide themselves for it
-  (`hostTarget()`).
+  so every OpenCode request and event stream goes to the sandbox's OpenCode with no other change. Changes, the Git
+  graph, Files and terminals work, but run inside the agent container (see **Changes and Git graph** and
+  **Terminal in a sandbox** below). What needs the project on the host refuses or hides itself: the MDE MCP
+  bridge, Open in VS Code / File Explorer, Fetch, worktrees and threads started by agents (`hostTarget()` throws
+  for such a target).
 - **Making one** (`SandboxManager.create`). The proxy image uses `FROM scratch` plus the binary MDE ships
   (`resources/sandbox-proxy/<arch>`, built by `scripts/build-sandbox-proxy.mjs`). The manager runs the
   build even if a matching tag exists, creates the container by the returned image ID and saves both IDs

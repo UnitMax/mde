@@ -331,8 +331,10 @@ names to fill the picker and never contacts a remote.
 Sandbox threads keep their settings in `sandbox.json` in MDE's user-data directory: the model endpoints (with their
 API keys encrypted by the operating system's key store), the allowed and refused hosts, an upstream proxy (its
 password encrypted), extra certificates, image settings, your image recipes (base image, packages, variables and files) and limits. `sandboxes.json` records each sandbox: its
-project, branch, stack, Docker proxy image and container IDs, the hosts allowed for it, and the random
-password and token MDE uses to reach it.
+project, branch, stack, the Docker endpoint it was made on, Docker proxy image and container IDs, the hosts allowed
+for it, whether Direct model access is on, the branch and commit of the last Bring back, and the random password
+and token MDE uses to reach it. `inbox.json` remembers the agent and model you last chose for sandbox threads apart
+from the ones for other threads. Sandboxes are supported only in WSL on Windows.
 
 When you save a different provider ID or base URL (including its path), MDE clears the saved API key.
 Changing the upstream proxy address or user name clears its saved password. You can enter a replacement
@@ -342,6 +344,11 @@ When you join a sandbox or update its models, MDE uses a temporary folder on the
 the generated OpenCode configuration. It contains model names and IDs, limits, broker addresses and placeholder
 keys. MDE removes the temporary folder after the operation. Updating models replaces the selected sandbox’s
 configuration in its settings volume.
+
+MDE shows a sandbox's changes, files, Git history and terminals by running Git, file reads and shells inside its
+container; what they show is not saved on your computer. **Bring back** copies one branch of the sandbox into your
+project's repository. The proxy keeps the model keys and the upstream proxy password in memory only, and drops them
+when it stops or loses contact with MDE for 30 seconds.
 
 A sandbox's code, work and OpenCode conversations stay in Docker volumes (`mde-<id>-work`, `-home`, `-etc`)
 even after you delete its last Inbox thread. A running sandbox can keep running. To stop it or permanently
