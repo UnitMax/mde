@@ -44,7 +44,7 @@ type Tone = 'ok' | 'warn' | 'danger' | 'muted'
 export function sandboxStatusLabel(summary: Pick<SandboxSummary, 'status' | 'containers'>): { label: string; tone: Tone; detail: string } {
   if (summary.status === 'starting') return { label: 'Starting', tone: 'warn', detail: 'MDE is starting the sandbox.' }
   if (summary.status === 'failed') return { label: 'Failed', tone: 'danger', detail: 'The last start failed.' }
-  if (summary.containers === 'missing') return { label: 'Missing', tone: 'danger', detail: 'Its Docker containers are gone, so it cannot start again. Delete it.' }
+  if (summary.containers === 'missing') return { label: 'Missing', tone: 'danger', detail: 'Its containers are gone. Try Bring back before deleting it if the workspace and image remain.' }
   if (summary.containers === 'unknown') return { label: summary.status === 'running' ? 'Running' : 'Unknown', tone: 'muted', detail: 'Docker did not answer.' }
   if (summary.status === 'running') {
     return summary.containers === 'running'
@@ -290,13 +290,12 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
     setBusy('export')
     window.api.sandbox.exportChanges({ sandboxId: summary.sandboxId }).then(
       (result) => {
-        // The branch was in use: the shared dialog asks about a new one and reports the outcome itself.
+        // Retire Delete before handing off to the branch dialog, even if the user later cancels.
+        setConfirming(false)
         if (result.status === 'conflict') {
           useSandboxBringBack.setState({ pending: { ref: { sandboxId: summary.sandboxId }, conflict: result } })
           return
         }
-        // Exporting is a separate choice. Deletion always requires a fresh confirmation.
-        setConfirming(false)
         notify({ tone: 'ok', icon: 'done', label: 'Changes brought back', title: `Branch ${result.branch}`, detail: `At ${result.commit.slice(0, 10)}.` })
       },
       (failure) => {
@@ -356,12 +355,10 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
             Stop
           </Button>
         )}
-        {summary.containers !== 'missing' && (
-          <Button size="sm" variant="secondary" disabled={busy !== null} onClick={bringBack} data-testid="sandbox-overview-export" title={`Bring the sandbox's work back to the project as the branch ${summary.branch}, including what is not committed. Your checkout is not changed. Starts the sandbox when it is stopped.`}>
-            {busy === 'export' ? <LoaderCircle aria-hidden className="mr-1 h-3.5 w-3.5 motion-safe:animate-spin" /> : <ArrowDownToLine aria-hidden className="mr-1 h-3.5 w-3.5" />}
-            Bring back
-          </Button>
-        )}
+        <Button size="sm" variant="secondary" disabled={busy !== null} onClick={bringBack} data-testid="sandbox-overview-export" title={`Bring the sandbox's work back to the project as the branch ${summary.branch}, including what is not committed. Your checkout is not changed. A stopped sandbox stays stopped.`}>
+          {busy === 'export' ? <LoaderCircle aria-hidden className="mr-1 h-3.5 w-3.5 motion-safe:animate-spin" /> : <ArrowDownToLine aria-hidden className="mr-1 h-3.5 w-3.5" />}
+          Bring back
+        </Button>
         {summary.containers !== 'missing' && folder && (
           <Button
             size="sm"
@@ -472,19 +469,17 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
             {summary.threadIds.length > 1 && `All ${summary.threadIds.length} remaining Inbox threads will also be deleted. `}
             Any work you haven’t brought back will be lost.
           </AlertDialogDescription>
-          {summary.containers !== 'missing' && (
-            <Button
-              size="sm"
-              variant="secondary"
-              className="mt-3"
-              disabled={pending}
-              onClick={bringBack}
-              data-testid="sandbox-overview-delete-export"
-            >
-              {busy === 'export' ? <LoaderCircle aria-hidden className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine aria-hidden className="h-3.5 w-3.5" />}
-              Bring back changes and keep sandbox
-            </Button>
-          )}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="mt-3"
+            disabled={pending}
+            onClick={bringBack}
+            data-testid="sandbox-overview-delete-export"
+          >
+            {busy === 'export' ? <LoaderCircle aria-hidden className="h-3.5 w-3.5 animate-spin" /> : <ArrowDownToLine aria-hidden className="h-3.5 w-3.5" />}
+            Bring back changes and keep sandbox
+          </Button>
           {removeError && <p role="alert" className="mt-3 text-xs text-danger">{removeError}</p>}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy !== null}>Cancel</AlertDialogCancel>

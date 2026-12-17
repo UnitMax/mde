@@ -650,7 +650,9 @@ isolation itself is Docker's. What MDE adds:
   characters, and they are written double-quoted with `\` and `"` escaped. File contents go in as base64. The build
   runs as root in Docker's builder, like the built-in stacks. A recipe chooses what software is in the image, not
   what the sandbox may reach.
-- **Bringing work back** never runs code from the sandbox on the host: Git only unpacks the bundle
+- **Bringing work back** uses the saved local image without pulling or starting OpenCode. A temporary helper
+  runs Git as UID 1000 with networking disabled, all capabilities dropped and no host mounts. It mounts the
+  workspace and, if present, the sandbox home read-only for Git configuration. On the host, Git unpacks the bundle
   (`bundle unbundle`, under MDE's hardened Git environment) and moves one branch, which MDE named itself.
 - **Changes, Git graph and Files** run Git and the file listing and reading inside the agent container (`docker exec` as uid 1000), not on the host: the
   checkout's configuration and hooks are the agent's, so they stay in the container. MDE passes its hardened Git

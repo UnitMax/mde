@@ -23,7 +23,7 @@ function harness() {
   const dir = mkdtempSync(join(tmpdir(), 'mde-policy-'))
   const file = join(dir, 'sandboxes.json')
   writeFileSync(file, JSON.stringify([first, second].map((id) => ({
-    id, folderId: 'project', host: { kind: 'native' }, stack: 'base', token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
+    id, folderId: 'project', host: { kind: 'native' }, stack: 'base', agentImage: 'mde-sandbox-base:test', token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
   }))))
   const settings = new SandboxSettingsStore(join(dir, 'sandbox.json'), {
     available: () => false, encrypt: () => { throw new Error() }, decrypt: () => { throw new Error() },
@@ -36,6 +36,7 @@ function harness() {
     const result = (stdout: string) => ({ code: 0, stdout, stderr: '' })
     if (!mode.docker) return { code: 1, stderr: 'offline', stdout: '' }
     if (args[1] === 'version') return result('amd64')
+    if (args[1] === 'volume' && args[2] === 'ls') return result(mode.fail === 'missing' ? '' : sandboxNames(first).work)
     if (['rm', 'network', 'volume'].includes(args[1]!)) return result('')
     if (args[1] === 'system' && args[2] === 'df') return result(mode.usage)
     if (args[1] === 'stop') return result('')
@@ -43,6 +44,8 @@ function harness() {
     if (args[1] === 'port') return result(args[2] === sandboxNames(first).proxy ? '127.0.0.1:8001' : '127.0.0.1:8002')
     if (args[1] === 'kill') return result('')
     if (args[1] === 'inspect') return result('true ' + first + ' ')
+    if (args[1] === 'create' && args.includes('mde-export')) return result('helper')
+    if (args[1] === 'start' && args[2] === '-a') return result('b'.repeat(40))
     if (args[1] === 'start' || args[1] === 'cp') return result('')
     if (args[1] === 'exec') return result('b'.repeat(40))
     throw new Error('Unexpected Docker operation')
@@ -280,7 +283,7 @@ it('serializes exports, thread registration, stop and deletion per sandbox', asy
   expect(scripts).toHaveLength(2)
   expect(scripts[0]?.at(-2)).not.toBe(scripts[1]?.at(-2))
   expect(docker.filter((args) => args.includes('mde-export') || ['cp', 'stop', 'rm'].includes(args[1]!))
-    .map((args) => args[1])).toEqual(['stop', 'exec', 'cp', 'exec', 'cp', 'stop', 'rm'])
+    .map((args) => args[1])).toEqual(['stop', 'create', 'cp', 'rm', 'create', 'cp', 'rm', 'stop', 'rm'])
 })
 
 it('releases the checkout after a failed thread and refuses new sessions after deletion', async () => {
@@ -355,7 +358,13 @@ it.each(['legacy', 'offline'])('stops an old proxy (%s) and still permits offlin
   expect(docker).toContainEqual(['docker', 'kill', sandboxNames(first).proxy])
   expect((await manager.state(first)).policyWarning).toMatch(/old proxy/)
   await expect(manager.exportChanges(first)).resolves.toMatchObject({ commit: 'b'.repeat(40) })
-  expect(docker.filter((args) => args[1] === 'start')).toEqual([['docker', 'start', sandboxNames(first).agent]])
+  const names = sandboxNames(first)
+  expect(docker.filter((args) => args[1] === 'start')).toEqual([['docker', 'start', '-a', 'helper']])
+  expect(docker.find((args) => args.includes('mde-export'))).toEqual(expect.arrayContaining([
+    '--network', 'none', '--pull', 'never', '--cap-drop', 'ALL', '--user', '1000:1000', '--entrypoint', '/bin/sh',
+    `type=volume,source=${names.work},target=/workspace,volume-nocopy`,
+  ]))
+  expect(requests).toEqual(['8001/health'])
 })
 
 it('checks the combined proxy limit before persisting either side of a rule change', async () => {
@@ -485,4 +494,11 @@ it('measures only the selected sandbox volumes and writable layers with a read-o
   mode.usage = `volume ${names.home} 0B\nvolume ${names.work} N/A`
   expect(await manager.diskUsage(first)).toEqual({ workspace: null, home: 0, settings: null, containers: null })
   expect(docker.map((args) => args.slice(1, 3))).toEqual([['system', 'df'], ['system', 'df']])
+})
+
+it('refuses a missing checkout before Docker can create a replacement volume', async () => {
+  const { manager, docker, mode } = harness()
+  mode.fail = 'missing'
+  await expect(manager.exportChanges(first)).rejects.toThrow(/workspace volume is missing/)
+  expect(docker.map((args) => args.slice(1, 3))).toEqual([['volume', 'ls']])
 })

@@ -174,6 +174,7 @@ export function sandboxNames(id: string) {
     agent: `${prefix}-agent`,
     proxy: `${prefix}-proxy`,
     seeder: `${prefix}-seed`,
+    exporter: `${prefix}-export`,
     internal: `${prefix}-internal`,
     egress: `${prefix}-egress`,
     work: `${prefix}-work`,
@@ -1345,18 +1346,17 @@ export class SandboxManager {
   private async exportCheckout(sandboxId: string, newBranch: boolean): Promise<SandboxExportResult> {
     const record = await this.record(sandboxId)
     const names = sandboxNames(sandboxId)
-    // Work in a pre-lease sandbox must remain recoverable with its unsafe proxy stopped.
-    const live = this.liveOf(sandboxId)
-    if (!live.legacyStopped) {
-      try {
-        await this.connect(sandboxId, true)
-      } catch (error) {
-        if (!live.legacyStopped) throw error
-      }
-    }
-    if (live.legacyStopped) await this.dockerOk(record, ['start', names.agent], 'Could not start the sandbox offline to bring back changes.')
+    // Docker would silently create an empty volume on a missing mount. Never start the
+    // agent or proxy for recovery, even when both containers are gone.
+    const volumes = (await this.dockerOk(record, [
+      'volume', 'ls', '--filter', `name=^mde-${record.id}-`, '--format', '{{.Name}}',
+    ], 'Could not check the sandbox volumes.')).trim().split(/\s+/)
+    if (!volumes.includes(names.work)) throw new Error('The sandbox workspace volume is missing. No changes were exported.')
+    const git = this.dependencies.git(record.host, record.repository)
+    const identity = await this.gitIdentity(git)
+    const limits = await this.dependencies.settings.get()
     const nonce = randomBytes(12).toString('hex')
-    const bundle = `/home/agent/.cache/mde/export-${nonce}.bundle`
+    const bundle = `/tmp/export-${nonce}.bundle`
     const ref = `refs/mde/export-${nonce}`
     const script = [
       'set -eu',
@@ -1366,8 +1366,6 @@ export class SandboxManager {
       'export GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL',
       `export GIT_INDEX_FILE=/tmp/mde-export-${nonce}`,
       `trap 'rm -f "$GIT_INDEX_FILE"; git update-ref -d "${ref}"' EXIT`,
-      // docker cp cannot read the tmpfs /tmp, so the bundle goes into the home volume.
-      'mkdir -p /home/agent/.cache/mde',
       'git read-tree HEAD',
       'git add -A',
       'tree=$(git write-tree)',
@@ -1377,12 +1375,24 @@ export class SandboxManager {
       'printf "%s\\n" "$commit"',
     ].join('\n')
     const context = await this.dependencies.host.tempDir(record.host)
+    let helper = ''
     try {
-      const exported = await this.dockerOk(record, ['exec', '-u', String(AGENT_UID), names.agent, 'sh', '-c', script, 'mde-export', record.seedCommit, bundle, ref], 'Could not collect the sandbox’s changes.', 300_000)
+      // Keep user-level Git exclusions when the home volume is available. The
+      // helper owns the bundle and has no access to the agent's network.
+      helper = (await this.dockerOk(record, [
+        'create', '--name', names.exporter, '--label', `mde.sandbox=${record.id}`, '--network', 'none',
+        '--pull', 'never', '--user', `${AGENT_UID}:${AGENT_UID}`, '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
+        '--pids-limit', '4096', '--memory', `${limits.memoryMb}m`, '--cpus', String(limits.cpus),
+        '--mount', `type=volume,source=${names.work},target=/workspace,volume-nocopy`,
+        ...(volumes.includes(names.home) ? ['--mount', `type=volume,source=${names.home},target=/home/agent,readonly,volume-nocopy`] : []),
+        ...(identity.name ? ['-e', `GIT_AUTHOR_NAME=${identity.name}`] : []),
+        ...(identity.email ? ['-e', `GIT_AUTHOR_EMAIL=${identity.email}`] : []),
+        '--entrypoint', '/bin/sh', '--', record.agentImage, '-c', script, 'mde-export', record.seedCommit, bundle, ref,
+      ], 'Could not prepare the offline export. Check that the sandbox image is still available.')).trim()
+      const exported = await this.dockerOk(record, ['start', '-a', helper], 'Could not collect the sandbox’s changes.', 300_000)
       const commit = exported.trim().split('\n').at(-1) ?? ''
       if (!/^[0-9a-f]{40,64}$/.test(commit)) throw new Error('The sandbox reported no commit.')
-      await this.dockerOk(record, ['cp', `${names.agent}:${bundle}`, `${context}/export.bundle`], 'Could not copy the changes out of the sandbox.', 600_000)
-      const git = this.dependencies.git(record.host, record.repository)
+      await this.dockerOk(record, ['cp', `${helper}:${bundle}`, `${context}/export.bundle`], 'Could not copy the changes out of the sandbox.', 600_000)
       const unpacked = await git(['bundle', 'unbundle', `${context}/export.bundle`])
       const line = unpacked.stdout.split('\n').find((entry) => entry.trim().endsWith(` ${ref}`))
       const sha = line?.trim().split(' ')[0]
@@ -1405,7 +1415,7 @@ export class SandboxManager {
       })
       return { status: 'done', branch: target.branch, commit }
     } finally {
-      await this.docker(record, ['exec', '-u', String(AGENT_UID), names.agent, 'rm', '-f', bundle]).catch(() => undefined)
+      if (helper) await this.docker(record, ['rm', '-f', '-v', helper]).catch(() => undefined)
       await this.dependencies.host.removeTempDir(record.host, context).catch(() => undefined)
     }
   }
@@ -1489,7 +1499,7 @@ export class SandboxManager {
       const problems = lines.filter((line) => !/no such (container|network|volume)|(?:network|volume) mde-[^ ]+ not found/i.test(line))
       if (!lines.length || problems.length) throw new Error(dockerMessage(problems.join('\n'), `The sandbox was not fully deleted: Docker did not remove its ${what}.`))
     }
-    await removed(['rm', '-f', '-v', names.agent, names.proxy, names.seeder], 'containers')
+    await removed(['rm', '-f', '-v', names.agent, names.proxy, names.seeder, names.exporter], 'containers')
     await removed(['network', 'rm', names.internal, names.egress], 'networks')
     await removed(['volume', 'rm', '-f', names.work, names.home, names.seed], 'volumes')
   }

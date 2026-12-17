@@ -979,11 +979,14 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Stop stays stopped.** Service discovery (`SandboxManager.endpoint`) attaches to running containers, also ones
   that kept running while MDE was closed, but never starts stopped ones: it answers `SandboxStoppedError`, and an
   event stream that gets it ends instead of retrying. Only the person's actions start a sandbox: Start, sending,
-  /btw, compacting, goals, revert and redo (`InboxChatService.wake`), new threads, forks and Bring back. Stop closes
+  /btw, compacting, goals, revert and redo (`InboxChatService.wake`), new threads and forks. Stop closes
   the sandbox's event streams and forgets its cached address; once it runs again, open threads reconnect and reload.
   A `docker stop` that fails is reported and leaves the state as it was; containers already gone count as stopped.
-- **Bringing work back.** **Bring back** runs a script in the container that commits what is not committed (in a
-  temporary index, so the checkout is unchanged), bundles the commits since the starting commit, copies the bundle
+- **Bringing work back.** **Bring back** uses a temporary container with no network, the saved local image
+  and the existing workspace volume. It works when OpenCode cannot start or the original containers are gone.
+  A stopped sandbox stays stopped. The helper also mounts the home volume read-only when present so Git
+  can apply user-level ignore rules. It snapshots uncommitted changes using a temporary index, leaving the
+  checkout unchanged. MDE bundles the commits since the starting commit, copies the bundle
   out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch> <commit> <expected>`.
   The project's working files and current branch are not touched. The record keeps where the last Bring back went
   (`SandboxRecord.exported`: branch and commit), and the branch moves only while no worktree of the project has it
@@ -1004,8 +1007,9 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Removing.** Deleting an Inbox thread clears its entry, draft and aside history. Even the last thread leaves
   the sandbox, its files and OpenCode conversations intact. Containers can keep running after thread removal
   or when MDE quits. **Delete sandbox** in the overview warns about permanent loss. **Bring back changes and
-  keep sandbox** exports to the project branch and dismisses the warning on success. Deletion requires separate
-  confirmation. `sandbox:remove` removes the containers, networks and volumes before clearing remaining threads,
+  keep sandbox** dismisses the warning on success or before offering another branch. Cancelling that choice
+  keeps the sandbox. An export failure in the original dialog leaves it open with the error. Deletion requires
+  a fresh confirmation after the branch choice. `sandbox:remove` removes the containers, networks and volumes before clearing remaining threads,
   including forks. If Docker reports a removal failure, MDE retains the sandbox record and threads for retry.
 
 

@@ -364,6 +364,27 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(execFileSync('git', ['-C', repo, 'show', `${result.branch}-2:result.txt`], { encoding: 'utf8' }).trim()).toBe('made-in-sandbox')
   }, 120_000)
 
+  it('recovers uncommitted files after reopening with no agent or proxy containers', async () => {
+    const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
+    const { record } = await manager.create(folder, 'main', 'base')
+    const names = sandboxNames(record.id)
+    const recovery = reopen()
+    try {
+      execFileSync('docker', ['exec', names.agent, 'sh', '-c', 'echo preserved > /workspace/recover.txt && echo private.txt > ~/.ignore && git config --global core.excludesFile ~/.ignore && touch /workspace/private.txt'])
+      await manager.stop(record.id)
+      execFileSync('docker', ['rm', names.agent, names.proxy])
+      await expect(recovery.start(record.id)).rejects.toThrow()
+      const result = await recovery.exportChanges(record.id)
+      if (result.status !== 'done') throw new Error('Expected a recovery branch')
+      expect(execFileSync('git', ['-C', repo, 'show', `${result.branch}:recover.txt`], { encoding: 'utf8' })).toBe('preserved\n')
+      expect(execFileSync('git', ['-C', repo, 'ls-tree', '--name-only', result.branch, 'private.txt'], { encoding: 'utf8' })).toBe('')
+      expect(execFileSync('docker', ['ps', '-aq', '--filter', `label=mde.sandbox=${record.id}`], { encoding: 'utf8' }).trim()).toBe('')
+    } finally {
+      recovery.dispose()
+      await manager.remove(record.id)
+    }
+  }, 120_000)
+
   it('updates only the selected sandbox and reads its configured models without starting it', async () => {
     const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
     const { record } = await manager.create(folder, 'main', 'base')

@@ -99,6 +99,10 @@ For more complex setup, build a trusted Debian or Ubuntu base with your own Dock
 daemon, for example `docker build -t team-tools:v1 .`. Use `team-tools:v1` as the recipe’s base image and
 select the recipe when creating a sandbox. Use a new tag after rebuilding so MDE builds a fresh image.
 
+**Bring back** can recover work even if OpenCode cannot start. It uses Docker, the saved sandbox image and
+the workspace volume. A stopped sandbox stays stopped. If the destination branch is in use, you can choose
+a new branch or cancel. Both choices keep the sandbox. Check the recovered files before deleting it.
+
 Keep MDE open for sandbox network access. The proxy closes outbound connections if MDE stops confirming
 the network rules for 30 seconds. MDE reconnects to running proxies on startup. If MDE reports that an old
 proxy cannot confirm rules, bring back the sandbox's changes and create a new sandbox with the updated proxy.

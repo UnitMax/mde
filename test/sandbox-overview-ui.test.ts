@@ -2,7 +2,8 @@
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import type { SandboxDiskUsage, SandboxSummary } from '@shared/sandbox'
+import type { SandboxDiskUsage, SandboxExportResult, SandboxSummary } from '@shared/sandbox'
+import { SandboxBringBackDialog, useSandboxBringBack } from '../src/renderer/components/inbox/SandboxBringBack'
 import { SandboxOverviewButton, SandboxOverviewDialog } from '../src/renderer/components/inbox/SandboxOverview'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
@@ -17,7 +18,7 @@ const diskUsage = vi.fn(async (): Promise<SandboxDiskUsage> => ({
   workspace: 1_500_000_000, home: 400_000_000, settings: 0, containers: 100_000_000,
 }))
 const remove = vi.fn(async (): Promise<string[]> => [])
-const exportChanges = vi.fn(async () => ({ status: 'done' as const, branch: summary.branch, commit: 'a'.repeat(40) }))
+const exportChanges = vi.fn(async (): Promise<SandboxExportResult> => ({ status: 'done' as const, branch: summary.branch, commit: 'a'.repeat(40) }))
 const updateModels = vi.fn(async () => undefined)
 const setDirectModel = vi.fn(async (_req: { sandboxId: string; on: boolean }) => undefined)
 const button = (name: string) => document.querySelector<HTMLButtonElement>(`[data-testid="sandbox-overview-${name}"]`)!
@@ -47,7 +48,7 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root.render(createElement(Fragment, null, createElement(SandboxOverviewButton), createElement(SandboxOverviewDialog))))
+  await act(async () => root.render(createElement(Fragment, null, createElement(SandboxOverviewButton), createElement(SandboxOverviewDialog), createElement(SandboxBringBackDialog))))
   await click('button')
 })
 
@@ -55,6 +56,7 @@ afterEach(async () => {
   await act(async () => root.unmount())
   container.remove()
   useSandboxOverview.getState().close()
+  useSandboxBringBack.setState({ pending: null })
   vi.unstubAllGlobals()
 })
 
@@ -142,4 +144,26 @@ it('updates the sandbox upload warning while editing rules before saving', async
   await edit('tools.example.org')
   expect(document.body.textContent).not.toContain('receive uploads')
   expect(document.body.textContent).toContain('any destination you allow')
+})
+
+it.each(['confirm', 'cancel'])('dismisses Delete before a branch conflict and keeps the sandbox on %s', async (choice) => {
+  const suggestion = summary.branch + '-2'
+  exportChanges.mockResolvedValueOnce({ status: 'conflict', reason: 'checked-out', branch: summary.branch, suggestion })
+  await click('delete')
+  await click('delete-export')
+  expect(button('delete-confirm')).toBeNull()
+  const conflict = document.querySelector('[data-testid="sandbox-bring-back-conflict"]')!
+  expect(conflict.textContent).toContain(suggestion)
+  if (choice === 'confirm') {
+    exportChanges.mockResolvedValueOnce({ status: 'done', branch: suggestion, commit: 'a'.repeat(40) })
+    await act(async () => conflict.querySelector<HTMLButtonElement>('[data-testid="sandbox-bring-back-new-branch"]')!.click())
+    expect(exportChanges).toHaveBeenLastCalledWith({ sandboxId: summary.sandboxId, newBranch: true })
+  } else {
+    await act(async () => Array.from(conflict.querySelectorAll('button')).find((item) => item.textContent === 'Cancel')!.click())
+    expect(exportChanges).toHaveBeenCalledTimes(1)
+  }
+  expect(confirmation()).toBeNull()
+  expect(remove).not.toHaveBeenCalled()
+  await click('delete')
+  expect(button('delete-confirm')).toBeTruthy()
 })
