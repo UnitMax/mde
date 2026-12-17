@@ -507,7 +507,7 @@ describe('stopping a sandbox', () => {
     const { SandboxManager } = await import('../src/main/sandbox/manager')
     writeFileSync(file, JSON.stringify([{
       id: 'sbx000000000001', host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
-      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw', token: 't',
+      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'sha256:' + 'b'.repeat(64), proxyContainer: 'c'.repeat(64), allow: [], password: 'pw', token: 't',
     }]))
     const calls: string[] = []
     const stopped: string[] = []
@@ -541,9 +541,10 @@ describe('stopping a sandbox', () => {
   })
 
   it('starts on Start', async () => {
-    const { sandboxes, calls } = await manager((argv) => argv[1] === 'version' ? { stdout: 'amd64', code: 0 } : { stderr: 'boom', code: 1 })
+    const { sandboxes, calls } = await manager((argv) => argv[1] === 'version' ? { stdout: 'amd64', code: 0 }
+      : argv[1] === 'inspect' ? { stdout: 'c'.repeat(64) + ' sha256:' + 'b'.repeat(64), code: 0 } : { stderr: 'boom', code: 1 })
     await expect(sandboxes.start('sbx000000000001')).rejects.toThrow(/Could not start the sandbox proxy/)
-    expect(calls).toEqual(['version', 'start'])
+    expect(calls).toEqual(['version', 'inspect', 'start'])
   })
 
   it('reports a Stop that Docker refused, and counts containers already gone as stopped', async () => {

@@ -10,6 +10,8 @@ import { localDocker } from './helpers/local-docker'
 
 const first = 'sbx000000000001'
 const second = 'sbx000000000002'
+const image = 'sha256:' + 'a'.repeat(64)
+const proxyId = (id: string) => (id === first ? 'b' : 'c').repeat(64)
 const rule = { host: 'pkg.example', port: 443 }
 const cleanups: (() => void)[] = []
 
@@ -23,7 +25,7 @@ function harness() {
   const dir = mkdtempSync(join(tmpdir(), 'mde-policy-'))
   const file = join(dir, 'sandboxes.json')
   writeFileSync(file, JSON.stringify([first, second].map((id) => ({
-    id, folderId: 'project', host: { kind: 'native' }, stack: 'base', agentImage: 'mde-sandbox-base:test', token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
+    id, folderId: 'project', host: { kind: 'native' }, stack: 'base', agentImage: 'mde-sandbox-base:test', proxyImage: image, proxyContainer: proxyId(id), token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
   }))))
   const settings = new SandboxSettingsStore(join(dir, 'sandbox.json'), {
     available: () => false, encrypt: () => { throw new Error() }, decrypt: () => { throw new Error() },
@@ -41,8 +43,14 @@ function harness() {
     if (args[1] === 'system' && args[2] === 'df') return result(mode.usage)
     if (args[1] === 'stop') return result('')
     if (args[1] === 'ps') return result(Array.from(running, (id) => sandboxNames(id).proxy + '\trunning').join('\n'))
-    if (args[1] === 'port') return result(args[2] === sandboxNames(first).proxy ? '127.0.0.1:8001' : '127.0.0.1:8002')
+    if (args[1] === 'port') return result(args[2] === proxyId(first) ? '127.0.0.1:8001' : '127.0.0.1:8002')
     if (args[1] === 'kill') return result('')
+    if (args[1] === 'inspect' && args.includes('--type')) {
+      const id = args.at(-1) === sandboxNames(first).proxy ? first : second
+      const port = id === first ? '8001' : '8002'
+      const binding = args.at(-2)?.includes('.NetworkSettings') ? ' true 127.0.0.1:' + (mode.fail === 'port' ? '8999' : port) : ''
+      return result([mode.fail === 'container' ? 'd'.repeat(64) : proxyId(id), mode.fail === 'image' ? 'sha256:' + 'e'.repeat(64) : image].join(' ') + binding)
+    }
     if (args[1] === 'inspect') return result('true ' + first + ' ')
     if (args[1] === 'create' && args.includes('mde-export')) return result('helper')
     if (args[1] === 'start' && args[2] === '-a') return result('b'.repeat(40))
@@ -355,7 +363,7 @@ it.each(['legacy', 'offline'])('stops an old proxy (%s) and still permits offlin
   mode.fail = failure
   await manager.refreshPolicies()
   expect(requests).toEqual(['8001/health'])
-  expect(docker).toContainEqual(['docker', 'kill', sandboxNames(first).proxy])
+  expect(docker).toContainEqual(['docker', 'kill', proxyId(first)])
   expect((await manager.state(first)).policyWarning).toMatch(/old proxy/)
   await expect(manager.exportChanges(first)).resolves.toMatchObject({ commit: 'b'.repeat(40) })
   const names = sandboxNames(first)
@@ -501,4 +509,32 @@ it('refuses a missing checkout before Docker can create a replacement volume', a
   mode.fail = 'missing'
   await expect(manager.exportChanges(first)).rejects.toThrow(/workspace volume is missing/)
   expect(docker.map((args) => args.slice(1, 3))).toEqual([['volume', 'ls']])
+})
+
+it.each(['container', 'image', 'port'])('withholds the token and policy from a mismatched proxy %s on reconnect', async (failure) => {
+  const { manager, mode, requests, docker } = harness()
+  await manager.settingsView()
+  mode.fail = failure
+  await manager.refreshPolicies()
+  expect(requests).toEqual([])
+  expect(docker.some((args) => args[1] === 'kill')).toBe(false)
+  expect((await manager.state(first)).policyWarning).toMatch(/identity/)
+  mode.fail = ''
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(requests).toEqual(['8001/health', '8001/policy'])
+})
+
+it('refuses to start a replaced proxy and rechecks the ID before renewing an active lease', async () => {
+  const { manager, mode, requests, docker } = harness()
+  await manager.settingsView()
+  mode.fail = 'image'
+  await expect(manager.start(first)).rejects.toThrow(/identity/)
+  expect(docker.some((args) => args[1] === 'start')).toBe(false)
+  mode.fail = ''
+  await manager.start(first)
+  requests.length = 0
+  mode.fail = 'container'
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(requests).toEqual([])
+  expect((await manager.state(first)).policyWarning).toMatch(/identity/)
 })

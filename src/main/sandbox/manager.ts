@@ -70,7 +70,9 @@ export interface SandboxRecord {
   branch: string
   createdAt: number
   agentImage: string
+  /** Full IDs from Docker build and create. Names and tags can be reassigned. */
   proxyImage: string
+  proxyContainer?: string
   /** Allowed for this sandbox only. */
   allow: SandboxRule[]
   /** The local Docker daemon it was made on (`unix://…`, `npipe://…` or loopback `tcp://`); every command names it. */
@@ -256,6 +258,15 @@ export function sandboxPolicy(record: Pick<SandboxRecord, 'allow' | 'directModel
   }
 }
 
+const IMAGE_ID = /^sha256:[a-f0-9]{64}$/
+const CONTAINER_ID = /^[a-f0-9]{64}$/
+
+class ProxyIdentityError extends Error {
+  constructor() {
+    super('Sandbox proxy identity could not be verified. Network access is unconfirmed. Bring back your changes and create a new sandbox if the problem persists.')
+  }
+}
+
 interface Live {
   status: SandboxState['status']
   revision?: string
@@ -417,16 +428,18 @@ export class SandboxManager {
     const binary = this.dependencies.proxyBinary(arch)
     if (!binary) throw new Error(`This MDE build has no sandbox proxy for ${arch}.`)
     const tag = proxyImageTag(shortHash(await fs.readFile(binary)))
-    if ((await this.docker(on, ['image', 'inspect', '--format', '{{.Id}}', tag])).code === 0) return tag
+    // A matching tag alone proves nothing. Build from the bundled binary even on
+    // cache hits and use only the immutable ID returned by this build.
     const context = await this.dependencies.host.tempDir(host)
     try {
       await this.dependencies.host.copyIn(host, binary, `${context}/mde-sandbox-proxy`, 0o755)
       await this.dependencies.host.writeFile(host, `${context}/Dockerfile`, PROXY_DOCKERFILE)
-      await this.dockerOk(on, ['build', '-q', '-t', tag, '--label', 'mde.sandbox.image=proxy', context], 'Could not build the sandbox proxy image.', BUILD_TIMEOUT_MS)
+      const image = (await this.dockerOk(on, ['build', '-q', '-t', tag, '--label', 'mde.sandbox.image=proxy', context], 'Could not build the sandbox proxy image.', BUILD_TIMEOUT_MS)).trim()
+      if (!IMAGE_ID.test(image)) throw new ProxyIdentityError()
+      return image
     } finally {
       await this.dependencies.host.removeTempDir(host, context).catch(() => undefined)
     }
-    return tag
   }
 
   private async ensureAgentImage(on: { host: HostTarget; docker?: string | undefined }, stack: SandboxStack, settings: SandboxSettings): Promise<string> {
@@ -573,8 +586,8 @@ export class SandboxManager {
       await this.dockerOk(record, ['cp', `${context}/opencode.json`, `${names.seeder}:/etc/mde/config/opencode.json`], 'Could not copy the sandbox models.')
       await this.docker(record, ['rm', '-f', names.seeder])
 
-      await this.dockerOk(record, [
-        'create', '--name', names.proxy, ...label, '--label', 'mde.sandbox.policy=lease-v1',
+      const proxyContainer = (await this.dockerOk(record, [
+        'create', '--pull', 'never', '--name', names.proxy, ...label, '--label', 'mde.sandbox.policy=lease-v1',
         '--network', names.egress,
         '-p', `127.0.0.1::${OPENCODE_FORWARD_PORT}`, '-p', `127.0.0.1::${CONTROL_PORT}`,
         '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -585,8 +598,14 @@ export class SandboxManager {
         '-e', `MDE_INTERNAL_SUBNET=${subnet}`,
         '-e', `MDE_AGENT_ADDRESS=${names.agent}:${AGENT_OPENCODE_PORT}`,
         record.proxyImage,
-      ], 'Could not create the sandbox proxy.')
-      await this.dockerOk(record, ['network', 'connect', '--alias', PROXY_ALIAS, names.internal, names.proxy], 'Could not connect the sandbox proxy.')
+      ], 'Could not create the sandbox proxy.')).trim()
+      if (!CONTAINER_ID.test(proxyContainer)) throw new ProxyIdentityError()
+      await this.queuePolicy(async () => {
+        const records = await this.load()
+        await this.persist(records, records.map((item) => item === record ? { ...record, proxyContainer } : item))
+        record.proxyContainer = proxyContainer
+      })
+      await this.dockerOk(record, ['network', 'connect', '--alias', PROXY_ALIAS, names.internal, proxyContainer], 'Could not connect the sandbox proxy.')
 
       const proxy = `http://${PROXY_ALIAS}:${PROXY_PORT}`
       const noProxy = `${PROXY_ALIAS},localhost,127.0.0.1`
@@ -735,7 +754,10 @@ export class SandboxManager {
     const live = this.liveOf(id)
     if (live.legacyStopped) throw new Error(live.policyWarning)
     if (live.status === 'running' && live.revision && live.opencode) {
-      return { url: live.opencode, password: record.password }
+      const url = live.opencode
+      await this.verifiedProxy(record, url, OPENCODE_FORWARD_PORT)
+      if (!live.revision || live.opencode !== url) throw new ProxyIdentityError()
+      return { url, password: record.password }
     }
     if (!start && !await this.containersRunning(record)) throw new SandboxStoppedError()
     return this.launch(record)
@@ -762,6 +784,20 @@ export class SandboxManager {
     })
   }
 
+  /** Verify both IDs by name. When sending a token, also bind the cached address
+   * to the running container so a recycled loopback port cannot receive it. */
+  private async verifiedProxy(record: SandboxRecord, address?: string, port = CONTROL_PORT): Promise<string> {
+    const id = record.proxyContainer
+    if (typeof id !== 'string' || !CONTAINER_ID.test(id) || typeof record.proxyImage !== 'string' || !IMAGE_ID.test(record.proxyImage)) throw new ProxyIdentityError()
+    const binding = address ? ` {{.State.Running}} {{range index .NetworkSettings.Ports "${port}/tcp"}}{{.HostIp}}:{{.HostPort}}{{end}}` : ''
+    const result = await this.docker(record, [
+      'inspect', '--type', 'container', '--format', '{{.Id}} {{.Image}}' + binding, sandboxNames(record.id).proxy,
+    ], 5000).catch(() => null)
+    const expected = `${id} ${record.proxyImage}` + (address ? ` true ${new URL(address).host}` : '')
+    if (result?.code !== 0 || result.stdout.trim() !== expected) throw new ProxyIdentityError()
+    return id
+  }
+
   private async port(on: DockerTarget, container: string, port: number): Promise<string> {
     const shown = (await this.dockerOk(on, ['port', container, `${port}/tcp`], 'The sandbox proxy has no published port.', 10_000)).split('\n').map((line) => line.trim())
     const local = shown.find((line) => /^127\.0\.0\.1:\d+$/.test(line))
@@ -779,17 +815,19 @@ export class SandboxManager {
     this.changed(id)
     try {
       await this.dockerArch(record)
-      await this.dockerOk(record, ['start', names.proxy], 'Could not start the sandbox proxy.')
-      live.control = await this.port(record, names.proxy, CONTROL_PORT)
+      const proxy = await this.verifiedProxy(record)
+      await this.dockerOk(record, ['start', proxy], 'Could not start the sandbox proxy.')
+      live.control = await this.port(record, proxy, CONTROL_PORT)
       await this.waitFor(() => this.control(record, live, 'GET', '/health').then(() => true), 'The sandbox proxy did not start.')
       await this.queuePolicy(() => this.applyPolicy(record))
       if (!live.revision) throw new Error(live.policyWarning ?? 'The sandbox proxy did not confirm the network rules.')
       this.watch(record)
       await this.dockerOk(record, ['start', names.agent], 'Could not start the sandbox.')
-      const url = await this.port(record, names.proxy, OPENCODE_FORWARD_PORT)
+      const url = await this.port(record, proxy, OPENCODE_FORWARD_PORT)
       const authorization = `Basic ${Buffer.from(`opencode:${record.password}`).toString('base64')}`
       await this.waitFor(async () => {
-        const response = await this.fetch(`${url}/api/session/active`, { headers: { authorization }, signal: AbortSignal.timeout(3000) })
+        await this.verifiedProxy(record, url, OPENCODE_FORWARD_PORT)
+        const response = await this.fetch(`${url}/api/session/active`, { redirect: 'error', headers: { authorization }, signal: AbortSignal.timeout(3000) })
         return response.ok
       }, 'OpenCode did not start in the sandbox.', 90_000)
       live.opencode = url
@@ -810,7 +848,9 @@ export class SandboxManager {
     for (;;) {
       try {
         if (await check()) return
-      } catch { /* not yet */ }
+      } catch (error) {
+        if (error instanceof ProxyIdentityError) throw error
+      }
       if (this.now() > until) throw new Error(failure)
       await new Promise((resolve) => setTimeout(resolve, 400))
     }
@@ -818,7 +858,10 @@ export class SandboxManager {
 
   private async control(record: SandboxRecord, live: Live, method: string, path: string, body?: unknown, timeoutMs = 10_000, signal?: AbortSignal): Promise<unknown> {
     if (!live.control) throw new Error('The sandbox proxy is not running.')
-    const response = await this.fetch(`${live.control}${path}`, {
+    const address = live.control
+    await this.verifiedProxy(record, address)
+    if (this.disposed || live.control !== address) throw new ProxyIdentityError()
+    const response = await this.fetch(`${address}${path}`, {
       method,
       headers: { authorization: `Bearer ${record.token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
@@ -889,10 +932,11 @@ export class SandboxManager {
     try {
       const ack = await this.control(record, live, 'POST', '/renew', { revision }, 4_000) as { ok?: boolean; revision?: string }
       if (ack?.ok !== true || ack.revision !== revision) throw new Error('Unconfirmed revision')
-    } catch {
+    } catch (error) {
       await this.queuePolicy(async () => {
         if (live.revision !== revision) return
         this.cancelPolicy(live)
+        if (error instanceof ProxyIdentityError) return this.rejectProxy(record, live, error)
         await this.blockPolicy(record, live)
         this.schedulePolicy(record, live)
       })
@@ -917,20 +961,22 @@ export class SandboxManager {
         if (!live.legacyStopped) this.policyStatus(record, live)
         return
       }
-      if (status === 'running') {
-        live.control = await this.port(record, name, CONTROL_PORT).catch(() => undefined)
-      }
-      await this.applyPolicy(record)
+      await this.applyPolicy(record, status === 'running')
     }))
   }
 
-  private async applyPolicy(record: SandboxRecord): Promise<void> {
+  private async applyPolicy(record: SandboxRecord, discover = false): Promise<void> {
     const live = this.liveOf(record.id)
     this.cancelPolicy(live)
     if (this.disposed) return
     const revision = randomBytes(16).toString('hex')
     let supportsLease: boolean | undefined
     try {
+      if (discover) {
+        live.control = undefined
+        const proxy = await this.verifiedProxy(record)
+        live.control = await this.port(record, proxy, CONTROL_PORT)
+      }
       const health = await this.control(record, live, 'GET', '/health', undefined, 4_000) as { ok?: boolean; revision?: string }
       if (health?.ok !== true) throw new Error('Proxy health check failed')
       supportsLease = typeof health.revision === 'string' && health.revision.length > 0
@@ -943,18 +989,19 @@ export class SandboxManager {
       live.revision = revision
       live.legacyStopped = false
       this.policyStatus(record, live)
-    } catch {
+    } catch (error) {
+      if (error instanceof ProxyIdentityError) return this.rejectProxy(record, live, error)
       // A lost response is ambiguous. Explicitly block first, then rely on the proxy's independent
       // lease if even the control port is unreachable. Pre-lease proxies have to be stopped.
-      if (supportsLease === undefined) {
+      if (supportsLease === undefined && record.proxyContainer && CONTAINER_ID.test(record.proxyContainer)) {
         // The control port itself may be down. Only stop a running, positively identified
         // MDE proxy that predates leases. Never infer that from a Docker timeout.
         const format = '{{.State.Running}} {{index .Config.Labels "mde.sandbox"}} {{index .Config.Labels "mde.sandbox.policy"}}'
-        const info = await this.docker(record, ['inspect', '--format', format, sandboxNames(record.id).proxy], 5000).catch(() => null)
+        const info = await this.docker(record, ['inspect', '--format', format, record.proxyContainer], 5000).catch(() => null)
         if (info?.code === 0 && info.stdout.trim() === `true ${record.id}`) supportsLease = false
       }
-      if (supportsLease === false) {
-        const stopped = await this.docker(record, ['kill', sandboxNames(record.id).proxy], 10_000).catch(() => null)
+      if (supportsLease === false && record.proxyContainer) {
+        const stopped = await this.docker(record, ['kill', record.proxyContainer], 10_000).catch(() => null)
         if (stopped?.code === 0) {
           live.legacyStopped = true
           live.loop?.abort()
@@ -967,6 +1014,16 @@ export class SandboxManager {
       }
       await this.blockPolicy(record, live)
     }
+    this.schedulePolicy(record, live)
+  }
+
+  private rejectProxy(record: SandboxRecord, live: Live, error: ProxyIdentityError): void {
+    live.loop?.abort()
+    live.questions.clear()
+    live.control = undefined
+    live.opencode = undefined
+    if (live.status === 'running') live.status = 'failed'
+    this.policyStatus(record, live, error.message)
     this.schedulePolicy(record, live)
   }
 

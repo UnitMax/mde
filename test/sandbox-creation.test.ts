@@ -6,6 +6,8 @@ import { SandboxManager } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 import { localDocker } from './helpers/local-docker'
 
+const image = 'sha256:' + 'b'.repeat(64)
+const container = 'c'.repeat(64)
 const cleanups: (() => void)[] = []
 afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
@@ -25,7 +27,7 @@ async function setup(platform?: NodeJS.Platform) {
     endpoints: [{ id: 'models', name: 'Models', baseUrl: 'https://models.example', models: [{ id: 'model' }] }],
   })
   const commands: string[] = []
-  const fail = { build: false, cleanup: false }
+  const fail = { build: false, cleanup: false, invalidImage: false }
   const docker = { endpoint: 'unix:///var/run/docker.sock' }
   const argvs: string[][] = []
   let gitCalls = 0
@@ -57,6 +59,9 @@ async function setup(platform?: NodeJS.Platform) {
           if (args[0] === 'sha256sum') return result('a'.repeat(64))
           if (args[0] !== 'docker') return result()
           commands.push(args[1]!)
+          if (args[1] === 'build') return result(fail.invalidImage ? 'some-tag' : image)
+          if (args[1] === 'create' && args.includes('mde.sandbox.policy=lease-v1')) return result(container)
+          if (args[1] === 'inspect') return result(container + ' ' + image)
           if (args[1] === 'version') return result('amd64')
           if (args[1] === 'network' && args[2] === 'inspect') return result('172.16.0.0/16')
           if (args[1] === 'volume' && args[2] === 'create' && fail.build) return result('', 1)
@@ -145,4 +150,23 @@ it('keeps every later Docker command on the daemon the sandbox was made on', asy
   const removal = argvs.filter((argv) => argv[0] === 'docker' && argv[1] !== 'context')
   expect(removal.length).toBeGreaterThan(0)
   expect(removal.filter((argv) => argv[2] !== 'unix:///var/run/docker.sock')).toEqual([])
+})
+
+it('takes the ID from the bundled proxy build even when the expected tag already exists', async () => {
+  const { create, argvs, file } = await setup()
+  await expect(create()).rejects.toThrow(/start the sandbox proxy/)
+  const [record] = JSON.parse(readFileSync(file, 'utf8'))
+  expect(record).toMatchObject({ proxyContainer: container, proxyImage: image })
+  expect(argvs.some((args) => args.includes('build') && args.includes('mde.sandbox.image=proxy'))).toBe(true)
+  const proxy = argvs.find((args) => args.includes('mde.sandbox.policy=lease-v1'))!
+  expect(proxy.at(-1)).toBe(image)
+  expect(proxy.slice(proxy.indexOf('--pull'), proxy.indexOf('--pull') + 2)).toEqual(['--pull', 'never'])
+  expect(argvs.find((args) => args.includes('start'))?.at(-1)).toBe(container)
+})
+
+it('rejects invalid build output before creating any container', async () => {
+  const { create, fail, commands } = await setup()
+  fail.invalidImage = true
+  await expect(create()).rejects.toThrow(/identity/)
+  expect(commands).not.toContain('create')
 })

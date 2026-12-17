@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url'
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const source = join(root, 'sandbox', 'proxy')
 const output = join(root, 'resources', 'sandbox-proxy')
-const GO_IMAGE = 'golang:1.25-alpine'
+// Go 1.25.14, Alpine 3.24. Review this multi-platform digest alongside the CI Go pin.
+const GO_IMAGE = 'golang@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70241cdac97bf84b59'
 const ARCHES = ['amd64', 'arm64']
 
 if (process.env.MDE_SKIP_SANDBOX_PROXY === '1') {

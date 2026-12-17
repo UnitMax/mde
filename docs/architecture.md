@@ -844,9 +844,11 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   so every OpenCode request and event stream goes to the sandbox's OpenCode with no other change. Features that run
   on the host (Changes, Git graph, files, MCP, open folder, branch reading) refuse or hide themselves for it
   (`hostTarget()`).
-- **Making one** (`SandboxManager.create`): images first, cached by a hash of what goes in. The proxy image is
-  `FROM scratch` plus the binary MDE ships (`resources/sandbox-proxy/<arch>`, built by
-  `scripts/build-sandbox-proxy.mjs`). The stack image starts from the configured base image, adds Git and a few
+- **Making one** (`SandboxManager.create`). The proxy image uses `FROM scratch` plus the binary MDE ships
+  (`resources/sandbox-proxy/<arch>`, built by `scripts/build-sandbox-proxy.mjs`). The manager runs the
+  build even if a matching tag exists, creates the container by the returned image ID and saves both IDs
+  in `sandboxes.json`. Startup and policy delivery verify the saved IDs. A record without verified IDs
+  remains available for offline export and deletion. The stack image starts from the configured base image, adds Git and a few
   tools, the extra certificates and package mirrors, a uid-1000 user, the start script, and the host's own Linux
   OpenCode binary (found through the login shell, like service discovery). Every base image must be Debian or
   Ubuntu (the build stops with that message when it has no `apt-get`); a JDK in it also gets the extra certificates

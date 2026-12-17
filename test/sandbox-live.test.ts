@@ -364,6 +364,27 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(execFileSync('git', ['-C', repo, 'show', `${result.branch}-2:result.txt`], { encoding: 'utf8' }).trim()).toBe('made-in-sandbox')
   }, 120_000)
 
+  it('refuses a replacement proxy even with the original name and image after reopening', async () => {
+    const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
+    const { record } = await manager.create(folder, 'main', 'base')
+    const { proxy } = sandboxNames(record.id)
+    const recovered = reopen()
+    try {
+      await manager.stop(record.id)
+      const inspect = (format: string) => execFileSync('docker', ['inspect', '--format', format, proxy], { encoding: 'utf8' }).trim()
+      expect(record.proxyImage).toMatch(/^sha256:[a-f0-9]{64}$/)
+      expect(inspect('{{.Image}}')).toBe(record.proxyImage)
+      expect(inspect('{{.Id}}')).toBe(record.proxyContainer)
+      execFileSync('docker', ['rm', proxy])
+      execFileSync('docker', ['create', '--network', 'none', '--name', proxy, '--pull', 'never', record.proxyImage])
+      await expect(recovered.start(record.id)).rejects.toThrow(/identity/)
+      expect(inspect('{{.State.Status}}')).toBe('created')
+    } finally {
+      recovered.dispose()
+      await manager.remove(record.id)
+    }
+  }, 120_000)
+
   it('recovers uncommitted files after reopening with no agent or proxy containers', async () => {
     const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
     const { record } = await manager.create(folder, 'main', 'base')

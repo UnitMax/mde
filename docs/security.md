@@ -602,6 +602,16 @@ isolation itself is Docker's. What MDE adds:
   it reads the project or builds anything. The endpoint is saved with the sandbox, and every later command, including
   terminals, exports and deletion, names it with `docker --host`, so a context switch cannot redirect them. A saved
   endpoint is checked again at each use.
+- **Proxy identity.** New sandboxes build the proxy from MDE’s bundled binary and scratch Dockerfile.
+  Docker can reuse build layers. MDE creates the proxy with the full image ID from that build and pulling
+  disabled. It saves the container ID as well. Before startup it compares both IDs with Docker’s inspection
+  of the named container. Before control requests it also checks the running state and loopback port.
+  A mismatch prevents sending the policy, including its credentials. A substituted container is never
+  adopted automatically. Bring back works independently of the proxy.
+  This assumes a trusted local Docker daemon, MDE installation, build toolchain and sandbox records.
+  The check cannot protect against someone controlling Docker or replacing a listener after inspection.
+  Review the Go version in CI and the fallback builder digest in `scripts/build-sandbox-proxy.mjs`
+  separately from npm advisories. Local builds use Go on PATH when available.
 - **The proxy decides.** Everything leaves through the proxy container (Go standard library, `FROM scratch`,
   uid 65534, read-only, no capabilities). Its policy: deny rules win, then allow rules, and anything else is held
   until the person answers or the time runs out (then refused). It resolves names itself, refuses loopback,
