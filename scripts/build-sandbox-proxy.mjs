@@ -4,7 +4,8 @@
 // Uses `go` from PATH when there is one, otherwise the official Go image through Docker, with no
 // network: the proxy has no dependencies to download.
 //
-// Set MDE_SKIP_SANDBOX_PROXY=1 to build MDE without it (sandboxes then say the proxy is missing).
+// Set MDE_SKIP_SANDBOX_PROXY=1 to build MDE without it (sandboxes then say the proxy is missing); this
+// also removes binaries left from an earlier build, so none are packaged.
 // Set MDE_SANDBOX_PROXY_PREBUILT=1 to use binaries built earlier (the Windows remote build makes them
 // in WSL, where Docker is): they must exist and be newer than every source file.
 import { execFileSync, spawnSync } from 'node:child_process'
@@ -20,7 +21,9 @@ const GO_IMAGE = 'golang@sha256:1ae0735f00daffa3aaf1363a5184c0d2dc55c78e3db4ec70
 const ARCHES = ['amd64', 'arm64']
 
 if (process.env.MDE_SKIP_SANDBOX_PROXY === '1') {
-  console.log('sandbox proxy: skipped (MDE_SKIP_SANDBOX_PROXY=1)')
+  // electron-builder ships whatever is in the folder: binaries from an earlier build would go out unseen.
+  rmSync(output, { recursive: true, force: true })
+  console.log('sandbox proxy: skipped (MDE_SKIP_SANDBOX_PROXY=1), removed any earlier binaries')
   process.exit(0)
 }
 
