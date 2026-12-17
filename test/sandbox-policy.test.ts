@@ -91,7 +91,7 @@ function harness() {
       }
       if (pathname === '/decide') {
         decisions.push(body)
-        return Response.json({ pending: true })
+        return Response.json({ pending: mode.fail !== 'expired' })
       }
       if (pathname === '/renew') return Response.json({ ok: mode.renew && current === body.revision, revision: current })
       throw new Error('Unexpected proxy request')
@@ -190,8 +190,8 @@ it('discards obsolete polls and scopes questions, uploads and sequence numbers t
     if (!request) throw new Error(`Missing event poll ${index}`)
     return request
   }
-  const ask = { kind: 'ask', host: 'pkg.example', port: 443 }
-  const old = { runId: 'old', uploaded: 500, events: [{ ...ask, id: 'a', seq: 6 }] }
+  const ask = { kind: 'ask', host: 'pkg.example', port: 443, expiresAt: Date.now() + 60_000 }
+  const old = { runId: 'old', uploaded: 500, events: [{ ...ask, id: 'a', seq: 6 }], pending: [{ ...ask, id: 'a', seq: 6 }] }
   await manager.start(first)
   poll(0).reply(Response.json(old))
   await vi.advanceTimersByTimeAsync(0)
@@ -206,7 +206,7 @@ it('discards obsolete polls and scopes questions, uploads and sequence numbers t
   poll(2).reply(Response.json({ ...old, runId: 'second' }))
   await vi.advanceTimersByTimeAsync(0)
   // The process also restarts under an existing watcher.
-  poll(3).reply(Response.json({ runId: 'third', events: [{ ...ask, id: 'b', seq: 1 }] }))
+  poll(3).reply(Response.json({ runId: 'third', pending: [{ ...ask, id: 'b', seq: 1 }], events: [{ ...ask, id: 'b', seq: 1 }] }))
   await vi.advanceTimersByTimeAsync(0)
   poll(1).reply(Response.json(old))
   await vi.advanceTimersByTimeAsync(0)
@@ -214,6 +214,47 @@ it('discards obsolete polls and scopes questions, uploads and sequence numbers t
   expect(poll(4).query.get('after')).toBe('1')
   expect(poll(4).query.get('runId')).toBe('third')
   expect(await manager.state(first)).toMatchObject({ uploaded: 0, questions: [{ id: 'b' }], events: [{ seq: 1 }] })
+})
+
+it('replays history without reopening prompts and expires a live request at its original deadline while offline', async () => {
+  const { manager, polls, decisions } = harness()
+  const expiresAt = Date.now() + 60_000
+  const ask = { kind: 'ask', ...rule, expiresAt }
+  await vi.advanceTimersByTimeAsync(50_000)
+  await manager.start(first)
+  polls[0]!.reply(Response.json({
+    runId: 'run',
+    events: [{ ...ask, id: 'answered', seq: 3 }],
+    pending: [{ ...ask, id: 'waiting' }, { ...ask, id: 'expired', expiresAt: Date.now() }],
+  }))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(await manager.state(first)).toMatchObject({
+    events: [{ id: 'answered' }],
+    questions: [{ id: 'waiting', expiresAt }],
+  })
+  await vi.advanceTimersByTimeAsync(9_999)
+  expect((await manager.state(first)).questions).toHaveLength(1)
+  await vi.advanceTimersByTimeAsync(1)
+  expect((await manager.state(first)).questions).toEqual([])
+  await expect(manager.decide(first, 'waiting', 'sandbox')).rejects.toThrow(/no longer waiting/)
+  expect(decisions).toEqual([])
+})
+
+it('removes withdrawn prompts without log events and never saves a rule if the proxy rejects a late answer', async () => {
+  const { manager, polls, mode } = harness()
+  await manager.start(first)
+  const ask = { kind: 'ask', ...rule, expiresAt: Date.now() + 60_000 }
+  polls[0]!.reply(Response.json({ pending: [{ ...ask, id: 'a' }, { ...ask, id: 'b' }] }))
+  await vi.advanceTimersByTimeAsync(0)
+  expect((await manager.state(first)).questions).toHaveLength(2)
+  polls[1]!.reply(Response.json({ pending: [{ ...ask, id: 'b' }] }))
+  await vi.advanceTimersByTimeAsync(0)
+  expect((await manager.state(first)).questions.map((q) => q.id)).toEqual(['b'])
+  mode.fail = 'expired'
+  await expect(manager.decide(first, 'b', 'sandbox')).rejects.toThrow(/no longer waiting/)
+  polls[2]!.reply(Response.json({ pending: [{ ...ask, id: 'b' }] }))
+  await vi.advanceTimersByTimeAsync(0)
+  expect(await manager.state(first)).toMatchObject({ questions: [], allow: [] })
 })
 
 it('serializes exports, thread registration, stop and deletion per sandbox', async () => {
@@ -330,9 +371,9 @@ it('checks the combined proxy limit before persisting either side of a rule chan
 it('answers a model-host question only with Deny or by turning direct model access on, which it saves and sends', async () => {
   const { manager, polls, policies, decisions, file } = harness()
   await manager.start(first)
-  polls[0]!.reply(Response.json({ runId: 'run', events: [
-    { kind: 'ask', id: 'c0000000000000001', seq: 1, host: 'api.model.example', port: 443, model: true },
-    { kind: 'ask', id: 'c0000000000000002', seq: 2, host: 'pkg.example', port: 443 },
+  polls[0]!.reply(Response.json({ runId: 'run', pending: [
+    { kind: 'ask', expiresAt: Date.now() + 60_000, id: 'c0000000000000001', seq: 1, host: 'api.model.example', port: 443, model: true },
+    { kind: 'ask', expiresAt: Date.now() + 60_000, id: 'c0000000000000002', seq: 2, host: 'pkg.example', port: 443 },
   ] }))
   await vi.advanceTimersByTimeAsync(0)
   const state = await manager.state(first)
@@ -368,8 +409,8 @@ it('answers a model-host question only with Deny or by turning direct model acce
 it('carries a broker API call into its question and answers it only once or with Deny', async () => {
   const { manager, polls, decisions } = harness()
   await manager.start(first)
-  polls[0]!.reply(Response.json({ runId: 'run', events: [
-    { kind: 'ask', id: 'c0000000000000003', seq: 1, host: 'llm.example', port: 443, via: 'broker', provider: 'models', method: 'POST', path: '/keys' },
+  polls[0]!.reply(Response.json({ runId: 'run', pending: [
+    { kind: 'ask', expiresAt: Date.now() + 60_000, id: 'c0000000000000003', seq: 1, host: 'llm.example', port: 443, via: 'broker', provider: 'models', method: 'POST', path: '/keys' },
   ] }))
   await vi.advanceTimersByTimeAsync(0)
   const [call] = (await manager.state(first)).questions
@@ -385,8 +426,8 @@ it('carries a broker API call into its question and answers it only once or with
 it('keeps unusual and incomplete broker requests on the API card without granting host rules', async () => {
   const { manager, polls, decisions } = harness()
   await manager.start(first)
-  const ask = { kind: 'ask', host: 'llm.example', port: 443, via: 'broker' }
-  polls[0]!.reply(Response.json({ runId: 'run', events: [
+  const ask = { kind: 'ask', expiresAt: Date.now() + 60_000, host: 'llm.example', port: 443, via: 'broker' }
+  polls[0]!.reply(Response.json({ runId: 'run', pending: [
     { ...ask, id: 'a', seq: 1, provider: 'models', method: 'VERSION-CONTROL', path: '/files' },
     { ...ask, id: 'b', seq: 2, method: 'post; rm', path: '/' + 'x'.repeat(211) },
     { ...ask, id: 'c', seq: 3, model: true, method: 'post' },

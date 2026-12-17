@@ -938,7 +938,11 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
   (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
   and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`, `model` for a model host, `once` or `deny` for an API call) is sent to the proxy. The proxy keeps the last
-  2000 events in memory. A new watcher reads that log from the beginning. Each poll sends the proxy run ID
+  2000 events in memory. A new watcher reads that log from the beginning. Each response also lists the
+  requests still waiting, with the original expiry time set by the proxy. The manager builds cards from
+  that list and removes them at the deadline even if the next poll is delayed. Replaying a log entry
+  cannot reopen a prompt. The proxy checks the deadline and client connection again when deciding, and
+  the manager saves a rule only if the proxy accepted the answer. Each poll sends the proxy run ID
   alongside the last sequence number. If the proxy restarts, it returns the new run's log from the beginning
   and the manager clears the previous log, upload count and pending questions before processing it.
   The manager ignores late replies from cancelled watchers. The renderer joins a connection's `allow` and `end` (same ID) into one row

@@ -116,7 +116,7 @@ func (c *Control) events(w http.ResponseWriter, r *http.Request) {
 	if events == nil {
 		events = []Event{}
 	}
-	writeJSON(w, map[string]any{"runId": c.State.runID, "events": events, "uploaded": c.State.uploaded.Load()})
+	writeJSON(w, map[string]any{"runId": c.State.runID, "events": events, "pending": c.State.Pending(), "uploaded": c.State.uploaded.Load()})
 }
 
 func (c *Control) decide(w http.ResponseWriter, r *http.Request) {

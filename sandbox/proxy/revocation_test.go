@@ -24,7 +24,7 @@ func TestLeaseExpiryRevokesAndRefusesLateRevisions(t *testing.T) {
 		t.Fatal("accepted a stale update or renewal")
 	}
 	policy := s.Policy()
-	answer := s.Ask(policy, "q")
+	answer := s.ask(context.Background(), policy, Event{ID: "q"}).answer
 	s.mu.Lock()
 	s.armLocked(10 * time.Millisecond)
 	s.mu.Unlock()
@@ -84,7 +84,7 @@ func TestRuleRemovalClosesTunnelAndCancelsPendingQuestion(t *testing.T) {
 	if err != nil || response.StatusCode != 200 {
 		t.Fatalf("CONNECT failed: %v", err)
 	}
-	answer := h.state.Ask(h.state.Policy(), "pending")
+	answer := h.state.ask(context.Background(), h.state.Policy(), Event{ID: "pending"}).answer
 	h.state.SetPolicy(&Policy{Allow: []Rule{rule, {Host: "other.example"}}, AskSeconds: 30})
 	fmt.Fprint(conn, "GET / HTTP/1.1\r\nHost: pkg.example\r\n\r\n")
 	response, err = http.ReadResponse(reader, nil)
@@ -147,5 +147,49 @@ func TestRevocationInterruptsHTTPAndBrokerStreams(t *testing.T) {
 				t.Fatal("upstream stream remained open")
 			}
 		})
+	}
+}
+
+func TestPendingDeadlineSurvivesReplayAndPolicyChanges(t *testing.T) {
+	s := NewState()
+	now := time.Unix(1000, 0)
+	s.now = func() time.Time { return now }
+	s.SetPolicy(&Policy{AskSeconds: 60})
+	s.ask(context.Background(), s.Policy(), Event{ID: "original"})
+	deadline := now.Add(time.Minute)
+	now = now.Add(50 * time.Second)
+	s.SetPolicy(&Policy{AskSeconds: 60, Allow: []Rule{{Host: "pkg.example"}}})
+	for range maxEvents {
+		s.Emit(Event{Kind: "end"})
+	}
+	pending := s.Pending()
+	if len(pending) != 1 || pending[0].ID != "original" || pending[0].ExpiresAt != deadline.UnixMilli() {
+		t.Fatalf("lost or extended a live request: %+v", pending)
+	}
+	now = deadline
+	if len(s.Pending()) != 0 || s.Answer("original", true) {
+		t.Fatal("accepted a late answer before timer cleanup")
+	}
+
+	s.ask(context.Background(), s.Policy(), Event{ID: "revoked"})
+	s.SetPolicy(&Policy{AskSeconds: 120})
+	if len(s.Pending()) != 0 || s.Answer("revoked", true) {
+		t.Fatal("policy change kept an old question alive")
+	}
+}
+
+func TestPendingExcludesAnsweredAndDisconnectedRequests(t *testing.T) {
+	s := NewState()
+	s.SetPolicy(&Policy{AskSeconds: 30})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s.ask(ctx, s.Policy(), Event{ID: "gone"})
+	s.ask(ctx, s.Policy(), Event{ID: "answered"})
+	if !s.Answer("answered", true) || s.Answer("answered", true) || len(s.Pending()) != 1 {
+		t.Fatal("decision was not consumed exactly once")
+	}
+	cancel()
+	if len(s.Pending()) != 0 || s.Answer("gone", true) {
+		t.Fatal("accepted a decision after the client left")
 	}
 }

@@ -944,7 +944,7 @@ export class SandboxManager {
   /** Reads the proxy's network log as it grows, until the sandbox stops or MDE quits. */
   private watch(record: SandboxRecord): void {
     const live = this.liveOf(record.id)
-    // A new watcher replays the retained log, including on proxies predating run IDs.
+    // The log is replayable history. Only the separate pending list can create cards.
     let seq = 0
     let runId = ''
     const reset = () => {
@@ -957,14 +957,32 @@ export class SandboxManager {
     reset()
     const loop = new AbortController()
     live.loop = loop
+    let expiry: ReturnType<typeof setTimeout> | undefined
+    loop.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
+    const expire = () => {
+      clearTimeout(expiry)
+      const now = this.now()
+      let next = Infinity
+      for (const [id, question] of live.questions) {
+        if (question.expiresAt <= now) {
+          live.questions.delete(id)
+          this.changed(record.id)
+        } else {
+          next = Math.min(next, question.expiresAt)
+        }
+      }
+      if (Number.isFinite(next)) expiry = setTimeout(expire, next - now)
+    }
     void (async () => {
       let failures = 0
       while (!loop.signal.aborted) {
         try {
+          const previous = new Set(live.questions.keys())
           const path = `/events?after=${seq}&wait=25&runId=${encodeURIComponent(runId)}`
           const answer = await this.control(record, live, 'GET', path, undefined, 35_000, loop.signal) as {
             runId?: string
             events?: SandboxNetworkEvent[]
+            pending?: (SandboxNetworkEvent & { expiresAt: number })[]
             uploaded?: number
           }
           if (loop.signal.aborted) return
@@ -979,9 +997,20 @@ export class SandboxManager {
           for (const event of events) {
             if (!event || typeof event.seq !== 'number' || typeof event.kind !== 'string') continue
             seq = Math.max(seq, event.seq)
-            this.take(record.id, live, event)
+            live.events.push(event)
           }
-          if (events.length || live.uploaded !== previousUpload) this.changed(record.id)
+          if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS)
+          const questions = new Map<string, SandboxQuestion>()
+          for (const event of Array.isArray(answer.pending) ? answer.pending : []) {
+            // A decision may have completed while this poll was in flight.
+            if (!event || (previous.has(event.id) && !live.questions.has(event.id))) continue
+            const question = this.pendingQuestion(record.id, event)
+            if (question) questions.set(question.id, question)
+          }
+          const changed = questions.size !== live.questions.size || [...questions.keys()].some((id) => !live.questions.has(id))
+          live.questions = questions
+          expire()
+          if (changed || events.length || live.uploaded !== previousUpload) this.changed(record.id)
         } catch {
           if (loop.signal.aborted) return
           failures += 1
@@ -1000,30 +1029,23 @@ export class SandboxManager {
     })()
   }
 
-  private take(id: string, live: Live, event: SandboxNetworkEvent): void {
-    live.events.push(event)
-    if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS)
-    if (event.kind === 'ask' && event.host && event.port) {
-      // The broker determines the kind of approval. Missing display details must never offer a host rule.
-      const question: SandboxQuestion = {
-        sandboxId: id, id: event.id, host: event.host, port: event.port,
-        expiresAt: this.now() + 60_000,
-      }
-      if (event.via === 'broker') {
-        const { provider, method, path } = event
-        question.api = {}
-        if (typeof provider === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(provider)) question.api.provider = provider
-        if (typeof method === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(method)) question.api.method = method
-        if (typeof path === 'string' && path.startsWith('/') && path.length <= 210 && !/[\u0000-\u001f\u007f]/.test(path)) question.api.path = path
-      } else if (event.model === true) {
-        question.model = true
-      }
-      live.questions.set(event.id, question)
-      void this.dependencies.settings.get().then((settings) => {
-        question.expiresAt = this.now() + settings.askSeconds * 1000
-      }).catch(() => undefined)
+  private pendingQuestion(id: string, event: SandboxNetworkEvent & { expiresAt: number }): SandboxQuestion | undefined {
+    if (event.kind !== 'ask' || !event.host || !event.port || !Number.isSafeInteger(event.expiresAt) || event.expiresAt <= this.now()) return
+    // The broker determines the kind of approval. Missing display details must never offer a host rule.
+    const question: SandboxQuestion = {
+      sandboxId: id, id: event.id, host: event.host, port: event.port,
+      expiresAt: event.expiresAt,
     }
-    if (event.kind === 'block' || event.kind === 'allow') live.questions.delete(event.id)
+    if (event.via === 'broker') {
+      const { provider, method, path } = event
+      question.api = {}
+      if (typeof provider === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(provider)) question.api.provider = provider
+      if (typeof method === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(method)) question.api.method = method
+      if (typeof path === 'string' && path.startsWith('/') && path.length <= 210 && !/[\u0000-\u001f\u007f]/.test(path)) question.api.path = path
+    } else if (event.model === true) {
+      question.model = true
+    }
+    return question
   }
 
   /** The person's answer to a blocked connection. "In this sandbox" and "always" also add a rule for next time. */
@@ -1035,7 +1057,7 @@ export class SandboxManager {
     const record = await this.record(sandboxId)
     const live = this.liveOf(sandboxId)
     const question = live.questions.get(id)
-    if (!question || !live.revision) throw new Error('That connection is no longer waiting.')
+    if (!question || question.expiresAt <= this.now() || !live.revision) throw new Error('That connection is no longer waiting.')
     // A model host has its own answers: rules would not open it, so only the switch can.
     if (question.model ? decision !== 'model' && decision !== 'deny' : decision === 'model') {
       throw new Error('That answer does not fit this connection.')

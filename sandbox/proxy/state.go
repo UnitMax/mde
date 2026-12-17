@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -15,12 +16,13 @@ import (
 
 // Event is one line of the sandbox's network log, read by MDE through the control API.
 type Event struct {
-	Seq  int64  `json:"seq"`
-	Time int64  `json:"time"`
-	Kind string `json:"kind"` // allow, block, ask, end, limit
-	ID   string `json:"id"`
-	Host string `json:"host,omitempty"`
-	Port int    `json:"port,omitempty"`
+	ExpiresAt int64  `json:"expiresAt,omitempty"`
+	Seq       int64  `json:"seq"`
+	Time      int64  `json:"time"`
+	Kind      string `json:"kind"` // allow, block, ask, end, limit
+	ID        string `json:"id"`
+	Host      string `json:"host,omitempty"`
+	Port      int    `json:"port,omitempty"`
 	// Via is connect (HTTPS tunnel), http (plain HTTP), broker (inference endpoint) or reviewer (MDE's tool
 	// reviewer, sent from outside the sandbox and only to a model endpoint).
 	Via      string `json:"via,omitempty"`
@@ -38,6 +40,17 @@ type Event struct {
 const maxEvents = 2000
 const policyLease = 30 * time.Second
 
+type pendingQuestion struct {
+	Event
+	ctx      context.Context
+	deadline time.Time
+	answer   chan bool
+}
+
+func (q pendingQuestion) waiting(now time.Time) bool {
+	return q.ctx.Err() == nil && now.Before(q.deadline)
+}
+
 // State holds the current policy, the event log and the pending questions.
 type State struct {
 	runID    string
@@ -49,7 +62,7 @@ type State struct {
 	events   []Event
 	seq      int64
 	changed  chan struct{}
-	asks     map[string]chan bool
+	asks     map[string]pendingQuestion
 	uploaded atomic.Int64
 	reserved int64 // bytes promised to in-flight socket writes, protected by mu
 	limited  bool
@@ -57,7 +70,7 @@ type State struct {
 }
 
 func NewState() *State {
-	return &State{runID: newID(), policy: &Policy{}, revision: newID(), sockets: map[*outboundConn]struct{}{}, changed: make(chan struct{}), asks: map[string]chan bool{}, now: time.Now}
+	return &State{runID: newID(), policy: &Policy{}, revision: newID(), sockets: map[*outboundConn]struct{}{}, changed: make(chan struct{}), asks: map[string]pendingQuestion{}, now: time.Now}
 }
 
 func (s *State) Policy() *Policy {
@@ -159,9 +172,9 @@ func (s *State) revokeLocked() {
 		_ = conn.Conn.Close()
 		delete(s.sockets, conn)
 	}
-	for id, answer := range s.asks {
+	for id, q := range s.asks {
 		delete(s.asks, id)
-		answer <- false
+		q.answer <- false
 	}
 }
 
@@ -204,6 +217,10 @@ func (s *State) DialFor(policy *Policy, dial Dialer) Dialer {
 func (s *State) Emit(event Event) Event {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.emitLocked(event)
+}
+
+func (s *State) emitLocked(event Event) Event {
 	s.seq++
 	event.Seq = s.seq
 	event.Time = s.now().UnixMilli()
@@ -229,63 +246,89 @@ func (s *State) EventsAfter(seq int64) ([]Event, <-chan struct{}) {
 	return out, s.changed
 }
 
-// Ask registers a question and returns its channel; Answer delivers the decision.
-func (s *State) Ask(policy *Policy, id string) chan bool {
-	answer := make(chan bool, 1)
+// A question can outlive its entry in the bounded log. Return the live requests
+// separately, in arrival order, with the deadlines fixed at registration.
+func (s *State) Pending() []Event {
 	s.mu.Lock()
-	if policy.epoch != s.policy.epoch {
-		answer <- false
-	} else {
-		s.asks[id] = answer
+	defer s.mu.Unlock()
+	now := s.now()
+	pending := make([]Event, 0, len(s.asks))
+	for _, q := range s.asks {
+		if q.waiting(now) {
+			pending = append(pending, q.Event)
+		}
 	}
-	s.mu.Unlock()
-	return answer
+	slices.SortFunc(pending, func(a, b Event) int { return cmp.Compare(a.Seq, b.Seq) })
+	return pending
+}
+
+func (s *State) ask(ctx context.Context, policy *Policy, event Event) pendingQuestion {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	deadline := s.now().Add(time.Duration(policy.AskSeconds) * time.Second)
+	event.Kind, event.ExpiresAt = "ask", deadline.UnixMilli()
+	q := pendingQuestion{Event: event, ctx: ctx, deadline: deadline, answer: make(chan bool, 1)}
+	if policy.epoch != s.policy.epoch {
+		q.answer <- false
+		return q
+	}
+	q.Event = s.emitLocked(event)
+	s.asks[event.ID] = q
+	return q
 }
 
 // AskAndWait asks the person through MDE about the request the event describes and holds it until the answer,
 // the policy's time limit or the client leaving. Every refusal is logged as a block with the same fields.
 func (s *State) AskAndWait(ctx context.Context, policy *Policy, question Event) error {
-	answer := s.Ask(policy, question.ID)
-	defer s.Forget(question.ID)
-	question.Kind = "ask"
-	s.Emit(question)
+	q := s.ask(ctx, policy, question)
 	refuse := func(reason string, err error) error {
 		block := question
 		block.Kind, block.Reason = "block", reason
 		s.Emit(block)
 		return err
 	}
-	timer := time.NewTimer(time.Duration(policy.AskSeconds) * time.Second)
+	timer := time.NewTimer(q.deadline.Sub(s.now()))
 	defer timer.Stop()
 	select {
-	case allow := <-answer:
+	case allow := <-q.answer:
 		if allow {
 			return nil
 		}
 		return refuse("denied", errors.New("denied"))
 	case <-timer.C:
-		return refuse("no answer", errors.New("no answer"))
 	case <-ctx.Done():
+	}
+	// A decision accepted just before timeout owns the result even if the
+	// scheduler selected the timer first.
+	s.mu.Lock()
+	_, waiting := s.asks[question.ID]
+	delete(s.asks, question.ID)
+	s.mu.Unlock()
+	if !waiting {
+		if <-q.answer {
+			return nil
+		}
+		return refuse("denied", errors.New("denied"))
+	}
+	if ctx.Err() != nil {
 		return refuse("client left", ctx.Err())
 	}
+	return refuse("no answer", errors.New("no answer"))
 }
 
-func (s *State) Forget(id string) {
-	s.mu.Lock()
-	delete(s.asks, id)
-	s.mu.Unlock()
-}
-
-// Answer decides a pending question; it reports false when there is none with that id.
+// Answer checks the deadline even if the timer goroutine has not run yet.
 func (s *State) Answer(id string, allow bool) bool {
 	s.mu.Lock()
-	answer, ok := s.asks[id]
-	delete(s.asks, id)
-	s.mu.Unlock()
-	if ok {
-		answer <- allow
+	defer s.mu.Unlock()
+	q, ok := s.asks[id]
+	if !ok || !q.waiting(s.now()) {
+		return false
 	}
-	return ok
+	delete(s.asks, id)
+	q.answer <- allow
+	close(s.changed)
+	s.changed = make(chan struct{})
+	return true
 }
 
 // Reserve before writing so concurrent sockets cannot spend the same bytes. Never
