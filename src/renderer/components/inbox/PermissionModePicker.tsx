@@ -42,6 +42,7 @@ export function PermissionModePicker({
   onChange,
   running = false,
   disabled = false,
+  unavailable,
 }: {
   value: ThreadPermissionMode
   /** A promise that rejects keeps the menu open with the reason, and the mode as it was. */
@@ -49,6 +50,8 @@ export function PermissionModePicker({
   /** The agent is working: a change applies from its next step, which the menu says. */
   running?: boolean
   disabled?: boolean
+  /** Modes that cannot be chosen here, with the reason the menu shows in their place. */
+  unavailable?: Partial<Record<ThreadPermissionMode, string>>
 }): JSX.Element {
   const size = useComposerSize()
   const [open, setOpen] = useState(false)
@@ -115,11 +118,12 @@ export function PermissionModePicker({
       >
         {THREAD_PERMISSION_MODE_INFO.map(({ id, label: name, description: line }) => {
           const ItemIcon = PERMISSION_MODE_ICONS[id]
+          const blocked = unavailable?.[id]
           return (
             <DropdownMenuItem
               key={id}
               data-testid={`permission-mode-${id}`}
-              disabled={saving !== null}
+              disabled={saving !== null || (blocked !== undefined && id !== value)}
               // The menu stays open while a thread's change is on its way, so a refusal can be read where it was made.
               onSelect={(event) => {
                 event.preventDefault()
@@ -133,6 +137,7 @@ export function PermissionModePicker({
               <span className="min-w-0 flex-1">
                 <span className="block">{name}</span>
                 <span className="block text-[11px] text-fg-subtle">{line}</span>
+                {blocked && <span className="block text-[11px] text-warn" data-testid={`permission-mode-${id}-unavailable`}>{blocked}</span>}
               </span>
               {id === value && <Check aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
             </DropdownMenuItem>

@@ -5,6 +5,7 @@ import type { InboxDraftStore } from './drafts'
 import { readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
+import type { SandboxStack } from '@shared/sandbox'
 import type {
   ChatAgent,
   ChatCreateRequest,
@@ -63,11 +64,12 @@ import type {
   OpenCodeTarget,
   DirectoryContext,
 } from '@shared/types'
+import { rememberChoice } from '@shared/inbox-composer'
 import { OpenCodeServiceError, type OpenCodeServiceClient } from '../opencode/service/client'
 import { listBackgroundTasks } from '../opencode/service/background'
 import { BackgroundHold } from './background-hold'
 import { ReviewGate, type GateRequest } from './review-gate'
-import type { ReviewEndpoint } from './tool-reviewer'
+import { ReviewerUnavailableError, type ReviewEndpoint } from './tool-reviewer'
 import { serviceTargetKey } from '../opencode/service/discovery'
 import { normalizeInboxFolderIcon } from '@shared/inbox-folder-icons'
 import { goalObjectiveProblem } from '@shared/goal'
@@ -113,6 +115,7 @@ import { skillMentions } from '@shared/skills'
 import { isMentionablePath } from '@shared/file-mentions'
 import { mentionAttachments, resolveFile } from './file-mentions'
 import type { InboxRecorder } from './recorder'
+import { SandboxStoppedError } from '../sandbox/stopped'
 import { InboxSearch } from './search'
 import { isChatAgentId, type InboxStore } from './store'
 import type { CreatedWorktree, InboxWorktrees, WorktreeRecord } from './worktree'
@@ -197,7 +200,7 @@ export interface InboxChatDependencies {
   /** Git worktrees for threads; without it, worktree mode is unavailable. */
   worktrees?: Pick<InboxWorktrees, 'info' | 'create' | 'remove' | 'discard' | 'list' | 'removeRoot' | 'deleteBranch'>
   thumbnail?(bytes: Buffer): string | undefined
-  client: Pick<OpenCodeServiceClient, 'request' | 'openEvents' | 'reset' | 'endpoint'>
+  client: Pick<OpenCodeServiceClient, 'request' | 'openEvents' | 'reset' | 'endpoint'> & Partial<Pick<OpenCodeServiceClient, 'forget'>>
   store: InboxStore
   recorder: InboxRecorder
   /** Pushes a live change to the renderer. */
@@ -214,6 +217,19 @@ export interface InboxChatDependencies {
    * Which of these paths (relative to the root, a folder's ending in `/`) Git ignores there. Without it, or where
    * it fails (not a repository), nothing counts as ignored.
    */
+  /** Creates and joins MDE sandboxes; absent where Docker sandboxes are not offered. */
+  sandboxes?: {
+    create(folder: InboxFolder, base: string, stack: SandboxStack): Promise<{ record: { id: string; stack: SandboxStack; branch: string; base: string }; directory: string }>
+    /** An existing sandbox of the folder's project, for another thread in it. */
+    join(id: string, folderId: string): Promise<{ record: { id: string; stack: SandboxStack; branch: string; base: string }; directory: string }>
+    withThread<T>(id: string, work: () => Promise<T>): Promise<T>
+    /** Starts a stopped sandbox. Only the person's own actions do: looking one up never starts it. */
+    start(id: string): Promise<void>
+    /** Why the tool reviewer at this URL may not judge sandbox threads, or null when it may. */
+    reviewerProblem(reviewerUrl: string | null): Promise<string | null>
+    /** Has the sandbox's proxy allow, count and log a review request MDE sends for it; throws when it refuses. */
+    sendReviewer(id: string, url: string, bytes: number): Promise<void>
+  }
   ignored?(root: DirectoryContext, paths: string[]): Promise<Set<string>>
   /**
    * The tool reviewer for threads in the "Auto (reviewed)" mode: where its model is (null while it is not set up),
@@ -339,6 +355,7 @@ export class InboxChatService {
       readRequest: (threadId, sessionId, requestId) => this.gateRequest(threadId, sessionId, requestId),
       context: (threadId) => this.reviewContext(threadId),
       endpoint: async () => await dependencies.reviewer?.endpoint() ?? null,
+      sendCheck: (threadId) => this.reviewSendCheck(threadId),
       approve: (threadId, sessionId, requestId, revision) => this.replyPermission({
         threadId,
         requestId,
@@ -366,6 +383,8 @@ export class InboxChatService {
     this.searcher = new InboxSearch(dependencies)
     this.streams = new ServiceEventStreams(dependencies.client, {
       onEvent: (target, event) => this.onEvent(event, target),
+      // A stopped sandbox stays stopped until the person starts it; retrying would only ask Docker again.
+      isFinal: (error) => error instanceof SandboxStoppedError,
       onConnected: (target, reconnected) => {
         if (!reconnected) return
         // Servers may have changed while the stream was down, whether or not a thread is open.
@@ -378,6 +397,37 @@ export class InboxChatService {
         }
       },
     })
+  }
+
+  /** The sandbox was stopped: its threads stop listening and forget its address, so nothing reconnects to it. */
+  sandboxStopped(id: string): void {
+    const target: OpenCodeTarget = { kind: 'sandbox', sandbox: id }
+    // A restart can pick up a new model configuration for every folder in this sandbox.
+    const prefix = `${serviceTargetKey(target)}\n`
+    for (const key of this.options.keys()) if (key.startsWith(prefix)) this.options.delete(key)
+    this.streams.stop(target)
+    this.dependencies.client.forget?.(target)
+  }
+
+  /** The sandbox runs again: threads open in it listen again and reload what they missed. */
+  sandboxRunning(id: string): void {
+    const target: OpenCodeTarget = { kind: 'sandbox', sandbox: id }
+    if (this.streams.isOpen(target)) return
+    const open = [...this.subscribed.keys()].filter((threadId) => {
+      const thread = this.dependencies.store.get(threadId)
+      return thread !== undefined && serviceTargetKey(thread.target) === serviceTargetKey(target)
+    })
+    if (!open.length) return
+    this.streams.ensure(target)
+    for (const threadId of open) this.dependencies.send({ type: 'reconnected', threadId })
+  }
+
+  /** Starts a thread's stopped sandbox before something the person asked for: sending, compacting, reverting. */
+  private async wake(thread: InboxThread): Promise<void> {
+    if (thread.target.kind !== 'sandbox') return
+    const sandboxes = this.dependencies.sandboxes
+    if (!sandboxes) throw new Error('Sandboxes are not available here.')
+    await sandboxes.start(thread.target.sandbox)
   }
 
   /** Starts event streams for targets that have working threads, once the Inbox is usable. */
@@ -481,6 +531,12 @@ export class InboxChatService {
       ...(composer.folderId && this.dependencies.store.folder(composer.folderId) ? { folderId: composer.folderId } : {}),
       ...(composer.agent && isChatAgentId(composer.agent) ? { agent: composer.agent } : {}),
       ...(composer.model ? { model: composer.model } : {}),
+      ...(composer.sandbox && (composer.sandbox.agent || composer.sandbox.model) ? {
+        sandbox: {
+          ...(composer.sandbox.agent && isChatAgentId(composer.sandbox.agent) ? { agent: composer.sandbox.agent } : {}),
+          ...(composer.sandbox.model ? { model: composer.sandbox.model } : {}),
+        },
+      } : {}),
     }
     this.dependencies.store.setComposer(next)
     return next
@@ -649,6 +705,8 @@ export class InboxChatService {
     const folder = this.folder(request.folderId)
     // A worktree folder already is one: threads started in it run in it, and a new worktree is cut from the real folder.
     if (request.worktree && folder.worktree) throw new Error('This folder is already a worktree. Start the thread in it, or start a new worktree from the folder it came from.')
+    if (request.sandbox && request.worktree) throw new Error('Choose a worktree or a sandbox, not both.')
+    if (request.sandbox && unattended) throw new Error('Only you can start a sandbox thread.')
     // A goal is the objective alone: the files of the draft are not sent, and stay in the new thread's box.
     const goal = request.goal === true
     if (goal) {
@@ -660,76 +718,99 @@ export class InboxChatService {
     if (!isChatAgentId(request.agent)) throw new Error('Choose an agent.')
     if (request.permissionMode !== undefined && !isThreadPermissionMode(request.permissionMode)) throw new Error('Choose a permission mode.')
     const permissionMode = request.permissionMode && request.permissionMode !== 'default' ? request.permissionMode : undefined
+    if (request.sandbox && permissionMode === 'reviewed') await this.assertSandboxReviewer()
     // The files come from the draft this starts from, and that draft is spent once the thread has its message.
     if (request.attachmentIds?.length && !request.draftId) throw new Error('The attachments do not belong to a draft.')
     const draftKey = request.draftId ? `draft:${request.draftId}` as const : undefined
+    if (draftKey) await this.dependencies.drafts?.checkSandbox(draftKey, folder.id, request.sandbox)
     const files = request.attachmentIds?.length && draftKey ? await this.dependencies.drafts?.files(draftKey, request.attachmentIds, request.draftRevision) : undefined
     let place: CreatedWorktree | undefined
     if (request.worktree) {
       if (!this.dependencies.worktrees) throw new Error('Git worktrees are unavailable.')
       place = await this.dependencies.worktrees.create(folder, request.worktree.base, request.worktree.branch)
     }
-    this.streams.ensure(folder.target)
-    let created: ReturnType<typeof parseCreatedSession>
-    let thread: InboxThread
-    try {
-      created = parseCreatedSession(await this.dependencies.client.request(folder.target, 'session.create', {
-        body: {
-          agent: request.agent,
-          model: modelBody(request.model),
-          location: { directory: place?.directory ?? folder.directory },
-          // The default mode sends nothing, so the OpenCode configuration decides alone.
-          ...(permissionMode ? { permissions: threadPermissionRules(permissionMode) } : {}),
-        },
-      }))
-      thread = this.dependencies.recorder.recordChatThread({
-        id: created.id,
-        title: created.title,
-        folder,
-        model: request.model,
-        ...(permissionMode ? { permissionMode } : {}),
-        ...(options.spawnedBy ? { spawnedBy: options.spawnedBy } : {}),
-        ...(options.automationId ? { automationId: options.automationId } : {}),
-        // A thread started in a worktree folder runs in it, and carries the folder's worktree record.
-        ...(place ? { directory: place.directory, worktree: place.worktree } : folder.worktree ? { worktree: folder.worktree } : {}),
-      })
-    } catch (error) {
-      // Nothing has run in the worktree, so it goes too rather than being left behind unused.
-      if (place) await this.dependencies.worktrees?.discard(folder.target, place.worktree)
-      throw error
+    // A sandbox thread talks to the OpenCode inside its own sandbox; everything else to the folder's.
+    // An existing sandbox is joined, not made: it holds other threads' work and stays when this one fails to start.
+    let boxed: { id: string; directory: string; info: NonNullable<InboxThread['sandbox']> } | undefined
+    if (request.sandbox) {
+      const sandboxes = this.dependencies.sandboxes
+      if (!sandboxes) throw new Error('Sandboxes are not available here.')
+      const got = 'existing' in request.sandbox
+        ? await sandboxes.join(request.sandbox.existing, folder.id)
+        : await sandboxes.create(folder, request.sandbox.base, request.sandbox.stack)
+      boxed = { id: got.record.id, directory: got.directory, info: { stack: got.record.stack, branch: got.record.branch, base: got.record.base } }
     }
-    this.dependencies.store.putFolder({ ...folder, lastUsedAt: this.dependencies.now() })
-    if (place) this.addWorktreeFolder(folder, place)
-    if (!unattended) this.dependencies.store.setComposer({ folderId: folder.id, agent: request.agent, model: request.model })
-    if (draftKey) await this.dependencies.drafts?.move(draftKey, `thread:${thread.id}`)
-    try {
-      if (goal) await this.startGoal(folder.target, thread.id, text)
-      else {
-        await this.dependencies.client.request(folder.target, 'session.prompt', {
-          params: { sessionID: created.id },
-          body: await this.promptBody({ target: folder.target, directory: place?.directory ?? folder.directory }, text, files),
+    const start = async (): Promise<InboxThread> => {
+      const target: OpenCodeTarget = boxed ? { kind: 'sandbox', sandbox: boxed.id } : folder.target
+      const directory = boxed?.directory ?? place?.directory ?? folder.directory
+      this.streams.ensure(target)
+      let created: ReturnType<typeof parseCreatedSession>
+      let thread: InboxThread
+      try {
+        created = parseCreatedSession(await this.dependencies.client.request(target, 'session.create', {
+          body: {
+            agent: request.agent,
+            model: modelBody(request.model),
+            location: { directory },
+            // The default mode sends nothing, so the OpenCode configuration decides alone.
+            ...(permissionMode ? { permissions: threadPermissionRules(permissionMode) } : {}),
+          },
+        }))
+        thread = this.dependencies.recorder.recordChatThread({
+          id: created.id,
+          title: created.title,
+          folder,
+          model: request.model,
+          ...(permissionMode ? { permissionMode } : {}),
+          ...(options.spawnedBy ? { spawnedBy: options.spawnedBy } : {}),
+          ...(options.automationId ? { automationId: options.automationId } : {}),
+          // A thread started in a worktree folder runs in it, and carries the folder's worktree record.
+          ...(boxed
+            ? { directory: boxed.directory, sandbox: { target, info: boxed.info } }
+            : place ? { directory: place.directory, worktree: place.worktree } : folder.worktree ? { worktree: folder.worktree } : {}),
         })
+      } catch (error) {
+        // A sandbox may already have other owners. Only explicit deletion removes a completed checkout.
+        if (place) await this.dependencies.worktrees?.discard(folder.target, place.worktree)
+        throw error
       }
-    } catch (error) {
-      this.dependencies.recorder.markStatus(thread.id, 'idle')
-      if (goal) {
-        // The box gave the command up when it ran: it goes into the thread's box, unless quotes it left there are in the way.
-        const drafts = this.dependencies.drafts
-        if (drafts && !(await drafts.get(`thread:${thread.id}`).catch(() => null))?.text.trim()) {
-          await drafts.text(`thread:${thread.id}`, `/goal ${text}`).catch(() => undefined)
+      this.dependencies.store.putFolder({ ...folder, lastUsedAt: this.dependencies.now() })
+      if (place) this.addWorktreeFolder(folder, place)
+      if (!unattended) {
+        const remembered = rememberChoice(this.dependencies.store.composer(), Boolean(boxed), request)
+        this.dependencies.store.setComposer({ ...remembered, folderId: folder.id })
+      }
+      if (draftKey) await this.dependencies.drafts?.move(draftKey, `thread:${thread.id}`)
+      try {
+        if (goal) await this.startGoal(target, thread.id, text)
+        else {
+          await this.dependencies.client.request(target, 'session.prompt', {
+            params: { sessionID: created.id },
+            body: await this.promptBody({ target, directory }, text, files),
+          })
         }
-        const unsupported = error instanceof Error && /does not support goals/.test(error.message)
-        return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: unsupported ? error.message : 'Could not set the goal. Run /goal in this thread to try again.' }
+      } catch (error) {
+        this.dependencies.recorder.markStatus(thread.id, 'idle')
+        if (goal) {
+          // The box gave the command up when it ran: it goes into the thread's box, unless quotes it left there are in the way.
+          const drafts = this.dependencies.drafts
+          if (drafts && !(await drafts.get(`thread:${thread.id}`).catch(() => null))?.text.trim()) {
+            await drafts.text(`thread:${thread.id}`, `/goal ${text}`).catch(() => undefined)
+          }
+          const unsupported = error instanceof Error && /does not support goals/.test(error.message)
+          return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: unsupported ? error.message : 'Could not set the goal. Run /goal in this thread to try again.' }
+        }
+        // An agent's or an automation's prompt has no draft behind it; it becomes the thread's draft, so the person can send it.
+        if (unattended) await this.dependencies.drafts?.text(`thread:${thread.id}`, text).catch(() => undefined)
+        if (this.dependencies.drafts) return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: 'Could not send the first message. Your draft has been kept; try sending again.' }
+        throw error
       }
-      // An agent's or an automation's prompt has no draft behind it; it becomes the thread's draft, so the person can send it.
-      if (unattended) await this.dependencies.drafts?.text(`thread:${thread.id}`, text).catch(() => undefined)
-      if (this.dependencies.drafts) return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: 'Could not send the first message. Your draft has been kept; try sending again.' }
-      throw error
+      // The files and quotes a goal did not take stay in the box for the thread's next message.
+      const left = goal ? await this.dependencies.drafts?.get(`thread:${thread.id}`) : undefined
+      if (!left?.attachments.length && !left?.text.trim()) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision)
+      return this.dependencies.store.get(thread.id) ?? thread
     }
-    // The files and quotes a goal did not take stay in the box for the thread's next message.
-    const left = goal ? await this.dependencies.drafts?.get(`thread:${thread.id}`) : undefined
-    if (!left?.attachments.length && !left?.text.trim()) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision)
-    return this.dependencies.store.get(thread.id) ?? thread
+    return boxed ? this.dependencies.sandboxes!.withThread(boxed.id, start) : start()
   }
 
   /** Whether a folder is a Git repository, its current branch, and the branches a worktree can start from. */
@@ -976,6 +1057,7 @@ export class InboxChatService {
     const thread = this.liveThread(request.threadId)
     const text = this.promptText(request.text, request.attachmentIds)
     const files = request.attachmentIds?.length ? await this.dependencies.drafts?.files(`thread:${thread.id}`, request.attachmentIds, request.draftRevision) : undefined
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     await this.applyChoice(thread, request)
     const answer = await this.dependencies.client.request(thread.target, 'session.prompt', {
@@ -1004,11 +1086,7 @@ export class InboxChatService {
         params: { sessionID: thread.id }, body: { model: modelBody(choice.model) },
       })
     }
-    this.dependencies.store.setComposer({
-      ...this.dependencies.store.composer(),
-      ...(choice.agent !== undefined ? { agent: choice.agent } : {}),
-      ...(choice.model !== undefined ? { model: choice.model } : {}),
-    })
+    this.dependencies.store.setComposer(rememberChoice(this.dependencies.store.composer(), thread.target.kind === 'sandbox', choice))
   }
 
   /**
@@ -1055,6 +1133,7 @@ export class InboxChatService {
     const thread = this.thread(request.threadId)
     const question = request.question.trim()
     if (!question) throw new Error('Ask a question.')
+    await this.wake(thread)
     let answer: unknown
     try {
       answer = await this.dependencies.client.request(thread.target, 'session.generate', {
@@ -1105,6 +1184,7 @@ export class InboxChatService {
   async compact(threadId: string): Promise<void> {
     this.assertEnabled()
     const thread = this.liveThread(threadId)
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     try {
       await this.dependencies.client.request(thread.target, 'session.compact', {
@@ -1155,6 +1235,7 @@ export class InboxChatService {
     } else {
       text = request.action
     }
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     if (request.action === 'set') await this.applyChoice(thread, request)
     await this.startGoal(thread.target, thread.id, text)
@@ -1189,6 +1270,7 @@ export class InboxChatService {
   async redo(threadId: string): Promise<void> {
     this.assertEnabled()
     const thread = this.liveThread(threadId)
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     try {
       await this.dependencies.client.request(thread.target, 'session.revert.clear', { params: { sessionID: thread.id } })
@@ -1213,6 +1295,7 @@ export class InboxChatService {
   async revert(request: ChatRevertRequest): Promise<ChatRevert> {
     this.assertEnabled()
     const thread = this.liveThread(request.threadId)
+    await this.wake(thread)
     this.streams.ensure(thread.target)
     // Interrupting a thread that is idle does nothing.
     await this.dependencies.client.request(thread.target, 'session.interrupt', { params: { sessionID: thread.id } })
@@ -1250,6 +1333,15 @@ export class InboxChatService {
   async fork(request: ChatForkRequest): Promise<ChatForkResult> {
     this.assertEnabled()
     const source = this.liveThread(request.threadId)
+    if (source.target.kind === 'sandbox') {
+      const sandboxes = this.dependencies.sandboxes
+      if (!sandboxes) throw new Error('Sandboxes are not available here.')
+      return sandboxes.withThread(source.target.sandbox, () => this.forkSession(request, source))
+    }
+    return this.forkSession(request, source)
+  }
+
+  private async forkSession(request: ChatForkRequest, source: InboxThread): Promise<ChatForkResult> {
     this.streams.ensure(source.target)
     const { before, text } = request.messageId ? { before: request.messageId, text: undefined } : await this.forkBoundary(source)
     let answer: unknown
@@ -1300,6 +1392,7 @@ export class InboxChatService {
     this.assertEnabled()
     if (!isThreadPermissionMode(request.mode)) throw new Error('Choose a permission mode.')
     const thread = this.liveThread(request.threadId)
+    if (thread.target.kind === 'sandbox' && request.mode === 'reviewed') await this.assertSandboxReviewer()
     this.streams.ensure(thread.target)
     try {
       await this.dependencies.client.request(thread.target, 'session.update', {
@@ -1410,6 +1503,36 @@ export class InboxChatService {
         ? { reviewedCalls: Object.fromEntries(reviewedCalls.map((call) => [call.callId, { reason: call.reason, by: call.by }])) }
         : {}),
     }
+  }
+
+  /**
+   * MDE sends a sandbox thread's review requests from outside the sandbox, so its sandbox decides first: only to one of
+   * its model endpoints, within its upload limit, and logged with its connections. Other threads need no check.
+   */
+  private reviewSendCheck(threadId: string): ((url: string, bytes: number) => Promise<void>) | undefined {
+    const target = this.dependencies.store.get(threadId)?.target
+    if (target?.kind !== 'sandbox') return undefined
+    const sandboxId = target.sandbox
+    return async (url, bytes) => {
+      const sandboxes = this.dependencies.sandboxes
+      if (!sandboxes) throw new ReviewerUnavailableError('Sandboxes are not available here.')
+      const problem = await sandboxes.reviewerProblem(url)
+      if (problem) throw new ReviewerUnavailableError(problem)
+      try {
+        await sandboxes.sendReviewer(sandboxId, url, bytes)
+      } catch (error) {
+        throw new ReviewerUnavailableError(error instanceof Error && error.message ? error.message : 'The sandbox did not allow the review request.')
+      }
+    }
+  }
+
+  /** Refuses "Auto (reviewed)" for a sandbox thread while the reviewer is not on one of the sandbox's model endpoints. */
+  private async assertSandboxReviewer(): Promise<void> {
+    const sandboxes = this.dependencies.sandboxes
+    if (!sandboxes) throw new Error('Sandboxes are not available here.')
+    const endpoint = await this.dependencies.reviewer?.endpoint() ?? null
+    const problem = await sandboxes.reviewerProblem(endpoint?.baseUrl ?? null)
+    if (problem) throw new Error(problem)
   }
 
   /** Whether a thread's permission requests go to the tool reviewer first. */
@@ -1926,6 +2049,8 @@ export class InboxChatService {
       : id.startsWith('ses_') ? this.dependencies.store.get(id) : null
     if (!source) return null
     const target = source.target
+    // A sandbox thread's files are inside its container, not on this computer.
+    if (target.kind === 'sandbox') return null
     return {
       id,
       name: 'name' in source ? source.name : folderName(source.directory),

@@ -17,7 +17,7 @@ import {
   type GitCommandRunner,
 } from '../git'
 import { worktreeBranchConflict, worktreeBranchProblem } from '@shared/worktree-branch'
-import { targetSession } from '../opencode/service/discovery'
+import { hostTarget, serviceTargetKey, targetSession } from '../opencode/service/discovery'
 import { isPlainAbsolutePath } from '../wsl/paths'
 import { assertWslLinuxPath, readWslShellValue } from '../wsl/shell-value'
 
@@ -73,7 +73,7 @@ export function parseWorktreeList(output: string): ListedWorktree[] {
 }
 
 function targetKey(target: OpenCodeTarget): string {
-  return target.kind === 'native' ? 'native' : `wsl:${target.distro}`
+  return serviceTargetKey(target)
 }
 
 /** Runs `work` over `items`, at most `limit` at a time, keeping their order. */
@@ -97,9 +97,10 @@ export interface CreatedWorktree {
 }
 
 const defaults: InboxWorktreeDependencies = {
-  read: (target, directory) => createGitCommandRunner({ ...targetSession(target), path: directory }, process.platform, directory, 'interactive'),
-  mutate: (target, directory) => createGitMutationRunner({ ...targetSession(target), path: directory }, directory),
-  home: async (target) => {
+  read: (target, directory) => createGitCommandRunner({ ...targetSession(hostTarget(target)), path: directory }, process.platform, directory, 'interactive'),
+  mutate: (target, directory) => createGitMutationRunner({ ...targetSession(hostTarget(target)), path: directory }, directory),
+  home: async (anyTarget) => {
+    const target = hostTarget(anyTarget)
     if (target.kind === 'native') return homedir()
     const value = await readWslShellValue(target.distro, '"$HOME"')
     if (value.value === null) throw new Error(`Could not read the home directory of ${target.distro}.`)
@@ -134,7 +135,7 @@ function inside(root: string, path: string): boolean {
 }
 
 function sameTarget(a: OpenCodeTarget, b: OpenCodeTarget): boolean {
-  return a.kind === b.kind && (a.kind === 'native' || (b.kind === 'wsl' && a.distro === b.distro))
+  return serviceTargetKey(a) === serviceTargetKey(b)
 }
 
 /**

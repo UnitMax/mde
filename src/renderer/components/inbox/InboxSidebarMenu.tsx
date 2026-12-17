@@ -5,8 +5,10 @@ import { InboxToolCalls } from '@/components/inbox/InboxToolCalls'
 import { InboxSavedPermissions } from '@/components/inbox/InboxSavedPermissions'
 import { useSavedPermissionCount } from '@/store/inbox-saved-permissions'
 import { usePublishFloatingCardWidth } from '@/components/inbox/use-floating-reserve'
-import { ChevronRight, Code, FileDiff, Folder, FolderOpen, FolderX, GitBranch, GitFork, Globe, PanelRight, PanelRightClose, PanelRightOpen, ShieldCheck, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { Box, ChevronRight, Code, FileDiff, Folder, FolderOpen, FolderX, GitBranch, GitFork, Globe, LoaderCircle, PanelRight, PanelRightClose, PanelRightOpen, ShieldCheck, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import type { DirectoryContext, InboxThread } from '@shared/types'
+import { SandboxMenuContent, sandboxShortName, useSandboxMenu } from '@/components/inbox/SandboxChip'
+import { DropdownMenu, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { useOpenFolder } from '@/components/OpenFolderButtons'
 import { inboxFolderLabel, inboxThreadFolder, inboxThreadHome } from '@/lib/inbox'
@@ -42,6 +44,8 @@ function walkRows(event: ReactKeyboardEvent<HTMLElement>): void {
   next.focus()
 }
 
+const ROW = 'group/row flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none'
+
 function Row({
   icon: Icon,
   iconNode,
@@ -75,8 +79,7 @@ function Row({
       aria-expanded={expanded}
       onClick={onClick}
       className={cn(
-        'group/row flex h-8 w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors',
-        'hover:bg-hover focus-visible:bg-hover focus-visible:outline-none',
+        ROW,
         muted ? 'text-fg-muted hover:text-fg' : 'text-fg',
         expanded && 'bg-hover/60',
       )}
@@ -135,6 +138,46 @@ function OpenFolderRows({ inboxId, kind, distro }: { inboxId: string; kind: 'nat
       <Row icon={FolderOpen} label="Open in File Explorer" muted onClick={reveal} testId="inbox-menu-reveal" />
       {canOpenInVsCode && <Row icon={Code} label="Open in VS Code" muted onClick={openInVsCode} testId="inbox-menu-vscode" />}
     </>
+  )
+}
+
+/**
+ * A sandbox thread's one Sandbox row: its short name and state, opening the same sandbox menu as the message box's
+ * chip (what it is, where it came from, its network, Bring back and the rest).
+ */
+function SandboxRow({ thread }: { thread: InboxThread }): JSX.Element | null {
+  const model = useSandboxMenu(thread)
+  const info = thread.sandbox
+  if (!info) return null
+  const { state, status, refused, busy } = model
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          type="button"
+          data-menu-row
+          data-testid="inbox-menu-sandbox"
+          title={`Sandbox ${sandboxShortName(info.branch)}: ${status.label.toLowerCase()}${refused ? `, ${refused} refused` : ''}`}
+          className={cn(ROW, 'text-fg data-[state=open]:bg-hover/60')}
+        >
+          <span className="flex h-4 w-4 shrink-0 items-center justify-center text-fg-subtle transition-colors group-hover/row:text-fg-muted">
+            {state?.status === 'starting' || busy
+              ? <LoaderCircle aria-hidden className="h-4 w-4 motion-safe:animate-spin" />
+              : <Box aria-hidden className="h-4 w-4" />}
+          </span>
+          <span className="min-w-0 flex-1 truncate">
+            Sandbox <span className="font-mono text-[12px] text-fg-muted" data-testid="inbox-menu-sandbox-name">{sandboxShortName(info.branch)}</span>
+          </span>
+          {refused > 0 && <span className="shrink-0 text-[12px] tabular-nums text-danger" title={`${refused} refused`}>{refused}</span>}
+          <span className={cn('flex shrink-0 items-center gap-1 text-[12px]', status.text)} data-testid="inbox-menu-sandbox-status">
+            <span aria-hidden className={cn('h-1.5 w-1.5 rounded-full', status.dot)} />
+            {status.label}
+          </span>
+          <ChevronRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle opacity-60 group-hover/row:opacity-100" />
+        </button>
+      </DropdownMenuTrigger>
+      <SandboxMenuContent thread={thread} model={model} side="left" align="start" />
+    </DropdownMenu>
   )
 }
 
@@ -199,7 +242,7 @@ export function InboxSidebarMenu({
           <span className="flex h-4 w-4 shrink-0 items-center justify-center"><ProjectIcon icon={project?.icon} /></span>
           <span className="min-w-0 flex-1 truncate">{name}</span>
         </div>
-        {!removed && <OpenFolderRows inboxId={threadId ?? session.id} kind={kind} {...(distro ? { distro } : {})} />}
+        {!removed && kind !== 'sandbox' && <OpenFolderRows inboxId={threadId ?? session.id} kind={kind} {...(distro ? { distro } : {})} />}
         <Row icon={Folder} label="Files" muted={removed} expanded={open === 'files'} onClick={() => toggle('files')} testId="inbox-menu-files" />
         {open === 'files' && (
           <Section testId="inbox-menu-files-section">{removed ? <GoneNote /> : <FilesSection session={session} />}</Section>
@@ -227,6 +270,7 @@ export function InboxSidebarMenu({
         {threadId && (
           <>
             <Divider />
+            {thread?.sandbox && <SandboxRow thread={thread} />}
             {available?.branch && !removed && (
               <Row
                 icon={GitBranch}

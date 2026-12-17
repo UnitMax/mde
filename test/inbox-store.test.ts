@@ -260,6 +260,10 @@ describe('inbox folders', () => {
     }
     expect(validateComposer({ folderId: 'fld_one', agent: 'plan', model: { id: 'm', providerId: 'p' }, other: 1 }))
       .toEqual({ folderId: 'fld_one', agent: 'plan', model: { id: 'm', providerId: 'p' } })
+    expect(validateComposer({ agent: 'plan', sandbox: { agent: 'build', model: { id: 'b', providerId: 'q' }, other: 1 } }))
+      .toEqual({ agent: 'plan', sandbox: { agent: 'build', model: { id: 'b', providerId: 'q' } } })
+    expect(validateComposer({ agent: 'plan', sandbox: { agent: '', model: 'x' } })).toEqual({ agent: 'plan' })
+    expect(validateComposer({ agent: 'plan', sandbox: [] })).toEqual({ agent: 'plan' })
     expect(validateComposer({ folderId: 'nope', agent: '../x', model: { id: '' } })).toEqual({})
     expect(validateComposer(null)).toEqual({})
   })
@@ -382,5 +386,23 @@ describe('inbox folders', () => {
     await fs.writeFile(file, JSON.stringify({ version: 1, threads: [], folders: [], composer: { folderId: 'fld_gone' } }))
     await reloaded.load()
     expect(reloaded.composer()).toEqual({})
+  })
+})
+
+describe('sandbox threads', () => {
+  const base = {
+    id: 'ses_box', title: 'Boxed', directory: '/workspace', branch: 'mde/sandbox-01234567', status: 'idle',
+    createdAt: 1, lastActivityAt: 1, readAt: 1, archived: false, folderId: 'fld_abc',
+  }
+  it('keeps a sandbox thread with its sandbox', () => {
+    const thread = validateInboxThread({ ...base, target: { kind: 'sandbox', sandbox: 'sbx0123456789ab' }, sandbox: { stack: 'rust', branch: 'mde/sandbox-01234567', base: 'main' } })
+    expect(thread?.target).toEqual({ kind: 'sandbox', sandbox: 'sbx0123456789ab' })
+    expect(thread?.sandbox).toEqual({ stack: 'rust', branch: 'mde/sandbox-01234567', base: 'main' })
+  })
+  it('drops a sandbox target without its record, a record without the target, and bad sandbox names', () => {
+    expect(validateInboxThread({ ...base, target: { kind: 'sandbox', sandbox: 'sbx0123456789ab' } })).toBeNull()
+    expect(validateInboxThread({ ...base, target: { kind: 'native' }, sandbox: { stack: 'rust', branch: 'b', base: 'main' } })).toBeNull()
+    expect(validateInboxThread({ ...base, target: { kind: 'sandbox', sandbox: '../x' }, sandbox: { stack: 'rust', branch: 'b', base: 'main' } })).toBeNull()
+    expect(validateInboxThread({ ...base, target: { kind: 'sandbox', sandbox: 'sbx0123456789ab' }, sandbox: { stack: 'cobol', branch: 'b', base: 'main' } })).toBeNull()
   })
 })

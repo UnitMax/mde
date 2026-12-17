@@ -1,3 +1,4 @@
+import type { SandboxStack } from './sandbox'
 import type { ChatPermissionReview } from './tool-reviewer'
 import type { FileRoot } from './ipc'
 import type { ThreadPermissionMode } from './permission-modes'
@@ -202,6 +203,8 @@ export interface InboxThread {
   automationId?: string
   /** Set when the thread runs in a Git worktree MDE created; `directory` is then inside `root`. */
   worktree?: InboxWorktree
+  /** Set when the thread runs in an MDE sandbox; `target` is then that sandbox. */
+  sandbox?: InboxSandbox
   /**
    * The permission mode the thread was given, which OpenCode keeps with the session as rules of its own. Absent
    * means `default`: the OpenCode configuration alone decides.
@@ -212,6 +215,15 @@ export interface InboxThread {
    * folder is gone, so nothing can run in it again: no message, fork, undo or terminal.
    */
   worktreeRemovedAt?: number
+}
+
+/** What a sandbox thread shows about its sandbox. Forks of the thread share it. */
+export interface InboxSandbox {
+  stack: SandboxStack
+  /** The branch the sandbox works on, and the one its work comes back to in the project. */
+  branch: string
+  /** The project branch it started from. */
+  base: string
 }
 
 /** The Git worktree an Inbox thread was started in. Forks of the thread share it. */
@@ -325,11 +337,19 @@ export interface InboxFolder {
   worktree?: InboxWorktree
 }
 
-/** The last choices made in the Inbox composer. */
-export interface InboxComposerState {
-  folderId?: string
+/** An agent and model picked in the Inbox composer. */
+export interface InboxComposerChoice {
   agent?: string
   model?: OpenCodeModelRef
+}
+
+/**
+ * What the next new thread starts with. Sandbox threads remember their own agent and model, since a
+ * sandbox offers other models than the host, and picking one there would otherwise replace the host's.
+ */
+export interface InboxComposerState extends InboxComposerChoice {
+  folderId?: string
+  sandbox?: InboxComposerChoice
 }
 
 export interface InboxFoldersState {
@@ -865,6 +885,11 @@ export interface ChatCreateRequest {
    * names the new branch; without it MDE generates `mde/<id>`.
    */
   worktree?: { base: string; branch?: string }
+  /**
+   * Run the thread in a new sandbox made from `base`, with the stack's image, or in an existing sandbox of the same
+   * project (`existing`, its ID), beside the threads already in it: same checkout, same branch.
+   */
+  sandbox?: { base: string; stack: SandboxStack } | { existing: string }
   /** Left out, or `default`, sends no rules: the OpenCode configuration decides. */
   permissionMode?: ThreadPermissionMode
   /**
@@ -1120,6 +1145,11 @@ export interface InboxRemoveRequest {
 export type OpenCodeTarget =
   | { kind: 'native' }
   | { kind: 'wsl'; distro: string }
+  /** A thread's own OpenCode inside an MDE sandbox container; see `src/main/sandbox/`. */
+  | { kind: 'sandbox'; sandbox: string }
+
+/** Where a sandbox's Docker runs: the machine itself or a WSL distro. */
+export type HostTarget = Exclude<OpenCodeTarget, { kind: 'sandbox' }>
 
 export interface PtySize {
   cols: number
@@ -1274,6 +1304,8 @@ export type ChatDraftRequest = (
 export interface ChatDraftChoice {
   agent?: string
   model?: OpenCodeModelRef
+  /** A damaged sandbox selection still requires an explicit destination before sending. */
+  sandbox?: ChatCreateRequest['sandbox'] | { unresolved: true }
   /** The thread would run in a new Git worktree cut from `base`; `branch` is the name typed for it, valid or not yet. */
   worktree?: { base: string; branch?: string }
   /** Left out for `default`. */

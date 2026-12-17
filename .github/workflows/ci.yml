@@ -86,3 +86,66 @@ jobs:
 
       - name: Audit dependencies against the lockfile
         run: npm run audit:deps
+
+  sandbox-proxy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.14'
+          cache: false
+
+      - name: Check the proxy and run its tests with the race detector
+        working-directory: sandbox/proxy
+        run: |
+          go vet ./...
+          go test -race -count=1 ./...
+
+  # Use an ephemeral hosted runner, a local model fixture and no provider credentials.
+  sandbox-docker:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.14'
+          cache: false
+
+      - name: Verify Docker and install the pinned Linux OpenCode binary
+        working-directory: ${{ runner.temp }}
+        run: |
+          docker version
+          curl --fail --location --retry 3 -o opencode.tar.gz https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz
+          echo '44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def  opencode.tar.gz' | sha256sum --check
+          mkdir -p "$HOME/.local/bin"
+          tar -xzf opencode.tar.gz -C "$HOME/.local/bin" opencode
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies and build the proxy
+        run: |
+          npm ci --no-audit
+          npm run sandbox-proxy
+
+      - name: Run live sandbox tests
+        env:
+          MDE_SANDBOX_LIVE: '1'
+        run: npx --no-install vitest run test/sandbox-live.test.ts

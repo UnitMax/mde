@@ -699,3 +699,164 @@ describe('A thread with an unsent message', () => {
     expect(q('[data-testid="inbox-thread-draft-ses_one"]')).toBeNull()
   })
 })
+
+describe('Sandbox draft destinations', () => {
+  const existing = 'sbx0123456789ab'
+  const sandbox = { base: 'feature/login', stack: 'custom:go' } as const
+  const summary = { sandboxId: existing, folderId: app.id, stack: 'base', branch: 'mde/sandbox-test', containers: 'running', threadIds: [] }
+  const problem = () => q('[data-testid="sandbox-destination"]')
+  const mode = () => q('[data-testid="worktree-mode-picker"]')
+  const sandboxApi = () => ({
+    availability: vi.fn(async () => ({ available: true, configured: true })),
+    models: vi.fn(async () => [{ id: 'company', name: 'Company', models: [{ id: 'original' }] }]),
+    list: vi.fn(async () => [summary]),
+    settings: vi.fn(async () => ({
+      recipes: [{ id: 'go', name: 'Go' }],
+      endpoints: [{ id: 'company', name: 'Company', models: [{ id: 'coder' }] }],
+    })),
+  })
+  let checks: ReturnType<typeof sandboxApi>
+  beforeEach(() => {
+    git = repo
+    checks = sandboxApi()
+    vi.stubGlobal('api', { ...api(), sandbox: checks })
+  })
+
+  function restore(target: ChatDraftChoice['sandbox'], folderId = app.id) {
+    const id = 'drf_box'
+    const choice = { sandbox: target }
+    kept.set('draft:' + id, { text: 'Isolate this', folderId, choice, updatedAt: 900 })
+    useInboxDrafts.setState({ page: { id, folderId, opened: true, choice } })
+  }
+
+  it('reads the latest sandbox selection before opening a stale sidebar row', async () => {
+    const entry = { text: 'Isolate this', folderId: app.id, updatedAt: 900 }
+    kept.set('draft:drf_box', entry)
+    await render(withSidebar())
+    const row = await vi.waitFor(() => {
+      const item = q('[data-testid="inbox-draft-drf_box"]')
+      expect(item).not.toBeNull()
+      return item!
+    })
+    kept.set('draft:drf_box', { ...entry, choice: { sandbox } })
+    await act(async () => row.click())
+    await vi.waitFor(() => expect(mode()?.textContent).toBe('Sandbox'))
+    expect(kept.get(keyOf())?.choice?.sandbox).toEqual(sandbox)
+  })
+
+  it('saves a selected stack and branch and reopens them through the sidebar for background send', async () => {
+    await render(withSidebar())
+    await pickersReady()
+    await setMessageText(messageInput(document.body), 'Isolate this')
+    await openMenu(mode()!)
+    await chooseItem('Sandbox')
+    await vi.waitFor(() => expect(problem()).toBeNull())
+    await openMenu(q('[data-testid="sandbox-stack-picker"]')!)
+    await chooseItem('Go')
+    await openMenu(q('[data-testid="worktree-branch-picker"]')!)
+    await chooseItem('feature/login')
+    expect(kept.get(keyOf())?.choice?.sandbox).toEqual(sandbox)
+    await pressMessageKey(messageInput(document.body), 's', { metaKey: true })
+    await vi.waitFor(() => expect(mode()?.textContent).toBe('Current directory'))
+    await act(async () => q('[data-testid="inbox-draft-drf_first"]')!.click())
+    await vi.waitFor(() => expect(mode()?.textContent).toBe('Sandbox'))
+    expect(q('[data-testid="worktree-branch-picker"]')?.textContent).toContain('feature/login')
+    expect(q('[data-testid="sandbox-stack-picker"]')?.textContent).toContain('Go')
+    await pressMessageKey(messageInput(document.body), 'Enter', { ctrlKey: true })
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create.mock.calls[0]![0]).toMatchObject({ sandbox, model: { id: 'coder', providerId: 'company' } })
+  })
+
+  it('blocks Enter, background send and /goal until Git and sandbox discovery both finish', async () => {
+    restore({ existing })
+    let finishGit!: (result: typeof repo) => void
+    let finishList!: (items: typeof summary[]) => void
+    vi.mocked(window.api.inbox.gitInfo).mockImplementationOnce(() => new Promise((resolve) => { finishGit = resolve }))
+    checks.list.mockImplementationOnce(() => new Promise((resolve) => { finishList = resolve }))
+    await render(createElement(InboxThreadView))
+    await vi.waitFor(() => expect(text()).toBe('Isolate this'))
+    expect(problem()?.textContent).toContain('Checking')
+    const box = messageInput(document.body)
+    await pressMessageKey(box, 'Enter')
+    await pressMessageKey(box, 'Enter', { ctrlKey: true })
+    await setMessageText(box, '/goal Keep isolated')
+    await pressMessageKey(box, 'Enter')
+    expect(text()).toBe('/goal Keep isolated')
+    expect(kept.get(keyOf())?.choice?.sandbox).toEqual({ existing })
+    await act(async () => finishGit(repo))
+    await vi.waitFor(() => expect(checks.list).toHaveBeenCalled())
+    await pressMessageKey(box, 'Enter')
+    expect(create).not.toHaveBeenCalled()
+    await act(async () => finishList([summary]))
+    await vi.waitFor(() => expect(problem()).toBeNull())
+    await pressMessageKey(box, 'Enter')
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create.mock.calls[0]![0]).toMatchObject({ goal: true, text: 'Keep isolated', sandbox: { existing }, model: { id: 'original', providerId: 'company' } })
+  })
+
+  it('keeps the existing ID if the sandbox is deleted until a new sandbox is explicitly chosen', async () => {
+    restore({ existing })
+    checks.list.mockResolvedValue([])
+    await render(createElement(InboxThreadView))
+    await vi.waitFor(() => expect(problem()?.textContent).toContain('no longer available'))
+    await pressMessageKey(messageInput(document.body), 'Enter')
+    expect(create).not.toHaveBeenCalled()
+    expect(kept.get(keyOf())?.choice?.sandbox).toEqual({ existing })
+    const picker = q('[data-testid="sandbox-choice"]')!
+    expect(picker.textContent).toContain('Choose sandbox')
+    await openMenu(picker)
+    await chooseItem('New sandbox')
+    await pressMessageKey(messageInput(document.body), 'Enter')
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create.mock.calls[0]![0].sandbox).toEqual({ base: 'main', stack: 'base' })
+  })
+
+  it('keeps a removed project’s draft untargeted until the user chooses the current directory', async () => {
+    restore(sandbox, 'fld_removed')
+    await render(createElement(InboxThreadView))
+    await vi.waitFor(() => expect(problem()?.textContent).toContain('another project'))
+    await pressMessageKey(messageInput(document.body), 'Enter')
+    expect(create).not.toHaveBeenCalled()
+    expect(kept.get(keyOf())).toMatchObject({ folderId: 'fld_removed', choice: { sandbox } })
+    await act(async () => q('[data-testid="sandbox-use-host"]')!.click())
+    await pickersReady()
+    await pressMessageKey(messageInput(document.body), 'Enter')
+    await vi.waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create.mock.calls[0]![0]).toMatchObject({ folderId: app.id, text: 'Isolate this' })
+    expect(create.mock.calls[0]![0].sandbox).toBeUndefined()
+  })
+
+  it.each(['git', 'list', 'settings', 'availability', 'missing', 'unknown', 'models', 'removed-provider', 'branch', 'recipe'])('keeps the draft blocked after a %s failure', async (failure) => {
+    const target = ['missing', 'unknown', 'models', 'removed-provider'].includes(failure) ? { existing } : sandbox
+    if (failure === 'models') checks.models.mockRejectedValue(new Error('Read failed'))
+    if (failure === 'removed-provider') checks.models.mockResolvedValue([{ id: 'old', name: 'Old', models: [{ id: 'original' }] }])
+    restore(target)
+    if (failure === 'git') vi.mocked(window.api.inbox.gitInfo).mockRejectedValueOnce(new Error('Git failed'))
+    if (failure === 'list' || failure === 'settings' || failure === 'availability') checks[failure].mockRejectedValue(new Error('Unavailable'))
+    if (failure === 'branch') git = { ...repo, branches: [{ name: 'main', remote: false }] }
+    if (failure === 'recipe') checks.settings.mockResolvedValue({ ...await checks.settings(), recipes: [] })
+    if (failure === 'missing' || failure === 'unknown') checks.list.mockResolvedValue([{ ...summary, containers: failure }])
+    await render(createElement(InboxThreadView))
+    await vi.waitFor(() => expect(problem()?.querySelector('[role="alert"]')).toBeTruthy())
+    const box = messageInput(document.body)
+    await pressMessageKey(box, 'Enter')
+    await setMessageText(box, '/goal Stay here')
+    await pressMessageKey(box, 'Enter')
+    expect(create).not.toHaveBeenCalled()
+    expect(text()).toBe('/goal Stay here')
+    expect(kept.get(keyOf())?.choice?.sandbox).toEqual(target)
+  })
+
+  it('opens the requested sandbox from a blank host page and keeps it blocked on a project switch', async () => {
+    await render(createElement(InboxThreadView))
+    await pickersReady()
+    await act(async () => useInboxDrafts.getState().openInSandbox(app.id, existing))
+    await vi.waitFor(() => expect(q('[data-testid="sandbox-joined-branch"]')).not.toBeNull())
+    await setMessageText(messageInput(document.body), 'Keep this in the sandbox')
+    await act(async () => useInboxChat.getState().setComposer({ folderId: docs.id }))
+    expect(problem()?.textContent).toContain('another project')
+    await pressMessageKey(messageInput(document.body), 'Enter')
+    expect(create).not.toHaveBeenCalled()
+    expect(kept.get(keyOf())).toMatchObject({ folderId: app.id, choice: { sandbox: { existing } } })
+  })
+})

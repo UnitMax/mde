@@ -145,6 +145,33 @@ const validPayloads = {
   [IpcChannels.toolReviewerSettings]: undefined,
   [IpcChannels.toolReviewerSave]: { baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/model:free', askMediumRisk: true, key: null },
   [IpcChannels.toolReviewerTest]: undefined,
+  [IpcChannels.sandboxSettings]: undefined,
+  [IpcChannels.sandboxSave]: {
+    endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'https://llm.example/v1', key: null, models: [{ id: 'coder', contextLimit: 32000 }] }],
+    allow: [{ host: 'pypi.org', port: 443 }],
+    deny: [],
+    upstream: { url: 'http://proxy.example:3128', username: '', bypass: ['*.example'] },
+    ca: '',
+    images: { base: { base: 'debian:bookworm-slim', python: 'python:3.12', node: 'node:22', rust: 'rust:1', java: 'eclipse-temurin:21-jdk' }, buildProxy: '', buildNoProxy: '', aptMirror: '', npmRegistry: '', pipIndex: '', mavenMirror: '' },
+    recipes: [{ id: 'go', name: 'Go', image: 'golang:1-bookworm', packages: ['make'], env: [{ name: 'GOPROXY', value: 'https://proxy.example' }], files: [{ path: '/home/agent/.netrc-free/config', content: 'a = 1\n\tb = 2\n' }] }],
+    askSeconds: 60,
+    uploadLimitMb: 0,
+    memoryMb: 4096,
+    cpus: 2,
+  },
+  [IpcChannels.sandboxAvailability]: { folderId: 'fld_1' },
+  [IpcChannels.sandboxState]: { threadId: 'ses_1' },
+  [IpcChannels.sandboxDecide]: { threadId: 'ses_1', id: 'c0123456789abcdef', decision: 'sandbox' },
+  [IpcChannels.sandboxSetRules]: { threadId: 'ses_1', allow: [{ host: 'example.org', port: 0, private: true }] },
+  [IpcChannels.sandboxSetDirectModel]: { threadId: 'ses_1', on: true },
+  [IpcChannels.sandboxExport]: { threadId: 'ses_1' },
+  [IpcChannels.sandboxStop]: { threadId: 'ses_1' },
+  [IpcChannels.sandboxList]: undefined,
+  [IpcChannels.sandboxDiskUsage]: { sandboxId: 'sbx0123456789ab' },
+  [IpcChannels.sandboxModels]: { sandboxId: 'sbx0123456789ab' },
+  [IpcChannels.sandboxUpdateModels]: { sandboxId: 'sbx0123456789ab', restart: false },
+  [IpcChannels.sandboxStart]: { sandboxId: 'sbx0123456789ab' },
+  [IpcChannels.sandboxRemove]: { sandboxId: 'sbx0123456789ab' },
   [IpcChannels.agentTerminalClaim]: { requestId: 'req-1', terminalId: 'inbox-terminal:tab:default:pane:2', palette },
   [IpcChannels.agentTerminalRefuse]: { requestId: 'req-1', reason: 'The terminal has no room for another pane.' },
   [IpcChannels.agentTerminalDecide]: { terminalId: 'inbox-terminal:tab:default:pane:2', decision: 'run-for-hour' },
@@ -204,6 +231,26 @@ describe('IPC payload boundary', () => {
     // Only the fetch takes a folder: the graph channels still name a thread or a terminal.
     rejects(IpcChannels.gitGraph, { folderId: 'fld_1234', limit: 400, scope: 'all' })
     rejects(IpcChannels.gitGraph, { threadId: 'ses_thread', limit: 400, scope: 'all', threads: 'yes' })
+  })
+
+  it('starts a sandbox from a built-in stack or a recipe ID, and nothing else', () => {
+    const create = (stack: unknown) => ({ folderId: 'fld_1234', text: 'Hi', agent: 'build', model: validPayloads[IpcChannels.chatCreate].model, sandbox: { base: 'main', stack } })
+    expect(() => assertIpcPayload(IpcChannels.chatCreate, create('rust'))).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.chatCreate, create('custom:java-gradle'))).not.toThrow()
+    rejects(IpcChannels.chatCreate, create('custom:../x'))
+    rejects(IpcChannels.chatCreate, create('go'))
+    const save = validPayloads[IpcChannels.sandboxSave]
+    rejects(IpcChannels.sandboxSave, { ...save, recipes: [{ ...save.recipes[0], files: [{ path: '/x', content: 'y'.repeat(64 * 1024 + 1) }] }] })
+    rejects(IpcChannels.sandboxSave, { ...save, recipes: [{ ...save.recipes[0], dockerfile: 'RUN x' }] })
+  })
+
+  it('takes certificates as the multi-line PEM text they are, with any line endings, but no other control characters', () => {
+    const save = validPayloads[IpcChannels.sandboxSave]
+    const pem = '-----BEGIN CERTIFICATE-----\nMIIB\tAA==\n-----END CERTIFICATE-----\n'
+    expect(() => assertIpcPayload(IpcChannels.sandboxSave, { ...save, ca: pem })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.sandboxSave, { ...save, ca: pem.replace(/\n/g, '\r\n') })).not.toThrow()
+    rejects(IpcChannels.sandboxSave, { ...save, ca: `${pem}\u0000` })
+    rejects(IpcChannels.sandboxSave, { ...save, ca: `${pem}\u001b[31m` })
   })
 
   it('takes browser tabs by their own IDs, finite bounds and only the known actions', () => {
@@ -480,6 +527,35 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.chatFilesCheck, { paths: ['a'] })
   })
 
+  it('starts a thread in a new sandbox or an existing one, never both', () => {
+    const base = { folderId: 'fld_1', text: 'Hi', agent: 'build', model: { providerId: 'p', id: 'm' } }
+    expect(() => assertIpcPayload(IpcChannels.chatCreate, { ...base, sandbox: { existing: 'sbx0123456789ab' } })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.chatCreate, { ...base, sandbox: { base: 'main', stack: 'python' } })).not.toThrow()
+    rejects(IpcChannels.chatCreate, { ...base, sandbox: { existing: 'sbx0123456789ab', base: 'main', stack: 'python' } })
+    rejects(IpcChannels.chatCreate, { ...base, sandbox: { existing: '../x' } })
+  })
+
+  it('names a sandbox through exactly one of a thread or its ID', () => {
+    expect(() => assertIpcPayload(IpcChannels.sandboxState, { sandboxId: 'sbx0123456789ab' })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.sandboxSetRules, { sandboxId: 'sbx0123456789ab', allow: [] })).not.toThrow()
+    rejects(IpcChannels.sandboxState, {})
+    rejects(IpcChannels.sandboxState, { threadId: 'ses_1', sandboxId: 'sbx0123456789ab' })
+    rejects(IpcChannels.sandboxStop, { sandboxId: 'sbx../escape' })
+    rejects(IpcChannels.sandboxDiskUsage, { sandboxId: 'other' })
+    rejects(IpcChannels.sandboxModels, { sandboxId: 'other' })
+    rejects(IpcChannels.sandboxUpdateModels, { sandboxId: 'sbx0123456789ab', restart: 'yes' })
+    rejects(IpcChannels.sandboxUpdateModels, { sandboxId: 'sbx0123456789ab', restart: false, endpoints: [] })
+    rejects(IpcChannels.sandboxStart, { sandboxId: 'SBX0123456789AB' })
+    rejects(IpcChannels.sandboxRemove, { threadId: 'ses_1' })
+  })
+
+  it('takes the model-host answer and a plain on/off for direct model access', () => {
+    expect(() => assertIpcPayload(IpcChannels.sandboxDecide, { sandboxId: 'sbx0123456789ab', id: 'c0123456789abcdef', decision: 'model' })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.sandboxSetDirectModel, { sandboxId: 'sbx0123456789ab', on: false })).not.toThrow()
+    rejects(IpcChannels.sandboxSetDirectModel, { sandboxId: 'sbx0123456789ab', on: 'yes' })
+    rejects(IpcChannels.sandboxSetDirectModel, { sandboxId: 'sbx0123456789ab' })
+  })
+
   it('names exactly one place and a plain server name in the MCP requests', () => {
     expect(() => assertIpcPayload(IpcChannels.chatMcp, { folderId: 'fld_1234' })).not.toThrow()
     rejects(IpcChannels.chatMcp, {})
@@ -693,6 +769,9 @@ it('accepts how a new thread would start with a draft, and nothing it would not 
     { key, action: 'flush', folderId: 'fld_one', choice: {} },
     { key, action: 'flush', folderId: 'fld_one', choice: { agent: 'plan' } },
     { key, action: 'flush', folderId: 'fld_one', choice: { worktree: { base: 'main' } } },
+    { key, action: 'flush', folderId: 'fld_one', choice: { sandbox: { base: 'main', stack: 'custom:go' } } },
+    { key, action: 'flush', folderId: 'fld_one', choice: { sandbox: { existing: 'sbx0123456789ab' } } },
+    { key, action: 'flush', folderId: 'fld_one', choice: { sandbox: { unresolved: true } } },
     // A name still being typed is no reason to lose the text: only the size is checked here.
     { key, action: 'text', text: 'Fix it', folderId: 'fld_one', choice: { ...choice, worktree: { base: 'main', branch: 'topic/' } } },
   ]) expect(() => assertIpcPayload(IpcChannels.chatDraft, payload)).not.toThrow()
@@ -705,6 +784,11 @@ it('accepts how a new thread would start with a draft, and nothing it would not 
     { agent: 7 },
     { model: { id: 'm' } },
     { model: 'free-1' },
+    { sandbox: { existing: 'bad' } },
+    { sandbox: { base: '', stack: 'base' } },
+    { sandbox: { base: 'main', stack: '../invalid' } },
+    { sandbox: { existing: 'sbx0123456789ab', base: 'main', stack: 'base' } },
+    { sandbox: { existing: 'sbx0123456789ab' }, worktree: { base: 'main' } },
     { worktree: 'main' },
     { worktree: {} },
     { worktree: { base: 5 } },

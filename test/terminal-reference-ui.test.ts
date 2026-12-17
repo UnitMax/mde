@@ -41,7 +41,7 @@ async function render(element: ReturnType<typeof createElement>): Promise<HTMLEl
   return container
 }
 
-async function composer(api: Record<string, unknown>, fileScope?: { threadId: string }) {
+async function composer(api: Record<string, unknown>, fileScope?: { threadId: string }, extra: Record<string, unknown> = {}) {
   let draft: ChatDraft = { text: '', revision: 0, attachments: [] }
   const request = vi.fn(async (input: ChatDraftRequest) => {
     if (input.action === 'text') draft = { ...draft, text: input.text, revision: draft.revision + 1 }
@@ -51,7 +51,7 @@ async function composer(api: Record<string, unknown>, fileScope?: { threadId: st
   const container = await render(createElement(ChatComposer, {
     draftKey: 'draft:drf_one', agent: 'build', model: { id: 'm', providerId: 'p' },
     options: { status: 'ready', value: { agents: [], models: [], defaultModel: null, defaultAgent: null, skills: [] } },
-    onAgentChange: () => {}, onModelChange: () => {}, onSend: async () => {}, ...(fileScope ? { fileScope } : {}),
+    onAgentChange: () => {}, onModelChange: () => {}, onSend: async () => {}, ...(fileScope ? { fileScope } : {}), ...extra,
   }))
   return { container, box: messageInput(container) }
 }
@@ -87,6 +87,18 @@ describe('dropping a terminal into the message box', () => {
     const { container, box } = await composer({ terminalReferences: { create } })
     await act(async () => { drop(container.querySelector(`[${TERMINAL_DROP_ATTRIBUTE}]`)!) })
     await vi.waitFor(() => expect(container.textContent).toContain('That terminal is not running.'))
+    expect(box.state.doc.toString()).toBe('')
+  })
+})
+
+describe('a sandbox thread\'s message box', () => {
+  it('takes no terminal: it is no drop target, and a pane let go on it puts nothing in', async () => {
+    const create = vi.fn(async () => ({ ref: REF, text: `[terminal:${REF} "Dev server"]` }))
+    const { container, box } = await composer({ terminalReferences: { create } }, undefined, { terminalDrops: false })
+    const element = container.querySelector('[data-testid="chat-composer"]')!
+    expect(element.hasAttribute(TERMINAL_DROP_ATTRIBUTE)).toBe(false)
+    await act(async () => { drop(element) })
+    expect(create).not.toHaveBeenCalled()
     expect(box.state.doc.toString()).toBe('')
   })
 })

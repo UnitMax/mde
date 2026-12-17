@@ -16,6 +16,8 @@ export function InboxSettingsMenu(): JSX.Element {
   const setSidebarChanges = useInboxChanges((state) => state.setSidebarChanges)
   const workingSection = useInboxView((state) => state.workingSection)
   const setWorkingSection = useInboxView((state) => state.setWorkingSection)
+  const sandboxRows = useInboxView((state) => state.sandboxRows)
+  const setSandboxRows = useInboxView((state) => state.setSandboxRows)
   const titleIcons = useInboxView((state) => state.titleIcons)
   const setTitleIcons = useInboxView((state) => state.setTitleIcons)
   const modelQuickSwitch = useInboxView((state) => state.modelQuickSwitch)
@@ -58,6 +60,18 @@ export function InboxSettingsMenu(): JSX.Element {
             <span className="block">Working section</span>
             <span className="mt-0.5 block text-[11px] leading-snug text-fg-subtle">
               Threads that are working move from the list to a section below it, and come back when they stop.
+            </span>
+          </span>
+        </DropdownMenuCheckboxItem>
+        <DropdownMenuCheckboxItem
+          data-testid="inbox-setting-sandbox-rows"
+          checked={sandboxRows}
+          onCheckedChange={(checked) => setSandboxRows(checked === true)}
+        >
+          <span className="min-w-0">
+            <span className="block">Sandboxes</span>
+            <span className="mt-0.5 block text-[11px] leading-snug text-fg-subtle">
+              A line under each sandbox thread: which sandbox it runs in, whether it is running, and connections waiting for an answer.
             </span>
           </span>
         </DropdownMenuCheckboxItem>

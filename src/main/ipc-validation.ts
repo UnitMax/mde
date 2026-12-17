@@ -1,3 +1,4 @@
+import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack, sandboxNumberValid } from '@shared/sandbox'
 import { TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
 import { isPersistedTerminalLayout, MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
 import { IpcChannels } from '@shared/ipc'
@@ -117,6 +118,64 @@ const gitRoot = (fields: Record<string, Validator>): Validator => {
   return (value) => thread(value) || terminal(value)
 }
 const ptyRequest = { terminalId: id, sessionId: id, size, palette }
+/** Sandbox payloads: shapes and sizes here; what the values mean is checked again where they are saved. */
+const sandboxId: Validator = isSandboxId
+/** A thread in the sandbox, or the sandbox's ID: exactly one of the two. */
+function sandboxRef(fields: Record<string, Validator> = {}): Validator {
+  const validate = object({ threadId: optional(opencodeSessionId), sandboxId: optional(sandboxId), ...fields })
+  return (value) => validate(value) && ((value as { threadId?: unknown }).threadId === undefined) !== ((value as { sandboxId?: unknown }).sandboxId === undefined)
+}
+const sandboxEventId: Validator = (value) => typeof value === 'string' && /^c[0-9a-f]{16}$/.test(value)
+const sandboxPort: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 65535
+const sandboxRule = object({ host: string(SANDBOX_LIMITS.host), port: sandboxPort, private: optional(boolean) })
+const sandboxUrl = string(SANDBOX_LIMITS.url, true)
+const sandboxCount = (min: number, max: number): Validator => (value) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+const sandboxModel = object({
+  id: string(SANDBOX_LIMITS.id),
+  name: optional(string(SANDBOX_LIMITS.name, true)),
+  contextLimit: optional(sandboxCount(1, 100_000_000)),
+  outputLimit: optional(sandboxCount(1, 100_000_000)),
+})
+const sandboxSettingsUpdate = object({
+  endpoints: array(object({
+    id: string(SANDBOX_LIMITS.id),
+    name: string(SANDBOX_LIMITS.name, true),
+    baseUrl: string(SANDBOX_LIMITS.url),
+    key: optional(nullable(string(SANDBOX_LIMITS.key))),
+    models: array(sandboxModel, SANDBOX_LIMITS.models),
+  }), SANDBOX_LIMITS.endpoints),
+  allow: array(sandboxRule, SANDBOX_LIMITS.rules),
+  deny: array(sandboxRule, SANDBOX_LIMITS.rules),
+  upstream: nullable(object({
+    url: string(SANDBOX_LIMITS.url),
+    username: string(SANDBOX_LIMITS.name, true),
+    password: optional(nullable(string(SANDBOX_LIMITS.key))),
+    bypass: array(string(SANDBOX_LIMITS.host), SANDBOX_LIMITS.bypass),
+  })),
+  // PEM is several lines: line breaks and tabs pass, other control characters do not. Main reads each certificate.
+  ca: (value) => typeof value === 'string' && value.length <= SANDBOX_LIMITS.ca && !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(value),
+  images: object({
+    base: object(Object.fromEntries(SANDBOX_STACKS.map((stack) => [stack, string(SANDBOX_LIMITS.image)]))),
+    buildProxy: sandboxUrl,
+    buildNoProxy: string(SANDBOX_LIMITS.url, true),
+    aptMirror: sandboxUrl,
+    npmRegistry: sandboxUrl,
+    pipIndex: sandboxUrl,
+    mavenMirror: sandboxUrl,
+  }),
+  recipes: array(object({
+    id: string(SANDBOX_LIMITS.id),
+    name: string(SANDBOX_LIMITS.recipeName, true),
+    image: string(SANDBOX_LIMITS.image),
+    packages: array(string(SANDBOX_LIMITS.package), SANDBOX_LIMITS.packages),
+    env: array(object({ name: string(SANDBOX_LIMITS.envName), value: string(SANDBOX_LIMITS.envValue, true) }), SANDBOX_LIMITS.env),
+    files: array(object({ path: string(SANDBOX_LIMITS.filePath), content: string(SANDBOX_LIMITS.fileContent, true, true) }), SANDBOX_LIMITS.files),
+  }), SANDBOX_LIMITS.recipes),
+  askSeconds: (value) => sandboxNumberValid('askSeconds', value),
+  uploadLimitMb: (value) => sandboxNumberValid('uploadLimitMb', value),
+  memoryMb: (value) => sandboxNumberValid('memoryMb', value),
+  cpus: (value) => sandboxNumberValid('cpus', value),
+})
 const relativePath: Validator = (value) => path(value) && !(value as string).startsWith('/') &&
   !(value as string).includes('\\') && (value as string).split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 const listPath: Validator = (value) => value === '' || relativePath(value)
@@ -131,6 +190,10 @@ const inboxFolderIcon: Validator = (value) =>
 const agentId: Validator = (value) => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)
 /** A branch name as the picker shows it; main matches it against the refs Git itself lists. */
 const worktreeBase = string(256)
+const newSandbox = object({ base: worktreeBase, stack: isSandboxStack })
+const existingSandbox = object({ existing: sandboxId })
+const sandboxTarget: Validator = (value) => newSandbox(value) || existingSandbox(value)
+const unresolvedSandbox = object({ unresolved: (value) => value === true })
 /** A branch name the person chose for the new worktree; main checks the same rules again with a message. */
 const worktreeBranch: Validator = (value) => typeof value === 'string' && worktreeBranchProblem(value) === null
 const modelRef = object({ id: string(512), providerId: string(512), variant: optional(string(512)) })
@@ -139,12 +202,15 @@ const modelRef = object({ id: string(512), providerId: string(512), variant: opt
  * for a real branch name while it is being typed; creating the thread checks it as it does any other.
  */
 const permissionMode: Validator = (value) => isThreadPermissionMode(value)
-const draftChoice = object({
+const draftChoiceFields = object({
   permissionMode: optional((value) => isThreadPermissionMode(value) && value !== 'default'),
   agent: optional(agentId),
   model: optional(modelRef),
   worktree: optional(object({ base: worktreeBase, branch: optional(string(256)) })),
+  sandbox: optional((value) => sandboxTarget(value) || unresolvedSandbox(value)),
 })
+const draftChoice: Validator = (value) => draftChoiceFields(value) &&
+  !('sandbox' in (value as object) && 'worktree' in (value as object))
 /** Prompt text: newlines and tabs are fine, other control characters are not. */
 const promptText: Validator = (value) => typeof value === 'string' && value.length <= PROMPT_TEXT_LIMIT &&
   !PROMPT_CONTROL_CHARACTERS.test(value)
@@ -260,7 +326,12 @@ export const ipcPayloadValidators = {
   [IpcChannels.inboxFoldersAdd]: object({ kind, distro: optional(distro), path, name: optional(projectName), icon: optional(inboxFolderIcon) }),
   [IpcChannels.inboxFoldersUpdate]: object({ id: inboxFolderId, name: optional(projectName), icon: optional(nullable(inboxFolderIcon)) }),
   [IpcChannels.inboxFoldersRemove]: object({ id: inboxFolderId }),
-  [IpcChannels.inboxComposerSet]: object({ folderId: optional(inboxFolderId), agent: optional(agentId), model: optional(modelRef) }),
+  [IpcChannels.inboxComposerSet]: object({
+    folderId: optional(inboxFolderId),
+    agent: optional(agentId),
+    model: optional(modelRef),
+    sandbox: optional(object({ agent: optional(agentId), model: optional(modelRef) })),
+  }),
   [IpcChannels.inboxGitInfo]: object({ folderId: inboxFolderId }),
   [IpcChannels.inboxWorktrees]: noPayload,
   [IpcChannels.inboxWorktreeRemove]: object({ target: openCodeTarget, root: path, force: optional(boolean), deleteBranch: optional(boolean) }),
@@ -287,6 +358,21 @@ export const ipcPayloadValidators = {
   [IpcChannels.toolReviewerSettings]: noPayload,
   [IpcChannels.toolReviewerTest]: noPayload,
   [IpcChannels.mdeMcpSetTerminalSettings]: object({ commands: oneOf('ask', 'run'), allowedUntil: optional((value) => value === null) }),
+  [IpcChannels.sandboxSettings]: noPayload,
+  [IpcChannels.sandboxSave]: sandboxSettingsUpdate,
+  [IpcChannels.sandboxAvailability]: object({ folderId: id }),
+  [IpcChannels.sandboxList]: noPayload,
+  [IpcChannels.sandboxState]: sandboxRef(),
+  [IpcChannels.sandboxDecide]: sandboxRef({ id: sandboxEventId, decision: oneOf('once', 'sandbox', 'always', 'deny', 'deny-always', 'model') }),
+  [IpcChannels.sandboxSetRules]: sandboxRef({ allow: array(sandboxRule, SANDBOX_LIMITS.rules) }),
+  [IpcChannels.sandboxSetDirectModel]: sandboxRef({ on: boolean }),
+  [IpcChannels.sandboxExport]: sandboxRef({ newBranch: optional(boolean) }),
+  [IpcChannels.sandboxDiskUsage]: object({ sandboxId }),
+  [IpcChannels.sandboxModels]: object({ sandboxId }),
+  [IpcChannels.sandboxUpdateModels]: object({ sandboxId, restart: boolean }),
+  [IpcChannels.sandboxStart]: sandboxRef(),
+  [IpcChannels.sandboxStop]: sandboxRef(),
+  [IpcChannels.sandboxRemove]: object({ sandboxId }),
   [IpcChannels.toolReviewerSave]: object({
     baseUrl: string(TOOL_REVIEWER_LIMITS.baseUrl, true),
     model: string(TOOL_REVIEWER_LIMITS.model, true),
@@ -329,7 +415,7 @@ export const ipcPayloadValidators = {
       object({ key, action: oneOf('remove'), attachmentId: string(64), folderId, choice })(value)
   },
   [IpcChannels.chatDrafts]: noPayload,
-  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
+  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(sandboxTarget), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
   [IpcChannels.chatMessages]: object({
     threadId: opencodeSessionId,
     sessionId: optional(opencodeSessionId),

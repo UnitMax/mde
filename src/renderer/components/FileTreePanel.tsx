@@ -94,6 +94,8 @@ function FileTree({
   expandedRef.current = expanded
   const treeRef = useRef<HTMLDivElement>(null)
   const terminalReady = useWorkspace((state) => !root?.terminalId || (state.statuses[root.terminalId] ?? 'none') !== 'none')
+  // A sandbox thread's files are inside its container: nothing on this computer to show in File Explorer or a terminal.
+  const inSandbox = useWorkspace((state) => Boolean(root?.sessionId && state.inboxThreads.some((thread) => thread.id === root.sessionId && thread.target.kind === 'sandbox')))
   const rootId = root ? fileRootKey(root) : null
   const directory = root ? root.directory ?? session.path : undefined
   const openFilePath = useWorkspace((state) => rootId ? state.openFiles[rootId] : undefined)
@@ -215,6 +217,11 @@ function FileTree({
   const pickMenuTarget = (event: MouseEvent<HTMLDivElement>): void => {
     const element = (event.target as Element).closest<HTMLElement>('[role="treeitem"][data-path]')
     const row = element ? entryRows.find((candidate) => candidate.path === element.dataset.path) : undefined
+    // In a sandbox only a file has something to offer (Open, Open beside the chat); a folder's menu would be empty.
+    if (inSandbox && (!row || row.kind === 'directory' || !openBeside)) {
+      event.preventDefault()
+      return
+    }
     if (!row) setMenuTarget({ path: '', containing: false })
     else if (row.kind === 'directory') setMenuTarget({ path: row.path, containing: false })
     else setMenuTarget({ path: parentPath(row.path) ?? '', containing: true, file: row.path })
@@ -396,14 +403,16 @@ function FileTree({
                   <Columns2 aria-hidden className="h-3.5 w-3.5" />
                   Open beside the chat
                 </ContextMenuItem>
-                <ContextMenuSeparator />
+                {!inSandbox && <ContextMenuSeparator />}
               </>
             )}
-            <ContextMenuItem onSelect={revealMenuTarget}>
-              <FolderOpen aria-hidden className="h-3.5 w-3.5" />
-              {menuTarget.containing ? 'Open containing folder in File Explorer' : 'Open folder in File Explorer'}
-            </ContextMenuItem>
-            {openInTerminal && (
+            {!inSandbox && (
+              <ContextMenuItem onSelect={revealMenuTarget}>
+                <FolderOpen aria-hidden className="h-3.5 w-3.5" />
+                {menuTarget.containing ? 'Open containing folder in File Explorer' : 'Open folder in File Explorer'}
+              </ContextMenuItem>
+            )}
+            {openInTerminal && !inSandbox && (
               <ContextMenuItem onSelect={openMenuTargetInTerminal}>
                 <SquareTerminal aria-hidden className="h-3.5 w-3.5" />
                 {menuTarget.containing ? 'Open containing folder in Terminal' : 'Open in Terminal'}

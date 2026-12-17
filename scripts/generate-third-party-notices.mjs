@@ -257,6 +257,20 @@ function themeNoticeLines() {
   return lines
 }
 
+/** The sandbox proxy (`sandbox/proxy`) is a Go program built with the standard library only; its binary carries the Go runtime. */
+function goNoticeLines() {
+  const text = readFileSync(join(themeLicenseDirectory, 'go-LICENSE'), 'utf8').replace(/\r\n/g, '\n').trimEnd()
+  return [
+    '## Go',
+    '',
+    'The sandbox proxy shipped with MDE (`sandbox-proxy/<arch>/mde-sandbox-proxy`, built from `sandbox/proxy`) is written in Go and uses only its standard library, which is compiled into the binary. Source: https://go.dev/',
+    '',
+    '~~~text',
+    text,
+    '~~~',
+  ]
+}
+
 export function renderThirdPartyNotices() {
   const entries = packageEntries()
   const direct = directDependencyNames()
@@ -277,6 +291,8 @@ export function renderThirdPartyNotices() {
     'The `react-remove-scroll-bar@2.3.8` npm tarball declares MIT but omits its license file. Its notice text below is preserved from the upstream repository license at `https://github.com/theKashey/react-remove-scroll-bar/blob/master/LICENSE`.',
     '',
     ...themeNoticeLines(),
+    '',
+    ...goNoticeLines(),
     '',
     '## Locked package inventory',
     '',

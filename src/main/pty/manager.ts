@@ -13,7 +13,7 @@ import type {
   PtyStatus,
   Session
 } from '@shared/types'
-import { buildLaunchSpec, type LaunchContext } from './launch'
+import { buildLaunchSpec, type LaunchContext, type LaunchSpec } from './launch'
 import { TerminalQueryResponder } from './terminal-queries'
 import { HeldQueryAnswerer } from './held-queries'
 import type { TerminalDirectoryStore } from './directories'
@@ -62,6 +62,12 @@ export interface PtyLaunchOptions {
    * first attaches, which is the renderer's next `ensure` for it.
    */
   background?: boolean
+  /**
+   * Runs this instead of the session's shell: a shell somewhere else, such as inside a sandbox (`docker exec`). Its
+   * folders are not this computer's, so the terminal has no directory: the directory it reports is ignored, and Git,
+   * Files and the folder buttons see none.
+   */
+  spec?: LaunchSpec
 }
 
 function clampSize(size: PtySize): PtySize {
@@ -193,9 +199,9 @@ export class PtyManager {
       return existing.status
     }
 
-    const context = launchContext(session)
-    const spec = buildLaunchSpec(session, {
-      ...context,
+    const foreign = options?.spec !== undefined
+    const spec = options?.spec ?? buildLaunchSpec(session, {
+      ...launchContext(session),
       workingDirectory: options?.directory,
     })
     const { cols, rows } = clampSize(size)
@@ -211,13 +217,13 @@ export class PtyManager {
     const queryResponder = new TerminalQueryResponder(palette)
     // Native homes and explicit launch directories are known before the first
     // prompt. WSL's default home is learned from OSC 7, which tracks later changes.
-    let currentDirectory: string | null = options?.directory ?? (session.kind === 'native' ? homedir() : null)
+    let currentDirectory: string | null = foreign ? null : options?.directory ?? (session.kind === 'native' ? homedir() : null)
     // Answer palette probes beside the PTY so latency-sensitive TUIs do not
     // have to wait for a main -> renderer -> main IPC round trip.
     const dataListener = child.onData((data) => {
       const result = queryResponder.process(data)
       for (const response of result.responses) child.write(response)
-      if (result.directory && result.directory !== currentDirectory) {
+      if (!foreign && result.directory && result.directory !== currentDirectory) {
         currentDirectory = result.directory
         const current = this.sessions.get(terminalId)
         if (current) current.currentDirectory = currentDirectory

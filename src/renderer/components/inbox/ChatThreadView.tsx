@@ -12,6 +12,7 @@ import { ChatComposer, type ChatComposerHandle } from '@/components/inbox/ChatCo
 import { ChatGoalCard, type GoalAction } from '@/components/inbox/ChatGoalCard'
 import { McpChip } from '@/components/inbox/McpChip'
 import { PermissionModePicker } from '@/components/inbox/PermissionModePicker'
+import { useSandboxReviewerProblem } from '@/components/inbox/sandbox-reviewer'
 import { ChatFileSourceContext, McpServerNamesContext, ReviewedCallsContext } from '@/components/inbox/mcp-context'
 import { ChatMessageView } from '@/components/inbox/ChatMessageView'
 import { ChatPendingView } from '@/components/inbox/ChatPendingView'
@@ -25,6 +26,7 @@ import { ChatTranscriptMenu } from '@/components/inbox/ChatTranscriptMenu'
 import { CompactChatContext } from '@/components/inbox/chat-ui'
 import { ChatTurnChanges } from '@/components/inbox/ChatTurnChanges'
 import { ReadOnlyThreadNotice } from '@/components/inbox/ReadOnlyThreadNotice'
+import { SandboxChip, SandboxQuestions } from '@/components/inbox/SandboxChip'
 import { TurnDuration, WorkingFor } from '@/components/inbox/ChatTurnTime'
 import { registerThreadInput } from '@/lib/inbox-thread-input'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
@@ -33,6 +35,7 @@ import { compactPlans, type RenderBlock } from '@/lib/chat-tools'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
 import { turnChanges } from '@/lib/turn-changes'
 import { cn } from '@/lib/utils'
+import { composerChoice } from '@shared/inbox-composer'
 import { attachSubagentReports, compactionState, unreportedSubagents, waitingSubagents, contextUsage, drawnStart, findModel, goalPhase, hideRepeatedRunFailures, hideReverted, initialChoice, mergeLive, revertedMessageCount, turnStats } from '@/lib/chat'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { mcpKey } from '@/lib/mcp'
@@ -79,6 +82,7 @@ type UserMessage = Extract<ChatMessage, { kind: 'user' }>
 export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element {
   const openThread = useInboxChat((state) => state.openThread)
   const setPermissionMode = useInboxChat((state) => state.setPermissionMode)
+  const sandboxReviewer = useSandboxReviewerProblem(thread.target.kind === 'sandbox')
   const state = useInboxChat((store) => store.threads[thread.id])
   const options = useInboxChat((store) => store.options[optionsKey({ threadId: thread.id })])
   const remembered = useInboxChat((store) => store.composer)
@@ -245,10 +249,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   const ready = options?.status === 'ready' ? options.value : null
   useEffect(() => {
     if (!ready) return
-    const fallback = initialChoice(ready, remembered)
+    const fallback = initialChoice(ready, composerChoice(remembered, thread.target.kind === 'sandbox'))
     setAgent((current) => current ?? latest?.agent ?? fallback.agent)
     setModel((current) => current ?? latest?.model ?? thread.model ?? fallback.model)
-  }, [ready, latest, remembered, thread.model])
+  }, [ready, latest, remembered, thread.model, thread.target.kind])
 
   // The window is the chosen model's, so picking another model shows right away whether the thread still fits.
   const context = useMemo(
@@ -646,6 +650,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           {requests?.forms.map((form) => (
             <QuestionCard key={form.id} form={form} onReply={(answer) => replyForm(thread.id, form.id, answer)} />
           ))}
+          {thread.sandbox && <SandboxQuestions key={`sandbox:${thread.id}`} thread={thread} />}
           {thread.sendError && <p role="alert" className="text-xs text-danger">{thread.sendError}</p>}
           {state?.notice && <p role="alert" className="text-xs text-danger" data-testid="chat-notice">{state.notice}</p>}
           {fork.pending && (
@@ -713,6 +718,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           key={thread.id}
           draftKey={`thread:${thread.id}`}
           fileScope={{ threadId: thread.id }}
+          terminalDrops={!thread.sandbox}
           onPreviousMessage={previousMessage}
           draftReload={draftReload}
           onDraftReloaded={(id) => clearDraftReload(thread.id, id)}
@@ -734,9 +740,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
             return true
           }}
           extraPickers={<>
+            {thread.sandbox && <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />}
             <PermissionModePicker
-             
               value={thread.permissionMode ?? 'default'}
+              {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})}
               running={running}
               onChange={(mode) => setPermissionMode(thread.id, mode)}
             />

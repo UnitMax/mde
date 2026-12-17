@@ -75,6 +75,38 @@ Restart MDE and OpenCode afterward.
   installed locally. MDE uses VS Code's registered remote URI, so the `code` command does not
   need to be on PATH.
 
+### Sandboxes (optional)
+
+Sandbox threads run only in WSL on Windows for now (not on macOS). They need Docker Engine in the WSL distro with
+your user in the `docker` group, and a Linux OpenCode there. Building MDE builds the sandbox proxy with Go, or with the official
+Go image through Docker when Go is not installed (`npm run sandbox-proxy`); set `MDE_SKIP_SANDBOX_PROXY=1` to build
+without it (this also deletes binaries left from an earlier build, so none are packaged). CI checks the proxy and the live sandbox in separate Linux jobs. To repeat them locally, run
+`go vet ./...` and `go test -race -count=1 ./...` in `sandbox/proxy`. From the repository root, run
+`npm run sandbox-proxy` and then `MDE_SANDBOX_LIVE=1 npx --no-install vitest run test/sandbox-live.test.ts`
+with Docker Engine and Linux OpenCode available. The live tests use a local model fixture.
+
+New sandboxes use the model list in Settings. When you join an existing sandbox, the picker shows its own
+configured models for providers still available through the broker. To replace that list for all its threads,
+open **Sandboxes**, select the sandbox and choose **Update models from Settings**. A stopped sandbox stays
+stopped. Updating a running one restarts its agent and interrupts active tasks and terminals.
+
+For company tool settings, create an image recipe in **Settings → Sandboxes**. Add configuration files such
+as `/home/agent/.gitconfig`, `/home/agent/.cargo/config.toml` or `/home/agent/.gradle/gradle.properties`
+to point tools at internal repositories. Allow the required hosts in the sandbox network rules. Keep company
+proxy credentials in MDE’s upstream proxy settings. Recipe files and environment variables become part of the image.
+
+For more complex setup, build a trusted Debian or Ubuntu base with your own Dockerfile on the same Docker
+daemon, for example `docker build -t team-tools:v1 .`. Use `team-tools:v1` as the recipe’s base image and
+select the recipe when creating a sandbox. Use a new tag after rebuilding so MDE builds a fresh image.
+
+**Bring back** can recover work even if OpenCode cannot start. It uses Docker, the saved sandbox image and
+the workspace volume. A stopped sandbox stays stopped. If the destination branch is in use, you can choose
+a new branch or cancel. Both choices keep the sandbox. Check the recovered files before deleting it.
+
+Keep MDE open for sandbox network access. The proxy closes outbound connections if MDE stops confirming
+the network rules for 30 seconds. MDE reconnects to running proxies on startup. If MDE reports that an old
+proxy cannot confirm rules, bring back the sandbox's changes and create a new sandbox with the updated proxy.
+
 ## Development
 
 ```sh

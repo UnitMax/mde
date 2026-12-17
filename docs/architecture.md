@@ -586,7 +586,8 @@ open draft aside and shows a blank page. Choosing New thread on a blank page, or
 typed on, does nothing. A thread started from a draft removes it. The section takes at most 35% of the
 sidebar's height and folds up like Working (`mde.inbox-drafts-collapsed`); the status filter do not
 apply to it, the search does (text, file name and folder). A draft whose folder was removed from the
-Inbox is kept, labelled "Removed folder", and opens in whichever folder the page shows. Unsent
+Inbox is kept, labelled "Removed folder", and opens in whichever folder the page shows. A sandbox
+draft stays blocked until the user chooses a destination for the new project. Unsent
 text in an existing thread is not listed here: it stays in that thread's box, as before, but the
 thread's row in the sidebar carries a **Draft** chip while that box holds a message or a file and the
 thread is not the open one (the open thread shows the text itself). A draft also remembers how it
@@ -764,7 +765,8 @@ The right-hand sidebar can float over the conversation instead of standing besid
 **Float as a menu** button (beside Collapse, at the right end of every tab's footer) turns it into a card in the conversation's top right corner, below
 the thread header, and the card's **Dock as sidebar** row turns it back. The choice is kept in `localStorage`
 (`mde.inbox-sidebar-floating`), off by default. The card lists the project, Open in File Explorer (and VS Code where
-offered), Files, Terminal and Browser and, for a thread, its branch (opening the Git graph), Changes with the lines added
+offered), Files, Terminal and Browser and, for a thread, a Sandbox row when it runs in one (its short name and state, opening the same sandbox menu
+as the message box's chip, which also names the project folder and branch the sandbox was made from), its branch (opening the Git graph), Changes with the lines added
 and removed, Tools with how many actions (commands and MCP calls) and failures, and Permissions with how many
 approvals the project has saved (only while it has any), and Lineage with how many threads are in the thread's fork
 tree (only for a thread that has forks or was forked from another). Lineage opens a dialog drawing that tree
@@ -795,7 +797,230 @@ otherwise it would run as a bar down the gap beside the card. Chromium does not 
 plain `:hover` rule, so the pointer sets a `data-scrollbar-shown` attribute on enter and leave instead
 (`lib/hover-scrollbar.ts`, also used by the Usage dialog).
 
-### Inbox automations
+### Inbox sandboxes
+
+A thread can run in a **Sandbox** instead of the folder or a worktree (the third choice of the new-thread page's
+place picker, for Git projects on a host where Docker answers). The sandbox is a Docker container with a copy of one
+branch and its own OpenCode; a second container, the sandbox proxy, is its only way out. Code: `src/main/sandbox/`
+(manager, images, settings, host runner), `sandbox/proxy/` (the proxy, Go), `src/shared/sandbox.ts`, and in the
+renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and its waiting connections as cards
+beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from the Inbox
+toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
+
+- **Platforms.** Sandboxes run only in WSL on Windows for now. `sandboxHostProblem` makes a macOS project's
+  availability answer "Sandboxes run only in WSL on Windows for now." (the place picker greys Sandbox out with it),
+  and `create` refuses before Docker or Git is touched. Two things are missing on macOS: a Linux OpenCode for the
+  container (the host's is a Mac build), and a check of Docker Desktop's network (`host.docker.internal`, its VM's
+  port forwarding) against the sandbox's rules. Native Linux runs no Inbox.
+- **Docker endpoint.** Docker commands go through `SandboxManager.docker`, which adds `--host <endpoint>`. For a host,
+  the endpoint is read from `docker context inspect` and checked by `dockerEndpointProblem` (Unix socket, named
+  pipe or loopback TCP only), and reused for 30 s. `create` reads it afresh before anything else and saves it as
+  `SandboxRecord.docker`. Image builds, the checkout copy, ports, `exec`, the terminal argv, the overview's `docker ps`
+  (one per host and daemon) and removal then use the saved endpoint. Records made before this field existed fall
+  back to the checked endpoint of their host. A remote endpoint makes Sandbox unavailable with the reason.
+- **Sharing a sandbox.** The new-thread page offers New sandbox or one of the project's sandboxes
+  (`sandbox: { existing }` in `chat:create`; `SandboxManager.join` refuses another project's). The thread shares the
+  checkout and branch; a failed start leaves the joined sandbox alone. Overview **New thread here** and the chip's
+  **New thread in this sandbox** open the page with it chosen (`useInboxDrafts.openInSandbox`).
+- **Sandbox drafts.** The sidebar rereads the saved draft before opening it. `ChatDraftChoice.sandbox`
+  keeps the existing sandbox ID or the base branch and stack, including a custom recipe ID. The composer
+  saves this choice even while model and Git information is loading. Send, background send and `/goal`
+  wait for a valid destination. If a sandbox, branch, recipe or project disappears, the user must select
+  a destination. Switching to the current directory is an explicit choice. Earlier drafts that never
+  recorded a sandbox have no destination information to recover.
+- **Thread list.** A sandbox thread's row has a line with its stack, the sandbox's short name (as in its branch), a
+  status dot and the connections waiting for an answer (`SandboxThreadLine.tsx`; Inbox settings → Thread list →
+  Sandboxes, on by default). `store/sandbox-status.ts` shares one `sandbox:list` poll across the rows, sandbox
+  chips and overview. It runs every ten seconds, or every five while the overview is open, and stops when the
+  last view unmounts. Focus, sandbox reconnects and status changes trigger fresh reads. Live `sandbox:changed`
+  events update questions and MDE status immediately. Only Docker readings determine container state.
+- **Overview.** `SandboxManager.list()` reads the records and asks Docker once per host (`docker ps -a`) about the
+  containers, because they keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
+  watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers
+  its questions and edits its own rules. Its IPC names a sandbox by ID; the thread chip names it through a thread
+  (`SandboxRef`, exactly one of the two). The Inbox toolbar always offers **Sandboxes**, even with no threads.
+  The overview lists sandbox records independently of the Inbox, so a sandbox with zero threads can still be
+  managed, exported or joined from its project.
+
+- **Target.** A sandbox thread's `target` is `{ kind: 'sandbox', sandbox: <id> }`, and `thread.sandbox` keeps its
+  stack, branch and base. `OpenCodeServiceClient` asks the manager instead of service discovery for such a target,
+  so every OpenCode request and event stream goes to the sandbox's OpenCode with no other change. Changes, the Git
+  graph, Files and terminals work, but run inside the agent container (see **Changes and Git graph** and
+  **Terminal in a sandbox** below). What needs the project on the host refuses or hides itself: the MDE MCP
+  bridge, Open in VS Code / File Explorer, Fetch, worktrees and threads started by agents (`hostTarget()` throws
+  for such a target).
+- **Making one** (`SandboxManager.create`). The proxy image uses `FROM scratch` plus the binary MDE ships
+  (`resources/sandbox-proxy/<arch>`, built by `scripts/build-sandbox-proxy.mjs`). The manager runs the
+  build even if a matching tag exists, creates the container by the returned image ID and saves both IDs
+  in `sandboxes.json`. Startup and policy delivery verify the saved IDs. A record without verified IDs
+  remains available for offline export and deletion. The stack image starts from the configured base image, adds Git and a few
+  tools, the extra certificates and package mirrors, a uid-1000 user, the start script, and the host's own Linux
+  OpenCode binary (found through the login shell, like service discovery). Every base image must be Debian or
+  Ubuntu (the build stops with that message when it has no `apt-get`); a JDK in it also gets the extra certificates
+  in Java's store. apt trusts the extra certificates for its own downloads before `update-ca-certificates` runs:
+  the build points `Acquire::https::CAInfo` at the image's list plus them and removes that setting afterwards.
+  Settings take the certificates as multi-line PEM text (line breaks pass IPC validation, other control characters
+  do not); main saves them with Unix line endings and reads each one with `X509Certificate`, naming the one it
+  cannot read. Then `git bundle create` of the chosen
+  branch, two networks (`--internal` with `inhibit_ipv4`, and an egress bridge for the proxy), three volumes
+  (workspace, home, read-only settings with the bundle and `opencode.json`), and the two containers. The thread's
+  directory is `/workspace` plus the project's folder inside the repository.
+- **Image recipes.** Besides the built-in stacks (`base`, `python`, `node`, `rust`, `java`), Settings → Sandboxes
+  keeps the person's own recipes (`SandboxRecipe`, at most 20), chosen as stack `custom:<id>`. A recipe is data, not
+  a Dockerfile: a base image reference, extra APT packages, environment variables and files.
+  `sandboxImageSpec` turns a built-in stack or a recipe into the same spec, and `agentDockerfile` writes it. The
+  packages are added to MDE's own `apt-get install` (names checked, an optional `=version`). The variables are a
+  second `ENV` step after MDE's, double-quoted (`$NAME` still expands, so `PATH=/x:$PATH` works). The variables MDE
+  sets at start (proxies, `HOME`, `OPENCODE_*`, `MDE_*`, Git identity) are refused. File contents reach the build
+  only as base64. Paths are plain absolute paths outside `/workspace`, `/etc/mde`, `/tmp`, the kernel's folders
+  and MDE's two programs. `/home/agent` is handed to the agent afterwards, so its tools can write beside the
+  files. The volume mounted there starts as a copy of the image's folder. The image tag is
+  `mde-sandbox-custom-<id>:<hash>`. A deleted recipe's sandboxes keep running, but no new one can be made from it.
+  Presets (Go, Java with Gradle) only fill the form (`sandbox-recipe-presets.ts`). The renderer shows recipe names
+  through `store/sandbox-recipes.ts`.
+- **Writable image.** The agent's container has no `--read-only` root. A toolchain writes where its image left
+  room (Go's `/go`, Rust's `/usr/local/cargo`), so no recipe needs to know each tool's cache folder. It runs as uid
+  1000 with every capability dropped and `no-new-privileges`, so files owned by root stay out of reach. What it
+  writes there lives as long as the container. `/tmp` is a 2 GB tmpfs that may run programs, as `go run` and
+  `go test` need. The proxy's container stays read-only.
+- **Starting** (`endpoint()`): the proxy starts first, gets the policy over its control port, then the agent. The
+  proxy publishes two ports on 127.0.0.1 only: its control API and a TCP forward to OpenCode in the agent
+  container. OpenCode runs `serve` with a random password (Basic auth), its config from `OPENCODE_CONFIG_DIR`, and
+  the models, free models and auto-update turned off.
+- **Network policy delivery.** The manager serializes global edits, sandbox rules and permanent approvals.
+  Before saving, it checks the combined allow list against the proxy's 500-rule limit. At startup and after
+  edits it discovers unwatched proxies with Docker, including those without threads. Discovery never starts a
+  container. The authenticated health response identifies the current revision. A policy update names that
+  revision and a fresh random revision. The proxy compares and installs under one lock, then confirms the
+  new revision. The settings file holds the desired rules. Delivery status and revision IDs stay in memory.
+  On failure, MDE requests a block, reports each affected sandbox and retries the latest rules after five
+  seconds. MDE stops incompatible older proxies and can export their work using the agent alone.
+- **Revocation.** The manager renews each acknowledged revision every 10 seconds. After 30 seconds without
+  renewal, the proxy falls back to default denial. A block, expiry or potentially restrictive policy change
+  closes all outbound sockets, including model streams, HTTP requests, upstream connections and CONNECT
+  tunnels. It also refuses pending questions and prevents earlier connection attempts from using a late
+  dial result. Pure additions to the allow list preserve ongoing work when private access is unaffected.
+  The local control port and OpenCode forward remain available for recovery.
+- **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
+  (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
+  denied by policy. New sandboxes use the current model settings. When joining an existing sandbox,
+  `sandbox:models` reads its generated OpenCode configuration with `docker cp`, even when stopped. The picker
+  omits providers removed from the broker and blocks sending if the configuration cannot be read. The agent and
+  model picked for a sandbox thread are remembered in their own slot (`composer.sandbox` in `inbox.json`), so they
+  never replace the host's choice: the next host thread starts with the model last used on the host.
+- **Update models from Settings.** The overview sends the selected ID and restart choice to `sandbox:update-models`.
+  Main reads the saved settings and serializes the operation with starts, stops and deletion. A temporary helper
+  with no network renames a staged file in the settings volume. The agent still mounts that volume read-only.
+  Docker initializes the volume from the image’s config directory, owned by the helper UID. Setup copies
+  the bundle and settings as individual files so the host directory owner cannot replace that ownership.
+  A running agent restarts with a warning about interrupted work. Its threads reload their model choices.
+  A stopped agent stays stopped. The proxy keeps its upload count. Network rules and credentials continue to
+  update separately when Settings are saved.
+- **Upload accounting.** The broker and forwarder share one limit per proxy process. Both count bytes
+  written to outbound TCP sockets, including HTTP headers, TLS records and upstream proxy negotiation.
+  Incoming bytes, TCP/IP headers and retransmissions do not count. Each model call uses its own connections
+  so its log includes the setup cost and no other call's traffic. Concurrent writes reserve capacity before
+  sending and return any unused bytes. The host-side tool reviewer reserves its full JSON body before each
+  attempt. A proxy restart clears the total. Zero disables the limit while keeping the counter active.
+- **The broker passes inference only.** Without asking, it forwards `POST` to `chat/completions`, `completions`,
+  `responses` and `embeddings`, and `GET` to `models` and `models/<id>`: everything an OpenAI-compatible client
+  sends for model work. The live test checks that a real OpenCode turn (prompt and title) sends nothing else. Any
+  other method or path would use the person's key for another purpose: files, batches, key management, a gateway's
+  admin routes. It is held as an API-call question (`method` and `path` on the event, `api` on the question) before
+  the key is added. Main identifies these questions by their broker origin. If any call details are missing or
+  unreadable, the card still shows the destination and API-key warning and asks for Allow once or Deny. Neither
+  answer can save a host rule. When `askSeconds` is 0
+  it is refused as "not an inference request". Dot segments, empty segments, backslashes and control characters in
+  the path are refused without a question. The network log names
+  such calls by method and path.
+- **Model hosts belong to the broker.** The host of a configured endpoint (on any port) is reached only through the
+  broker, which always sends the person's key. A direct connection could carry another key and send the code to a
+  different account, so the proxy ignores allow rules for that host while the sandbox's **Direct model access**
+  switch (`directModel` on the record, `directModelAccess` in the policy) is off. Deny rules still win. Such a
+  connection is held as a model-host question (`model: true` on the event and the question): a red card that only
+  `deny` or `model` answers, where `model` allows it and turns the switch on. When `askSeconds` is 0 it is refused
+  as "model host: only through the broker". With the switch on, ordinary rules and questions decide. The switch is
+  in the sandbox menu and the overview, and the chip shows "Direct model" while it is on. Turning it on only
+  adds permission, so the proxy keeps open connections; turning it off is a restriction and closes them all,
+  the agent's model stream included. The reservation follows the policy, so editing an endpoint moves it.
+- **Sandbox storage.** Concurrent readers share initialization for each file. Only a missing file starts with defaults.
+  Record changes and policy delivery share a queue. Settings writes include rule additions in a single queue,
+  and both stores publish changes only after atomic replacement succeeds.
+- **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
+  (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
+  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`, `model` for a model host, `once` or `deny` for an API call) is sent to the proxy. The proxy keeps the last
+  2000 events in memory. A new watcher reads that log from the beginning. Each response also lists the
+  requests still waiting, with the original expiry time set by the proxy. The manager builds cards from
+  that list and removes them at the deadline even if the next poll is delayed. Replaying a log entry
+  cannot reopen a prompt. The proxy checks the deadline and client connection again when deciding, and
+  the manager saves a rule only if the proxy accepted the answer. Each poll sends the proxy run ID
+  alongside the last sequence number. If the proxy restarts, it returns the new run's log from the beginning
+  and the manager clears the previous log, upload count and pending questions before processing it.
+  The manager ignores late replies from cancelled watchers. The renderer joins a connection's `allow` and `end` (same ID) into one row
+  (`lib/sandbox-network.ts`): the chip's menu sums them per host, refused hosts first; the overview lists them. "Allow in this sandbox" is kept
+  in `sandboxes.json`, "always" and "always deny" in the settings; both push the policy again.
+- **Changes and Git graph.** A sandbox thread's checkout is in its container, so its Changes view, diffs and Git
+  graph run Git there: `SandboxManager.gitRunner` is `docker exec -u 1000 -w /workspace[/<folder>] <agent> git …`
+  with the same safety options and environment as any checkout (`createExecGitRunner`), and `changes.ts` takes a
+  `GitPlace` that is either a folder or such a sandbox. It does not start a stopped sandbox (the view says to start
+  it), and Fetch is refused there. The Files tree and viewer read the same folder through `SandboxManager.files`
+  (`listCommandFolder`, `readCommandFolderFile` in `files/tree.ts`): the WSL `find` listing and contained read
+  script, run in the container, with the content as base64. Their right-click menu offers only Open and Open beside
+  the chat there.
+- **Terminal in a sandbox.** The sandbox menu's **Open terminal in sandbox** adds a pane to the Inbox terminal (beside
+  the pane last used, then shown in the sidebar, bottom panel or floating window with the keyboard in it), starting
+  a stopped sandbox first (`useInboxTerminal.openSandbox`). The pane's key is `sandbox-<sandbox id>-<random>`
+  (`@shared/sandbox-terminal`), so it stays a sandbox pane after a restart. For such a key in an Inbox terminal pane,
+  `pty:ensure` and `pty:restart` start `SandboxManager.terminal` instead of a shell on the host: `docker exec -it -u
+  1000 -w /workspace[/<folder>] <agent> bash -l`, run through `env PATH=…` here or `wsl.exe -d <distro> -e` on
+  Windows (`sandbox/terminal.ts`, `PtyLaunchOptions.spec`). Restart starts the sandbox first; a stopped one otherwise
+  makes the pane end with Docker's message. The shell has the container's network rules. Its folders are not the
+  host's, so the PTY keeps no directory for it and ignores the folder it reports (no Git chip, no folder buttons).
+  The pane is framed in the warning colour and its title is a "Sandbox <name>" label with a box. An OSC 52
+  clipboard write from such a pane is always asked about, whatever the policy short of Never, and the prompt has no
+  grant for the whole terminal (`osc52ClipboardDecision`, `sandboxed`): a command placed on the clipboard would reach
+  the host when pasted. Copying a selection by hand is unchanged. Terminal panes cannot be dropped into a sandbox
+  thread's message box (or the new-thread box with a sandbox chosen): the sandbox has no MDE MCP to read them through.
+- **Lifecycle.** Each sandbox has its own operation queue. Creation, joining, starts, exports, stops and
+  deletion run in order. Session creation and forks keep their place through Inbox registration. A failed
+  session leaves the checkout available to other threads. Deletion collects thread IDs after removal so
+  it includes sessions registered while waiting. Each export uses its own index, Git ref and bundle path.
+- **Stop stays stopped.** Service discovery (`SandboxManager.endpoint`) attaches to running containers, also ones
+  that kept running while MDE was closed, but never starts stopped ones: it answers `SandboxStoppedError`, and an
+  event stream that gets it ends instead of retrying. Only the person's actions start a sandbox: Start, sending,
+  /btw, compacting, goals, revert and redo (`InboxChatService.wake`), new threads and forks. Stop closes
+  the sandbox's event streams and forgets its cached address; once it runs again, open threads reconnect and reload.
+  A `docker stop` that fails is reported and leaves the state as it was; containers already gone count as stopped.
+- **Bringing work back.** **Bring back** uses a temporary container with no network, the saved local image
+  and the existing workspace volume. It works when OpenCode cannot start or the original containers are gone.
+  A stopped sandbox stays stopped. The helper also mounts the home volume read-only when present so Git
+  can apply user-level ignore rules. It snapshots uncommitted changes using a temporary index, leaving the
+  checkout unchanged. MDE bundles the commits since the starting commit, copies the bundle
+  out, and in the project runs `git bundle unbundle` and `git update-ref refs/heads/<branch> <commit> <expected>`.
+  The project's working files and current branch are not touched. The record keeps where the last Bring back went
+  (`SandboxRecord.exported`: branch and commit), and the branch moves only while no worktree of the project has it
+  checked out (`git worktree list --porcelain`) and it is still at that commit, or does not exist yet (all zeros as
+  the expected value, so a move that races a commit fails in Git). Otherwise the answer is a conflict
+  (`checked-out` or `changed`) and nothing changes: moving it would leave a worktree's files behind, or drop the
+  person's own commits. `SandboxBringBackDialog` then offers the next free `<branch>-<n>`; bringing back there
+  (`newBranch`) makes it the branch later Bring backs follow.
+- **Creation recovery.** MDE saves the sandbox record before creating its networks, volumes or containers.
+  Failed setup removes the record only after cleanup succeeds. A failed first launch leaves the checkout
+  in the overview for retry, export or explicit deletion, even when no thread exists.
+- **Disk usage.** Opening a sandbox in the overview or choosing Refresh requests `sandbox:disk-usage`.
+  Main runs `docker system df --verbose` on the saved daemon and matches the selected sandbox's volume
+  and container names. The estimate sums the workspace, agent home, settings and seed volume, and both
+  writable container layers. Docker rounds these sizes. Shared images, build cache and Docker logs are
+  excluded. Missing measurements leave the total unavailable. Measuring a stopped sandbox leaves it stopped.
+  Stop keeps this storage. MDE imposes no persistent storage quota and never clears caches automatically.
+- **Removing.** Deleting an Inbox thread clears its entry, draft and aside history. Even the last thread leaves
+  the sandbox, its files and OpenCode conversations intact. Containers can keep running after thread removal
+  or when MDE quits. **Delete sandbox** in the overview warns about permanent loss. **Bring back changes and
+  keep sandbox** dismisses the warning on success or before offering another branch. Cancelling that choice
+  keeps the sandbox. An export failure in the original dialog leaves it open with the error. Deletion requires
+  a fresh confirmation after the branch choice. `sandbox:remove` removes the containers, networks and volumes before clearing remaining threads,
+  including forks. If Docker reports a removal failure, MDE retains the sandbox record and threads for retry.
+
 
 An automation is a message that starts a new Inbox thread on a schedule. It is made on the New thread page:
 the strip under the message box has a chip (`AutomationPicker` in `AutomationSchedule.tsx`) that says **Run
@@ -2241,6 +2466,13 @@ OpenCode 2.4.1 (a shell request carries the command in `resources` and `save` pa
 its patch in `metadata.files`; a web fetch the URL; several requests of one step arrive at once) and with a free
 OpenRouter model, which answered in 1 to 4 seconds. OpenCode's own `generate` routes were not used: the stateless
 `/api/experimental/generate/text` refuses OpenCode's free models, and the session-bound one uses the session's model.
+In a sandbox thread the reviewer must be on the host of one of the sandbox's model endpoints (`sandboxReviewerProblem`
+in `@shared/sandbox`). `create` and `setPermissionMode` refuse "Auto (reviewed)" otherwise, and the picker greys it
+out with the reason (`useSandboxReviewerProblem`). Before each request, the gate's `sendCheck` checks the host again
+and asks the sandbox's proxy (`SandboxManager.sendReviewer` → `POST /external`). The proxy allows only its provider
+hosts within the upload limit, counts the bytes, and logs `allow`/`end` (or `block`) events with `via: reviewer`,
+which the network log marks as "tool reviewer" and the sandbox menu sums in a row of their own, apart from the
+model requests to the same host. A refusal makes the review unavailable with that reason.
 
 **Composer dock.** `ComposerDock` is the tray tucked behind the top edge of the message box (the thread's and the
 new-thread page's), matching the worktree strip below the new-thread box. It holds rows that draw themselves or

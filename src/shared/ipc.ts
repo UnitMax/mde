@@ -1,3 +1,4 @@
+import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
@@ -273,6 +274,21 @@ export const IpcChannels = {
   toolReviewerSettings: 'tool-reviewer:settings',
   toolReviewerSave: 'tool-reviewer:save',
   toolReviewerTest: 'tool-reviewer:test',
+  sandboxSettings: 'sandbox:settings',
+  sandboxSave: 'sandbox:save',
+  sandboxAvailability: 'sandbox:availability',
+  sandboxState: 'sandbox:state',
+  sandboxDecide: 'sandbox:decide',
+  sandboxSetRules: 'sandbox:set-rules',
+  sandboxSetDirectModel: 'sandbox:set-direct-model',
+  sandboxExport: 'sandbox:export',
+  sandboxStop: 'sandbox:stop',
+  sandboxList: 'sandbox:list',
+  sandboxDiskUsage: 'sandbox:disk-usage',
+  sandboxModels: 'sandbox:models',
+  sandboxUpdateModels: 'sandbox:update-models',
+  sandboxStart: 'sandbox:start',
+  sandboxRemove: 'sandbox:remove',
   agentTerminalClaim: 'agent-terminal:claim',
   agentTerminalRefuse: 'agent-terminal:refuse',
   agentTerminalDecide: 'agent-terminal:decide',
@@ -321,6 +337,8 @@ export const IpcEvents = {
   /** The projects changed outside the window (an agent added one through the MDE MCP); read them again. */
   inboxFoldersChanged: 'inbox:folders-changed',
   chatEvent: 'chat:event',
+  /** A sandbox's network log, questions or status changed. */
+  sandboxChanged: 'sandbox:changed',
   /** The automations changed: one was saved, removed, paused, or ran. Carries all of them. */
   automationsChanged: 'automations:changed',
   windowModeChanged: 'window-mode:changed',
@@ -830,6 +848,31 @@ export interface RendererApi {
     settings(): Promise<ToolReviewerSettings>
     save(req: ToolReviewerSettingsUpdate): Promise<ToolReviewerSettings>
     test(): Promise<ToolReviewerTestResult>
+  }
+  /**
+   * Sandbox threads: the settings (keys stay in main), whether a project's host can run one, every sandbox for the
+   * overview, and per sandbox (named through a thread in it, or by ID) its network log and questions, the answers
+   * to them, its own rules, bringing its work back, starting, stopping and removing it.
+   */
+  sandbox: {
+    settings(): Promise<SandboxSettingsView>
+    save(req: SandboxSettingsUpdate): Promise<SandboxSettingsView>
+    availability(req: { folderId: string }): Promise<SandboxAvailability>
+    list(): Promise<SandboxSummary[]>
+    state(req: SandboxRef): Promise<SandboxState>
+    decide(req: SandboxRef & { id: string; decision: SandboxDecision }): Promise<void>
+    setRules(req: SandboxRef & { allow: SandboxRule[] }): Promise<void>
+    /** Lets model hosts be reached directly, outside the broker, or not. Off cuts every open connection. */
+    setDirectModel(req: SandboxRef & { on: boolean }): Promise<void>
+    exportChanges(req: SandboxRef & { newBranch?: boolean }): Promise<SandboxExportResult>
+    diskUsage(req: { sandboxId: string }): Promise<SandboxDiskUsage>
+    models(req: { sandboxId: string }): Promise<SandboxModelProvider[]>
+    updateModels(req: { sandboxId: string; restart: boolean }): Promise<void>
+    start(req: SandboxRef): Promise<void>
+    stop(req: SandboxRef): Promise<void>
+    /** Removes the sandbox, then its threads, and returns their IDs; refuses, keeping both, when Docker cannot. */
+    remove(req: { sandboxId: string }): Promise<string[]>
+    onChanged(listener: (state: SandboxState) => void): () => void
   }
   /**
    * Inbox terminal panes agents open through the MDE MCP. Main asks for a pane; the window answers with the

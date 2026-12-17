@@ -1,4 +1,5 @@
 import type { InboxFolder, InboxGitInfo, InboxThread, InboxWorktree, OpenCodeModelRef, OpenCodeTarget, DirectoryContext } from '@shared/types'
+import { mcpTargetKey } from '@/lib/mcp'
 import { matchSubsequence, queryTokens } from '@/lib/fuzzy-search'
 
 export type InboxFilter = 'all' | 'unread' | 'archived'
@@ -102,7 +103,7 @@ export function inboxThreadHome(thread: Pick<InboxThread, 'directory' | 'worktre
 }
 
 export function sameInboxTarget(a: OpenCodeTarget, b: OpenCodeTarget): boolean {
-  return a.kind === b.kind && (a.kind === 'native' || (b.kind === 'wsl' && a.distro === b.distro))
+  return mcpTargetKey(a) === mcpTargetKey(b)
 }
 
 /**
@@ -311,7 +312,8 @@ export function inboxFileRoot(
   return {
     id: source.id,
     name: source.name ?? inboxFolderLabel(source.worktree?.repository ?? source.directory),
-    kind: source.target.kind,
+    // A sandbox thread's files are in its container; the main process refuses its ID, so the kind only fills the shape.
+    kind: source.target.kind === 'sandbox' ? 'native' : source.target.kind,
     ...(source.target.kind === 'wsl' ? { distro: source.target.distro } : {}),
     path: source.directory,
     createdAt: ''

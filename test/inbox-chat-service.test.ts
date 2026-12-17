@@ -18,7 +18,7 @@ const revisionOf = (request: Record<string, unknown>): string => parsePermission
 const wsl = { kind: 'wsl' as const, distro: 'Ubuntu-24.04' }
 const model = { id: 'model-1', providerId: 'provider-1' }
 
-function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees']) {
+function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees'], sandboxes?: InboxChatDependencies['sandboxes'], reviewer?: InboxChatDependencies['reviewer']) {
   let now = 1_000
   let enabled = true
   let nextId = 0
@@ -44,6 +44,8 @@ function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, draft
   const service = new InboxChatService({
     drafts,
     worktrees,
+    sandboxes,
+    ...(reviewer ? { reviewer } : {}),
     client: { request, openEvents, reset: vi.fn(), endpoint: async () => ({ url: 'http://127.0.0.1:49374', password: 'test-password' }) },
     store,
     recorder,
@@ -2076,6 +2078,22 @@ describe('Inbox new-thread drafts', () => {
     } finally { await done() }
   })
 
+  it('refuses to dispatch a sandbox draft to a host, another sandbox or a different project', async () => {
+    const { service, folder, request, done } = await withDrafts()
+    try {
+      const sandbox = { existing: 'sbx0123456789ab' }
+      const second = service.addFolder({ directory: '/home/me/other', target: wsl })
+      const key = 'draft:drf_one'
+      await service.draft({ key, action: 'text', text: 'Isolate', folderId: folder.id, choice: { sandbox } })
+      const start = { draftId: 'drf_one', text: 'Isolate', agent: 'build', model, folderId: folder.id }
+      await expect(service.create(start)).rejects.toThrow(/sandbox selection/)
+      await expect(service.create({ ...start, goal: true })).rejects.toThrow(/sandbox selection/)
+      await expect(service.create({ ...start, sandbox: { base: 'main', stack: 'base' } })).rejects.toThrow(/sandbox selection/)
+      await expect(service.create({ ...start, sandbox, folderId: second.id })).rejects.toThrow(/sandbox selection/)
+      expect(request).not.toHaveBeenCalled()
+    } finally { await done() }
+  })
+
   it('needs the folder to start or change a new thread’s draft, and one that is in the Inbox', async () => {
     const { service, folder, done } = await withDrafts()
     try {
@@ -2743,5 +2761,160 @@ describe('threads an agent starts through the MDE MCP', () => {
     const added = service.addFolder({ directory: '/home/me/other', target: wsl, select: false })
     expect(added.id).not.toBe(folder.id)
     expect(store.composer().folderId).toBe(folder.id)
+  })
+})
+
+describe('Inbox chat service sandboxes', () => {
+  const fake = () => ({
+    withThread: <T>(_: string, work: () => Promise<T>) => work(),
+    start: vi.fn(async () => undefined),
+    create: vi.fn(async () => ({ record: { id: 'sbx0123456789ab', stack: 'python' as const, branch: 'mde/sandbox-01234567', base: 'main' }, directory: '/workspace' })),
+    join: vi.fn(async (id: string) => ({ record: { id, stack: 'rust' as const, branch: 'mde/sandbox-aaaabbbb', base: 'develop' }, directory: '/workspace/app' })),
+    remove: vi.fn(async () => {}),
+    // Only a reviewer on the sandbox's model host may judge its threads.
+    reviewerProblem: vi.fn(async (url: string | null) => url && !url.startsWith('https://llm.example/') ? 'In a sandbox, the tool reviewer must run on one of the sandbox\'s model endpoints.' : null),
+    sendReviewer: vi.fn(async (_id: string, _url: string, _bytes: number) => undefined),
+  })
+  const reviewerAt = (baseUrl: string): InboxChatDependencies['reviewer'] => ({
+    endpoint: async () => ({ baseUrl, model: 'm', askMediumRisk: true }),
+  })
+
+  it('refuses "Auto (reviewed)" in a sandbox while the reviewer is outside its model endpoints, on creation and on change', async () => {
+    const sandboxes = fake()
+    const outside = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes, reviewerAt('https://cloud.example/v1'))
+    await expect(outside.service.create({ folderId: outside.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' }, permissionMode: 'reviewed' }))
+      .rejects.toThrow(/model endpoints/)
+    expect(sandboxes.create).not.toHaveBeenCalled()
+    await outside.service.create({ folderId: outside.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })
+    await expect(outside.service.setPermissionMode({ threadId: 'ses_box', mode: 'reviewed' })).rejects.toThrow(/model endpoints/)
+    outside.service.stop()
+
+    const inside = setup({ 'session.create': { data: { id: 'ses_ok' } } }, undefined, undefined, fake(), reviewerAt('https://llm.example/v1'))
+    await expect(inside.service.create({ folderId: inside.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' }, permissionMode: 'reviewed' })).resolves.toBeTruthy()
+    inside.service.stop()
+  })
+
+  it('has the sandbox allow and count every review request of its threads, and leaves other threads alone', async () => {
+    const sandboxes = fake()
+    const { service, folder } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes, reviewerAt('https://llm.example/v1'))
+    await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })
+    const checkOf = (threadId: string) => (service as unknown as { reviewSendCheck(id: string): ((url: string, bytes: number) => Promise<void>) | undefined }).reviewSendCheck(threadId)
+    expect(checkOf('ses_unknown')).toBeUndefined()
+    const check = checkOf('ses_box')!
+    await check('https://llm.example/v1/chat/completions', 321)
+    expect(sandboxes.sendReviewer).toHaveBeenCalledWith('sbx0123456789ab', 'https://llm.example/v1/chat/completions', 321)
+    // A reviewer moved outside after the thread began is refused before anything is sent.
+    await expect(check('https://cloud.example/v1/chat/completions', 10)).rejects.toThrow(/model endpoints/)
+    expect(sandboxes.sendReviewer).toHaveBeenCalledTimes(1)
+    sandboxes.sendReviewer.mockRejectedValueOnce(new Error('The sandbox refused it: upload limit reached.'))
+    await expect(check('https://llm.example/v1/chat/completions', 10)).rejects.toThrow(/upload limit/)
+    service.stop()
+  })
+
+  it('starts a thread in an existing sandbox of the project, beside its other threads', async () => {
+    const sandboxes = fake()
+    const { service, folder, calls, request } = setup({ 'session.create': { data: { id: 'ses_joined' } } }, undefined, undefined, sandboxes)
+    const thread = await service.create({ folderId: folder.id, text: 'More', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })
+    expect(sandboxes.join).toHaveBeenCalledWith('sbxaaaabbbb0000', folder.id)
+    expect(sandboxes.create).not.toHaveBeenCalled()
+    expect(request.mock.calls[0]?.[0]).toEqual({ kind: 'sandbox', sandbox: 'sbxaaaabbbb0000' })
+    expect(calls[0]?.request.body).toMatchObject({ location: { directory: '/workspace/app' } })
+    expect(thread).toMatchObject({ directory: '/workspace/app', sandbox: { stack: 'rust', branch: 'mde/sandbox-aaaabbbb', base: 'develop' } })
+    service.stop()
+  })
+
+  it('keeps an existing sandbox when the new thread’s session cannot be made', async () => {
+    const sandboxes = fake()
+    const { service, folder } = setup({ 'session.create': new Error('no') }, undefined, undefined, sandboxes)
+    await expect(service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })).rejects.toThrow()
+    expect(sandboxes.remove).not.toHaveBeenCalled()
+    service.stop()
+  })
+
+  it('starts the session in the sandbox and records the thread there', async () => {
+    const sandboxes = fake()
+    const { service, store, folder, calls, request } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes)
+    const thread = await service.create({ folderId: folder.id, text: 'Fix it', agent: 'build', model, sandbox: { base: 'main', stack: 'python' } })
+    expect(sandboxes.create).toHaveBeenCalledWith(expect.objectContaining({ id: folder.id }), 'main', 'python')
+    expect(request.mock.calls[0]?.[0]).toEqual({ kind: 'sandbox', sandbox: 'sbx0123456789ab' })
+    expect(calls[0]?.request.body).toMatchObject({ location: { directory: '/workspace' } })
+    expect(thread).toMatchObject({ target: { kind: 'sandbox', sandbox: 'sbx0123456789ab' }, directory: '/workspace', branch: 'mde/sandbox-01234567', sandbox: { stack: 'python', branch: 'mde/sandbox-01234567', base: 'main' } })
+    expect(store.get('ses_box')?.sandbox).toEqual({ stack: 'python', branch: 'mde/sandbox-01234567', base: 'main' })
+    service.stop()
+  })
+
+  it('remembers a sandbox thread\'s agent and model apart from the host\'s', async () => {
+    const { service, store, folder } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, fake())
+    store.setComposer({ agent: 'plan', model })
+    const boxModel = { id: 'box-model', providerId: 'sandbox-endpoint' }
+    await service.create({ folderId: folder.id, text: 'Fix it', agent: 'build', model: boxModel, sandbox: { base: 'main', stack: 'python' } })
+    expect(store.composer()).toEqual({ folderId: folder.id, agent: 'plan', model, sandbox: { agent: 'build', model: boxModel } })
+    service.stop()
+  })
+
+  it('keeps the completed sandbox when the first session cannot be made', async () => {
+    const sandboxes = fake()
+    const { service, folder } = setup({ 'session.create': new Error('no') }, undefined, undefined, sandboxes)
+    await expect(service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })).rejects.toThrow()
+    expect(sandboxes.remove).not.toHaveBeenCalled()
+    service.stop()
+  })
+
+  it('forgets cached sandbox models on agent restart without dropping host models', async () => {
+    const { service, folder, calls } = setup({
+      'session.create': { data: { id: 'ses_box' } },
+      'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] },
+      'provider.list': { data: [{ id: 'provider-1', name: 'Provider' }] },
+      'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] },
+      'model.default': { data: { id: 'model-1', providerID: 'provider-1' } },
+    }, undefined, undefined, fake())
+    await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })
+    await service.chatOptions({ folderId: folder.id })
+    await service.chatOptions({ threadId: 'ses_box' })
+    service.sandboxStopped('sbxaaaabbbb0000')
+    const before = calls.length
+    await service.chatOptions({ folderId: folder.id })
+    expect(calls).toHaveLength(before)
+    await service.chatOptions({ threadId: 'ses_box' })
+    expect(calls.length).toBeGreaterThan(before)
+    service.stop()
+  })
+
+  it('stops listening to a stopped sandbox, and listens again once it runs', async () => {
+    const sandboxes = fake()
+    const { service, folder, events } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes)
+    await service.create({ folderId: folder.id, text: 'Fix it', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })
+    const target = { kind: 'sandbox' as const, sandbox: 'sbxaaaabbbb0000' }
+    const streams = (service as unknown as { streams: { isOpen(target: unknown): boolean } }).streams
+    service.subscribe('ses_box')
+    expect(streams.isOpen(target)).toBe(true)
+    service.sandboxStopped('sbxaaaabbbb0000')
+    expect(streams.isOpen(target)).toBe(false)
+    events.length = 0
+    service.sandboxRunning('sbxaaaabbbb0000')
+    expect(streams.isOpen(target)).toBe(true)
+    expect(events).toEqual([{ type: 'reconnected', threadId: 'ses_box' }])
+    service.stop()
+  })
+
+  it('starts a stopped sandbox before sending, and only then', async () => {
+    const sandboxes = fake()
+    const { service, folder, request } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes)
+    await service.create({ folderId: folder.id, text: 'Fix it', agent: 'build', model, sandbox: { existing: 'sbxaaaabbbb0000' } })
+    await service.messages({ threadId: 'ses_box' }).catch(() => undefined)
+    expect(sandboxes.start).not.toHaveBeenCalled()
+    request.mockClear()
+    await service.send({ threadId: 'ses_box', text: 'Again' })
+    expect(sandboxes.start).toHaveBeenCalledWith('sbxaaaabbbb0000')
+    expect(sandboxes.start.mock.invocationCallOrder[0]).toBeLessThan(request.mock.invocationCallOrder[0]!)
+    service.stop()
+  })
+
+  it('refuses a worktree and a sandbox at once', async () => {
+    const sandboxes = fake()
+    const { service, folder } = setup({}, undefined, undefined, sandboxes)
+    await expect(service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, worktree: { base: 'main' }, sandbox: { base: 'main', stack: 'base' } })).rejects.toThrow(/not both/)
+    expect(sandboxes.create).not.toHaveBeenCalled()
+    service.stop()
   })
 })

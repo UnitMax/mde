@@ -133,7 +133,7 @@ function WorktreeRow({
         <span className="text-[11.5px]"><WorktreeState entry={entry} /></span>
         <span className="flex shrink-0 items-center">
           {/* Folders are opened by thread, so main resolves the path; a worktree no thread uses has none to open by. */}
-          {opener && !entry.missing && (
+          {opener && !entry.missing && entry.target.kind !== 'sandbox' && (
             <OpenFolderMenu target={{ inboxId: opener.id }} kind={entry.target.kind} distro={entry.target.kind === 'wsl' ? entry.target.distro : undefined} />
           )}
           <Button

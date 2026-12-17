@@ -15,6 +15,7 @@ import {
   getInboxSidebarWidth,
   getInboxSnoozedOpen,
   getInboxTitleIcons,
+  getInboxSandboxRows,
   getInboxTurnChanges,
   getInboxWorkingCollapsed,
   getInboxWorkingSection,
@@ -32,6 +33,7 @@ import {
   saveInboxSidebarWidth,
   saveInboxSnoozedOpen,
   saveInboxTitleIcons,
+  saveInboxSandboxRows,
   saveInboxTurnChanges,
   saveInboxWorkingCollapsed,
   saveInboxWorkingSection,
@@ -50,6 +52,9 @@ interface Store {
    */
   titleIcons: boolean
   setTitleIcons: (on: boolean) => void
+  /** A sandbox thread's row has a line saying which sandbox it runs in and how that is doing. */
+  sandboxRows: boolean
+  setSandboxRows: (on: boolean) => void
   /**
    * Compact mode: chat conversations fold each stretch of activity (thinking, commands, reads, searches) into one line and start
    * file changes shut (a preference, off by default).
@@ -136,6 +141,11 @@ export const useInboxView = create<Store>((set) => ({
   setTitleIcons: (on) => {
     saveInboxTitleIcons(on)
     set({ titleIcons: on })
+  },
+  sandboxRows: getInboxSandboxRows(),
+  setSandboxRows: (on) => {
+    saveInboxSandboxRows(on)
+    set({ sandboxRows: on })
   },
   modelQuickSwitch: getInboxModelQuickSwitch(),
   setModelQuickSwitch: (on) => {

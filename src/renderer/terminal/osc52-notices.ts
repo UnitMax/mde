@@ -18,6 +18,8 @@ export type Osc52GrantScope = 'once' | 'terminal'
 
 export interface Osc52Prompt {
   preview: Osc52Preview
+  /** The pane runs in a sandbox: there is no grant for the whole terminal, only this write. */
+  sandboxed: boolean
   approve: (scope: Osc52GrantScope) => void
   deny: () => void
 }

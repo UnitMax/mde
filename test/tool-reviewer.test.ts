@@ -4,6 +4,7 @@ import {
   insideFolder,
   readOnlyCommand,
   readReviewAnswer,
+  ReviewerUnavailableError,
   reviewPrompt,
   reviewRequest,
   screenRequest,
@@ -142,6 +143,18 @@ describe('tool reviewer endpoint', () => {
     const body = JSON.parse(String(calls[0]!.init.body))
     expect(body).toMatchObject({ model: 'vendor/model', temperature: 0, response_format: { type: 'json_schema' } })
     expect(body.messages[1]).toEqual({ role: 'user', content: 'prompt' })
+  })
+
+  it('runs the send check before every request with its URL and size, and sends nothing it refuses', async () => {
+    const { fetcher, calls } = answering({ status: 400, raw: '{}' }, { content: 'ok' })
+    const checked: Array<[string, number]> = []
+    await askReviewModel(endpoint, 'p', fetcher, 20_000, async (url, bytes) => { checked.push([url, bytes]) })
+    expect(checked).toEqual(calls.map((call) => [call.url, Buffer.byteLength(String(call.init.body))]))
+    expect(checked).toHaveLength(2)
+    const refused = answering({ content: 'ok' })
+    await expect(askReviewModel(endpoint, 'p', refused.fetcher, 20_000, async () => { throw new ReviewerUnavailableError('The sandbox refused it.') }))
+      .rejects.toThrow('The sandbox refused it.')
+    expect(refused.calls).toHaveLength(0)
   })
 
   it('sends no Authorization header without a key', async () => {

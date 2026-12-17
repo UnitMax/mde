@@ -1,3 +1,4 @@
+import { refreshSandboxStatus } from '@/store/sandbox-status'
 import { create } from 'zustand'
 import type { ThreadPermissionMode } from '@shared/permission-modes'
 import type {
@@ -20,6 +21,7 @@ import type {
   InboxUpdateFolderRequest,
   OpenCodeModelRef,
 } from '@shared/types'
+import { rememberChoice } from '@shared/inbox-composer'
 import { appendLive, mergePending, pruneLive, type LivePart } from '@/lib/chat'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { mcpTargetKey } from '@/lib/mcp'
@@ -208,6 +210,11 @@ export function optionsKey(key: { folderId: string } | { threadId: string }): st
 }
 
 /** Fire-and-forget IPC: failures are not worth surfacing and must not go unhandled. */
+/** Whether a thread runs in a sandbox, whose agent and model are remembered apart from the host's. */
+function sandboxed(threadId: string): boolean {
+  return useWorkspace.getState().inboxThreads.find((thread) => thread.id === threadId)?.target.kind === 'sandbox'
+}
+
 function quietly(call: () => PromiseLike<unknown>): void {
   void Promise.resolve().then(call).catch(() => {})
 }
@@ -369,7 +376,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
     createThread: async (input, options) => {
       const thread = await window.api.chat.create(input)
       set((state) => ({
-        composer: { folderId: input.folderId, agent: input.agent, model: input.model },
+        composer: { ...rememberChoice(state.composer, Boolean(input.sandbox), input), folderId: input.folderId },
         folders: state.folders.map((folder) => (folder.id === input.folderId ? { ...folder, lastUsedAt: Date.now() } : folder)),
       }))
       const workspace = useWorkspace.getState()
@@ -483,9 +490,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
       const record = workspace.inboxThreads.find((thread) => thread.id === threadId)
       if (record?.sendError) workspace.upsertInboxThread({ ...record, sendError: undefined })
       if (choice.agent || choice.model) {
-        set((state) => ({
-          composer: { ...state.composer, ...(choice.agent ? { agent: choice.agent } : {}), ...(choice.model ? { model: choice.model } : {}) },
-        }))
+        set((state) => ({ composer: rememberChoice(state.composer, sandboxed(threadId), choice) }))
       }
       // Shown at once, so it does not vanish from the box and reappear when the next refetch finds it.
       if (busy && held) pendingChangedAt.set(threadId, Date.now())
@@ -637,9 +642,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
     setGoal: async (threadId, request) => {
       await window.api.chat.setGoal({ threadId, ...request } as ChatGoalRequest)
       if (request.action === 'set') {
-        set((state) => ({
-          composer: { ...state.composer, ...(request.agent ? { agent: request.agent } : {}), ...(request.model ? { model: request.model } : {}) },
-        }))
+        set((state) => ({ composer: rememberChoice(state.composer, sandboxed(threadId), request) }))
       }
       // Setting or resuming a goal starts the agent; the events say so too, but not before this returns.
       if (request.action === 'set' || request.action === 'resume') patchThread(threadId, { running: true, notice: null })
@@ -707,6 +710,10 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
           patchThread(event.threadId, { goal: event.goal })
           return
         case 'reconnected':
+          if (useWorkspace.getState().inboxThreads.some((thread) => thread.id === event.threadId && thread.target.kind === 'sandbox')) {
+            refreshSandboxStatus()
+            void get().loadOptions({ threadId: event.threadId })
+          }
           scheduleRefresh(event.threadId)
           void get().refreshRequests(event.threadId)
           void get().refreshGoal(event.threadId)

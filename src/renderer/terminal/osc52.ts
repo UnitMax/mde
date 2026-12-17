@@ -45,6 +45,12 @@ export interface Osc52Context {
   policy: Osc52Policy
   /** Whether the user already approved this pane for the rest of its life. */
   granted: boolean
+  /**
+   * Whether the pane's shell runs inside an MDE sandbox. What runs there is held away from this computer, and the
+   * clipboard is a way back to it (a command waiting to be pasted into a host shell), so every write is asked
+   * about, whatever the policy says short of `never`, and a grant never stands.
+   */
+  sandboxed?: boolean
   /** Whether the terminal is currently mounted in the DOM. */
   attached: boolean
   windowFocused: boolean
@@ -59,6 +65,7 @@ export function osc52ClipboardDecision(context: Osc52Context): Osc52Decision {
     return 'deny-inactive'
   }
   if (!(context.msSinceUserInput <= OSC52_USER_INPUT_WINDOW_MS)) return 'deny-stale'
+  if (context.sandboxed) return 'ask'
   if (context.policy === 'ask' && !context.granted) return 'ask'
   return 'allow'
 }

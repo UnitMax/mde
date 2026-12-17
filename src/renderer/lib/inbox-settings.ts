@@ -8,6 +8,7 @@ export const INBOX_WORKING_COLLAPSED_STORAGE_KEY = 'mde.inbox-working-collapsed'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
 export const INBOX_TITLE_ICONS_STORAGE_KEY = 'mde.inbox-title-icons'
+export const INBOX_SANDBOX_ROWS_STORAGE_KEY = 'mde.inbox-sandbox-rows'
 export const INBOX_COMPACT_CHAT_STORAGE_KEY = 'mde.inbox-compact-chat'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
 export const INBOX_SIDEBAR_FLOATING_STORAGE_KEY = 'mde.inbox-sidebar-floating'
@@ -102,6 +103,15 @@ export function getInboxTitleIcons(): boolean {
 
 export function saveInboxTitleIcons(on: boolean): void {
   writeSwitch(INBOX_TITLE_ICONS_STORAGE_KEY, on)
+}
+
+/** Whether a sandbox thread's row in the list says which sandbox it runs in and how that is doing. On unless turned off. */
+export function getInboxSandboxRows(): boolean {
+  return readSwitchOnByDefault(INBOX_SANDBOX_ROWS_STORAGE_KEY)
+}
+
+export function saveInboxSandboxRows(on: boolean): void {
+  writeSwitch(INBOX_SANDBOX_ROWS_STORAGE_KEY, on)
 }
 
 /** Whether chat conversations are in compact mode: one line per stretch of activity. Off unless turned on. */

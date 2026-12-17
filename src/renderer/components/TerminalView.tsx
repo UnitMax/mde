@@ -33,6 +33,7 @@ import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/store/workspace'
 import { directoryLeafName } from '@/lib/terminal-title'
 import { INBOX_TERMINAL_SESSION_ID } from '@shared/inbox-terminal'
+import { sandboxOfTerminal } from '@shared/sandbox-terminal'
 import { dropTerminalReference, endTerminalReferenceDrag, moveTerminalReference } from '@/terminal/reference-drag'
 import {
   attachSession,
@@ -594,6 +595,11 @@ export function TerminalSurface({
                 {osc52Prompt.preview.length}
                 {osc52Prompt.preview.length === 1 ? ' character' : ' characters'}
               </p>
+              {osc52Prompt.sandboxed && (
+                <p className="mt-1 text-fg-subtle" data-testid="terminal-osc52-sandbox">
+                  This terminal runs in a sandbox, so MDE asks every time.
+                </p>
+              )}
               {osc52Prompt.preview.endsWithNewline && (
                 <p className="mt-1 font-medium text-danger">
                   Ends with a newline: pasting this into a shell runs it immediately.
@@ -603,9 +609,11 @@ export function TerminalSurface({
                 <Button size="sm" variant="secondary" onClick={() => osc52Prompt.approve('once')}>
                   Allow once
                 </Button>
-                <Button size="sm" variant="secondary" onClick={() => osc52Prompt.approve('terminal')}>
-                  Allow in this terminal
-                </Button>
+                {!osc52Prompt.sandboxed && (
+                  <Button size="sm" variant="secondary" onClick={() => osc52Prompt.approve('terminal')}>
+                    Allow in this terminal
+                  </Button>
+                )}
                 <Button size="sm" variant="ghost" onClick={() => osc52Prompt.deny()}>
                   Block
                 </Button>
@@ -757,15 +765,17 @@ function TerminalPane({
 
   // With a single pane there is nothing to tell the active one from, so the card layout highlights only among several.
   const cardActive = cards && paneOverlayActive && terminalLayout.panes.length > 1
+  // A shell inside a sandbox is framed in the sandbox colour, unless the frame shows something else just now.
+  const sandboxed = sandboxOfTerminal(pane.terminalId) !== null
   const borderClass = reorderState === 'active'
     ? 'border-accent'
     : reorderState === 'candidate' || reorderState === 'target'
       ? 'border-accent/70'
       : cards
-        ? cardActive ? 'border-accent' : 'border-line-strong'
+        ? cardActive ? 'border-accent' : sandboxed ? 'border-warn/50' : 'border-line-strong'
         : paneOverlayVisible && paneOverlayActive
           ? 'border-accent'
-          : 'border-line'
+          : sandboxed ? 'border-warn/50' : 'border-line'
 
   return (
     <div
@@ -774,6 +784,7 @@ function TerminalPane({
       data-testid="terminal-pane"
       data-card={cards ? 'true' : 'false'}
       data-active={cardActive ? 'true' : 'false'}
+      data-sandbox={sandboxed ? 'true' : undefined}
       className={cn(
         'relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden border bg-bg',
         borderClass,

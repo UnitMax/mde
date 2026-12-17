@@ -8,15 +8,18 @@ import { formAnswer, initialFormDraft, permissionTitle, type FormDraft } from '@
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
 
-function Card({
+export function RequestCard({
   icon,
   title,
   subagent,
   children,
   testId,
+  tone = 'warn',
 }: {
   icon: React.ReactNode
   title: string
+  /** Danger for a request whose approval can send data away in a way nothing else checks. */
+  tone?: 'warn' | 'danger'
   /** A subagent of the thread asks, not the thread's own agent. */
   subagent?: ChatRequestSubagent
   children: React.ReactNode
@@ -27,7 +30,7 @@ function Card({
     <section
       data-testid={testId}
       data-subagent={subagent?.sessionId}
-      className="rounded-lg border border-warn/40 bg-warn/5 px-3.5 py-3"
+      className={cn('rounded-lg border px-3.5 py-3', tone === 'danger' ? 'border-danger/60 bg-danger/10' : 'border-warn/40 bg-warn/5')}
       aria-label={from ? `${from}: ${title}` : title}
     >
       {from && (
@@ -89,7 +92,7 @@ export function PermissionCard({
     }
   }
   return (
-    <Card
+    <RequestCard
       testId={`chat-permission-${permission.id}`}
       icon={<ShieldAlert className="h-4 w-4 text-warn" />}
       title={`Permission: ${permissionTitle(permission.action)}`}
@@ -139,7 +142,7 @@ export function PermissionCard({
       )}
       <AlwaysAllowHint permission={permission} />
       {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
-    </Card>
+    </RequestCard>
   )
 }
 
@@ -377,11 +380,11 @@ export function QuestionCard({
 
   if (form.unsupported) {
     return (
-      <Card testId={`chat-question-${form.id}`} icon={<MessageCircleQuestion className="h-4 w-4 text-warn" />} title={form.title} {...(form.subagent ? { subagent: form.subagent } : {})}>
+      <RequestCard testId={`chat-question-${form.id}`} icon={<MessageCircleQuestion className="h-4 w-4 text-warn" />} title={form.title} {...(form.subagent ? { subagent: form.subagent } : {})}>
         <p className="text-[13px] text-fg-muted">
           This question uses fields MDE cannot show yet. Answer it in OpenCode in a terminal.
         </p>
-      </Card>
+      </RequestCard>
     )
   }
 
@@ -402,7 +405,7 @@ export function QuestionCard({
   }
 
   return (
-    <Card testId={`chat-question-${form.id}`} icon={<MessageCircleQuestion className="h-4 w-4 text-warn" />} title={form.title} {...(form.subagent ? { subagent: form.subagent } : {})}>
+    <RequestCard testId={`chat-question-${form.id}`} icon={<MessageCircleQuestion className="h-4 w-4 text-warn" />} title={form.title} {...(form.subagent ? { subagent: form.subagent } : {})}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -433,6 +436,6 @@ export function QuestionCard({
           {error && <p role="alert" className="text-xs text-danger">{error}</p>}
         </div>
       </form>
-    </Card>
+    </RequestCard>
   )
 }

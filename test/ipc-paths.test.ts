@@ -359,6 +359,60 @@ describe('terminal Explorer IPC', () => {
   })
 })
 
+describe('Inbox thread and sandbox deletion over IPC', () => {
+  const sandboxId = 'sbx0123456789ab'
+  const target = { kind: 'sandbox', sandbox: sandboxId }
+  const first = { id: 'ses_first', target }
+  const fork = { id: 'ses_fork', target, archived: true }
+  const other = { id: 'ses_other', target: { kind: 'sandbox', sandbox: 'sbx123456789abc' } }
+  const setup = (threads: typeof first[]) => {
+    const recorder = {
+      list: () => threads,
+      remove: vi.fn((id: string) => { threads = threads.filter((thread) => thread.id !== id) }),
+    }
+    const chat = { removeDraft: vi.fn(), removeAsides: vi.fn() }
+    const manager = { exists: vi.fn(async () => true), remove: vi.fn(async () => undefined), list: async () => [{ sandboxId }] }
+    electronMock.handlers.clear()
+    registerIpcHandlers(security, {} as never, {} as never, {} as never, { recorder, chat, sandboxes: { manager } } as never)
+    return { manager, recorder, chat }
+  }
+
+  it('keeps the sandbox in the overview after removing its shared and last threads', async () => {
+    const { manager, recorder, chat } = setup([first, fork, other])
+    for (const { id } of [first, fork]) {
+      await handler(IpcChannels.inboxRemove)(trustedEvent, { id })
+      expect(chat.removeDraft).toHaveBeenCalledWith(`thread:${id}`)
+      expect(chat.removeAsides).toHaveBeenCalledWith(id)
+      expect(manager.remove).not.toHaveBeenCalled()
+    }
+    expect(manager.exists).not.toHaveBeenCalled()
+    expect(recorder.list()).toEqual([other])
+    await expect(handler(IpcChannels.sandboxList)(trustedEvent, undefined)).resolves.toEqual([{ sandboxId, threadIds: [] }])
+    await expect(handler(IpcChannels.sandboxRemove)(trustedEvent, { sandboxId })).resolves.toEqual([])
+    expect(manager.remove).toHaveBeenCalledExactlyOnceWith(sandboxId)
+  })
+
+  it('includes a fork registered while deletion waited for the sandbox', async () => {
+    const threads = [first]
+    const { manager, recorder } = setup(threads)
+    manager.remove.mockImplementationOnce(async () => { threads.push(fork) })
+    await expect(handler(IpcChannels.sandboxRemove)(trustedEvent, { sandboxId })).resolves.toEqual([first.id, fork.id])
+    expect(recorder.list()).toEqual([])
+  })
+
+  it('only clears remaining threads of the chosen sandbox after Docker succeeds', async () => {
+    const { manager, recorder, chat } = setup([first, fork, other])
+    manager.remove.mockRejectedValueOnce(new Error('Docker unavailable'))
+    const remove = () => handler(IpcChannels.sandboxRemove)(trustedEvent, { sandboxId })
+    await expect(remove()).rejects.toThrow('Docker unavailable')
+    expect(recorder.remove).not.toHaveBeenCalled()
+    expect(chat.removeDraft).not.toHaveBeenCalled()
+    expect(chat.removeAsides).not.toHaveBeenCalled()
+    await expect(remove()).resolves.toEqual([first.id, fork.id])
+    expect(recorder.list()).toEqual([other])
+  })
+})
+
 describe('Inbox folder IPC', () => {
   const thread = (overrides: Partial<Session> & { path?: string } = {}): Session & { path: string } => ({
     ...wslSession({ id: 'ses_thread' }),

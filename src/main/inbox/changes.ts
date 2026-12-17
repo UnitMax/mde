@@ -8,14 +8,33 @@ import type {
   InboxGitFetchResult,
   InboxThread,
 } from '@shared/types'
-import { createGitCommandRunner, createGitFetchRunner, readGitCheckoutChangesWithRunner, readGitCheckoutDiffWithRunner } from '../git'
+import { createGitCommandRunner, createGitFetchRunner, readGitCheckoutChangesWithRunner, readGitCheckoutDiffWithRunner, type GitCommandRunner } from '../git'
+import type { SpawnPriority } from '../spawn-limiter'
 import {
   fetchGitWithRunners, readGitCommitDiffWithRunner, readGitCommitWithRunner, readGitGraphAndCheckouts, readGitGraphWithRunner,
   threadsInCheckouts,
 } from '../git-graph'
 
-function nullDevice(session: DirectoryContext): string {
-  return session.kind === 'wsl' || process.platform !== 'win32' ? '/dev/null' : 'NUL'
+/**
+ * A checkout inside a sandbox container: Git runs there through `runner` (see `SandboxManager.gitRunner`). `path` is
+ * the thread's folder inside the container, as its thread records it.
+ */
+export interface SandboxGitPlace {
+  kind: 'sandbox'
+  sandbox: string
+  path: string
+  runner: (priority?: SpawnPriority) => GitCommandRunner
+}
+
+/** Where a Git view reads: a folder on this computer or in WSL, or a sandbox's checkout. */
+export type GitPlace = DirectoryContext | SandboxGitPlace
+
+function runnerFor(place: GitPlace, priority: SpawnPriority = 'interactive'): GitCommandRunner {
+  return place.kind === 'sandbox' ? place.runner(priority) : createGitCommandRunner(place, process.platform, place.path, priority)
+}
+
+function nullDevice(session: GitPlace): string {
+  return session.kind !== 'native' || process.platform !== 'win32' ? '/dev/null' : 'NUL'
 }
 
 /**
@@ -32,23 +51,20 @@ export async function readGitIgnoredPaths(session: DirectoryContext, paths: stri
 }
 
 /** Changes belong to the current checkout; no OpenCode history or fork metadata is read. */
-export async function readInboxGitChanges(session: DirectoryContext, details = false): Promise<InboxChangesResponse> {
-  const result = await readGitCheckoutChangesWithRunner(
-    createGitCommandRunner(session, process.platform, session.path, details ? 'interactive' : 'background'),
-    nullDevice(session)
-  )
+export async function readInboxGitChanges(session: GitPlace, details = false): Promise<InboxChangesResponse> {
+  const result = await readGitCheckoutChangesWithRunner(runnerFor(session, details ? 'interactive' : 'background'), nullDevice(session))
   if (details) return result
   const { files: _files, ...summary } = result
   return summary
 }
 
-export function readInboxGitDiff(session: DirectoryContext, path: string): Promise<InboxChangeDiff> {
-  return readGitCheckoutDiffWithRunner(createGitCommandRunner(session, process.platform, session.path), path, nullDevice(session))
+export function readInboxGitDiff(session: GitPlace, path: string): Promise<InboxChangeDiff> {
+  return readGitCheckoutDiffWithRunner(runnerFor(session), path, nullDevice(session))
 }
 
 /** The commit graph for the Git graph view; refs and commit metadata only, no file is read. */
-export function readInboxGitGraph(session: DirectoryContext, limit: number, scope: GitGraphScope): Promise<InboxGitGraph> {
-  return readGitGraphWithRunner(createGitCommandRunner(session, process.platform, session.path), limit, scope)
+export function readInboxGitGraph(session: GitPlace, limit: number, scope: GitGraphScope): Promise<InboxGitGraph> {
+  return readGitGraphWithRunner(runnerFor(session), limit, scope)
 }
 
 /**
@@ -59,18 +75,19 @@ export function readInboxGitGraph(session: DirectoryContext, limit: number, scop
  * own checkout whatever its path is spelled like.
  */
 export async function readInboxGitGraphWithThreads(
-  session: DirectoryContext,
+  session: GitPlace,
   limit: number,
   scope: GitGraphScope,
   threads: readonly InboxThread[],
   own?: string,
 ): Promise<InboxGitGraph> {
-  const { graph, checkouts } = await readGitGraphAndCheckouts(
-    createGitCommandRunner(session, process.platform, session.path), limit, scope, true)
+  const { graph, checkouts } = await readGitGraphAndCheckouts(runnerFor(session), limit, scope, true)
   if (!graph.available) return graph
+  // Threads on the same machine as the checkout; for a sandbox, the threads in that sandbox.
   const here = threads.filter((thread) =>
     !thread.archived && !thread.worktreeRemovedAt && thread.target.kind === session.kind &&
-    (thread.target.kind !== 'wsl' || thread.target.distro === session.distro))
+    (thread.target.kind !== 'wsl' || (session.kind === 'wsl' && thread.target.distro === session.distro)) &&
+    (thread.target.kind !== 'sandbox' || (session.kind === 'sandbox' && thread.target.sandbox === session.sandbox)))
   const found = threadsInCheckouts(checkouts, here)
   if (own && graph.worktree && !found.some((item) => item.threadId === own) && here.some((thread) => thread.id === own)) {
     found.push({ threadId: own, head: graph.head, branch: graph.branch, root: graph.worktree })
@@ -78,18 +95,20 @@ export async function readInboxGitGraphWithThreads(
   return { ...graph, threads: found }
 }
 
-export function readInboxGitCommit(session: DirectoryContext, hash: string): Promise<InboxGitCommitDetails> {
-  return readGitCommitWithRunner(createGitCommandRunner(session, process.platform, session.path), hash)
+export function readInboxGitCommit(session: GitPlace, hash: string): Promise<InboxGitCommitDetails> {
+  return readGitCommitWithRunner(runnerFor(session), hash)
 }
 
 /** `git fetch --all --prune`, started only by the person's Fetch button. */
-export function fetchInboxGit(session: DirectoryContext): Promise<InboxGitFetchResult> {
+export function fetchInboxGit(session: GitPlace): Promise<InboxGitFetchResult> {
+  // A sandbox reaches only what its rules allow; fetching would ask about every remote.
+  if (session.kind === 'sandbox') return Promise.reject(new Error('Fetch is not available in a sandbox.'))
   return fetchGitWithRunners(
     createGitCommandRunner(session, process.platform, session.path),
     (root) => createGitFetchRunner(session, root),
   )
 }
 
-export function readInboxGitCommitDiff(session: DirectoryContext, hash: string, path: string): Promise<InboxChangeDiff> {
-  return readGitCommitDiffWithRunner(createGitCommandRunner(session, process.platform, session.path), hash, path)
+export function readInboxGitCommitDiff(session: GitPlace, hash: string, path: string): Promise<InboxChangeDiff> {
+  return readGitCommitDiffWithRunner(runnerFor(session), hash, path)
 }

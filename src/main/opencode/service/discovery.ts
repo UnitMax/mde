@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import type { OpenCodeTarget, Session } from '@shared/types'
+import type { HostTarget, OpenCodeTarget, Session } from '@shared/types'
 import { resolveWslExecutable, type HostExecutable } from '../../windows-executable'
 import { buildLaunchSpec, type LaunchSpec } from '../../pty/launch'
 import { nativeLoginShell } from '../../native-environment'
@@ -25,11 +25,18 @@ export const SERVICE_UNAVAILABLE =
   'Could not start the OpenCode background service. Check the OpenCode executable in Settings (OpenCode 2 or newer is required).'
 
 export function serviceTargetKey(target: OpenCodeTarget): string {
+  if (target.kind === 'sandbox') return `sandbox:${target.sandbox}`
   return target.kind === 'native' ? 'native' : `wsl:${target.distro}`
 }
 
+/** The machine or distro a target runs on; a sandbox has none of its own here, so it is refused. */
+export function hostTarget(target: OpenCodeTarget): HostTarget {
+  if (target.kind === 'sandbox') throw new Error('This is not available for a sandbox thread.')
+  return target
+}
+
 /** A stand-in session that only carries the target's transport (native or a WSL distro). */
-export function targetSession(target: OpenCodeTarget): Session {
+export function targetSession(target: HostTarget): Session {
   return {
     id: 'inbox',
     name: 'Inbox',
@@ -45,7 +52,7 @@ export function targetSession(target: OpenCodeTarget): Session {
  * URL and the password the CLI itself uses.
  */
 export function serviceDiscoveryLaunch(
-  target: OpenCodeTarget,
+  target: HostTarget,
   executable: string,
   marker: string,
   hostExecutable?: HostExecutable,
@@ -96,7 +103,8 @@ export function parseServiceState(value: unknown): OpenCodeServiceEndpoint {
   return { url: url.origin, password: record.password }
 }
 
-export const discoverOpenCodeService: OpenCodeServiceDiscover = async (target, executable) => {
+export const discoverOpenCodeService: OpenCodeServiceDiscover = async (anyTarget, executable) => {
+  const target = hostTarget(anyTarget)
   const native = target.kind === 'native'
   const { spec, begin, end } = serviceDiscoveryLaunch(target, executable, randomUUID(), native ? undefined : resolveWslExecutable('win32'))
   const { stdout, error } = await new Promise<{

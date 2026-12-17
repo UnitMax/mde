@@ -95,6 +95,8 @@ describe('third-party notice package selection', () => {
       for (const source of loadThemeCredits().sources) {
         await copyFile(resolve('scripts/license-overrides', source.licenseFile), join(directory, 'scripts', 'license-overrides', source.licenseFile))
       }
+      // And the Go license, for the sandbox proxy binary.
+      await copyFile(resolve('scripts/license-overrides/go-LICENSE'), join(directory, 'scripts', 'license-overrides', 'go-LICENSE'))
       await writeFile(join(directory, 'package-lock.json'), JSON.stringify({ packages: { '': {} } }))
       await run(process.execPath, [script])
       const notices = join(directory, 'THIRD_PARTY_NOTICES.md')

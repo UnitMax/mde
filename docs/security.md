@@ -583,6 +583,110 @@ one thread per automation per look, moves the next run past now and writes the f
 leaves a run out while the previous run's thread is still working, so a missed stretch or a short interval
 cannot start a pile of agents.
 
+### Sandbox boundary
+
+Sandbox threads (`src/main/sandbox/`, `sandbox/proxy/`) are meant to keep a project's code from leaving the computer
+through the agent, while it still reaches the model it needs. The boundary is this computer, not the container:
+MDE itself reads the sandbox's changes, files, Git history and terminal output to show them, and Bring back copies
+one branch into the project, but none of that leaves the computer. Version 1 supports sandboxes only in WSL on
+Windows; on macOS MDE refuses to create one, and on native Linux the Inbox is off. It uses plain Docker (runc); the
+container isolation itself is Docker's. What MDE adds:
+
+- **No route out.** The agent container is only on an `--internal` network created with
+  `com.docker.network.bridge.inhibit_ipv4=true`, so it has no gateway and no address of the host's to reach;
+  Docker's DNS answers nothing outside the network, and `--dns-search .` keeps the host's search domains out. It runs
+  as uid 1000 with all capabilities dropped, `no-new-privileges`, and pid, memory and CPU limits. Its root is not
+  read-only, so toolchains can write their caches where the image allows (a uid-1000 user still cannot change files
+  owned by root). It is not a boundary against data leaving: that is the network's job.
+  No host folder is mounted: the code goes in as a Git bundle of one branch.
+- **Docker on this computer only.** The `docker` command follows `DOCKER_HOST` and the current context, which can
+  name another machine. Before a sandbox is made, MDE reads the endpoint afresh (`docker context inspect`) and accepts
+  only a Unix socket, a Windows named pipe or TCP to a loopback address (`dockerEndpointProblem`). This happens before
+  it reads the project or builds anything. The endpoint is saved with the sandbox, and every later command, including
+  terminals, exports and deletion, names it with `docker --host`, so a context switch cannot redirect them. A saved
+  endpoint is checked again at each use.
+- **Proxy identity.** New sandboxes build the proxy from MDE’s bundled binary and scratch Dockerfile.
+  Docker can reuse build layers. MDE creates the proxy with the full image ID from that build and pulling
+  disabled. It saves the container ID as well. Before startup it compares both IDs with Docker’s inspection
+  of the named container. Before control requests it also checks the running state and loopback port.
+  A mismatch prevents sending the policy, including its credentials. A substituted container is never
+  adopted automatically. Bring back works independently of the proxy.
+  This assumes a trusted local Docker daemon, MDE installation, build toolchain and sandbox records.
+  The check cannot protect against someone controlling Docker or replacing a listener after inspection.
+  Review the Go version in CI and the fallback builder digest in `scripts/build-sandbox-proxy.mjs`
+  separately from npm advisories. Local builds use Go on PATH when available.
+- **The proxy decides.** Everything leaves through the proxy container (Go standard library, `FROM scratch`,
+  uid 65534, read-only, no capabilities). Its policy: deny rules win, then allow rules, and anything else is held
+  until the person answers or the time runs out (then refused). It resolves names itself, refuses loopback,
+  private, link-local, CGNAT, multicast and other special ranges unless the rule says `private`, refuses a name
+  with any such answer, and dials exactly the address it checked. HTTPS is tunnelled, not decrypted, so a rule is a
+  host and port. An optional upload limit blocks further writes once the proxy reaches the limit.
+  It includes model traffic, headers, TLS and upstream proxy setup. The host-side reviewer charges its
+  request body before each attempt. Restarting the proxy resets the total.
+- **Network warnings.** Both allow-list editors and the approval cards remind users that any allowed
+  destination can receive sandbox data. They highlight known upload services and flag broad wildcard
+  rules separately. The list is advisory. Unlisted hosts can also receive data, and the warnings do
+  not change how the proxy enforces rules.
+- **Keys stay out.** Endpoint keys and the upstream proxy password are stored with `safeStorage` in `sandbox.json`
+  (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy, and holds them in memory only:
+  they are gone when the proxy stops, is blocked or its 30-second lease runs out. The agent holds a placeholder,
+  and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the
+  real key. The broker only reaches the configured base URLs, and it adds the key on its own only to inference
+  calls (chat and text completions, responses, embeddings, model lists). Any other call, such as files, batches,
+  key management or a gateway's admin routes, requires Allow once. Even when the call details are incomplete,
+  broker questions keep the API-key warning. Main accepts only Allow once or Deny for these questions.
+  The hosts of those URLs are reserved for the broker:
+  allow rules do not open a direct connection to them, so nothing in the sandbox can use a key of its own to send
+  the code to another account. Only the sandbox's Direct model access switch lifts that, which the person turns on
+  in the sandbox menu or by accepting a red warning card. MDE cannot tell who started a connection. Main retains a saved key only for the same
+  provider ID and normalized base URL, including its path. It retains a proxy password only for the same
+  proxy origin and case-sensitive user name. A change clears the old credential unless the user supplies a
+  replacement. Main checks these destinations and identities again when building the proxy policy.
+  The broker authenticates to the configured upstream proxy on plain HTTP requests and HTTPS tunnel setup.
+  Bypassed requests carry no proxy credentials. For plain HTTP the upstream sees the model key and request
+  contents and is responsible for consuming the proxy authorization header before forwarding the request.
+- **Draft destinations.** The renderer blocks sending while the selected sandbox is unresolved. The main
+  process validates the draft target over IPC and rejects thread creation when the requested project or
+  sandbox differs from a saved sandbox choice. An unreadable sandbox selection requires a new choice.
+- **Network rule changes.** MDE checks that the proxy acknowledges the requested revision. The proxy rejects
+  updates based on a superseded revision. If delivery fails, MDE requests an immediate network block, warns
+  about unconfirmed enforcement and retries. When the control port is unreachable, the previous rules may
+  remain active until the proxy's 30-second lease expires. Expiry removes the active policy, closes outbound
+  sockets and refuses pending approvals. Earlier proxies without leases must be stopped through Docker.
+  If both Docker and an older proxy are unreachable, MDE cannot confirm isolation until contact returns.
+- **The proxy's own ports.** The control API and OpenCode forward are published on 127.0.0.1 and bound in the
+  container to its egress address only, so the agent cannot reach them. The control API needs a random 32-byte
+  token; OpenCode needs its random password. Both are in `sandboxes.json` (mode 0600).
+- **Generated files.** URLs, image names and mirrors in the settings are refused when they contain whitespace,
+  quotes, `$`, backticks or backslashes before they go into a Dockerfile or `settings.xml`; the build proxy is passed
+  as a build argument and not kept in the image. Image recipes never add Dockerfile text of their own. Package names,
+  variable names and file paths are checked against strict patterns. Variable values cannot contain control
+  characters, and they are written double-quoted with `\` and `"` escaped. File contents go in as base64. The build
+  runs as root in Docker's builder, like the built-in stacks. A recipe chooses what software is in the image, not
+  what the sandbox may reach.
+- **Bringing work back** uses the saved local image without pulling or starting OpenCode. A temporary helper
+  runs Git as UID 1000 with networking disabled, all capabilities dropped and no host mounts. It mounts the
+  workspace and, if present, the sandbox home read-only for Git configuration. On the host, Git unpacks the bundle
+  (`bundle unbundle`, under MDE's hardened Git environment) and moves one branch, which MDE named itself. It moves
+  that branch only while no worktree has it checked out and it is still at the commit the last Bring back left
+  (`git update-ref` with the expected value, so a commit landing in between also fails). Otherwise the project is
+  left as it was and MDE offers a new `<branch>-<n>`.
+- **Changes, Git graph and Files** run Git and the file listing and reading inside the agent container (`docker exec` as uid 1000), not on the host: the
+  checkout's configuration and hooks are the agent's, so they stay in the container. MDE passes its hardened Git
+  options and environment there as well, reads files with the same containment checks as in WSL (no link out of
+  the folder), and treats the output like any repository's. Fetch is refused there.
+- **A terminal in a sandbox** is `docker exec` into the agent container as uid 1000, named by an Inbox terminal pane
+  key that main parses itself (`@shared/sandbox-terminal`); only a sandbox in `sandboxes.json` is accepted, and a
+  Sessions pane never becomes one. The shell has the agent's network rules. Folders it reports are ignored, so its
+  output cannot point MDE's host-side Git, Files or folder buttons at a host path. A clipboard write it asks for
+  (OSC 52) always needs the person's approval, whatever the OSC 52 setting, and Inbox terminal panes cannot be
+  dropped into a sandbox thread's message box, since nothing in the sandbox could read them.
+- **No host integrations.** A sandbox has no MDE MCP bridge, so its agent cannot start threads, open terminals or
+  read terminals on the host, and agents elsewhere cannot start threads in a sandbox.
+- **Known limits.** Data can still leave through anything allowed (a model endpoint included), and allowing hosts
+  anyone can upload to (GitHub, package registries) opens such a channel; the settings and the question cards warn
+  about the common ones. A container escape through the kernel is not covered by v1; stronger runtimes are planned.
+
 ### Tool reviewer boundary
 
 The "Auto (reviewed)" permission mode lets a model approve an agent's actions, so the reviewer is built to fail
@@ -610,6 +714,14 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
 - **The person stays in charge.** While a request is reviewed its card says so and can be answered; the review then
   gives way (`permission.replied` settles it). A request that arrived while MDE was not listening is shown
   unreviewed. Let-through calls are marked on their tool rows with the reason, in memory only.
+- **Sandbox threads stay inside their sandbox's boundary.** MDE sends review requests from the host, past the
+  sandbox's proxy, and the action's text (a command, a patch) comes from the agent. So for a sandbox thread the
+  reviewer must be on the host of one of the sandbox's model endpoints, which already sees what the sandbox sends.
+  Main refuses "Auto (reviewed)" otherwise when a thread is created or its mode changes. Before every request it
+  asks the sandbox's proxy (`POST /external`), which allows it only to one of its provider hosts and within the upload
+  limit, counts the bytes and logs the call as `reviewer`. A refusal, including a sandbox whose policy was
+  revoked, leaves the request to the person with the reason. This check at send time also covers forks and a
+  reviewer setting changed after a thread began.
 - **The key stays in main.** It is stored with `safeStorage` (`tool-reviewer.json`, mode 0600), sent only as the
   `Authorization` header to the configured endpoint, and never returned over IPC: `tool-reviewer:settings` says only
   whether one is saved. The endpoint must be https, or http on `localhost`, `127.0.0.1` or `[::1]`, with no
@@ -899,8 +1011,11 @@ permission to tag the built commit and create or update a draft release after bo
 succeed; it never moves an existing tag or touches a published release. Build artifacts
 expire after three days; publication of the draft remains manual. The CI workflow runs the
 tests on Linux and Windows, the license and typecheck gates, and this audit on every push
-and pull request, with read-only permissions. It is a safety net, not a substitute for the
-local checks above.
+and pull request, with read-only permissions. Two separate hosted Linux jobs check the
+sandbox. One runs Go vet and the proxy tests with race detection. The other builds the
+proxy and runs live Docker tests with a checksum-verified OpenCode binary and a local
+model fixture. The tests exercise DNS, direct IPv4 and IPv6 access, the host bridge and
+separation between sandboxes. Packaged Windows/WSL checks remain separate.
 
 Runtime and packaging platform validation are separate gates; npm audit does not
 inventory all native CVEs. Audit results describe the lockfile at the time of the
@@ -910,26 +1025,28 @@ The lockfile includes patched `http-cache-semantics` 4.3.0 and `source-map-js`
 1.2.2. These updates remain within their parents' existing dependency ranges.
 
 The lockfile pins the three `undici` copies used by `node-gyp`, `@electron/get`
-and `jsdom` to 6.29.1, 7.30.1 and 8.12.3, within their parents' ranges.
+and `jsdom` to 8.14.1, 7.30.1 and 8.12.3, within their parents' ranges.
 
-### Patched advisory: minimatch in the packaging toolchain
+### Packaging dependency overrides
 
-The override `minimatch@>=7 <11.0.1` selects exactly 11.0.1 for the affected modern
-copies, including app-builder-lib and @electron/universal. It preserves minimatch
-3/5 for legacy callers that require a callable CommonJS export; forcing the new
-API onto those callers breaks archive creation.
+The builder and universal merger use the named minimatch API. Older callers in
+dir-compare and filelist keep their callable CommonJS exports. The archive
+crawler in @electron/asar 4 uses the promise API provided by current glob.
+The Squirrel installer dependency still brings in rimraf 2 through temp. Its
+literal file cleanup uses glob's `hasMagic` and `sync` APIs. Glob 14 lacks the
+old callback API for wildcard expansion. MDE does not build Squirrel installers.
 
-`test/packager-globs.test.ts` exercises the actual builder matcher, universal
-merger's named matching API and legacy asar matching API. Native Windows/macOS
-packaging remains a release check. Remove this override when upstream ranges
-select patched versions themselves.
-
-Three scoped overrides address advisories while preserving the current direct
-dependency versions:
+`test/packager-globs.test.ts` checks matching, ASAR creation and extraction, and
+a tar round trip between the builder and node-gyp. Native Windows and macOS
+packaging remain release checks.
 
 | Override | Reason | Removal condition |
 | --- | --- | --- |
-| minimatch 7–10 → 11.0.1 | Fixes globparts amplification while retaining legacy callable APIs in older copies. | Packager dependencies adopt patched modern versions. |
+| app-builder-lib → semver 7.8.6 for v7 | Its 7.7.x range excludes the range parser fix. Older major versions retain their own patches. | The builder accepts a patched semver version. |
+| minimatch 7 through 11.0.11 → 11.0.12 | Updates modern matchers while preserving legacy callable APIs. | Packager dependencies adopt patched modern versions. |
+| @electron/asar → 4.3.4 and glob → 14.0.9 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
+| tar 7 → 8.1.7 | Updates archive handling in the builder. | The builder accepts patched tar releases. |
+| @electron/rebuild → node-gyp 13.2.0 | Uses the tar 8 streaming API when downloading uncached Electron headers. | The rebuild tool selects a compatible node-gyp version. |
 | Mermaid → KaTeX 0.18.2 | Fixes [inherited trust options](https://github.com/advisories/GHSA-238p-pmpm-9mq7). Mermaid's declared 0.16.x range excludes the fix. | Mermaid adopts a patched KaTeX release. |
 | @electron/get → global-agent 4.1.3 | Removes the roarr → sprintf-js chain affected by [unbounded formatting precision](https://github.com/advisories/GHSA-hp3w-g68c-fv3c). global-agent 4 no longer depends on roarr and retains the downloader's `bootstrap()` API. | Electron builder's downloader adopts a version without the vulnerable chain. |
 

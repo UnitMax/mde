@@ -284,6 +284,40 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ~~~
 
+## Go
+
+The sandbox proxy shipped with MDE (`sandbox-proxy/<arch>/mde-sandbox-proxy`, built from `sandbox/proxy`) is written in Go and uses only its standard library, which is compiled into the binary. Source: https://go.dev/
+
+~~~text
+Copyright 2009 The Go Authors.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google LLC nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+~~~
+
 ## Locked package inventory
 
 Generated from `package-lock.json` by `npm run licenses`. 268 shipped package entries are listed, including production dependencies and libraries bundled into the renderer assets and the main-process script. Build-time-only dependencies are excluded.
@@ -492,7 +526,7 @@ Generated from `package-lock.json` by `npm run licenses`. 268 shipped package en
 | `dayjs` | `1.11.23` | no | MIT | https://registry.npmjs.org/dayjs/-/dayjs-1.11.23.tgz |
 | `delaunator` | `5.1.0` | no | ISC | https://registry.npmjs.org/delaunator/-/delaunator-5.1.0.tgz |
 | `detect-node-es` | `1.1.0` | no | MIT | https://registry.npmjs.org/detect-node-es/-/detect-node-es-1.1.0.tgz |
-| `dompurify` | `3.4.17` | yes | (MPL-2.0 OR Apache-2.0) | https://registry.npmjs.org/dompurify/-/dompurify-3.4.17.tgz |
+| `dompurify` | `3.5.1` | yes | (MPL-2.0 OR Apache-2.0) | https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz |
 | `elkjs` | `0.9.3` | no | EPL-2.0 | https://registry.npmjs.org/elkjs/-/elkjs-0.9.3.tgz |
 | `es-toolkit` | `1.52.0` | no | MIT | https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.52.0.tgz |
 | `fast-equals` | `5.4.1` | no | MIT | https://registry.npmjs.org/fast-equals/-/fast-equals-5.4.1.tgz |
@@ -629,7 +663,7 @@ SOFTWARE.
 
 ### Notice text 3
 
-Packages: `@chevrotain/cst-dts-gen@13.2.0`, `@chevrotain/gast@13.2.0`, `@chevrotain/regexp-to-ast@13.2.0`, `@chevrotain/types@13.2.0`, `@chevrotain/utils@13.2.0`, `chevrotain@13.2.0`, `dompurify@3.4.17`
+Packages: `@chevrotain/cst-dts-gen@13.2.0`, `@chevrotain/gast@13.2.0`, `@chevrotain/regexp-to-ast@13.2.0`, `@chevrotain/types@13.2.0`, `@chevrotain/utils@13.2.0`, `chevrotain@13.2.0`, `dompurify@3.5.1`
 
 Files:
 
@@ -2770,7 +2804,7 @@ SOFTWARE.
 
 ### Notice text 53
 
-Packages: `dompurify@3.4.17`
+Packages: `dompurify@3.5.1`
 
 Files:
 
@@ -3154,7 +3188,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 
 ### Notice text 54
 
-Packages: `dompurify@3.4.17`
+Packages: `dompurify@3.5.1`
 
 Files:
 

@@ -14,6 +14,7 @@
     "dev": "electron-vite dev",
     "start": "electron-vite preview",
     "compile": "electron-vite build",
+    "sandbox-proxy": "node scripts/build-sandbox-proxy.mjs",
     "typecheck:node": "tsc -p tsconfig.node.json --noEmit",
     "typecheck:web": "tsc -p tsconfig.web.json --noEmit",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
@@ -23,11 +24,11 @@
     "audit:deps": "node scripts/audit-deps.mjs",
     "licenses": "node scripts/generate-third-party-notices.mjs",
     "licenses:check": "node scripts/generate-third-party-notices.mjs --check",
-    "build": "npm run licenses:check && npm run typecheck && electron-vite build && electron-builder && npm run audit:package",
-    "build:win": "npm run licenses:check && npm run typecheck && electron-vite build && electron-builder --win && npm run audit:package",
-    "build:win:dir": "npm run licenses:check && npm run typecheck && electron-vite build && electron-builder --win --x64 --dir && npm run audit:package",
-    "build:mac": "npm run licenses:check && npm run typecheck && electron-vite build && electron-builder --mac dmg --arm64 --publish never && npm run audit:package",
-    "build:linux": "npm run licenses:check && npm run typecheck && electron-vite build && electron-builder --linux && npm run audit:package",
+    "build": "npm run licenses:check && npm run typecheck && npm run sandbox-proxy && electron-vite build && electron-builder && npm run audit:package",
+    "build:win": "npm run licenses:check && npm run typecheck && npm run sandbox-proxy && electron-vite build && electron-builder --win && npm run audit:package",
+    "build:win:dir": "npm run licenses:check && npm run typecheck && npm run sandbox-proxy && electron-vite build && electron-builder --win --x64 --dir && npm run audit:package",
+    "build:mac": "npm run licenses:check && npm run typecheck && npm run sandbox-proxy && electron-vite build && electron-builder --mac dmg --arm64 --publish never && npm run audit:package",
+    "build:linux": "npm run licenses:check && npm run typecheck && npm run sandbox-proxy && electron-vite build && electron-builder --linux && npm run audit:package",
     "build:win:remote": "bash scripts/build-windows.sh",
     "postinstall": "node scripts/install-node-pty.mjs"
   },
@@ -84,7 +85,7 @@
     "@xterm/xterm": "6.0.0",
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "electron": "45.4.1",
     "electron-builder": "26.18.1",
     "electron-vite": "5.0.0",
@@ -100,7 +101,7 @@
     "tailwind-merge": "3.6.0",
     "tailwindcss": "4.3.3",
     "typescript": "5.9.3",
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "vitest": "4.1.12",
     "zustand": "5.0.15"
   },
@@ -111,7 +112,16 @@
     "@electron/get": {
       "global-agent": "4.1.3"
     },
-    "minimatch@>=7 <11.0.1": "11.0.1",
+    "app-builder-lib": {
+      "semver@7": "7.8.6"
+    },
+    "minimatch@>=7 <11.0.12": "11.0.12",
+    "@electron/asar": "4.3.4",
+    "glob": "14.0.9",
+    "tar@7": "8.1.7",
+    "@electron/rebuild": {
+      "node-gyp": "13.2.0"
+    },
     "node-abi": "4.40.0"
   },
   "desktopName": "mde.desktop"

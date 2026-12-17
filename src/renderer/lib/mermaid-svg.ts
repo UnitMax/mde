@@ -30,8 +30,8 @@ export function sanitizeMermaidSvg(markup: string): DocumentFragment {
     ALLOW_DATA_ATTR: false,
     RETURN_DOM_FRAGMENT: true,
   })
-  const svg = fragment.firstElementChild
-  if (fragment.children.length !== 1 || svg?.localName !== 'svg' || svg.namespaceURI !== 'http://www.w3.org/2000/svg') {
+  const svg = fragment?.firstElementChild
+  if (!fragment || fragment.children.length !== 1 || svg?.localName !== 'svg' || svg.namespaceURI !== 'http://www.w3.org/2000/svg') {
     throw new Error('Invalid diagram SVG.')
   }
   const ids = new Set(Array.from(svg.querySelectorAll('[id]'), (element) => element.id))

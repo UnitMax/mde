@@ -7,7 +7,9 @@ This document describes the privacy and network behavior of the released MDE app
 MDE contains no telemetry, analytics, remote crash uploader, automatic update checks, or remote MCP
 client. Its application HTTP client connects to OpenCode's loopback service. The one direct model call MDE makes
 is the tool reviewer, and only once you set one up in Settings → OpenCode: it sends the actions of threads in the
-"Auto (reviewed)" permission mode to the endpoint you entered (see the network section). This does not guarantee that using MDE produces no external traffic: MDE invokes Git,
+"Auto (reviewed)" permission mode to the endpoint you entered (see the network section). Sandbox threads, when you
+start one, add Docker image builds and a proxy that connects to the model endpoints and hosts you allowed (see
+**Inbox sandboxes**). This does not guarantee that using MDE produces no external traffic: MDE invokes Git,
 shells and OpenCode, and reads paths through the operating system. MDE's Git calls now deny remote transports and
 suppress external filters, except the **Fetch** buttons in the Git graph and in the new-thread
 branch picker, which you press to fetch a repository's remotes. The MDE browser (the Inbox Browser tab) connects
@@ -324,6 +326,46 @@ there can throw away its uncommitted changes, after a warning that says how many
 The conversations that ran in it stay in the Inbox to read, marked with the time it was deleted. A worktree you created is also listed in the Inbox's folder menu until you remove it there (which only forgets it) or delete it with a conversation. MDE reads local branch
 names to fill the picker and never contacts a remote.
 
+## Inbox sandboxes
+
+Sandbox threads keep their settings in `sandbox.json` in MDE's user-data directory: the model endpoints (with their
+API keys encrypted by the operating system's key store), the allowed and refused hosts, an upstream proxy (its
+password encrypted), extra certificates, image settings, your image recipes (base image, packages, variables and files) and limits. `sandboxes.json` records each sandbox: its
+project, branch, stack, the Docker endpoint it was made on, Docker proxy image and container IDs, the hosts allowed
+for it, whether Direct model access is on, the branch and commit of the last Bring back, and the random password
+and token MDE uses to reach it. `inbox.json` remembers the agent and model you last chose for sandbox threads apart
+from the ones for other threads. Sandboxes are supported only in WSL on Windows.
+
+When you save a different provider ID or base URL (including its path), MDE clears the saved API key.
+Changing the upstream proxy address or user name clears its saved password. You can enter a replacement
+in the same edit.
+
+When you join a sandbox or update its models, MDE uses a temporary folder on the Docker host to transfer
+the generated OpenCode configuration. It contains model names and IDs, limits, broker addresses and placeholder
+keys. MDE removes the temporary folder after the operation. Updating models replaces the selected sandbox’s
+configuration in its settings volume.
+
+MDE shows a sandbox's changes, files, Git history and terminals by running Git, file reads and shells inside its
+container; what they show is not saved on your computer. **Bring back** copies one branch of the sandbox into your
+project's repository. The proxy keeps the model keys and the upstream proxy password in memory only, and drops them
+when it stops or loses contact with MDE for 30 seconds.
+
+A sandbox's code, work and OpenCode conversations stay in Docker volumes (`mde-<id>-work`, `-home`, `-etc`)
+even after you delete its last Inbox thread. A running sandbox can keep running. To stop it or permanently
+delete its containers and volumes, open **Sandboxes** in the Inbox toolbar. Deleting the sandbox also removes
+its remaining Inbox threads. The images MDE builds (`mde-sandbox-<stack>`, `mde-sandbox-custom-<recipe>`,
+`mde-sandbox-proxy`) stay in Docker until you remove them; the stack images contain your OpenCode executable, any
+certificates you added and a recipe's files and variables.
+
+Building an image is network traffic MDE starts: Docker pulls the base image from its registry, and the build
+installs packages from the distribution's mirrors (or the ones you set), through the build proxy if you set one.
+While a sandbox runs, its proxy connects to the model endpoints you configured, to hosts you allowed, and through the
+upstream proxy you set. When MDE starts, it checks Docker for running proxies and sends them the current rules and
+credentials, even if you have no open sandbox threads. MDE renews the rules through the local control port every
+10 seconds. If you quit MDE or it loses contact, the proxy closes outbound connections 30 seconds after the last
+successful update or renewal. Local work can continue. The network log in the thread lists every connection.
+MDE keeps the last few hundred in memory only.
+
 ## Inbox attachments and saved drafts
 
 The Inbox paperclip, image paste, and file drops save copies under `inbox-drafts/` in
@@ -333,9 +375,10 @@ These local drafts are not encrypted. They survive app restarts and changes to t
 files. Text being typed is held in memory and written to `index.json` when typing pauses for a few
 seconds, when a draft is opened, when the window loses focus and when MDE quits, so an abrupt
 shutdown can lose the last few seconds of typing. Each thread has its own draft, and any number of unsent new threads are kept as drafts of
-their own, each noting the folder it was written for, how it would start (agent, model, and the
-worktree branch and name if a new worktree was chosen) and when it last changed; the Inbox lists them
-in its sidebar and marks the threads that have an unsent message. Removing an attachment, successfully sending its draft, deleting a new-thread
+their own. Each records the folder, agent, model, permissions and last change time. Worktree drafts
+also record the base and new branch name. Sandbox drafts record the existing sandbox ID or the base
+branch and stack or recipe ID for a new sandbox. The Inbox lists drafts in its sidebar and marks the
+threads that have an unsent message. Removing an attachment, successfully sending its draft, deleting a new-thread
 draft from the sidebar, or removing a thread deletes the relevant copies. Removing a folder from the
 Inbox leaves its drafts. Startup removes orphaned copies and new-thread drafts with nothing in them. Valid drafts do not expire automatically. Saved attachment
 contents are capped at 200 MiB total, with 10 files and 20 MiB per draft. File removal is best effort;
@@ -352,7 +395,8 @@ and small raster thumbnails in memory; MDE does not persist conversation attachm
 
 The Inbox right-click menus write to the system clipboard when you choose Copy, Cut, or one of the
 "Copy …" items. The terminal also writes copied selections, and its OSC 52 support can accept a
-terminal program's clipboard-write request subject to the configured policy and interaction checks.
+terminal program's clipboard-write request subject to the configured policy and interaction checks; in a sandbox
+terminal pane every such request asks first.
 Clipboard history managers and operating-system clipboard synchronization can retain or transmit copies.
 
 Paste asks the operating system to paste into the focused terminal or message box. The renderer's
@@ -420,7 +464,9 @@ attached, such as an edit's patch or an MCP tool's input, cut to 4,000 character
 one. Nothing else from the conversation is sent: no replies of the agent and no tool output. The request uses https
 (plain http only for `localhost`), refuses redirects and gives up after 20 seconds. **Test** in the settings sends
 a fixed sample instead. Which provider then sees and keeps this data is up to the endpoint you chose; a local server
-such as Ollama or LM Studio keeps it on your machine. Threads in other modes send nothing to it.
+such as Ollama or LM Studio keeps it on your machine. Threads in other modes send nothing to it. A sandbox thread
+uses the reviewer only when it runs on the host of one of the sandbox's model endpoints, and each attempt is listed
+in its network log. MDE counts the review request body against the sandbox's upload limit before sending it.
 
 The MDE browser in the Inbox sidebar loads the pages you open in it. Its pages can connect only to local
 addresses (`localhost` and its subdomains, `127.0.0.0/8`, `[::1]`, `0.0.0.0`) and to the hosts you allowed in

@@ -1,3 +1,9 @@
+import type { SandboxManager } from './sandbox/manager'
+import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from '@shared/sandbox'
+import { sandboxOfTerminal } from '@shared/sandbox-terminal'
+import { nativeSearchPath } from './sandbox/host'
+import { sandboxTerminalSpec } from './sandbox/terminal'
+import { resolveWslExecutable } from './windows-executable'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from '@shared/tool-reviewer'
 import type { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { testToolReviewer } from './inbox/tool-reviewer'
@@ -192,11 +198,11 @@ import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } 
 import { readGitTerminalInfo } from './git'
 import {
   fetchInboxGit, readInboxGitChanges, readInboxGitCommit, readInboxGitCommitDiff, readInboxGitDiff, readInboxGitGraph,
-  readInboxGitGraphWithThreads,
+  readInboxGitGraphWithThreads, type GitPlace,
 } from './inbox/changes'
 import { terminalSessionResolver } from './inbox/terminal'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession, type InboxTerminalConfiguration, type InboxTerminalSettings } from '@shared/inbox-terminal'
-import { isSafeRelativePath, isWithinRoot, listSessionDirectory, readSessionFile, treeFolderPath } from './files/tree'
+import { isSafeRelativePath, isWithinRoot, listCommandFolder, listSessionDirectory, readCommandFolderFile, readSessionFile, treeFolderPath, type CommandFolder } from './files/tree'
 import {
   createTodoProject,
   createTodoTask,
@@ -429,6 +435,8 @@ export function registerIpcHandlers(
     automations?: InboxAutomations
     /** The tool reviewer's settings; absent where the Inbox does not run. */
     toolReviewer?: ToolReviewerSettingsStore
+    /** Sandbox threads; absent where the Inbox does not run. */
+    sandboxes?: { manager: SandboxManager }
   },
   taskbar?: TaskbarAttention,
   floatingTerminalKey?: FloatingTerminalKey,
@@ -470,6 +478,27 @@ export function registerIpcHandlers(
       // A missing folder or unavailable target uses the ordinary home-directory launch.
       return undefined
     }
+  }
+  /**
+   * A pane of the Inbox terminal whose key names a sandbox runs a shell in that sandbox, never on this computer
+   * (`@shared/sandbox-terminal`). The sandbox must be one MDE made. Restarting such a pane starts its sandbox first.
+   */
+  const sandboxShellLaunch = async (terminalId: string, sandboxId: string, restarting: boolean): Promise<PtyLaunchOptions | undefined> => {
+    // Reattaching a live or exited shell does not start another one.
+    if (ptyManager.terminalInfo(terminalId) && !restarting) return undefined
+    if (!inbox.sandboxes) throw new Error('Sandboxes are not available here.')
+    if (restarting) await inbox.sandboxes.manager.start(sandboxId)
+    const { host, argv } = await inbox.sandboxes.manager.terminal(sandboxId)
+    return {
+      spec: sandboxTerminalSpec(host, argv, process.platform, {
+        ...(process.platform === 'win32' ? { wslExecutable: resolveWslExecutable() } : {}),
+        searchPath: nativeSearchPath(),
+      }),
+    }
+  }
+  const paneLaunch = (req: EnsurePtyRequest, session: Session, restarting = false): Promise<PtyLaunchOptions | undefined> => {
+    const sandboxId = req.sessionId === INBOX_TERMINAL_SESSION_ID ? sandboxOfTerminal(req.terminalId) : null
+    return sandboxId ? sandboxShellLaunch(req.terminalId, sandboxId, restarting) : restoredShellLaunch(req, session, restarting)
   }
   // The renderer names a terminal and an expected cwd, never an arbitrary filesystem root.
   const terminalDirectory = async (req: TerminalDirectoryRequest): Promise<DirectoryContext> => {
@@ -584,12 +613,16 @@ export function registerIpcHandlers(
   handle<InboxSetCustomTitleRequest, InboxThread | null>(IpcChannels.inboxSetCustomTitle, (req) =>
     inboxRecorder.setCustomTitle(req.id, req.customTitle)
   )
+  const forgetThread = async (id: string): Promise<void> => {
+    await chat.removeDraft(`thread:${id}`)
+    await chat.removeAsides(id)
+    inboxRecorder.remove(id)
+  }
   handle<InboxRemoveRequest, void>(IpcChannels.inboxRemove, async (req) => {
+    // Even the last thread leaves its sandbox intact. Sandbox deletion has its own sandbox:remove handler.
     // First, so that Git refusing (uncommitted changes) leaves the thread in place to try again.
     if (req.removeWorktree) await chat.removeThreadWorktree(req.id)
-    await chat.removeDraft(`thread:${req.id}`)
-    await chat.removeAsides(req.id)
-    inboxRecorder.remove(req.id)
+    await forgetThread(req.id)
   })
   handle<void, InboxFoldersState>(IpcChannels.inboxFolders, () => chat.folders())
   handle<InboxAddFolderRequest, InboxFolder>(IpcChannels.inboxFoldersAdd, async (req) => {
@@ -714,6 +747,52 @@ export function registerIpcHandlers(
   handle<void, ToolReviewerSettings>(IpcChannels.toolReviewerSettings, () => reviewerSettings().get())
   handle<ToolReviewerSettingsUpdate, ToolReviewerSettings>(IpcChannels.toolReviewerSave, (req) => reviewerSettings().save(req))
   handle<void, ToolReviewerTestResult>(IpcChannels.toolReviewerTest, async () => testToolReviewer(await reviewerSettings().endpoint()))
+  const sandboxes = () => {
+    if (!inbox.sandboxes) throw new Error('Sandboxes are not available here.')
+    return inbox.sandboxes
+  }
+  /** The sandbox a thread runs in. */
+  const threadSandbox = (threadId: string): string => {
+    const thread = inbox.recorder.list().find((item) => item.id === threadId)
+    if (!thread) throw new Error('This thread is no longer in the Inbox.')
+    if (thread.target.kind !== 'sandbox') throw new Error('This thread does not run in a sandbox.')
+    return thread.target.sandbox
+  }
+  /** A thread's bar names its sandbox through the thread; the overview names it by ID (the manager checks it exists). */
+  const sandboxOf = (ref: SandboxRef): string => ref.threadId !== undefined ? threadSandbox(ref.threadId) : ref.sandboxId
+  const sandboxThreads = (sandboxId: string): string[] =>
+    inbox.recorder.list().filter((item) => item.target.kind === 'sandbox' && item.target.sandbox === sandboxId).map((item) => item.id)
+  handle<void, SandboxSettingsView>(IpcChannels.sandboxSettings, () => sandboxes().manager.settingsView())
+  handle<SandboxSettingsUpdate, SandboxSettingsView>(IpcChannels.sandboxSave, (req) => sandboxes().manager.saveSettings(req))
+  handle<{ folderId: string }, SandboxAvailability>(IpcChannels.sandboxAvailability, (req) => {
+    const folder = chat.folders().folders.find((item) => item.id === req.folderId)
+    if (!folder) throw new Error('This project is no longer in the Inbox.')
+    if (folder.target.kind === 'sandbox') throw new Error('Invalid project.')
+    return sandboxes().manager.availability(folder.target)
+  })
+  handle<void, SandboxSummary[]>(IpcChannels.sandboxList, async () =>
+    (await sandboxes().manager.list()).map((summary) => ({ ...summary, threadIds: sandboxThreads(summary.sandboxId) })))
+  handle<SandboxRef, SandboxState>(IpcChannels.sandboxState, (req) => sandboxes().manager.state(sandboxOf(req)))
+  handle<SandboxRef & { id: string; decision: SandboxDecision }, void>(IpcChannels.sandboxDecide, (req) =>
+    sandboxes().manager.decide(sandboxOf(req), req.id, req.decision))
+  handle<SandboxRef & { allow: SandboxRule[] }, void>(IpcChannels.sandboxSetRules, (req) =>
+    sandboxes().manager.setRules(sandboxOf(req), req.allow))
+  handle<SandboxRef & { on: boolean }, void>(IpcChannels.sandboxSetDirectModel, (req) =>
+    sandboxes().manager.setDirectModel(sandboxOf(req), req.on))
+  handle<SandboxRef & { newBranch?: boolean }, SandboxExportResult>(IpcChannels.sandboxExport, (req) => sandboxes().manager.exportChanges(sandboxOf(req), req.newBranch === true))
+  handle<{ sandboxId: string }, SandboxDiskUsage>(IpcChannels.sandboxDiskUsage, (req) => sandboxes().manager.diskUsage(req.sandboxId))
+  handle<{ sandboxId: string }, SandboxModelProvider[]>(IpcChannels.sandboxModels, (req) => sandboxes().manager.models(req.sandboxId))
+  handle<{ sandboxId: string; restart: boolean }, void>(IpcChannels.sandboxUpdateModels, (req) => sandboxes().manager.updateModels(req.sandboxId, req.restart))
+  handle<SandboxRef, void>(IpcChannels.sandboxStart, (req) => sandboxes().manager.start(sandboxOf(req)))
+  handle<SandboxRef, void>(IpcChannels.sandboxStop, (req) => sandboxes().manager.stop(sandboxOf(req)))
+  // The sandbox first, so that when Docker cannot remove it, it and its threads all stay.
+  handle<{ sandboxId: string }, string[]>(IpcChannels.sandboxRemove, async (req) => {
+    await sandboxes().manager.remove(req.sandboxId)
+    // Include joins and forks that finished while deletion waited for the sandbox.
+    const threads = sandboxThreads(req.sandboxId)
+    for (const id of threads) await forgetThread(id)
+    return threads
+  })
   handle<AgentTerminalClaim, void>(IpcChannels.agentTerminalClaim, async (req) => {
     if (!agentTerminals) throw new Error('The MDE MCP is not available in this build.')
     await agentTerminals.claim(req)
@@ -749,7 +828,15 @@ export function registerIpcHandlers(
   handle<ChatConfigureRequest, void>(IpcChannels.chatConfigure, (req) => chat.configure(req.executable))
   handle<ChatOptionsRequest, ChatOptions>(IpcChannels.chatOptions, (req) => chat.chatOptions(req))
   handle<ChatCreateRequest, InboxThread>(IpcChannels.chatCreate, (req) => chat.create(req))
-  const inboxGitRoot = (threadId: string): DirectoryContext => {
+  const inboxGitRoot = (threadId: string): GitPlace => {
+    const thread = inboxRecorder.list().find((item) => item.id === threadId)
+    // A sandbox thread's checkout is in its container: Git runs there (read-only), never on this computer.
+    if (thread?.target.kind === 'sandbox') {
+      const manager = inbox.sandboxes?.manager
+      if (!manager) throw new Error('Sandboxes are not available here.')
+      const sandbox = thread.target.sandbox
+      return { kind: 'sandbox', sandbox, path: thread.directory, runner: (priority) => manager.gitRunner(sandbox, priority) }
+    }
     const session = chat.fileRoot(threadId)
     if (!session) throw new Error('This thread is no longer in the Inbox.')
     return session
@@ -760,7 +847,7 @@ export function registerIpcHandlers(
    * The checkout a Git graph request names: a thread's recorded directory, or a live terminal's
    * current directory, verified on disk as for the terminal's Git chip. The renderer never names a path.
    */
-  const gitGraphRoot = async (req: GitRootRequest): Promise<DirectoryContext> => {
+  const gitGraphRoot = async (req: GitRootRequest): Promise<GitPlace> => {
     if ('threadId' in req) return inboxGitRoot(req.threadId)
     const terminal = ptyManager.terminalInfo(req.terminalId)
     if (!terminal) throw new Error('This terminal is no longer running.')
@@ -890,7 +977,7 @@ export function registerIpcHandlers(
     try {
       const session = await getShellSession(req.sessionId)
       if (!session) return 'none'
-      const launch = await restoredShellLaunch(req, session)
+      const launch = await paneLaunch(req, session)
       if (pendingEnsures.get(req.terminalId) !== pending ||
         (req.sessionId === INBOX_TERMINAL_SESSION_ID && generation !== inboxTerminalGeneration)) return 'none'
       return ptyManager.ensure(
@@ -911,7 +998,7 @@ export function registerIpcHandlers(
     try {
       const session = await getShellSession(req.sessionId)
       if (!session) return 'none'
-      const launch = await restoredShellLaunch(req, session, true)
+      const launch = await paneLaunch(req, session, true)
       if (pendingEnsures.get(req.terminalId) !== pending ||
         (req.sessionId === INBOX_TERMINAL_SESSION_ID && generation !== inboxTerminalGeneration)) return 'none'
       return ptyManager.restart(
@@ -1107,13 +1194,26 @@ export function registerIpcHandlers(
     }
   )
 
+  /** A sandbox thread's folder is inside its container: the tree and viewer read it there, with the same checks. */
+  const sandboxFiles = async (root: FileRoot): Promise<CommandFolder | null> => {
+    // Without sandboxes (a build or test without them) a sandbox thread's ID resolves to nothing, as before.
+    if (!root.sessionId || !inbox.sandboxes) return null
+    const thread = inboxRecorder.list().find((item) => item.id === root.sessionId)
+    if (thread?.target.kind !== 'sandbox') return null
+    return inbox.sandboxes.manager.files(thread.target.sandbox)
+  }
+
   handle<FilesListRequest, FileTreeListResponse>(IpcChannels.filesList, async (req) => {
     if (!isFileRoot(req) || typeof req.path !== 'string') throw new Error('Invalid file request.')
+    const sandbox = await sandboxFiles(req)
+    if (sandbox) return listCommandFolder(sandbox, req.path)
     return listSessionDirectory(await fileRoot(req), req.path)
   })
 
   handle<FilesReadRequest, FileReadResponse>(IpcChannels.filesRead, async (req) => {
     if (!isFileRoot(req) || typeof req.path !== 'string') throw new Error('Invalid file request.')
+    const sandbox = await sandboxFiles(req)
+    if (sandbox) return readCommandFolderFile(sandbox, req.path)
     return readSessionFile(await fileRoot(req), req.path)
   })
 }

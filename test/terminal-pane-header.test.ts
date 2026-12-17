@@ -115,6 +115,25 @@ describe('TerminalPaneHeader', () => {
       await act(async () => useWorkspace.getState().setTerminalDirectory({ terminalId: ID, directory: '/srv/www' }))
       expect(titleText().textContent).toBe('www')
     })
+
+    it('marks a shell in a sandbox, named after the sandbox until it is renamed', async () => {
+      const terminalId = 'inbox-terminal:tab:inbox-terminal:tab:default:pane:sandbox-sbx0123456789ab-a1b2c3d4e5f6'
+      const base = props({ paneCount: 1 })
+      await render({ ...base, pane: { terminalId } })
+      expect(titleText().textContent).toBe('Sandbox 01234567')
+      expect(titleText().className).toContain('text-warn')
+      expect(q('terminal-pane-sandbox')).not.toBeNull()
+      expect(bar().dataset.sandbox).toBe('sbx0123456789ab')
+      expect(titleText().title).toContain('inside sandbox 01234567')
+
+      await render({ ...base, pane: { terminalId, title: 'Tests' } })
+      expect(titleText().textContent).toBe('Tests')
+      expect(q('terminal-pane-sandbox')).not.toBeNull()
+
+      await render(props())
+      expect(q('terminal-pane-sandbox')).toBeNull()
+      expect(bar().dataset.sandbox).toBeUndefined()
+    })
   })
 
   describe('focus cue', () => {

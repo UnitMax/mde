@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  Box,
   Code,
   Columns2,
   Ellipsis,
@@ -12,6 +13,7 @@ import {
   X
 } from 'lucide-react'
 import type { Session } from '@shared/types'
+import { sandboxNameOf, sandboxOfTerminal } from '@shared/sandbox-terminal'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -84,7 +86,9 @@ export function TerminalPaneHeader({
   // What the open menu was closed by, so focus goes where the choice needs it (see onCloseAutoFocus).
   const menuChoiceRef = useRef<'rename' | 'action' | null>(null)
 
-  const defaultTitle = directoryLeafName(directory) ?? 'terminal'
+  // A pane whose shell runs in a sandbox says so, in the sandbox's colour, whatever it is called.
+  const sandboxId = sandboxOfTerminal(terminalId)
+  const defaultTitle = sandboxId ? `Sandbox ${sandboxNameOf(sandboxId)}` : directoryLeafName(directory) ?? 'terminal'
   const title = pane.title?.trim() || defaultTitle
   const paneCount = terminalLayout.panes.length
   const showFocus = focused && paneCount > 1
@@ -125,9 +129,10 @@ export function TerminalPaneHeader({
       aria-label={title}
       className={cn(
         'group/header @container/pane relative flex h-7 shrink-0 items-center gap-2 border-b bg-panel pl-2.5 pr-1',
-        showFocus ? (card ? 'border-accent/30' : 'border-accent/50') : 'border-line'
+        showFocus ? (card ? 'border-accent/30' : 'border-accent/50') : sandboxId ? 'border-warn/40' : 'border-line'
       )}
       data-focused={focused ? 'true' : 'false'}
+      data-sandbox={sandboxId ?? undefined}
       data-testid="terminal-pane-title-bar"
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -149,16 +154,22 @@ export function TerminalPaneHeader({
           />
         ) : (
           <span
-            className={cn('min-w-0 truncate text-xs font-medium', card && paneCount > 1 && !focused ? 'text-fg-muted' : 'text-fg')}
+            className={cn(
+              'min-w-0 truncate text-xs font-medium',
+              sandboxId
+                ? 'flex items-center gap-1.5 rounded bg-warn/15 px-1.5 py-px text-warn'
+                : card && paneCount > 1 && !focused ? 'text-fg-muted' : 'text-fg',
+            )}
             data-testid="terminal-pane-title"
-            title={[title, directory, 'Double-click to rename'].filter(Boolean).join(' · ')}
+            title={[title, sandboxId ? `A shell inside sandbox ${sandboxNameOf(sandboxId)}` : directory, 'Double-click to rename'].filter(Boolean).join(' · ')}
             onDoubleClick={(event) => {
               event.preventDefault()
               event.stopPropagation()
               beginRename()
             }}
           >
-            {title}
+            {sandboxId && <Box aria-hidden className="h-3.5 w-3.5 shrink-0" data-testid="terminal-pane-sandbox" />}
+            <span className="min-w-0 truncate">{title}</span>
           </span>
         )}
         {/* While renaming, the input has the whole bar. The chip stays mounted (hidden) so its polling carries on. */}
