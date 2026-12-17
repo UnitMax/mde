@@ -447,8 +447,18 @@
     display: none;
   }
 
+  /* Paragraphs and lists sit a little further apart than in other Markdown, so a long reply has room to breathe. */
+  .chat-markdown p,
+  .chat-markdown ul,
+  .chat-markdown ol,
+  .chat-markdown blockquote,
+  .chat-markdown table,
+  .chat-markdown .tableWrapper {
+    margin: 0.65rem 0;
+  }
+
   .chat-markdown strong {
-    font-weight: 600;
+    font-weight: 700;
   }
 
   .chat-markdown code,
@@ -555,12 +565,22 @@
     margin-top: 0;
   }
 
+  .chat-markdown > :last-child {
+    margin-bottom: 0;
+  }
+
   .chat-reply :is(h1, h2, h3, h4, h5, h6, strong),
   .chat-reply :not(pre) > code {
     color: var(--chat-strong);
   }
 
+  /* A link is told by its color; a reply full of file names would otherwise be a row of underlines. */
   .chat-markdown a {
+    text-decoration: none;
+  }
+
+  .chat-markdown a:is(:hover, :focus-visible) {
+    text-decoration: underline dotted;
     text-decoration-thickness: 1px;
     text-underline-offset: 0.18em;
   }
