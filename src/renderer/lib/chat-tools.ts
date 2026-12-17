@@ -759,7 +759,7 @@ export type ActivityItem = { part: ActivityPart; index: number; messageId?: stri
 export type RenderBlock =
   | Exclude<MessageBlock, { kind: 'part' }>
   | { kind: 'part'; part: ChatPart; index: number }
-  | { kind: 'activity'; items: ActivityItem[]; index: number; live?: boolean }
+  | { kind: 'activity'; items: ActivityItem[]; index: number; live?: boolean; flat?: boolean }
 
 type ActivityBlock = Extract<RenderBlock, { kind: 'activity' }>
 
@@ -948,4 +948,68 @@ export function compactPlans(
   }
   flush(true)
   return plans
+}
+
+/** The tool calls a step made, each call of a Code Mode script counted on its own. */
+export function stepToolCalls(parts: readonly ChatPart[]): number {
+  return parts.reduce((sum, part) => sum + (part.kind === 'tool' ? toolCount(part) : 0), 0)
+}
+
+export interface TurnFolds {
+  /** The turn each folded message belongs to, by message id: the id of the message that began the turn. */
+  turnOf: Map<string, string>
+  /** How many tool calls each turn made, by the id of the message that began it. */
+  tools: Map<string, number>
+  /** What a message of a shut turn still draws: the answer, if it holds some of it, and nothing else. */
+  folded: Map<string, RenderBlock[]>
+}
+
+/**
+ * The compact layout of finished turns that are shut under their "Worked for" line, as Codex shows them: only the
+ * answer stays, the text after the last thing that is not text, and the rest of the turn (its compact lines, the
+ * questions it asked on the way) waits behind the line. `starts` are the ids of the messages that began a finished
+ * turn; a turn runs from there to the next message from the person or the next goal note, as `turnStats` counts it.
+ * Only the messages `plans` lays out are folded, so a note about how a run ended stays. A folded layout that is the
+ * same as the one in `previous` is that one, so a message that did not change is not drawn again as the
+ * conversation streams.
+ */
+export function turnFolds(
+  messages: readonly ChatMessage[],
+  plans: ReadonlyMap<string, readonly RenderBlock[]>,
+  starts: ReadonlySet<string>,
+  previous?: TurnFolds,
+): TurnFolds {
+  const folds: TurnFolds = { turnOf: new Map(), tools: new Map(), folded: new Map() }
+  let start: string | null = null
+  let members: string[] = []
+  const close = (): void => {
+    if (start === null) return
+    const blocks = members.flatMap((id) => (plans.get(id) ?? []).map((block) => ({ id, block })))
+    let cut = blocks.length
+    while (cut > 0) {
+      const block = blocks[cut - 1]!.block
+      if (block.kind !== 'part' || block.part.kind !== 'text') break
+      cut -= 1
+    }
+    for (const id of members) {
+      const kept = blocks.slice(cut).filter((entry) => entry.id === id).map((entry) => entry.block)
+      const before = previous?.folded.get(id)
+      folds.turnOf.set(id, start)
+      folds.folded.set(id, before && samePlan(before, kept) ? before : kept)
+    }
+    start = null
+    members = []
+  }
+  for (const message of messages) {
+    if (message.kind === 'user' || (message.kind === 'note' && message.goal !== undefined)) {
+      close()
+      if (starts.has(message.id)) start = message.id
+      continue
+    }
+    if (start === null || !plans.has(message.id)) continue
+    members.push(message.id)
+    if (message.kind === 'assistant') folds.tools.set(start, (folds.tools.get(start) ?? 0) + stepToolCalls(message.parts))
+  }
+  close()
+  return folds
 }

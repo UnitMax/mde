@@ -103,12 +103,15 @@ export function ActivityGroup({
   directory,
   live,
   models,
+  flat = false,
 }: {
   items: ActivityItem[]
   directory: string
   /** The agent is still at these steps, which are at the end of what it has written. */
   live: boolean
   models?: readonly ChatModel[]
+  /** Its steps as rows with no line over them: the turn they belong to was opened, which is the one click it takes. */
+  flat?: boolean
 }): JSX.Element {
   const [open, setOpen] = useState(false)
   const { headerRef, keepPlace } = useFoldAnchor<HTMLButtonElement>(open)
@@ -131,7 +134,7 @@ export function ActivityGroup({
   // Between two steps nothing is running, and only the line can show that the agent is still at it.
   const waiting = live && only !== undefined && only.kind !== 'reasoning' && !(only.kind === 'tool' && isActiveTool(only))
   const single = only !== undefined && !(only.kind === 'tool' && isSubagentCall(only)) && !waiting
-  for (const [position, item] of (open || single ? items.entries() : [])) {
+  for (const [position, item] of (open || single || flat ? items.entries() : [])) {
     const part = item.part
     if (part.kind === 'tool' && isSubagentCall(part)) {
       const previous = rows[rows.length - 1]
@@ -150,6 +153,7 @@ export function ActivityGroup({
     return <ThoughtRow key={key} text={part.text} truncated={part.truncated} live={live && row.position === items.length - 1} />
   }
   if (single && rows[0]) return drawRow(rows[0])
+  if (flat) return <div data-testid="chat-activity-steps" className="flex min-w-0 flex-col">{rows.map(drawRow)}</div>
   return (
     <div data-testid="chat-activity" data-open={open ? '' : undefined} data-live={live ? '' : undefined} className="min-w-0">
       {/* Open, the line stays at the top of the conversation while what it opened onto scrolls under it, so it can be shut

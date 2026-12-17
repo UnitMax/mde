@@ -151,11 +151,12 @@ theme's muted and faint text colors for `--chat-aside` and `--chat-aside-faint`,
 toward the background, so the lines stand out less against the replies. The conversation
 is spaced by what meets what, not by OpenCode's messages, which break at every round of tool calls: the
 transcript and each agent message are a `.chat-flow`, and each piece carries `data-flow-start` and
-`data-flow-end` (`user`, `text`, `step` or `footer`, from `flowAttrs` in `chat-ui.tsx`). Rows stack with no gap,
-so a run of steps reads as one list. The agent's words keep 0.5rem from the rows around them and 0.75rem from
-each other, the line under a turn sits 0.5rem below it, and the person's message has 1.75rem on either side.
-Rows and that line (`data-flow-row`) reach 0.375rem out to the left, so their icons line up with the words and
-the padding of the hover background sits outside the column.
+`data-flow-end` (`user`, `text`, `step` or `header`, from `flowAttrs` in `chat-ui.tsx`). Rows stack with
+no gap, so a run of steps reads as one list. The agent's words keep 0.5rem from the rows around them and 0.75rem
+from each other, the line that opens a turn sits 1.25rem under the person's message and the work or answer
+0.875rem under its hairline, and the person's message has 1.75rem on either side of anything else.
+Rows (`data-flow-row`) reach 0.375rem out to the left, so their icons line up with the words and the padding of the
+hover background sits outside the column.
 
 A shell command's row, in the chat and in the sidebar's Tools tab, shows the steps it chains rather than its
 first line (`commandView` in `src/renderer/lib/shell-command.ts`, drawn by `ShellSteps.tsx`). It splits on `&&`,
@@ -2097,6 +2098,16 @@ those started together as one group, with their model and state in view; a card 
 a shown text does, but still counts as work, so plain Compact folds the words before it. Choosing
 Every step restores the normal layout.
 
+**Shut turns.** In plain Compact a finished turn is shut under its "Worked for" line, as Codex shows it: the line
+also counts the turn's tool calls (`Worked for 2m 35s · 53.1 tok/s · 14 tool calls`, a Code Mode script counting
+each call) and ends in a chevron, and only the answer, the text after the last thing that is not text, is drawn
+under it. Opening the line (`aria-expanded`) draws the rest of the turn: its steps, the questions it
+asked and the words that led up to them, with every step a row at once (`flat` activity blocks, drawn without
+their summary line), so opening a turn is the one click it takes. `turnFolds` in `lib/chat-tools.ts` works out what each message of a shut
+turn still draws, and `useTurnFolding` (`ChatTurnTime.tsx`) keeps which turns are open while the thread is shown;
+switching threads shuts them again. A note about how a run ended, and the panel of changes, stay. The turn in
+progress is never shut. Compact with text and Every step keep the line without the chevron or the count.
+
 **Compact with text.** The third layout keeps compact mode from folding the agent's words: every text it
 writes is drawn as it is, wherever it falls, and ends the stretch before it, so only the thoughts and tool
 calls between two texts fold into a line (`compactFlow` with `showText`). Questions, the answer and the
@@ -2237,18 +2248,20 @@ the last input was a key (`lib/input-modality.ts`, which watches the window's ke
 menu that sets its own `onCloseAutoFocus` (the model menu returning to the message box, the Sessions
 menus) is not affected.
 
-**Time worked.** A line under each turn says how long the agent worked on it (`TurnDuration`,
-`ChatTurnTime.tsx`), such as `Worked for 1m 30s`, and while the turn is still going the same line
-reads `Working for 1m 30s`, counting up every second (`WorkingFor`). Both are one `TurnLine`, laid out
-as the activity rows above it (same icon column, icon size and text size), and it does not move: the
-spinner and shimmer of the rows above are the only motion, and when the turn ends only the words change. A turn is a user message with everything after it up to the next user message
+**Time worked.** A finished turn opens with a line saying how long the agent worked on it (`TurnDuration`,
+`ChatTurnTime.tsx`), such as `Worked for 1m 30s`, right under the message that began it, as Codex places it.
+The line is plain muted text over a hairline that sets the answer apart (in plain Compact it also opens the
+turn; see **Shut turns**). While the turn is still going, the same line in the same place reads
+`Working for 1m 30s`, counting up every second (`WorkingFor`), and when the turn ends it becomes the finished
+line. A turn in progress whose first message is not loaded has its line at the end of the conversation
+(`openStart` in `turnStats` is the message it goes under). A turn is a user message with everything after it up to the next user message
 (`turnStats` in `lib/chat.ts`); a goal's notes (set, resumed, and each time its reviewer sends the agent
 back to work) begin a turn as well, because a goal starts work with no user message, so a goal set a day
 after the last prompt is timed from the goal, and each round gets its own line without the reviewer's time
 between rounds. It began when the user's message (or the goal's note) was created and ended when
 its last step completed, both from the service's own timestamps, so the difference does not depend
-on this computer's clock; the line sits under the turn's last step and above any note about how the
-run ended. A turn whose user message is in an older, unloaded page, or that has no finished step,
+on this computer's clock. `turnStats` keys each turn both by its last step (`finished`, where the turn's file
+changes go) and by the message that began it (`startedBy`, where its line goes). A turn whose user message is in an older, unloaded page, or that has no finished step,
 has no line. For the turn in progress the count starts from the thread's `workingSince`, which is
 on this computer's clock like the count itself, and falls back to the user message's time only when
 there is none; a clock that disagrees with the service's, as WSL's can after the computer sleeps,

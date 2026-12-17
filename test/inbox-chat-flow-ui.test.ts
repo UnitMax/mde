@@ -63,12 +63,12 @@ describe('the spacing flow of the conversation', () => {
     expect(flow(message)).toEqual(['text', 'text', false])
   })
 
-  it('places the person’s message and the line under a turn', () => {
+  it('places the person’s message and the line that opens a finished turn', () => {
     draw(createElement('div', null,
       createElement(ChatMessageView, { message: { kind: 'user', id: 'u1', time: 1, text: 'Hi' } as ChatMessage, directory: '/home/me/app' }),
       createElement(TurnDuration, { ms: 5000 }),
     ))
     expect(flow(host.querySelector('[data-chat-message="u1"]')?.parentElement)).toEqual(['user', 'user', false])
-    expect(flow(host.querySelector('[data-testid="chat-turn-duration"]'))).toEqual(['footer', 'footer', true])
+    expect(flow(host.querySelector('[data-testid="chat-turn-duration"]'))).toEqual(['header', 'header', false])
   })
 })

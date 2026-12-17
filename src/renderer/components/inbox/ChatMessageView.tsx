@@ -207,7 +207,7 @@ export const ChatMessageView = memo(function ChatMessageView({
     return (
       <div data-testid={`chat-message-${message.id}`} data-chat-message={message.id} {...flowAttrs('step', 'step', true)}>
         {plan ? plan.map((block) => block.kind === 'activity'
-          ? <ActivityGroup key={`activity-${block.index}`} items={block.items} directory={directory} models={models} live={block.live ?? false} />
+          ? <ActivityGroup key={`activity-${block.index}`} items={block.items} directory={directory} models={models} live={block.live ?? false} flat={block.flat} />
           : null) : <NoteRow message={message} />}
       </div>
     )
@@ -289,7 +289,7 @@ function AssistantMessage({
         let body: JSX.Element
         if (block.kind === 'subagents') body = <SubagentGroup parts={block.parts} models={models} />
         else if (block.kind === 'activity') {
-          body = <ActivityGroup items={block.items} directory={directory} models={models} live={block.live ?? (live && tail)} />
+          body = <ActivityGroup items={block.items} directory={directory} models={models} live={block.live ?? (live && tail)} flat={block.flat} />
         } else {
           const { part, index } = block
           if (part.kind === 'text') body = <ChatMarkdown text={part.text} truncated={part.truncated} />

@@ -224,15 +224,16 @@
   .chat-flow > [data-flow-end='text'] + [data-flow-start='text'] {
     margin-top: 0.75rem;
   }
-  .chat-flow > * + [data-flow-start='footer'] {
-    margin-top: 0.5rem;
-  }
   .chat-flow > * + [data-flow-start='user'],
   .chat-flow > [data-flow-end='user'] + * {
     margin-top: 1.75rem;
   }
-  .chat-flow > [data-flow-end='footer'] + [data-flow-start='user'] {
-    margin-top: 1.75rem;
+  /* A finished turn opens with how long it took, over a hairline; the answer starts a little way under the hairline. */
+  .chat-flow > * + [data-flow-start='header'] {
+    margin-top: 1.25rem;
+  }
+  .chat-flow > [data-flow-end='header'] + * {
+    margin-top: 0.875rem;
   }
   /* A row's icon lines up with the words; the padding of its hover background reaches out past them. */
   .chat-flow > [data-flow-row] {

@@ -668,3 +668,47 @@ describe('the changes after each turn', () => {
     expect(getInboxTurnChanges()).toBe(true)
   })
 })
+
+describe('a finished turn in the Compact layout', () => {
+  const timed = (id: string, parts: ChatPart[], time: number, completedAt: number): ChatMessage =>
+    ({ kind: 'assistant', id, time, agent: 'build', model: MODEL, parts, completed: true, completedAt }) as ChatMessage
+  const finished = (): ChatMessage[] => [
+    { kind: 'user', id: 'u1', time: 1_000, text: 'Fix the login redirect' } as ChatMessage,
+    timed('a1', [{ kind: 'text', text: 'I will check the failing test.' }, shell('npm test'), shell('git status')], 1_010, 4_000),
+    timed('a2', [{ kind: 'reasoning', text: 'The redirect is wrong.' }, read('login.ts')], 4_010, 9_000),
+    timed('a3', [{ kind: 'text', text: 'All fixed.' }], 9_010, 11_000),
+  ]
+
+  it('is shut under its line, which counts the tool calls, and opens onto its steps in one click', async () => {
+    page = { messages: finished(), older: null, running: false }
+    useInboxView.setState({ compactChat: true })
+    await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-turn-toggle"]')).not.toBeNull())
+    const toggle = q('[data-testid="chat-turn-toggle"]')!
+    expect(text(toggle)).toBe('Worked for 10s·3 tool calls')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    // Shut: the answer alone, no compact line, no words written on the way.
+    expect(text(q('[data-testid="chat-transcript"]'))).toContain('All fixed.')
+    expect(text(q('[data-testid="chat-transcript"]'))).not.toContain('I will check the failing test.')
+    expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
+
+    await click(toggle)
+    expect(q('[data-testid="chat-turn-toggle"]')!.getAttribute('aria-expanded')).toBe('true')
+    // Its steps are rows at once, with no second line to open.
+    expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
+    expect(all('[data-testid="chat-activity-steps"]')).toHaveLength(1)
+    expect(all('[data-testid^="chat-tool-"]')).toHaveLength(3)
+    expect(q('[data-testid="chat-reasoning"]')).not.toBeNull()
+    expect(text(q('[data-testid="chat-transcript"]'))).toContain('All fixed.')
+  })
+
+  it('keeps the other layouts open, with the line and no toggle', async () => {
+    page = { messages: finished(), older: null, running: false }
+    useInboxView.setState({ compactChat: true, compactText: true })
+    await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-turn-duration"]')).not.toBeNull())
+    expect(q('[data-testid="chat-turn-toggle"]')).toBeNull()
+    expect(text(q('[data-testid="chat-transcript"]'))).toContain('I will check the failing test.')
+    useInboxView.setState({ compactText: false })
+  })
+})

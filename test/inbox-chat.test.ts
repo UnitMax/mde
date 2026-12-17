@@ -1427,7 +1427,7 @@ describe('Inbox conversation', () => {
     const durations = (view: HTMLElement): string[] =>
       Array.from(view.querySelectorAll('[data-testid="chat-turn-duration"]')).map((item) => item.textContent ?? '')
 
-    it('says how long each finished turn took, under its answer and above the next question', async () => {
+    it('says how long each finished turn took, at the top of its answer under the question', async () => {
       useWorkspace.setState({ inboxThreads: [thread({ status: 'completed' })], selectedInboxThreadId: 'ses_one' })
       page = {
         running: false, older: null,
@@ -1444,7 +1444,7 @@ describe('Inbox conversation', () => {
 
       const order = Array.from(view.querySelectorAll('[data-testid^="chat-message-"], [data-testid="chat-turn-duration"]'))
         .map((item) => item.getAttribute('data-testid') === 'chat-turn-duration' ? 'time' : item.getAttribute('data-testid'))
-      expect(order).toEqual(['chat-message-u1', 'chat-message-a1', 'chat-message-a2', 'time', 'chat-message-u2', 'chat-message-a3', 'time'])
+      expect(order).toEqual(['chat-message-u1', 'time', 'chat-message-a1', 'chat-message-a2', 'chat-message-u2', 'time', 'chat-message-a3'])
     })
 
     it('adds how fast the model generated when OpenCode\'s numbers give it, and leaves it out when they do not', async () => {
@@ -1478,11 +1478,12 @@ describe('Inbox conversation', () => {
       const view = await render()
       await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-working"]')).not.toBeNull())
       expect(view.querySelector('[data-testid="chat-working"]')?.textContent).toMatch(/^Working for 1m (30|31|32)s$/)
-      // It stands still: the rows above carry the motion, and it is drawn as the finished line will be.
+      // It stands still, at the top of the turn where the finished line will be: right under the question.
       const working = view.querySelector('[data-testid="chat-working"]')!
       expect(working.querySelector('.animate-spin')).toBeNull()
       expect(working.querySelector('[class*="animate-"], .chat-shimmer')).toBeNull()
-      expect(working.querySelector('svg')).not.toBeNull()
+      const before = working.previousElementSibling
+      expect(before?.matches('[data-chat-message="u1"]') || before?.querySelector('[data-chat-message="u1"]') != null).toBe(true)
       // The unfinished turn has no finished-turn line yet.
       expect(durations(view)).toEqual([])
       // The same count is not repeated in the header, which only names the state.

@@ -265,13 +265,20 @@ export interface TurnStat {
 }
 
 export interface TurnStats {
-  /** Each finished turn, by the ID of the message its line is shown under. */
+  /** Each finished turn, by the ID of its last assistant message. */
   finished: Map<string, TurnStat>
+  /**
+   * The same turns by the ID of the message that began them (the person's message, or a goal note): its line is shown
+   * right under that message, at the top of the agent's answer.
+   */
+  startedBy: Map<string, TurnStat>
   /**
    * When the turn still in progress began, on the service's clock; null when that turn is not in the
    * loaded messages or when nothing is in progress.
    */
   openSince: number | null
+  /** The message that began the turn in progress (its line goes under it), when that turn has one in the loaded messages. */
+  openStart: string | null
 }
 
 /**
@@ -305,7 +312,8 @@ export function tokensPerSecond(steps: readonly Extract<ChatMessage, { kind: 'as
  * Counted from the last user message instead, a goal set a day after it would report a day of work, and
  * the reviewer's time between rounds would be counted as the agent's.
  *
- * The line for a turn belongs under its last step, ahead of any note about how the run ended. A turn
+ * A turn is keyed by its last step, ahead of any note about how the run ended (`finished`), and by the message that
+ * began it (`startedBy`), under which its line is shown, as Codex shows it. A turn
  * is left out when its start is not loaded, or when it has no finished step; one with a step still
  * running is the turn in progress.
  *
@@ -314,6 +322,8 @@ export function tokensPerSecond(steps: readonly Extract<ChatMessage, { kind: 'as
  */
 export function turnStats(messages: readonly ChatMessage[], running = false): TurnStats {
   const finished = new Map<string, TurnStat>()
+  const startedBy = new Map<string, TurnStat>()
+  let startId: string | null = null
   let startedAt: number | null = null
   let endedAt: number | null = null
   let anchor: string | null = null
@@ -322,7 +332,9 @@ export function turnStats(messages: readonly ChatMessage[], running = false): Tu
 
   const close = (): void => {
     if (startedAt !== null && anchor !== null && endedAt !== null && !open) {
-      finished.set(anchor, { ms: Math.max(0, endedAt - startedAt), tokensPerSecond: tokensPerSecond(steps) })
+      const stat = { ms: Math.max(0, endedAt - startedAt), tokensPerSecond: tokensPerSecond(steps) }
+      finished.set(anchor, stat)
+      if (startId !== null) startedBy.set(startId, stat)
     }
   }
 
@@ -332,6 +344,7 @@ export function turnStats(messages: readonly ChatMessage[], running = false): Tu
       // A message without a time (0) says nothing about when the turn began.
       startedAt = message.time > 0 ? message.time : null
       endedAt = null
+      startId = message.id
       anchor = message.id
       open = false
       steps = []
@@ -344,7 +357,13 @@ export function turnStats(messages: readonly ChatMessage[], running = false): Tu
   }
   if (running) open = true
   close()
-  return { finished, openSince: startedAt !== null && (open || endedAt === null) ? startedAt : null }
+  const inProgress = open || endedAt === null
+  return {
+    finished,
+    startedBy,
+    openSince: startedAt !== null && inProgress ? startedAt : null,
+    openStart: startId !== null && inProgress ? startId : null,
+  }
 }
 
 /** Text streamed for one part of a message that may not be fetched yet. */

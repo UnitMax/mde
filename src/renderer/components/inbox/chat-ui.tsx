@@ -22,10 +22,11 @@ export function useCompactChat(): boolean {
 
 /**
  * What a piece of the conversation is, which sets the room around it (see `.chat-flow` in index.css): the person's
- * message, the agent's words, a step of its work (a row), or the line under a turn. Spacing by what meets what, rather
+ * message, the agent's words, a step of its work (a row), or the line at the top of a turn (how long the agent has
+ * worked on it). Spacing by what meets what, rather
  * than by OpenCode's messages (one per round of tools), keeps the rhythm even where those messages break.
  */
-export type FlowKind = 'user' | 'text' | 'step' | 'footer'
+export type FlowKind = 'user' | 'text' | 'step' | 'header'
 
 /**
  * The attributes that place a piece in the flow: what it starts and ends with, and whether it is a row whose icon sits

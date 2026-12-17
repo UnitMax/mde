@@ -30,6 +30,7 @@ import {
   urlParts,
   type FlowStep,
   type RenderBlock,
+  turnFolds,
 } from '../src/renderer/lib/chat-tools'
 
 type ToolPart = Extract<ChatPart, { kind: 'tool' }>
@@ -791,5 +792,34 @@ describe('the names of the commands a line ran', () => {
     expect(activityNames(parts)).toEqual(['echo', 'curl'])
     expect(activityNamesText(['echo', 'curl'])).toBe('echo, curl')
     expect(activityNamesText(['echo', 'curl', 'git status', 'ls', 'make'])).toBe('echo, curl, git status +2')
+  })
+})
+
+describe('turnFolds', () => {
+  const user = (id: string): ChatMessage => ({ kind: 'user', id, time: 1, text: 'Do it' }) as ChatMessage
+  const step = (id: string, parts: ChatPart[]): ChatMessage =>
+    ({ kind: 'assistant', id, time: 2, agent: 'build', model: { id: 'm', providerId: 'p' }, parts, completed: true }) as ChatMessage
+  const call = (id: string, calls?: unknown[]): ChatPart =>
+    ({ kind: 'tool', id, name: 'shell', status: 'completed', input: '{"command":"ls"}', ...(calls ? { calls } : {}) }) as ChatPart
+  const text = (value: string): ChatPart => ({ kind: 'text', text: value })
+
+  it('keeps only the answer of a finished turn, counts its tool calls, and leaves other turns alone', () => {
+    const messages = [
+      user('u1'),
+      step('a1', [text('Looking.'), call('c1'), call('c2', [{ tool: 'a' }, { tool: 'b' }])]),
+      step('a2', [text('Done, '), text('all of it.')]),
+      user('u2'),
+      step('a3', [call('c3')]),
+    ]
+    const plans = compactPlans(messages, undefined)
+    const folds = turnFolds(messages, plans, new Set(['u1']))
+    expect(folds.turnOf.get('a1')).toBe('u1')
+    expect(folds.turnOf.has('a3')).toBe(false)
+    expect(folds.tools.get('u1')).toBe(3)
+    expect(folds.folded.get('a1')).toEqual([])
+    expect(folds.folded.get('a2')).toEqual(plans.get('a2'))
+    // The same layout again is the same arrays, so nothing is drawn again.
+    const again = turnFolds(messages, compactPlans(messages, undefined, plans), new Set(['u1']), folds)
+    expect(again.folded.get('a2')).toBe(folds.folded.get('a2'))
   })
 })

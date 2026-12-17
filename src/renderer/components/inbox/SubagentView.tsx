@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, use
 import { AlertTriangle, ArrowLeft, ChevronRight, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { ChatMessageView } from '@/components/inbox/ChatMessageView'
-import { TurnDuration, WorkingFor } from '@/components/inbox/ChatTurnTime'
+import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
 import { CompactChatContext } from '@/components/inbox/chat-ui'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
@@ -137,6 +137,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
     return next
   }, [compact, showText, showSubagents, messages, running, lastAssistantId])
   const turns = useMemo(() => turnStats(messages, running), [messages, running])
+  const folding = useTurnFolding(messages, plans, turns, compact && !showText, crumb.sessionId)
 
   // Opens at the end, where the answer is, and stays there while the subagent works, unless scrolled up.
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -191,7 +192,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
           ) : null}
           <CompactChatContext.Provider value={compact}>
             {messages.map((message) => {
-              const took = turns.finished.get(message.id)
+              const took = turns.startedBy.get(message.id)
               return (
                 <Fragment key={message.id}>
                   <ChatMessageView
@@ -199,14 +200,15 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
                     directory={thread.directory}
                     models={models}
                     working={running && message.id === lastAssistantId}
-                    plan={plans?.get(message.id)}
+                    plan={folding.planFor(message.id)}
                   />
-                  {took !== undefined && <TurnDuration ms={took.ms} tokensPerSecond={took.tokensPerSecond} />}
+                  {took !== undefined && <TurnDuration ms={took.ms} tokensPerSecond={took.tokensPerSecond} {...folding.toggleFor(message.id)} />}
+                  {running && message.id === turns.openStart && <WorkingFor since={turns.openSince} />}
                 </Fragment>
               )
             })}
           </CompactChatContext.Provider>
-          {running && <WorkingFor since={turns.openSince} />}
+          {running && turns.openStart === null && <WorkingFor since={turns.openSince} />}
           {conversation.error && (
             <div role="alert" className="flex items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />

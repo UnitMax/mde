@@ -27,7 +27,7 @@ import { CompactChatContext } from '@/components/inbox/chat-ui'
 import { ChatTurnChanges } from '@/components/inbox/ChatTurnChanges'
 import { ReadOnlyThreadNotice } from '@/components/inbox/ReadOnlyThreadNotice'
 import { SandboxChip, SandboxQuestions } from '@/components/inbox/SandboxChip'
-import { TurnDuration, WorkingFor } from '@/components/inbox/ChatTurnTime'
+import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
 import { registerThreadInput } from '@/lib/inbox-thread-input'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
 import { scrollBehavior, TIMELINE_MIN_PROMPTS, timelineEntries } from '@/lib/chat-timeline'
@@ -519,6 +519,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // The time under each turn comes from the service's clock; the count for the turn in progress prefers
   // this computer's own, which the sidebar's pill also counts from, so a clock that is off cannot skew it.
   const turns = useMemo(() => turnStats(messages, running), [messages, running])
+  // In the Compact layout a finished turn is shut under its line, the answer alone showing, as Codex shows it.
+  const folding = useTurnFolding(messages, plans, turns, compact && !showText, thread.id)
   const busySince = thread.status === 'working' || thread.status === 'attention' ? thread.workingSince : undefined
 
   // The next message is guessed once per finished turn, after the turn has stood still for a while with the box
@@ -609,7 +611,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           ) : null}
           <CompactChatContext.Provider value={compact}>
             {drawn.map((message) => {
-              const took = turns.finished.get(message.id)
+              const took = turns.startedBy.get(message.id)
               const changed = changesByTurn?.get(message.id)
               return (
                 <Fragment key={message.id}>
@@ -618,12 +620,13 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
                     directory={thread.directory}
                     models={ready?.models}
                     working={running && message.id === lastAssistantId}
-                    plan={plans?.get(message.id)}
+                    plan={folding.planFor(message.id)}
                     onRevert={message.kind === 'user' ? askRevert : undefined}
                     onFork={message.kind === 'user' ? forkFrom : undefined}
                   />
+                  {took !== undefined && <TurnDuration ms={took.ms} tokensPerSecond={took.tokensPerSecond} {...folding.toggleFor(message.id)} />}
+                  {running && message.id === turns.openStart && <WorkingFor since={busySince ?? turns.openSince} />}
                   {changed && <ChatTurnChanges changes={changed} directory={thread.directory} />}
-                  {took !== undefined && <TurnDuration ms={took.ms} tokensPerSecond={took.tokensPerSecond} />}
                 </Fragment>
               )
             })}
@@ -639,7 +642,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
             />
           ))}
           {revert && <ChatRevertBanner revert={revert} messages={revertedCount} directory={thread.directory} onRedo={() => redo(thread.id)} />}
-          {running && <WorkingFor since={busySince ?? turns.openSince} />}
+          {/* The turn in progress has its line at its top; one whose start is not loaded keeps it at the end. */}
+          {running && (turns.openStart === null || !drawn.some((message) => message.id === turns.openStart)) && (
+            <WorkingFor since={busySince ?? turns.openSince} />
+          )}
           {requests?.permissions.map((permission) => (
             <PermissionCard
               key={permission.id}

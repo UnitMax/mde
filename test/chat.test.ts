@@ -506,13 +506,14 @@ describe('turn stats', () => {
   const note = (id: string, time: number, text = 'Stopped'): ChatMessage => ({ kind: 'note', id, time, tone: 'info', text })
   const took = (stats: ReturnType<typeof turnStats>): [string, number][] => [...stats.finished].map(([id, stat]) => [id, stat.ms])
 
-  it('times a turn from the user message to its last finished step, under that step', () => {
-    const { finished, openSince } = turnStats([
+  it('times a turn from the user message to its last finished step, by that step and by the message that began it', () => {
+    const stats = turnStats([
       user('u1', 1_000), step('a1', 1_015, 6_000), step('a2', 6_020, 91_000),
       user('u2', 100_000), step('a3', 100_010, 103_500),
     ])
-    expect(took({ finished, openSince })).toEqual([['a2', 90_000], ['a3', 3_500]])
-    expect(openSince).toBeNull()
+    expect(took(stats)).toEqual([['a2', 90_000], ['a3', 3_500]])
+    expect([...stats.startedBy].map(([id, stat]) => [id, stat.ms])).toEqual([['u1', 90_000], ['u2', 3_500]])
+    expect(stats.openSince).toBeNull()
   })
 
   it('puts the line ahead of the note about how the run ended, and ignores notes elsewhere', () => {
