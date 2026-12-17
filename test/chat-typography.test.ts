@@ -34,8 +34,9 @@ describe('Inbox chat typography', () => {
 
   it('keeps list items close and sizes headings apart', () => {
     expect(rule('.chat-markdown li > p,\n  .chat-markdown li > ul,\n  .chat-markdown li > ol')).toContain('margin: 0.2em 0')
-    const sizes = ['h1', 'h2', 'h3'].map((tag) => Number(/font-size: ([\d.]+)em/.exec(rule(`.chat-markdown ${tag}`))![1]))
-    expect(sizes[0]! > sizes[1]! && sizes[1]! > sizes[2]! && sizes[2]! > 1).toBe(true)
+    // In rem, as T3 Code does: 16px each, against the 14px words of a reply.
+    const sizes = ['h1', 'h2', 'h3'].map((tag) => 16 * Number(/font-size: ([\d.]+)rem/.exec(rule(`.chat-markdown ${tag}`))![1]))
+    expect(sizes[0]! > sizes[1]! && sizes[1]! > sizes[2]! && sizes[2]! > 14).toBe(true)
   })
 
   it('dims the words of a reply and brightens its headings, bold and inline code', () => {
