@@ -20,7 +20,9 @@ import { SANDBOX_RECIPE_PRESETS } from '../src/renderer/components/inbox/sandbox
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 
 const live = process.env.MDE_SANDBOX_LIVE === '1'
-const HOST_BRIDGE = '172.17.0.1'
+const HOST_BRIDGE = live
+  ? execFileSync('docker', ['network', 'inspect', 'bridge', '--format', '{{(index .IPAM.Config 0).Gateway}}'], { encoding: 'utf8' }).trim()
+  : ''
 
 describe.skipIf(!live)('sandbox (live Docker)', () => {
   const work = live ? mkdtempSync(join(tmpdir(), 'mde-sandbox-live-')) : ''
@@ -110,6 +112,14 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     })
   }
 
+  // Distinguish a blocked TCP connection from an HTTP error or a broken docker exec.
+  async function expectIsolated(address: string) {
+    await expect(promisify(execFile)('docker', [
+      'exec', sandboxNames(sandboxId).agent, 'curl', '--noproxy', '*', '--silent', '--show-error',
+      '--connect-timeout', '3', '--max-time', '5', '--output', '/dev/null', '--write-out', '%{remote_ip}', address,
+    ])).rejects.toMatchObject({ code: expect.toBeOneOf([7, 28]), stdout: '' })
+  }
+
   async function refuseExample() {
     const asked = (async () => {
       for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -139,9 +149,13 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
 
   it('asks before any other destination and refuses when told to', async () => {
     await refuseExample()
-    // Without the proxy there is no way out at all, and no name resolves.
-    expect(await curl(['--noproxy', '*', 'https://1.1.1.1/'])).not.toMatch(/^(200|301|302)$/)
-    expect(await curl(['--noproxy', '*', `http://${HOST_BRIDGE}:18099/`])).not.toMatch(/^200$/)
+    const agent = sandboxNames(sandboxId).agent
+    const lookup = (host: string) => promisify(execFile)('docker', ['exec', agent, 'getent', 'hosts', host])
+    expect((await lookup('mde-proxy')).stdout).toContain('mde-proxy')
+    await expect(lookup('example.org')).rejects.toMatchObject({ code: 2 })
+    await expectIsolated('http://1.1.1.1/')
+    await expectIsolated('http://[2606:4700:4700::1111]/')
+    await expectIsolated(`http://${HOST_BRIDGE}:18099/`)
     const state = await manager.state(sandboxId)
     expect(state.events.some((event) => event.kind === 'block' && event.host === 'example.org')).toBe(true)
   }, 120_000)
@@ -288,6 +302,22 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     const files = await manager.files(sandboxId)
     expect((await listCommandFolder(files, '')).entries.map((entry) => entry.name)).toContain('result.txt')
     expect((await readCommandFolderFile(files, 'result.txt')).content).toBe('made-in-sandbox\n')
+  }, 120_000)
+
+  it('keeps another running sandbox and its proxy unreachable', async () => {
+    const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
+    const { record } = await manager.create(folder, 'main', 'base')
+    try {
+      await manager.endpoint(record.id)
+      const other = sandboxNames(record.id)
+      const ip = (container: string) => execFileSync('docker', [
+        'inspect', '--format', `{{(index .NetworkSettings.Networks "${other.internal}").IPAddress}}`, container,
+      ], { encoding: 'utf8' }).trim()
+      await expectIsolated(`http://${ip(other.agent)}:4096/`)
+      await expectIsolated(`http://${ip(other.proxy)}:3128/`)
+    } finally {
+      await manager.remove(record.id)
+    }
   }, 120_000)
 
   it('starts a sandbox from an image recipe whose toolchain writes where its image allows', async () => {

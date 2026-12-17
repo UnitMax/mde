@@ -80,7 +80,10 @@ Restart MDE and OpenCode afterward.
 Sandbox threads run only in WSL on Windows for now (not on macOS). They need Docker Engine in the WSL distro with
 your user in the `docker` group, and a Linux OpenCode there. Building MDE builds the sandbox proxy with Go, or with the official
 Go image through Docker when Go is not installed (`npm run sandbox-proxy`); set `MDE_SKIP_SANDBOX_PROXY=1` to build
-without it. `MDE_SANDBOX_LIVE=1 npx vitest run test/sandbox-live.test.ts` runs an end-to-end check against Docker.
+without it. CI checks the proxy and the live sandbox in separate Linux jobs. To repeat them locally, run
+`go vet ./...` and `go test -race -count=1 ./...` in `sandbox/proxy`. From the repository root, run
+`npm run sandbox-proxy` and then `MDE_SANDBOX_LIVE=1 npx --no-install vitest run test/sandbox-live.test.ts`
+with Docker Engine and Linux OpenCode available. The live tests use a local model fixture.
 
 New sandboxes use the model list in Settings. When you join an existing sandbox, the picker shows its own
 configured models for providers still available through the broker. To replace that list for all its threads,
