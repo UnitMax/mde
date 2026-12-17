@@ -10,7 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { sandboxStatusLabel } from '@/components/inbox/SandboxOverview'
+import { sandboxStatusLabel } from '@/lib/sandbox-status'
 import { barTrigger as trigger, ComposerBar } from '@/components/inbox/ComposerBar'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'

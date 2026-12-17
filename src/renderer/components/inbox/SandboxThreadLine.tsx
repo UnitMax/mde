@@ -1,10 +1,9 @@
-import { useEffect } from 'react'
 import { Box } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
-import { sandboxStatusLabel } from '@/components/inbox/SandboxOverview'
+import { sandboxStatusLabel } from '@/lib/sandbox-status'
 import { cn } from '@/lib/utils'
 import { useSandboxStackLabel } from '@/store/sandbox-recipes'
-import { useSandboxStatus } from '@/store/sandbox-status'
+import { useSandboxSummary } from '@/store/sandbox-status'
 
 const DOT: Record<string, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', muted: 'bg-fg-subtle/70' }
 const TEXT: Record<string, string> = { ok: 'text-ok/90', warn: 'text-warn', danger: 'text-danger', muted: 'text-fg-subtle' }
@@ -20,10 +19,8 @@ function shortLabel(label: string): string {
  */
 export function SandboxThreadLine({ thread, indent }: { thread: InboxThread; indent: boolean }): JSX.Element | null {
   const sandboxId = thread.target.kind === 'sandbox' ? thread.target.sandbox : null
-  const entry = useSandboxStatus((state) => (sandboxId ? state.byId[sandboxId] : undefined))
-  const load = useSandboxStatus((state) => state.load)
+  const entry = useSandboxSummary(sandboxId)
   const stackLabel = useSandboxStackLabel(thread.sandbox?.stack)
-  useEffect(() => { load() }, [load])
   if (!sandboxId || !thread.sandbox) return null
 
   // The branch is mde/sandbox-<name>; the same eight characters name the sandbox here.

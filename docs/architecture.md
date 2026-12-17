@@ -830,7 +830,10 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   recorded a sandbox have no destination information to recover.
 - **Thread list.** A sandbox thread's row has a line with its stack, the sandbox's short name (as in its branch), a
   status dot and the connections waiting for an answer (`SandboxThreadLine.tsx`; Inbox settings → Thread list →
-  Sandboxes, on by default). `store/sandbox-status.ts` reads `sandbox:list` once and then follows `sandbox:changed`.
+  Sandboxes, on by default). `store/sandbox-status.ts` shares one `sandbox:list` poll across the rows, sandbox
+  chips and overview. It runs every ten seconds, or every five while the overview is open, and stops when the
+  last view unmounts. Focus, sandbox reconnects and status changes trigger fresh reads. Live `sandbox:changed`
+  events update questions and MDE status immediately. Only Docker readings determine container state.
 - **Overview.** `SandboxManager.list()` reads the records and asks Docker once per host (`docker ps -a`) about the
   containers, because they keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
   watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers

@@ -1,3 +1,5 @@
+import { sandboxStatusLabel, TONE_CLASS, DOT_CLASS } from '@/lib/sandbox-status'
+import { refreshSandboxStatus, useSandboxSummary } from '@/store/sandbox-status'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownToLine, Box, Globe, KeyRound, LayoutList, LoaderCircle, MessageSquarePlus, Play, ShieldAlert, Square, SquareTerminal } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
@@ -246,18 +248,11 @@ export function SandboxQuestions({ thread }: { thread: InboxThread }): JSX.Eleme
   )
 }
 
-export const SANDBOX_STATUS: Record<SandboxState['status'], { label: string; dot: string; text: string }> = {
-  running: { label: 'Running', dot: 'bg-ok', text: 'text-ok' },
-  starting: { label: 'Starting', dot: 'bg-warn', text: 'text-warn' },
-  failed: { label: 'Failed', dot: 'bg-danger', text: 'text-danger' },
-  stopped: { label: 'Stopped', dot: 'bg-fg-subtle', text: 'text-fg-subtle' },
-}
-
 /** What the sandbox menu needs, shared by the message box's chip and the floating sidebar's row. */
 export interface SandboxMenuModel {
   state: SandboxState | null
   error: string | null
-  status: (typeof SANDBOX_STATUS)[SandboxState['status']]
+  status: { label: string; dot: string; text: string }
   refused: number
   busy: SandboxMenuAction | null
   run: (kind: SandboxMenuAction) => void
@@ -268,6 +263,8 @@ type SandboxMenuAction = 'export' | 'start' | 'stop' | 'terminal' | 'direct-mode
 /** A sandbox thread's sandbox as main reports it, with Bring back, Start, Stop and a terminal in it. */
 export function useSandboxMenu(thread: InboxThread): SandboxMenuModel {
   const [state, error] = useSandboxState(thread.id)
+  const summary = useSandboxSummary(thread.target.kind === 'sandbox' ? thread.target.sandbox : null)
+  const { label, tone } = sandboxStatusLabel(summary ?? { status: state?.status ?? 'stopped', containers: 'unknown' })
   const [busy, setBusy] = useState<SandboxMenuModel['busy']>(null)
   const run = (kind: SandboxMenuAction): void => {
     setBusy(kind)
@@ -291,17 +288,17 @@ export function useSandboxMenu(thread: InboxThread): SandboxMenuModel {
         if (!sandboxId) throw new Error('This thread does not run in a sandbox.')
         useInboxTerminal.getState().openSandbox(sandboxId)
       }).catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, 'Could not open a terminal in the sandbox.') }))
-        .finally(() => setBusy(null))
+        .finally(() => { setBusy(null); refreshSandboxStatus() })
       return
     }
     const call = kind === 'start' ? window.api.sandbox.start(ref) : window.api.sandbox.stop(ref)
     const failure = kind === 'start' ? 'Could not start the sandbox.' : 'Could not stop the sandbox.'
-    call.catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, failure) })).finally(() => setBusy(null))
+    call.catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, failure) })).finally(() => { setBusy(null); refreshSandboxStatus() })
   }
   return {
     state,
     error,
-    status: SANDBOX_STATUS[state?.status ?? 'stopped'],
+    status: { label, dot: DOT_CLASS[tone], text: TONE_CLASS[tone] },
     refused: state?.events.filter((event) => event.kind === 'block').length ?? 0,
     busy,
     run,

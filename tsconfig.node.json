@@ -187,6 +187,7 @@
     "src/renderer/store/sandbox-recipes.ts",
     "src/renderer/components/inbox/sandbox-recipe-presets.ts",
     "src/renderer/lib/sandbox-network.ts",
+    "src/renderer/lib/sandbox-status.ts",
     "src/renderer/store/inbox-saved-permissions.ts",
     "src/renderer/lib/saved-permissions.ts",
     "src/renderer/store/inbox-drafts.ts",

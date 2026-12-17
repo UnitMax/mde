@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownToLine, Box, LoaderCircle, MessageSquare, MessageSquarePlus, Play, RefreshCw, Settings, ShieldAlert, Square, Trash2 } from 'lucide-react'
 import {
   formatSandboxRules,
@@ -34,31 +34,8 @@ import { useSandboxOverview } from '@/store/sandbox-overview'
 import { useSandboxRecipeNames } from '@/store/sandbox-recipes'
 import { useWorkspace } from '@/store/workspace'
 import { useSandboxBringBack } from '@/components/inbox/SandboxBringBack'
-
-/** How often the open overview asks Docker again, for containers that changed outside MDE. */
-const REFRESH_MS = 5000
-
-type Tone = 'ok' | 'warn' | 'danger' | 'muted'
-
-/** One line for what MDE knows and what Docker says, which differ after MDE restarts with sandboxes still running. */
-export function sandboxStatusLabel(summary: Pick<SandboxSummary, 'status' | 'containers'>): { label: string; tone: Tone; detail: string } {
-  if (summary.status === 'starting') return { label: 'Starting', tone: 'warn', detail: 'MDE is starting the sandbox.' }
-  if (summary.status === 'failed') return { label: 'Failed', tone: 'danger', detail: 'The last start failed.' }
-  if (summary.containers === 'missing') return { label: 'Missing', tone: 'danger', detail: 'Its containers are gone. Try Bring back before deleting it if the workspace and image remain.' }
-  if (summary.containers === 'unknown') return { label: summary.status === 'running' ? 'Running' : 'Unknown', tone: 'muted', detail: 'Docker did not answer.' }
-  if (summary.status === 'running') {
-    return summary.containers === 'running'
-      ? { label: 'Running', tone: 'ok', detail: 'Running, and MDE watches its network.' }
-      : { label: 'Broken', tone: 'danger', detail: 'MDE thinks it runs, but its containers stopped. Stop it, then start it again.' }
-  }
-  if (summary.containers === 'running' || summary.containers === 'partly') {
-    return { label: 'Running, not watched', tone: 'warn', detail: 'Its containers kept running while MDE was closed. Connect watches it again; Stop stops it.' }
-  }
-  return { label: 'Stopped', tone: 'muted', detail: 'Stopped. Sending a message in one of its threads starts it.' }
-}
-
-const TONE_CLASS: Record<Tone, string> = { ok: 'text-ok', warn: 'text-warn', danger: 'text-danger', muted: 'text-fg-subtle' }
-const DOT_CLASS: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', muted: 'bg-fg-subtle/60' }
+import { sandboxStatusLabel, TONE_CLASS, DOT_CLASS } from '@/lib/sandbox-status'
+import { refreshSandboxStatus as refresh, useSandboxStatus, watchSandboxStatus } from '@/store/sandbox-status'
 
 function dateLabel(time: number): string {
   return new Date(time).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -245,9 +222,9 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
     return () => { cancelled = true; off() }
   }, [summary.sandboxId])
 
-  const currentStatus = state?.status ?? summary.status
+  const currentStatus = summary.status
   const policyWarning = state ? state.policyWarning : summary.policyWarning
-  const status = sandboxStatusLabel({ status: currentStatus, containers: summary.containers })
+  const status = sandboxStatusLabel(summary)
   const running = currentStatus === 'running'
   const containersUp = summary.containers === 'running' || summary.containers === 'partly'
   const inSandbox = threads.filter((thread) => summary.threadIds.includes(thread.id))
@@ -511,32 +488,13 @@ export function SandboxOverviewDialog(): JSX.Element {
   const folders = useInboxChat((state) => state.folders)
   const recipes = useSandboxRecipeNames()
   const openSettings = useWorkspace((state) => state.openSettings)
-  const [summaries, setSummaries] = useState<SandboxSummary[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const { summaries, error, refreshing } = useSandboxStatus()
   const [selected, setSelected] = useState<string | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
 
-  const refresh = useCallback(() => {
-    setRefreshing(true)
-    return window.api.sandbox.list().then(
-      (list) => { setSummaries(list); setError(null) },
-      (failure) => setError(ipcErrorMessage(failure, 'Could not read the sandboxes.')),
-    ).finally(() => setRefreshing(false))
-  }, [])
-
+  useEffect(() => open ? watchSandboxStatus('overview') : undefined, [open])
   useEffect(() => {
-    if (!open) return
-    setSelected(wanted)
-    void refresh()
-    const timer = setInterval(() => { void refresh() }, REFRESH_MS)
-    // What MDE itself changes (a start, a question, an answer) shows at once, without asking Docker.
-    const off = window.api.sandbox.onChanged((state) => {
-      setSummaries((list) => list?.map((item) => item.sandboxId === state.sandboxId
-        ? { ...item, status: state.status, error: state.error, policyWarning: state.policyWarning, questions: state.questions.length, uploaded: state.uploaded, allow: state.allow, directModel: state.directModel }
-        : item) ?? list)
-    })
-    return () => { clearInterval(timer); off() }
-  }, [open, wanted, refresh])
+    if (open) setSelected(wanted)
+  }, [open, wanted])
 
   const current = summaries?.find((item) => item.sandboxId === selected) ?? summaries?.[0] ?? null
 

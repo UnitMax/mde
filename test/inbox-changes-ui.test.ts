@@ -945,6 +945,7 @@ describe('Floating menu', () => {
     const exportChanges = vi.fn(async () => ({ status: 'done' as const, branch: 'mde/sandbox-ce90a25f', commit: 'f122088aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }))
     const api = (window as unknown as { api: object }).api
     vi.stubGlobal('api', { ...api, sandbox: {
+      list: async () => [{ sandboxId: 'sbx_ce90', status: 'running', containers: 'running' }],
       state: vi.fn(async () => ({ sandboxId: 'sbx_ce90', status: 'running', stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch', events: [], questions: [], allow: [], uploaded: 0 })),
       onChanged: vi.fn(() => () => undefined),
       exportChanges,
@@ -996,6 +997,7 @@ describe('Floating menu', () => {
     const order: string[] = []
     const api = (window as unknown as { api: object }).api
     vi.stubGlobal('api', { ...api, sandbox: {
+      list: async () => [{ sandboxId: 'sbx_ce90', status: 'stopped', containers: 'stopped' }],
       state: vi.fn(async () => ({ sandboxId: 'sbx_ce90', status: 'stopped', stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch', events: [], questions: [], allow: [], uploaded: 0 })),
       onChanged: vi.fn(() => () => undefined),
       start: vi.fn(async () => { order.push('start') }),

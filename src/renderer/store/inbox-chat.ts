@@ -1,3 +1,4 @@
+import { refreshSandboxStatus } from '@/store/sandbox-status'
 import { create } from 'zustand'
 import type { ThreadPermissionMode } from '@shared/permission-modes'
 import type {
@@ -710,6 +711,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
           return
         case 'reconnected':
           if (useWorkspace.getState().inboxThreads.some((thread) => thread.id === event.threadId && thread.target.kind === 'sandbox')) {
+            refreshSandboxStatus()
             void get().loadOptions({ threadId: event.threadId })
           }
           scheduleRefresh(event.threadId)
