@@ -195,7 +195,7 @@ describe('SandboxSettingsStore', () => {
 
   it('saves real certificates with Unix line endings and names the one that cannot be read', async () => {
     const { store: settings } = store()
-    const pem = readFileSync(join(__dirname, 'fixtures', 'sandbox', 'test-ca.pem'), 'utf8').trim()
+    const pem = readFileSync(join(__dirname, 'fixtures', 'sandbox', 'test-ca.pem'), 'utf8').replace(/\r\n/g, '\n').trim()
     const saved = await settings.save(update({ ca: `${pem.replace(/\n/g, '\r\n')}\r\n` }))
     expect(saved.ca).toBe(pem)
     expect((await settings.save(update({ ca: `# Test authority\n${pem}\n${pem}` }))).ca).toContain('# Test authority')

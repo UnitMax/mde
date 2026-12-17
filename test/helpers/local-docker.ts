@@ -12,4 +12,3 @@ export function localDocker<H, R>(run: (host: H, argv: string[], ...rest: never[
     return run(host, plain, ...rest)
   }
 }
-

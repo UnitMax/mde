@@ -981,8 +981,11 @@ permission to tag the built commit and create or update a draft release after bo
 succeed; it never moves an existing tag or touches a published release. Build artifacts
 expire after three days; publication of the draft remains manual. The CI workflow runs the
 tests on Linux and Windows, the license and typecheck gates, and this audit on every push
-and pull request, with read-only permissions. It is a safety net, not a substitute for the
-local checks above.
+and pull request, with read-only permissions. Two separate hosted Linux jobs check the
+sandbox. One runs Go vet and the proxy tests with race detection. The other builds the
+proxy and runs live Docker tests with a checksum-verified OpenCode binary and a local
+model fixture. The tests exercise DNS, direct IPv4 and IPv6 access, the host bridge and
+separation between sandboxes. Packaged Windows/WSL checks remain separate.
 
 Runtime and packaging platform validation are separate gates; npm audit does not
 inventory all native CVEs. Audit results describe the lockfile at the time of the
@@ -1009,6 +1012,7 @@ packaging remain release checks.
 
 | Override | Reason | Removal condition |
 | --- | --- | --- |
+| app-builder-lib → semver 7.8.6 for v7 | Its 7.7.x range excludes the range parser fix. Older major versions retain their own patches. | The builder accepts a patched semver version. |
 | minimatch 7 through 11.0.11 → 11.0.12 | Updates modern matchers while preserving legacy callable APIs. | Packager dependencies adopt patched modern versions. |
 | @electron/asar → 4.3.4 and glob → 14.0.9 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
 | tar 7 → 8.1.7 | Updates archive handling in the builder. | The builder accepts patched tar releases. |
