@@ -337,11 +337,19 @@ export interface InboxFolder {
   worktree?: InboxWorktree
 }
 
-/** The last choices made in the Inbox composer. */
-export interface InboxComposerState {
-  folderId?: string
+/** An agent and model picked in the Inbox composer. */
+export interface InboxComposerChoice {
   agent?: string
   model?: OpenCodeModelRef
+}
+
+/**
+ * What the next new thread starts with. Sandbox threads remember their own agent and model, since a
+ * sandbox offers other models than the host, and picking one there would otherwise replace the host's.
+ */
+export interface InboxComposerState extends InboxComposerChoice {
+  folderId?: string
+  sandbox?: InboxComposerChoice
 }
 
 export interface InboxFoldersState {

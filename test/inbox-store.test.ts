@@ -260,6 +260,10 @@ describe('inbox folders', () => {
     }
     expect(validateComposer({ folderId: 'fld_one', agent: 'plan', model: { id: 'm', providerId: 'p' }, other: 1 }))
       .toEqual({ folderId: 'fld_one', agent: 'plan', model: { id: 'm', providerId: 'p' } })
+    expect(validateComposer({ agent: 'plan', sandbox: { agent: 'build', model: { id: 'b', providerId: 'q' }, other: 1 } }))
+      .toEqual({ agent: 'plan', sandbox: { agent: 'build', model: { id: 'b', providerId: 'q' } } })
+    expect(validateComposer({ agent: 'plan', sandbox: { agent: '', model: 'x' } })).toEqual({ agent: 'plan' })
+    expect(validateComposer({ agent: 'plan', sandbox: [] })).toEqual({ agent: 'plan' })
     expect(validateComposer({ folderId: 'nope', agent: '../x', model: { id: '' } })).toEqual({})
     expect(validateComposer(null)).toEqual({})
   })

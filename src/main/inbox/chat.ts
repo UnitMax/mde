@@ -64,6 +64,7 @@ import type {
   OpenCodeTarget,
   DirectoryContext,
 } from '@shared/types'
+import { rememberChoice } from '@shared/inbox-composer'
 import { OpenCodeServiceError, type OpenCodeServiceClient } from '../opencode/service/client'
 import { listBackgroundTasks } from '../opencode/service/background'
 import { BackgroundHold } from './background-hold'
@@ -530,6 +531,12 @@ export class InboxChatService {
       ...(composer.folderId && this.dependencies.store.folder(composer.folderId) ? { folderId: composer.folderId } : {}),
       ...(composer.agent && isChatAgentId(composer.agent) ? { agent: composer.agent } : {}),
       ...(composer.model ? { model: composer.model } : {}),
+      ...(composer.sandbox && (composer.sandbox.agent || composer.sandbox.model) ? {
+        sandbox: {
+          ...(composer.sandbox.agent && isChatAgentId(composer.sandbox.agent) ? { agent: composer.sandbox.agent } : {}),
+          ...(composer.sandbox.model ? { model: composer.sandbox.model } : {}),
+        },
+      } : {}),
     }
     this.dependencies.store.setComposer(next)
     return next
@@ -769,7 +776,10 @@ export class InboxChatService {
       }
       this.dependencies.store.putFolder({ ...folder, lastUsedAt: this.dependencies.now() })
       if (place) this.addWorktreeFolder(folder, place)
-      if (!unattended) this.dependencies.store.setComposer({ folderId: folder.id, agent: request.agent, model: request.model })
+      if (!unattended) {
+        const remembered = rememberChoice(this.dependencies.store.composer(), Boolean(boxed), request)
+        this.dependencies.store.setComposer({ ...remembered, folderId: folder.id })
+      }
       if (draftKey) await this.dependencies.drafts?.move(draftKey, `thread:${thread.id}`)
       try {
         if (goal) await this.startGoal(target, thread.id, text)
@@ -1076,11 +1086,7 @@ export class InboxChatService {
         params: { sessionID: thread.id }, body: { model: modelBody(choice.model) },
       })
     }
-    this.dependencies.store.setComposer({
-      ...this.dependencies.store.composer(),
-      ...(choice.agent !== undefined ? { agent: choice.agent } : {}),
-      ...(choice.model !== undefined ? { model: choice.model } : {}),
-    })
+    this.dependencies.store.setComposer(rememberChoice(this.dependencies.store.composer(), thread.target.kind === 'sandbox', choice))
   }
 
   /**

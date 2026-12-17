@@ -326,7 +326,12 @@ export const ipcPayloadValidators = {
   [IpcChannels.inboxFoldersAdd]: object({ kind, distro: optional(distro), path, name: optional(projectName), icon: optional(inboxFolderIcon) }),
   [IpcChannels.inboxFoldersUpdate]: object({ id: inboxFolderId, name: optional(projectName), icon: optional(nullable(inboxFolderIcon)) }),
   [IpcChannels.inboxFoldersRemove]: object({ id: inboxFolderId }),
-  [IpcChannels.inboxComposerSet]: object({ folderId: optional(inboxFolderId), agent: optional(agentId), model: optional(modelRef) }),
+  [IpcChannels.inboxComposerSet]: object({
+    folderId: optional(inboxFolderId),
+    agent: optional(agentId),
+    model: optional(modelRef),
+    sandbox: optional(object({ agent: optional(agentId), model: optional(modelRef) })),
+  }),
   [IpcChannels.inboxGitInfo]: object({ folderId: inboxFolderId }),
   [IpcChannels.inboxWorktrees]: noPayload,
   [IpcChannels.inboxWorktreeRemove]: object({ target: openCodeTarget, root: path, force: optional(boolean), deleteBranch: optional(boolean) }),

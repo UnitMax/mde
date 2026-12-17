@@ -29,6 +29,7 @@ import { AutomationPicker, useNow } from '@/components/inbox/AutomationSchedule'
 import { automationScheduleInSentence, automationScheduleLabel, automationTimeLabel } from '@/lib/automations'
 import { useInboxAutomations } from '@/store/inbox-automations'
 import { WorktreeBar, useInboxGit, type WorktreeMode } from '@/components/inbox/WorktreeBar'
+import { composerChoice, rememberChoice } from '@shared/inbox-composer'
 import { findModel, initialChoice } from '@/lib/chat'
 import { newThreadCommands } from '@/lib/slash-commands'
 import { defaultWorktreeBase, inboxThreadFolder, inboxWorktreeSource } from '@/lib/inbox'
@@ -327,7 +328,7 @@ export function NewThreadView(): JSX.Element {
   }, [folder, loadOptions])
 
   const ready = options?.status === 'ready' ? options.value : null
-  const initial = useMemo(() => (ready ? initialChoice(ready, composer) : null), [ready, composer])
+  const initial = useMemo(() => (ready ? initialChoice(ready, composerChoice(composer, sandboxing)) : null), [ready, composer, sandboxing])
   const agent = pick.agent && ready?.agents.some((item) => item.id === pick.agent) ? pick.agent : initial?.agent ?? null
   const model = pick.model && ready && findModel(ready.models, pick.model)
     ? initialChoice(ready, { model: pick.model }).model
@@ -335,12 +336,12 @@ export function NewThreadView(): JSX.Element {
 
   const chooseAgent = (next: string): void => {
     setPicked({ ...pick, agent: next })
-    setComposer({ agent: next })
+    setComposer(rememberChoice(composer, sandboxing, { agent: next }))
   }
   const chooseModel = (next: OpenCodeModelRef): void => {
     setPicked({ ...pick, model: next })
-    // A sandbox endpoint's model exists only in sandboxes, so it does not become the model of every new page.
-    if (!sandboxing) setComposer({ model: next })
+    // A sandbox endpoint's model exists only in sandboxes, so it is remembered for sandbox pages alone.
+    setComposer(rememberChoice(composer, sandboxing, { model: next }))
   }
   // The permissions are picked for this page only: every fresh page starts with the default ones, and only a draft keeps another mode.
   const choosePermissionMode = (next: ThreadPermissionMode): void => setPicked({ ...pick, permissionMode: next })

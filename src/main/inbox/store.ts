@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import type {
   InboxSandbox,
+  InboxComposerChoice,
   InboxComposerState,
   InboxFolder,
   InboxThread,
@@ -202,11 +203,21 @@ export function validateInboxFolder(raw: unknown): InboxFolder | null {
 export function validateComposer(raw: unknown): InboxComposerState {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
   const record = raw as Record<string, unknown>
-  const model = validateModel(record.model)
+  const sandbox = validateChoice(record.sandbox)
   return {
     ...(isInboxFolderId(record.folderId) ? { folderId: record.folderId } : {}),
+    ...validateChoice(record),
+    ...(sandbox.agent || sandbox.model ? { sandbox } : {}),
+  }
+}
+
+function validateChoice(raw: unknown): InboxComposerChoice {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const record = raw as Record<string, unknown>
+  const model = validateModel(record.model)
+  return {
     ...(isChatAgentId(record.agent) ? { agent: record.agent } : {}),
-    ...(model ? { model } : {})
+    ...(model ? { model } : {}),
   }
 }
 

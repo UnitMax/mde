@@ -35,6 +35,7 @@ import { compactPlans, type RenderBlock } from '@/lib/chat-tools'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
 import { turnChanges } from '@/lib/turn-changes'
 import { cn } from '@/lib/utils'
+import { composerChoice } from '@shared/inbox-composer'
 import { attachSubagentReports, compactionState, unreportedSubagents, waitingSubagents, contextUsage, drawnStart, findModel, goalPhase, hideRepeatedRunFailures, hideReverted, initialChoice, mergeLive, revertedMessageCount, turnStats } from '@/lib/chat'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { mcpKey } from '@/lib/mcp'
@@ -248,10 +249,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   const ready = options?.status === 'ready' ? options.value : null
   useEffect(() => {
     if (!ready) return
-    const fallback = initialChoice(ready, remembered)
+    const fallback = initialChoice(ready, composerChoice(remembered, thread.target.kind === 'sandbox'))
     setAgent((current) => current ?? latest?.agent ?? fallback.agent)
     setModel((current) => current ?? latest?.model ?? thread.model ?? fallback.model)
-  }, [ready, latest, remembered, thread.model])
+  }, [ready, latest, remembered, thread.model, thread.target.kind])
 
   // The window is the chosen model's, so picking another model shows right away whether the thread still fits.
   const context = useMemo(

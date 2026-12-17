@@ -900,7 +900,9 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
   denied by policy. New sandboxes use the current model settings. When joining an existing sandbox,
   `sandbox:models` reads its generated OpenCode configuration with `docker cp`, even when stopped. The picker
-  omits providers removed from the broker and blocks sending if the configuration cannot be read.
+  omits providers removed from the broker and blocks sending if the configuration cannot be read. The agent and
+  model picked for a sandbox thread are remembered in their own slot (`composer.sandbox` in `inbox.json`), so they
+  never replace the host's choice: the next host thread starts with the model last used on the host.
 - **Update models from Settings.** The overview sends the selected ID and restart choice to `sandbox:update-models`.
   Main reads the saved settings and serializes the operation with starts, stops and deletion. A temporary helper
   with no network renames a staged file in the settings volume. The agent still mounts that volume read-only.

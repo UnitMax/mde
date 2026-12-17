@@ -2843,6 +2843,15 @@ describe('Inbox chat service sandboxes', () => {
     service.stop()
   })
 
+  it('remembers a sandbox thread\'s agent and model apart from the host\'s', async () => {
+    const { service, store, folder } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, fake())
+    store.setComposer({ agent: 'plan', model })
+    const boxModel = { id: 'box-model', providerId: 'sandbox-endpoint' }
+    await service.create({ folderId: folder.id, text: 'Fix it', agent: 'build', model: boxModel, sandbox: { base: 'main', stack: 'python' } })
+    expect(store.composer()).toEqual({ folderId: folder.id, agent: 'plan', model, sandbox: { agent: 'build', model: boxModel } })
+    service.stop()
+  })
+
   it('keeps the completed sandbox when the first session cannot be made', async () => {
     const sandboxes = fake()
     const { service, folder } = setup({ 'session.create': new Error('no') }, undefined, undefined, sandboxes)
