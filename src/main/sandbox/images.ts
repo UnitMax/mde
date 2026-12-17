@@ -136,8 +136,8 @@ export function agentDockerfile(spec: SandboxImageSpec, images: SandboxImageSett
     ...(certificateCount > 0 ? ['rm -f /etc/apt/apt.conf.d/99mde-ca /etc/mde-apt-ca.pem'] : []),
     'rm -rf /var/lib/apt/lists/*',
     `if ! getent passwd ${AGENT_UID} >/dev/null; then useradd -m -u ${AGENT_UID} -s /bin/bash agent; fi`,
-    'mkdir -p /home/agent /workspace /etc/mde',
-    `chown ${AGENT_UID}:${AGENT_UID} /home/agent /workspace`,
+    'mkdir -p /home/agent /workspace /etc/mde/config',
+    `chown ${AGENT_UID}:${AGENT_UID} /home/agent /workspace /etc/mde/config`,
   )
   if (certificateCount > 0) {
     // Java keeps its own list of authorities; any image with a JDK gets the extra ones there too.

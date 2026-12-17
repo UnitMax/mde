@@ -370,6 +370,10 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     const original = await manager.settingsView()
     const ids = async (id: string) => (await manager.models(id)).flatMap((provider) => provider.models.map((model) => model.id))
     try {
+      const agent = sandboxNames(record.id).agent
+      const ownership = execFileSync('docker', ['exec', agent, 'stat', '-c', '%u:%g', '/etc/mde/config'], { encoding: 'utf8' })
+      expect(ownership.trim()).toBe('1000:1000')
+      await expect(promisify(execFile)('docker', ['exec', agent, 'touch', '/etc/mde/config/probe'])).rejects.toMatchObject({ stderr: expect.stringMatching(/read-only file system/i) })
       await manager.stop(record.id)
       await manager.saveSettings({ ...original, endpoints: original.endpoints.map((provider) => ({ ...provider, models: [{ id: 'new-model' }] })) })
       expect(await ids(record.id)).toEqual(['coder'])

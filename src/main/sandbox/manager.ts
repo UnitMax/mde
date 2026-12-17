@@ -553,10 +553,9 @@ export class SandboxManager {
     // The checkout goes in as a bundle of the one branch: no working files, nothing untracked, no other refs.
     const context = await this.dependencies.host.tempDir(host)
     try {
-      await this.dependencies.host.run(host, ['mkdir', '--', `${context}/seed`, `${context}/seed/config`])
-      const bundled = await this.dependencies.git(host, record.repository)(['bundle', 'create', '-q', `${context}/seed/seed.bundle`, seedRef])
+      const bundled = await this.dependencies.git(host, record.repository)(['bundle', 'create', '-q', `${context}/seed.bundle`, seedRef])
       if (bundled.code !== 0) throw new Error('Could not pack the branch for the sandbox.')
-      await this.dependencies.host.writeFile(host, `${context}/seed/config/opencode.json`, sandboxOpenCodeConfig(settings.endpoints))
+      await this.dependencies.host.writeFile(host, `${context}/opencode.json`, sandboxOpenCodeConfig(settings.endpoints))
 
       await this.dockerOk(record, ['network', 'create', '--internal', '-o', 'com.docker.network.bridge.inhibit_ipv4=true', ...label, names.internal], 'Could not create the sandbox network.')
       await this.dockerOk(record, ['network', 'create', ...label, names.egress], 'Could not create the sandbox’s outside network.')
@@ -566,9 +565,11 @@ export class SandboxManager {
         await this.dockerOk(record, ['volume', 'create', ...label, volume], 'Could not create a sandbox volume.')
       }
 
-      // The settings volume is filled through a container that never runs, then mounted read-only in the agent.
-      await this.dockerOk(record, ['create', '--name', names.seeder, ...label, '--network', 'none', '--entrypoint', '/bin/true', '-v', `${names.seed}:/seed`, record.agentImage], 'Could not prepare the sandbox.')
-      await this.dockerOk(record, ['cp', `${context}/seed/.`, `${names.seeder}:/seed/`], 'Could not copy the checkout into the sandbox.', 600_000)
+      // Mount at the image's prepared path so Docker initializes config/ with the helper's UID.
+      // Copy only files. Copying a host directory can replace its ownership on older Docker engines.
+      await this.dockerOk(record, ['create', '--name', names.seeder, ...label, '--network', 'none', '--entrypoint', '/bin/true', '-v', `${names.seed}:/etc/mde`, record.agentImage], 'Could not prepare the sandbox.')
+      await this.dockerOk(record, ['cp', `${context}/seed.bundle`, `${names.seeder}:/etc/mde/seed.bundle`], 'Could not copy the checkout into the sandbox.', 600_000)
+      await this.dockerOk(record, ['cp', `${context}/opencode.json`, `${names.seeder}:/etc/mde/config/opencode.json`], 'Could not copy the sandbox models.')
       await this.docker(record, ['rm', '-f', names.seeder])
 
       await this.dockerOk(record, [

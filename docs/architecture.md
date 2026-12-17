@@ -902,6 +902,8 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
 - **Update models from Settings.** The overview sends the selected ID and restart choice to `sandbox:update-models`.
   Main reads the saved settings and serializes the operation with starts, stops and deletion. A temporary helper
   with no network renames a staged file in the settings volume. The agent still mounts that volume read-only.
+  Docker initializes the volume from the image’s config directory, owned by the helper UID. Setup copies
+  the bundle and settings as individual files so the host directory owner cannot replace that ownership.
   A running agent restarts with a warning about interrupted work. Its threads reload their model choices.
   A stopped agent stays stopped. The proxy keeps its upload count. Network rules and credentials continue to
   update separately when Settings are saved.
