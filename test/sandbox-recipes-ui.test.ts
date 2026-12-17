@@ -115,6 +115,24 @@ it('warns before clearing saved credentials and accepts replacements for the fin
   expect(saved?.upstream).toMatchObject({ url: 'http://other.example:3128', password: 'new-password' })
 })
 
+it('refuses CPU and memory values that saving would refuse, before sending them', async () => {
+  await act(async () => root.render(createElement(SandboxSettingsPanel)))
+  await type(input('CPUs'), '1.5')
+  await act(async () => saveButton().click())
+  expect(document.body.textContent).toContain('The CPUs must be a whole number from 1 to 256.')
+  expect(window.api.sandbox.save).not.toHaveBeenCalled()
+
+  await type(input('CPUs'), '4')
+  await type(input('Memory (MB)'), '300000')
+  await act(async () => saveButton().click())
+  expect(document.body.textContent).toContain('The memory must be a whole number from 512 to 262144.')
+  expect(window.api.sandbox.save).not.toHaveBeenCalled()
+
+  await type(input('Memory (MB)'), '8192')
+  await act(async () => saveButton().click())
+  expect(saved).toMatchObject({ cpus: 4, memoryMb: 8192 })
+})
+
 it('edits a saved recipe, keeps its ID fixed, and hands the new names to the rest of the app', async () => {
   await act(async () => root.render(createElement(SandboxSettingsPanel)))
   expect(document.querySelectorAll('[data-testid="sandbox-recipe"]')).toHaveLength(1)

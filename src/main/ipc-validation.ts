@@ -1,4 +1,4 @@
-import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack } from '@shared/sandbox'
+import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack, sandboxNumberValid } from '@shared/sandbox'
 import { TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
 import { isPersistedTerminalLayout, MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
 import { IpcChannels } from '@shared/ipc'
@@ -171,10 +171,10 @@ const sandboxSettingsUpdate = object({
     env: array(object({ name: string(SANDBOX_LIMITS.envName), value: string(SANDBOX_LIMITS.envValue, true) }), SANDBOX_LIMITS.env),
     files: array(object({ path: string(SANDBOX_LIMITS.filePath), content: string(SANDBOX_LIMITS.fileContent, true, true) }), SANDBOX_LIMITS.files),
   }), SANDBOX_LIMITS.recipes),
-  askSeconds: sandboxCount(0, 600),
-  uploadLimitMb: sandboxCount(0, 1_000_000),
-  memoryMb: sandboxCount(512, 1_048_576),
-  cpus: (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0.5 && value <= 256,
+  askSeconds: (value) => sandboxNumberValid('askSeconds', value),
+  uploadLimitMb: (value) => sandboxNumberValid('uploadLimitMb', value),
+  memoryMb: (value) => sandboxNumberValid('memoryMb', value),
+  cpus: (value) => sandboxNumberValid('cpus', value),
 })
 const relativePath: Validator = (value) => path(value) && !(value as string).startsWith('/') &&
   !(value as string).includes('\\') && (value as string).split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')

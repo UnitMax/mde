@@ -174,6 +174,31 @@ export interface SandboxSettingsUpdate extends Omit<SandboxSettings, 'endpoints'
   upstream: (Omit<SandboxUpstream, 'hasPassword'> & { password?: string | null }) | null
 }
 
+/**
+ * The numbers in Settings → Sandboxes. All are whole numbers. The form, the IPC check and the main process's save
+ * and load all read these, so the form never accepts a value that saving would refuse.
+ */
+export const SANDBOX_NUMBERS = {
+  askSeconds: { min: 0, max: 600, label: 'The answer time' },
+  uploadLimitMb: { min: 0, max: 1_000_000, label: 'The upload limit' },
+  memoryMb: { min: 512, max: 262_144, label: 'The memory' },
+  cpus: { min: 1, max: 256, label: 'The CPUs' },
+} as const
+
+export type SandboxNumber = keyof typeof SANDBOX_NUMBERS
+
+/** Whether a value fits a Settings number. */
+export function sandboxNumberValid(key: SandboxNumber, value: unknown): value is number {
+  const { min, max } = SANDBOX_NUMBERS[key]
+  return typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max
+}
+
+/** What to say when a Settings number does not fit. */
+export function sandboxNumberProblem(key: SandboxNumber): string {
+  const { min, max, label } = SANDBOX_NUMBERS[key]
+  return `${label} must be a whole number from ${min} to ${max}.`
+}
+
 export const SANDBOX_LIMITS = {
   endpoints: 20,
   models: 100,

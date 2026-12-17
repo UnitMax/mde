@@ -13,6 +13,9 @@ import {
   sandboxRecipeProblem,
   sandboxRuleProblem,
   sandboxUrlProblem,
+  sandboxNumberProblem,
+  sandboxNumberValid,
+  type SandboxNumber,
   type SandboxEndpoint,
   type SandboxModel,
   type SandboxRecipe,
@@ -230,8 +233,8 @@ export class SandboxSettingsStore {
     }
     const noProxy = update.images.buildNoProxy.trim()
     if (noProxy.length > 2048 || /[\s\u0000-\u001f]/.test(noProxy.replace(/,\s+/g, ','))) throw new Error('The build’s no-proxy list may only hold hosts separated by commas.')
-    const integer = (value: number, min: number, max: number, label: string): number => {
-      if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${label} must be a whole number from ${min} to ${max}.`)
+    const integer = (key: SandboxNumber, value: number): number => {
+      if (!sandboxNumberValid(key, value)) throw new Error(sandboxNumberProblem(key))
       return value
     }
     const next: Stored = {
@@ -250,10 +253,10 @@ export class SandboxSettingsStore {
         mavenMirror: optionalUrl(update.images.mavenMirror, 'Maven mirror', (value) => sandboxUrlProblem(value)),
       },
       recipes: cleanRecipes(update.recipes, true),
-      askSeconds: integer(update.askSeconds, 0, 600, 'The waiting time'),
-      uploadLimitMb: integer(update.uploadLimitMb, 0, 1_000_000, 'The upload limit'),
-      memoryMb: integer(update.memoryMb, 512, 262_144, 'The memory'),
-      cpus: integer(update.cpus, 1, 256, 'The CPUs'),
+      askSeconds: integer('askSeconds', update.askSeconds),
+      uploadLimitMb: integer('uploadLimitMb', update.uploadLimitMb),
+      memoryMb: integer('memoryMb', update.memoryMb),
+      cpus: integer('cpus', update.cpus),
     }
     if (next.allow.length + largestSandboxAllow > SANDBOX_LIMITS.combinedAllow) {
       throw new Error('Global and sandbox-specific rules together may allow at most 500 hosts per sandbox.')
@@ -339,7 +342,6 @@ function parseStored(value: unknown): Stored {
       if (typeof image === 'string' && !sandboxImageProblem(image)) base[stack] = image
     }
     const text = (entry: unknown, check?: (value: string) => string | null) => typeof entry === 'string' && entry.length <= 2048 && (!entry || !check?.(entry)) ? entry : ''
-    const number = (entry: unknown, fallback: number, min: number, max: number) => typeof entry === 'number' && Number.isInteger(entry) && entry >= min && entry <= max ? entry : fallback
     const upstream = record.upstream && typeof record.upstream.url === 'string' && !sandboxProxyUrlProblem(record.upstream.url)
       ? {
           url: record.upstream.url,
@@ -364,10 +366,10 @@ function parseStored(value: unknown): Stored {
         mavenMirror: text(images.mavenMirror, (entry) => sandboxUrlProblem(entry)),
       },
       recipes: cleanRecipes(record.recipes, false),
-      askSeconds: number(record.askSeconds, defaults.askSeconds, 0, 600),
-      uploadLimitMb: number(record.uploadLimitMb, 0, 0, 1_000_000),
-      memoryMb: number(record.memoryMb, defaults.memoryMb, 512, 262_144),
-      cpus: number(record.cpus, defaults.cpus, 1, 256),
+      askSeconds: sandboxNumberValid('askSeconds', record.askSeconds) ? record.askSeconds : defaults.askSeconds,
+      uploadLimitMb: sandboxNumberValid('uploadLimitMb', record.uploadLimitMb) ? record.uploadLimitMb : 0,
+      memoryMb: sandboxNumberValid('memoryMb', record.memoryMb) ? record.memoryMb : defaults.memoryMb,
+      cpus: sandboxNumberValid('cpus', record.cpus) ? record.cpus : defaults.cpus,
     }
   } catch {
     return defaults

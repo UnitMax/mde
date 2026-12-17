@@ -19,6 +19,9 @@ import {
   sandboxImageProblem,
   sandboxProxyUrlProblem,
   sandboxUrlProblem,
+  sandboxNumberProblem,
+  sandboxNumberValid,
+  type SandboxNumber,
   type SandboxImageSettings,
   type SandboxRecipe,
   type SandboxRecipeFile,
@@ -117,9 +120,10 @@ function lines(text: string): string[] {
   return text.split('\n').map((line) => line.trim()).filter(Boolean)
 }
 
-function whole(text: string, label: string, min: number, max: number): number | string {
-  const value = Number(text)
-  return Number.isFinite(value) && value >= min && value <= max ? value : `${label} must be between ${min} and ${max}.`
+/** A Settings number from its field, or what is wrong with it. An empty field is not 0. */
+function whole(text: string, key: SandboxNumber): number | string {
+  const value = text.trim() === '' ? Number.NaN : Number(text)
+  return sandboxNumberValid(key, value) ? value : sandboxNumberProblem(key)
 }
 
 /** The update to send, or the first problem in the form. */
@@ -192,10 +196,10 @@ function updateFrom(form: Form): SandboxSettingsUpdate | string {
     if (recipes.some((other) => other.id === recipe.id)) return `${label}: another recipe has the ID ${recipe.id}.`
     recipes.push(recipe)
   }
-  const askSeconds = whole(form.askSeconds, 'The answer time', 0, 600)
-  const uploadLimitMb = whole(form.uploadLimitMb, 'The upload limit', 0, 1_000_000)
-  const memoryMb = whole(form.memoryMb, 'The memory', 512, 1_048_576)
-  const cpus = whole(form.cpus, 'The CPUs', 0.5, 256)
+  const askSeconds = whole(form.askSeconds, 'askSeconds')
+  const uploadLimitMb = whole(form.uploadLimitMb, 'uploadLimitMb')
+  const memoryMb = whole(form.memoryMb, 'memoryMb')
+  const cpus = whole(form.cpus, 'cpus')
   for (const value of [askSeconds, uploadLimitMb, memoryMb, cpus]) if (typeof value === 'string') return value
   return {
     endpoints,
@@ -213,9 +217,9 @@ function updateFrom(form: Form): SandboxSettingsUpdate | string {
       mavenMirror: form.images.mavenMirror.trim(),
     },
     recipes,
-    askSeconds: Math.round(askSeconds as number),
-    uploadLimitMb: Math.round(uploadLimitMb as number),
-    memoryMb: Math.round(memoryMb as number),
+    askSeconds: askSeconds as number,
+    uploadLimitMb: uploadLimitMb as number,
+    memoryMb: memoryMb as number,
     cpus: cpus as number,
   }
 }
@@ -471,7 +475,7 @@ export function SandboxSettingsPanel(): JSX.Element {
             <Input value={form.memoryMb} onChange={(event) => patch({ memoryMb: event.target.value })} className="mt-1" inputMode="numeric" />
           </Field>
           <Field label="CPUs">
-            <Input value={form.cpus} onChange={(event) => patch({ cpus: event.target.value })} className="mt-1" inputMode="decimal" />
+            <Input value={form.cpus} onChange={(event) => patch({ cpus: event.target.value })} className="mt-1" inputMode="numeric" />
           </Field>
         </div>
       </Group>
