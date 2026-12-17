@@ -699,6 +699,9 @@ describe('a finished turn in the Compact layout', () => {
     expect(all('[data-testid="chat-activity-steps"]')).toHaveLength(1)
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(3)
     expect(q('[data-testid="chat-reasoning"]')).not.toBeNull()
+    // The words written on the way are words, as in the other layouts, not a "Said" row.
+    expect(q('[data-testid="chat-said"]')).toBeNull()
+    expect(text(q('[data-testid="chat-activity-steps"]'))).toContain('I will check the failing test.')
     expect(text(q('[data-testid="chat-transcript"]'))).toContain('All fixed.')
   })
 

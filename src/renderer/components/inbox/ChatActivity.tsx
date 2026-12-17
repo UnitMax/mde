@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Brain, ChevronRight, Info, LoaderCircle, MessageSquareText } from 'lucide-react'
 import type { ChatMessage, ChatModel, ChatPart } from '@shared/types'
-import { ActivityRow, Chip, CodeText, Rail, Surface, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
+import { ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { ToolCallView } from '@/components/inbox/ChatTools'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
@@ -153,7 +153,26 @@ export function ActivityGroup({
     return <ThoughtRow key={key} text={part.text} truncated={part.truncated} live={live && row.position === items.length - 1} />
   }
   if (single && rows[0]) return drawRow(rows[0])
-  if (flat) return <div data-testid="chat-activity-steps" className="flex min-w-0 flex-col">{rows.map(drawRow)}</div>
+  if (flat) {
+    // Laid out as Every step lays out a message: the words the agent wrote on the way are words, not "Said" rows, and
+    // each piece keeps the room Every step gives it. The group already reaches out to line rows up with the words, so the
+    // words are brought back in by as much.
+    return (
+      <div data-testid="chat-activity-steps" className="chat-flow min-w-0">
+        {rows.map((row) => {
+          if (row.kind === 'item' && row.item.part.kind === 'text') {
+            const { part, index, messageId } = row.item
+            return (
+              <div key={`${messageId ?? ''}:${index}`} className="min-w-0 px-1.5" {...flowAttrs('text')}>
+                <ChatMarkdown text={part.text} truncated={part.truncated} />
+              </div>
+            )
+          }
+          return <div key={row.kind === 'item' ? `${row.item.messageId ?? ''}:${row.item.index}` : row.parts[0]!.id} className="min-w-0" {...flowAttrs('step')}>{drawRow(row)}</div>
+        })}
+      </div>
+    )
+  }
   return (
     <div data-testid="chat-activity" data-open={open ? '' : undefined} data-live={live ? '' : undefined} className="min-w-0">
       {/* Open, the line stays at the top of the conversation while what it opened onto scrolls under it, so it can be shut

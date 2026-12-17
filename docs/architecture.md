@@ -2103,7 +2103,8 @@ also counts the turn's tool calls (`Worked for 2m 35s · 53.1 tok/s · 14 tool c
 each call) and ends in a chevron, and only the answer, the text after the last thing that is not text, is drawn
 under it. Opening the line (`aria-expanded`) draws the rest of the turn: its steps, the questions it
 asked and the words that led up to them, with every step a row at once (`flat` activity blocks, drawn without
-their summary line), so opening a turn is the one click it takes. `turnFolds` in `lib/chat-tools.ts` works out what each message of a shut
+their summary line, and the words written on the way drawn as words rather than "Said" rows, as the other
+layouts draw them), so opening a turn is the one click it takes. `turnFolds` in `lib/chat-tools.ts` works out what each message of a shut
 turn still draws, and `useTurnFolding` (`ChatTurnTime.tsx`) keeps which turns are open while the thread is shown;
 switching threads shuts them again. A note about how a run ended, and the panel of changes, stay. The turn in
 progress is never shut. Compact with text and Every step keep the line without the chevron or the count.
