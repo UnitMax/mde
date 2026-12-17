@@ -607,7 +607,9 @@ isolation itself is Docker's. What MDE adds:
   until the person answers or the time runs out (then refused). It resolves names itself, refuses loopback,
   private, link-local, CGNAT, multicast and other special ranges unless the rule says `private`, refuses a name
   with any such answer, and dials exactly the address it checked. HTTPS is tunnelled, not decrypted, so a rule is a
-  host and port. An optional upload limit cuts connections once a sandbox has sent that much.
+  host and port. An optional upload limit blocks further writes once the proxy reaches the limit.
+  It includes model traffic, headers, TLS and upstream proxy setup. The host-side reviewer charges its
+  request body before each attempt. Restarting the proxy resets the total.
 - **Keys stay out.** Endpoint keys and the upstream proxy password are stored with `safeStorage` in `sandbox.json`
   (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy; the agent holds a placeholder,
   and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the

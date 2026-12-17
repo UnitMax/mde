@@ -415,7 +415,7 @@ export function SandboxSettingsPanel(): JSX.Element {
         <Field label="Time to answer (seconds)" hint="How long a connection waits for you; 0 refuses at once without asking.">
           <Input value={form.askSeconds} onChange={(event) => patch({ askSeconds: event.target.value })} className="mt-1 w-28" inputMode="numeric" />
         </Field>
-        <Field label="Upload limit (MB per sandbox run)" hint="Connections are cut once a sandbox has sent this much in total (model requests included). 0 is no limit.">
+        <Field label="Upload limit (MB per sandbox run)" hint="Includes model requests, headers and encryption overhead. The count resets when the sandbox proxy restarts. Set to 0 for no limit.">
           <Input value={form.uploadLimitMb} onChange={(event) => patch({ uploadLimitMb: event.target.value })} className="mt-1 w-28" inputMode="numeric" />
         </Field>
       </Group>

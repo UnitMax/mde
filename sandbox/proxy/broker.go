@@ -4,8 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
-	"errors"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -26,29 +24,30 @@ type Broker struct {
 
 	mu        sync.Mutex
 	forPolicy *Policy
-	transport *http.Transport
+	roots     *x509.CertPool
 }
 
 var credentialHeaders = []string{"Authorization", "Api-Key", "X-Api-Key", "Proxy-Authorization", "Cookie"}
 
-func (b *Broker) transportFor(policy *Policy) *http.Transport {
+func (b *Broker) rootsFor(policy *Policy) *x509.CertPool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.forPolicy == policy && b.transport != nil {
-		return b.transport
+	if b.forPolicy != policy {
+		b.roots = x509.NewCertPool()
+		b.roots.AppendCertsFromPEM([]byte(policy.CA))
+		b.forPolicy = policy
 	}
-	if b.transport != nil {
-		b.transport.CloseIdleConnections()
-	}
-	pool := x509.NewCertPool()
-	if policy.CA != "" {
-		pool.AppendCertsFromPEM([]byte(policy.CA))
-	}
+	return b.roots
+}
+
+// Each request owns its sockets so simultaneous model calls never share TLS
+// handshake bytes or HTTP/2 frames. Only certificate parsing is shared.
+func (b *Broker) transportFor(policy *Policy, counts *traffic) *http.Transport {
+	dial := counts.dial(b.State, policy, b.Dial)
 	transport := &http.Transport{
-		TLSClientConfig:       &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12},
+		TLSClientConfig:       &tls.Config{RootCAs: b.rootsFor(policy), MinVersion: tls.VersionTLS12},
 		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          16,
-		IdleConnTimeout:       90 * time.Second,
+		DisableKeepAlives:     true,
 		TLSHandshakeTimeout:   15 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Minute,
 		// The endpoints are the person's own settings, so a local or private address is fine here.
@@ -58,7 +57,7 @@ func (b *Broker) transportFor(policy *Policy) *http.Transport {
 				return nil, err
 			}
 			port, _ := strconv.Atoi(portText)
-			return safeDial(ctx, b.Resolve, b.State.DialFor(policy, b.Dial), NormalizeHost(host), port, true)
+			return safeDial(ctx, b.Resolve, dial, NormalizeHost(host), port, true)
 		},
 	}
 	if policy.Upstream != nil {
@@ -73,7 +72,6 @@ func (b *Broker) transportFor(policy *Policy) *http.Transport {
 			transport.ProxyConnectHeader = http.Header{"Proxy-Authorization": {auth}}
 		}
 	}
-	b.forPolicy, b.transport = policy, transport
 	return transport
 }
 
@@ -86,10 +84,6 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unknown inference endpoint.", http.StatusNotFound)
 		return
 	}
-	if b.State.OverLimit() {
-		http.Error(w, "Blocked by the MDE sandbox: upload limit reached", http.StatusForbidden)
-		return
-	}
 	target, _ := url.Parse(provider.BaseURL)
 	eventID := newID()
 	host := NormalizeHost(target.Hostname())
@@ -97,6 +91,11 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	portNumber, _ := strconv.Atoi(port)
 	if portNumber == 0 {
 		portNumber = map[string]int{"http": 80, "https": 443}[target.Scheme]
+	}
+	if b.State.OverLimit() {
+		b.State.Emit(Event{Kind: "block", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Reason: "upload limit reached"})
+		http.Error(w, "Blocked by the MDE sandbox: upload limit reached", http.StatusForbidden)
+		return
 	}
 	// Only inference passes on its own. Any other use of the person's key (files, batches, key management, admin
 	// routes of a gateway) is asked about first, before the key is added, and refused without an answer.
@@ -121,9 +120,8 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sent := &countingBody{body: r.Body, state: b.State}
-	r.Body = sent
-	var received int64
+	var counts traffic
+	transport := b.transportFor(policy, &counts)
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.Out.URL.Scheme = target.Scheme
@@ -143,20 +141,20 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				request.Out.Header.Set("Authorization", "Bearer "+provider.APIKey)
 			}
 		},
-		Transport:     b.transportFor(policy),
+		Transport:     transport,
 		FlushInterval: -1,
-		ModifyResponse: func(response *http.Response) error {
-			response.Body = &countingReader{ReadCloser: response.Body, count: &received}
-			return nil
-		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
 			b.State.Emit(Event{Kind: "block", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath, Reason: err.Error()})
 			http.Error(w, "The inference endpoint could not be reached.", http.StatusBadGateway)
 		},
 	}
 	b.State.Emit(Event{Kind: "allow", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath})
+	defer func() {
+		transport.CloseIdleConnections()
+		counts.close()
+		b.State.Emit(Event{Kind: "end", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath, Sent: counts.sent.Load(), Received: counts.received.Load()})
+	}()
 	proxy.ServeHTTP(w, r)
-	b.State.Emit(Event{Kind: "end", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath, Sent: sent.count, Received: received})
 }
 
 // inferenceCalls are the requests that pass the broker without a question: everything an OpenAI-compatible
@@ -204,36 +202,4 @@ func shortPath(path string) string {
 		path = strings.ToValidUTF8(path[:200], "") + "…"
 	}
 	return "/" + path
-}
-
-// countingBody counts the request body that goes out and stops it at the upload limit.
-type countingBody struct {
-	body  io.ReadCloser
-	state *State
-	count int64
-}
-
-var errUploadLimit = errors.New("upload limit reached")
-
-func (c *countingBody) Read(p []byte) (int, error) {
-	n, err := c.body.Read(p)
-	c.count += int64(n)
-	if n > 0 && !c.state.AddUpload(int64(n)) {
-		return 0, errUploadLimit
-	}
-	return n, err
-}
-
-func (c *countingBody) Close() error { return c.body.Close() }
-
-// countingReader counts the response bytes that come back.
-type countingReader struct {
-	io.ReadCloser
-	count *int64
-}
-
-func (c *countingReader) Read(p []byte) (int, error) {
-	n, err := c.ReadCloser.Read(p)
-	*c.count += int64(n)
-	return n, err
 }

@@ -905,6 +905,12 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   A running agent restarts with a warning about interrupted work. Its threads reload their model choices.
   A stopped agent stays stopped. The proxy keeps its upload count. Network rules and credentials continue to
   update separately when Settings are saved.
+- **Upload accounting.** The broker and forwarder share one limit per proxy process. Both count bytes
+  written to outbound TCP sockets, including HTTP headers, TLS records and upstream proxy negotiation.
+  Incoming bytes, TCP/IP headers and retransmissions do not count. Each model call uses its own connections
+  so its log includes the setup cost and no other call's traffic. Concurrent writes reserve capacity before
+  sending and return any unused bytes. The host-side tool reviewer reserves its full JSON body before each
+  attempt. A proxy restart clears the total. Zero disables the limit while keeping the counter active.
 - **The broker passes inference only.** Without asking, it forwards `POST` to `chat/completions`, `completions`,
   `responses` and `embeddings`, and `GET` to `models` and `models/<id>`: everything an OpenAI-compatible client
   sends for model work. The live test checks that a real OpenCode turn (prompt and title) sends nothing else. Any

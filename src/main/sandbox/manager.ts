@@ -974,13 +974,14 @@ export class SandboxManager {
             runId = answer.runId
           }
           const events = Array.isArray(answer?.events) ? answer.events : []
+          const previousUpload = live.uploaded
           if (typeof answer?.uploaded === 'number') live.uploaded = answer.uploaded
           for (const event of events) {
             if (!event || typeof event.seq !== 'number' || typeof event.kind !== 'string') continue
             seq = Math.max(seq, event.seq)
             this.take(record.id, live, event)
           }
-          if (events.length) this.changed(record.id)
+          if (events.length || live.uploaded !== previousUpload) this.changed(record.id)
         } catch {
           if (loop.signal.aborted) return
           failures += 1

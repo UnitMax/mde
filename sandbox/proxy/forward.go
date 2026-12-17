@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -21,29 +20,6 @@ type Forwarder struct {
 	State   *State
 	Resolve Resolver
 	Dial    Dialer
-}
-
-// countingConn counts the bytes that pass and stops writes once the upload limit is reached.
-type countingConn struct {
-	net.Conn
-	state    *State
-	sent     atomic.Int64
-	received atomic.Int64
-}
-
-func (c *countingConn) Write(p []byte) (int, error) {
-	if !c.state.AddUpload(int64(len(p))) {
-		return 0, errors.New("upload limit reached")
-	}
-	n, err := c.Conn.Write(p)
-	c.sent.Add(int64(n))
-	return n, err
-}
-
-func (c *countingConn) Read(p []byte) (int, error) {
-	n, err := c.Conn.Read(p)
-	c.received.Add(int64(n))
-	return n, err
 }
 
 var hopHeaders = []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate", "Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"}
@@ -101,8 +77,7 @@ func (f *Forwarder) authorize(ctx context.Context, policy *Policy, id, host stri
 }
 
 // connect opens a TCP connection to host:port, directly or as a tunnel through the upstream proxy.
-func (f *Forwarder) connect(ctx context.Context, policy *Policy, host string, port int, allowPrivate bool) (net.Conn, error) {
-	dial := f.State.DialFor(policy, f.Dial)
+func (f *Forwarder) connect(ctx context.Context, policy *Policy, dial Dialer, host string, port int, allowPrivate bool) (net.Conn, error) {
 	if !policy.ViaUpstream(host) {
 		return safeDial(ctx, f.Resolve, dial, host, port, allowPrivate)
 	}
@@ -180,9 +155,10 @@ func (f *Forwarder) tunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusForbidden)
 		return
 	}
-	upstream, err := f.connect(r.Context(), policy, host, port, rule.Private)
+	var counts traffic
+	upstream, err := f.connect(r.Context(), policy, counts.dial(f.State, policy, f.Dial), host, port, rule.Private)
 	if err != nil {
-		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: "connect", Reason: err.Error()})
+		f.State.Emit(Event{Kind: "block", ID: id, Host: host, Port: port, Via: "connect", Reason: err.Error(), Sent: counts.sent.Load(), Received: counts.received.Load()})
 		http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusBadGateway)
 		return
 	}
@@ -197,11 +173,10 @@ func (f *Forwarder) tunnel(w http.ResponseWriter, r *http.Request) {
 		upstream.Close()
 		return
 	}
-	counted := &countingConn{Conn: upstream, state: f.State}
 	f.State.Emit(Event{Kind: "allow", ID: id, Host: host, Port: port, Via: "connect"})
 	_, _ = io.WriteString(client, "HTTP/1.1 200 Connection established\r\n\r\n")
-	pipe(client, buffered.Reader, counted)
-	f.State.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: "connect", Sent: counted.sent.Load(), Received: counted.received.Load()})
+	pipe(client, buffered.Reader, upstream)
+	f.State.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: "connect", Sent: counts.sent.Load(), Received: counts.received.Load()})
 }
 
 // pipe copies both ways until either side is done, then closes both.
@@ -228,7 +203,8 @@ func (f *Forwarder) plain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusForbidden)
 		return
 	}
-	dial := f.State.DialFor(policy, f.Dial)
+	var counts traffic
+	dial := counts.dial(f.State, policy, f.Dial)
 	viaUpstream := policy.ViaUpstream(host)
 	var conn net.Conn
 	if viaUpstream {
@@ -242,8 +218,7 @@ func (f *Forwarder) plain(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	counted := &countingConn{Conn: conn, state: f.State}
-	defer counted.Close()
+	defer conn.Close()
 	f.State.Emit(Event{Kind: "allow", ID: id, Host: host, Port: port, Via: "http"})
 	outgoing := r.Clone(r.Context())
 	outgoing.RequestURI = ""
@@ -255,18 +230,18 @@ func (f *Forwarder) plain(w http.ResponseWriter, r *http.Request) {
 		if auth := upstreamAuthorization(policy.Upstream); auth != "" {
 			outgoing.Header.Set("Proxy-Authorization", auth)
 		}
-		err = outgoing.WriteProxy(counted)
+		err = outgoing.WriteProxy(conn)
 	} else {
-		err = outgoing.Write(counted)
+		err = outgoing.Write(conn)
 	}
 	if err != nil {
-		f.State.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: "http", Reason: err.Error(), Sent: counted.sent.Load()})
+		f.State.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: "http", Reason: err.Error(), Sent: counts.sent.Load()})
 		http.Error(w, "Upstream write failed", http.StatusBadGateway)
 		return
 	}
-	response, err := http.ReadResponse(bufio.NewReader(counted), outgoing)
+	response, err := http.ReadResponse(bufio.NewReader(conn), outgoing)
 	if err != nil {
-		f.State.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: "http", Reason: err.Error(), Sent: counted.sent.Load()})
+		f.State.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: "http", Reason: err.Error(), Sent: counts.sent.Load()})
 		http.Error(w, "Upstream read failed", http.StatusBadGateway)
 		return
 	}
@@ -281,5 +256,5 @@ func (f *Forwarder) plain(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(response.StatusCode)
 	_, _ = io.Copy(w, response.Body)
-	f.State.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: "http", Sent: counted.sent.Load(), Received: counted.received.Load()})
+	f.State.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: "http", Sent: counts.sent.Load(), Received: counts.received.Load()})
 }

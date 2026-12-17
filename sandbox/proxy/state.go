@@ -51,7 +51,8 @@ type State struct {
 	changed  chan struct{}
 	asks     map[string]chan bool
 	uploaded atomic.Int64
-	limited  atomic.Bool
+	reserved int64 // bytes promised to in-flight socket writes, protected by mu
+	limited  bool
 	now      func() time.Time
 }
 
@@ -102,6 +103,9 @@ func (s *State) Apply(previous, revision string, policy *Policy) bool {
 	defer s.mu.Unlock()
 	if previous != s.revision || revision == "" || revision == previous {
 		return false
+	}
+	if policy.UploadLimit != s.policy.UploadLimit {
+		s.limited = false
 	}
 	policy.epoch = s.policy.epoch
 	if !onlyAddsPermissions(*s.policy, *policy) {
@@ -174,7 +178,7 @@ func (c *outboundConn) Close() error {
 	return err
 }
 
-// Track the underlying TCP socket, including upstream handshakes and pooled broker connections.
+// Track the underlying TCP socket, including upstream handshakes and broker connections.
 func (s *State) DialFor(policy *Policy, dial Dialer) Dialer {
 	return func(ctx context.Context, network, address string) (net.Conn, error) {
 		if policy.epoch != s.Policy().epoch {
@@ -284,17 +288,36 @@ func (s *State) Answer(id string, allow bool) bool {
 	return ok
 }
 
-// AddUpload counts bytes sent out and reports whether the sandbox is still within its limit.
-func (s *State) AddUpload(n int64) bool {
-	total := s.uploaded.Add(n)
-	limit := s.Policy().UploadLimit
-	if limit > 0 && total > limit {
-		if s.limited.CompareAndSwap(false, true) {
-			s.Emit(Event{Kind: "limit", ID: newID(), Reason: "upload limit reached", Sent: total})
+// Reserve before writing so concurrent sockets cannot spend the same bytes. Never
+// hold the policy lock during I/O. Reviewer requests must fit in full.
+func (s *State) reserveUpload(n int64, whole bool) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if limit := s.policy.UploadLimit; limit > 0 {
+		left := limit - s.uploaded.Load() - s.reserved
+		if whole && n > left {
+			return 0
 		}
-		return false
+		n = min(n, max(left, 0))
 	}
-	return true
+	s.reserved += n
+	return n
+}
+
+// Charge only bytes accepted by the socket, releasing unused space after short writes.
+func (s *State) finishUpload(reserved, sent int64) {
+	s.mu.Lock()
+	s.reserved -= reserved
+	total := s.uploaded.Add(sent)
+	limit := s.policy.UploadLimit
+	reached := limit > 0 && total >= limit && !s.limited
+	if reached {
+		s.limited = true
+	}
+	s.mu.Unlock()
+	if reached {
+		s.Emit(Event{Kind: "limit", ID: newID(), Reason: "upload limit reached", Sent: total})
+	}
 }
 
 // SendExternal is asked by MDE before it sends something on the sandbox's behalf from outside it (the tool
@@ -310,19 +333,19 @@ func (s *State) SendExternal(via, host string, port int, sent int64) (bool, stri
 	if !policy.IsProviderHost(host) {
 		return refuse("not a model endpoint of this sandbox")
 	}
-	if limit := policy.UploadLimit; limit > 0 && s.uploaded.Load()+sent > limit {
+	if s.reserveUpload(sent, true) != sent {
 		return refuse("upload limit reached")
 	}
-	s.uploaded.Add(sent)
+	s.finishUpload(sent, sent)
 	s.Emit(Event{Kind: "allow", ID: id, Host: host, Port: port, Via: via})
 	s.Emit(Event{Kind: "end", ID: id, Host: host, Port: port, Via: via, Sent: sent})
 	return true, ""
 }
 
-// OverLimit reports whether the upload limit has already been passed.
+// OverLimit reports whether the upload limit has been reached.
 func (s *State) OverLimit() bool {
 	limit := s.Policy().UploadLimit
-	return limit > 0 && s.uploaded.Load() > limit
+	return limit > 0 && s.uploaded.Load() >= limit
 }
 
 func newID() string {
