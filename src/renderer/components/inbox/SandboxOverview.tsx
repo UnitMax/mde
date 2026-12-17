@@ -20,6 +20,7 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { SandboxNetworkWarning } from '@/components/inbox/SandboxNetworkWarning'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
@@ -123,6 +124,7 @@ function SandboxRules({ summary }: { summary: SandboxSummary }): JSX.Element {
         placeholder="None of its own yet. Hosts allowed with “In this sandbox” show up here."
         className="block w-full resize-y rounded border border-line-strong bg-bg px-2.5 py-1.5 font-mono text-[12px] text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
       />
+      <SandboxNetworkWarning hosts={parsed.rules.map((rule) => rule.host)} />
       <div className="flex items-center gap-2">
         <p className={cn('min-w-0 flex-1 text-[11px]', parsed.problem || error ? 'text-danger' : 'text-fg-subtle')} role={parsed.problem || error ? 'alert' : undefined}>
           {parsed.problem ?? error ?? 'Enter one host per line. Use host, host:port or *.domain. Add “private” to allow a local address.'}

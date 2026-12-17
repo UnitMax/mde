@@ -62,14 +62,16 @@ func (b *Broker) transportFor(policy *Policy, counts *traffic) *http.Transport {
 	}
 	if policy.Upstream != nil {
 		upstreamURL, _ := url.Parse(policy.Upstream.URL)
+		// Let net/http authenticate the proxy hop for both plain HTTP and HTTPS CONNECT.
+		// Bypassed requests never use this URL or its credentials.
+		if policy.Upstream.Username != "" {
+			upstreamURL.User = url.UserPassword(policy.Upstream.Username, policy.Upstream.Password)
+		}
 		transport.Proxy = func(request *http.Request) (*url.URL, error) {
 			if !policy.ViaUpstream(NormalizeHost(request.URL.Hostname())) {
 				return nil, nil
 			}
 			return upstreamURL, nil
-		}
-		if auth := upstreamAuthorization(policy.Upstream); auth != "" {
-			transport.ProxyConnectHeader = http.Header{"Proxy-Authorization": {auth}}
 		}
 	}
 	return transport

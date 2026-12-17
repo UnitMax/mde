@@ -61,3 +61,16 @@ it('still asks about API key use when the broker cannot describe the call', asyn
   await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="sandbox-api-deny"]')!.click())
   expect(onDecide).toHaveBeenCalledExactlyOnceWith('deny')
 })
+
+it('keeps the data reminder for unlisted hosts and highlights upload services on all approval cards', async () => {
+  const onDecide = vi.fn(async () => undefined)
+  await act(async () => root.render(createElement(QuestionCard, { question, onDecide })))
+  expect(container.textContent).toContain('send code and other data')
+  expect(container.textContent).not.toContain('receive uploads')
+  for (const extra of [{}, { model: true }, { api: {} }]) {
+    await act(async () => root.render(createElement(QuestionCard, { question: { ...question, host: 'github.com', ...extra }, onDecide })))
+    expect(container.textContent).toContain('send code and other data')
+    expect(container.textContent).toContain('receive uploads through github.com')
+  }
+  expect(onDecide).not.toHaveBeenCalled()
+})

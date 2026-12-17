@@ -610,6 +610,10 @@ isolation itself is Docker's. What MDE adds:
   host and port. An optional upload limit blocks further writes once the proxy reaches the limit.
   It includes model traffic, headers, TLS and upstream proxy setup. The host-side reviewer charges its
   request body before each attempt. Restarting the proxy resets the total.
+- **Network warnings.** Both allow-list editors and the approval cards remind users that any allowed
+  destination can receive sandbox data. They highlight known upload services and flag broad wildcard
+  rules separately. The list is advisory. Unlisted hosts can also receive data, and the warnings do
+  not change how the proxy enforces rules.
 - **Keys stay out.** Endpoint keys and the upstream proxy password are stored with `safeStorage` in `sandbox.json`
   (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy; the agent holds a placeholder,
   and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the
@@ -624,6 +628,9 @@ isolation itself is Docker's. What MDE adds:
   provider ID and normalized base URL, including its path. It retains a proxy password only for the same
   proxy origin and case-sensitive user name. A change clears the old credential unless the user supplies a
   replacement. Main checks these destinations and identities again when building the proxy policy.
+  The broker authenticates to the configured upstream proxy on plain HTTP requests and HTTPS tunnel setup.
+  Bypassed requests carry no proxy credentials. For plain HTTP the upstream sees the model key and request
+  contents and is responsible for consuming the proxy authorization header before forwarding the request.
 - **Draft destinations.** The renderer blocks sending while the selected sandbox is unresolved. The main
   process validates the draft target over IPC and rejects thread creation when the requested project or
   sandbox differs from a saved sandbox choice. An unreadable sandbox selection requires a new choice.

@@ -14,7 +14,7 @@ import {
   sandboxProxyUrlProblem,
   sandboxRecipeProblem,
   sandboxReviewerProblem,
-  sandboxRuleIsWide,
+  sandboxRuleWarning,
   sandboxStackLabel,
   type SandboxRecipe,
   sandboxUrlProblem,
@@ -74,10 +74,10 @@ describe('sandbox host patterns', () => {
   })
 
   it('flags rules that make it easy to send data away', () => {
-    expect(sandboxRuleIsWide('github.com')).toBe(true)
-    expect(sandboxRuleIsWide('raw.githubusercontent.com')).toBe(true)
-    expect(sandboxRuleIsWide('*.example.org')).toBe(true)
-    expect(sandboxRuleIsWide('index.crates.io')).toBe(false)
+    expect(sandboxRuleWarning('github.com')).toBe('upload')
+    expect(sandboxRuleWarning('raw.githubusercontent.com')).toBe('upload')
+    expect(sandboxRuleWarning('*.example.org')).toBe('wildcard')
+    expect(sandboxRuleWarning('index.crates.io')).toBeNull()
   })
 
   it('refuses URLs with characters that could escape into generated files', () => {

@@ -144,3 +144,15 @@ it('edits a saved recipe, keeps its ID fixed, and hands the new names to the res
   }])
   expect(useSandboxRecipes.getState().recipes).toEqual([{ id: 'go', name: 'Go (company)' }])
 })
+
+it('warns about sending data to any allowed host and highlights upload services separately from broad rules', async () => {
+  await act(async () => root.render(createElement(SandboxSettingsPanel)))
+  const allow = field<HTMLTextAreaElement>('sandbox-allow')
+  await type(allow, 'tools.example.org')
+  expect(document.body.textContent).toContain('any destination you allow')
+  expect(document.body.textContent).not.toContain('receive uploads')
+  await type(allow, 'github.com:443\ngithub.com:80\n*.example.org')
+  expect(document.body.textContent).toContain('receive uploads through github.com.')
+  expect(document.body.textContent).toContain('Broad access through *.example.org')
+  expect(saved).toBeNull()
+})

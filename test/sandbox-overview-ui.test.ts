@@ -129,3 +129,17 @@ it('shows estimated disk usage and refreshes without changing the sandbox or hid
   await click('refresh-disk')
   expect(disk()).toContain('About 2.0 GB total')
 })
+
+it('updates the sandbox upload warning while editing rules before saving', async () => {
+  const rules = document.querySelector<HTMLTextAreaElement>('[data-testid="sandbox-overview-rules"]')!
+  const edit = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(rules, value)
+    rules.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+  await edit('pastebin.com:443')
+  expect(document.body.textContent).toContain('receive uploads through pastebin.com')
+  expect(button('rules-save').disabled).toBe(false)
+  await edit('tools.example.org')
+  expect(document.body.textContent).not.toContain('receive uploads')
+  expect(document.body.textContent).toContain('any destination you allow')
+})

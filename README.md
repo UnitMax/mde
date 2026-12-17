@@ -90,6 +90,15 @@ configured models for providers still available through the broker. To replace t
 open **Sandboxes**, select the sandbox and choose **Update models from Settings**. A stopped sandbox stays
 stopped. Updating a running one restarts its agent and interrupts active tasks and terminals.
 
+For company tool settings, create an image recipe in **Settings → Sandboxes**. Add configuration files such
+as `/home/agent/.gitconfig`, `/home/agent/.cargo/config.toml` or `/home/agent/.gradle/gradle.properties`
+to point tools at internal repositories. Allow the required hosts in the sandbox network rules. Keep company
+proxy credentials in MDE’s upstream proxy settings. Recipe files and environment variables become part of the image.
+
+For more complex setup, build a trusted Debian or Ubuntu base with your own Dockerfile on the same Docker
+daemon, for example `docker build -t team-tools:v1 .`. Use `team-tools:v1` as the recipe’s base image and
+select the recipe when creating a sandbox. Use a new tag after rebuilding so MDE builds a fresh image.
+
 Keep MDE open for sandbox network access. The proxy closes outbound connections if MDE stops confirming
 the network rules for 30 seconds. MDE reconnects to running proxies on startup. If MDE reports that an old
 proxy cannot confirm rules, bring back the sandbox's changes and create a new sandbox with the updated proxy.

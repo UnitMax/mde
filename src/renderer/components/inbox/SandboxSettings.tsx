@@ -18,7 +18,6 @@ import {
   sandboxRecipeProblem,
   sandboxImageProblem,
   sandboxProxyUrlProblem,
-  sandboxRuleIsWide,
   sandboxUrlProblem,
   type SandboxImageSettings,
   type SandboxRecipe,
@@ -27,6 +26,7 @@ import {
   type SandboxSettingsUpdate,
   type SandboxBuiltinStack,
 } from '@shared/sandbox'
+import { SandboxNetworkWarning } from '@/components/inbox/SandboxNetworkWarning'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -298,7 +298,6 @@ export function SandboxSettingsPanel(): JSX.Element {
   }
   const update = updateFrom(form)
   const problem = typeof update === 'string' ? update : null
-  const wide = parseSandboxRules(form.allow).rules.filter((rule) => sandboxRuleIsWide(rule.host))
   const dirty = saved !== null && JSON.stringify(formFrom(saved)) !== JSON.stringify(form)
   const endpoints = form.endpoints.map((endpoint) => {
     const previous = saved?.endpoints.find((item) => item.id === endpoint.id.trim())
@@ -404,11 +403,7 @@ export function SandboxSettingsPanel(): JSX.Element {
         <Field label="Allowed in every sandbox">
           <textarea value={form.allow} onChange={(event) => patch({ allow: event.target.value })} rows={4} className={textarea} placeholder={'pypi.org:443\nfiles.pythonhosted.org:443\ngit.example.internal:443 private'} spellCheck={false} data-testid="sandbox-allow" />
         </Field>
-        {wide.length > 0 && (
-          <p className="text-[11px] text-warn">
-            Anyone can put files on {wide.map((rule) => rule.host).join(', ')}. A sandbox allowed to reach it can send your code there.
-          </p>
-        )}
+        <SandboxNetworkWarning hosts={parseSandboxRules(form.allow).rules.map((rule) => rule.host)} />
         <Field label="Refused without asking">
           <textarea value={form.deny} onChange={(event) => patch({ deny: event.target.value })} rows={2} className={textarea} placeholder="models.dev" spellCheck={false} />
         </Field>

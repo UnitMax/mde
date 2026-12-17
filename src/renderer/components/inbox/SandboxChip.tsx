@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDownToLine, Box, Globe, KeyRound, LayoutList, LoaderCircle, MessageSquarePlus, Play, ShieldAlert, Square, SquareTerminal } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
-import { sandboxRuleIsWide, type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
+import { type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
+import { SandboxNetworkWarning } from '@/components/inbox/SandboxNetworkWarning'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSwitchItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { RequestCard } from '@/components/inbox/ChatRequestCards'
@@ -70,7 +71,6 @@ function Seconds({ until }: { until: number }): JSX.Element {
  */
 export function QuestionCard({ question, onDecide }: { question: SandboxQuestion; onDecide: (decision: SandboxDecision) => Promise<void> }): JSX.Element {
   const [pending, setPending] = useState<SandboxDecision | null>(null)
-  const wide = sandboxRuleIsWide(question.host)
   const answer = (decision: SandboxDecision): void => {
     setPending(decision)
     onDecide(decision).finally(() => setPending(null))
@@ -94,6 +94,7 @@ export function QuestionCard({ question, onDecide }: { question: SandboxQuestion
         <p className="mb-2 text-[12px] text-fg-muted">
           Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span> without an answer.
         </p>
+        <SandboxNetworkWarning hosts={[question.host]} prompt />
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" disabled={pending !== null} onClick={() => answer('once')} data-testid="sandbox-api-allow-once">{spinner('once')}Allow once</Button>
           <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-api-deny">{spinner('deny')}Deny</Button>
@@ -114,6 +115,7 @@ export function QuestionCard({ question, onDecide }: { question: SandboxQuestion
           Allowing turns on direct model access for this sandbox until you turn it off in the sandbox menu.
           {' '}Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span> without an answer.
         </p>
+        <SandboxNetworkWarning hosts={[question.host]} prompt />
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-model-deny">{spinner('deny')}Deny</Button>
           <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => answer('model')} data-testid="sandbox-model-allow">{spinner('model')}Allow and turn on direct model access</Button>
@@ -127,9 +129,7 @@ export function QuestionCard({ question, onDecide }: { question: SandboxQuestion
         The sandbox wants to connect to <span className="font-mono text-[12px] text-fg">{hostPort(question.host, question.port)}</span>.
         {' '}Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span> without an answer.
       </p>
-      {wide && (
-        <p className="mb-2 text-[13px] text-warn">Anyone can put files on this host. Allowing it lets the sandbox send your code there.</p>
-      )}
+      <SandboxNetworkWarning hosts={[question.host]} prompt />
       <div className="flex flex-wrap gap-1.5">
         <Button size="sm" disabled={pending !== null} onClick={() => answer('once')} data-testid="sandbox-allow-once">{spinner('once')}Allow once</Button>
         <Button size="sm" variant="secondary" disabled={pending !== null} onClick={() => answer('sandbox')} data-testid="sandbox-allow-sandbox" title="Allow this host and port for this sandbox from now on">{spinner('sandbox')}Allow in this sandbox</Button>

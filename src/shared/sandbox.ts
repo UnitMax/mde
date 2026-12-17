@@ -248,7 +248,7 @@ export function sandboxRuleProblem(rule: SandboxRule): string | null {
   return sandboxHostProblem(rule.host)
 }
 
-/** Hosts whose purpose includes accepting uploads from anyone: allowing one opens a way for data to leave. */
+/** Examples of services where other users can receive data. This list cannot establish trust. */
 const UPLOAD_HOSTS = [
   'github.com', '*.github.com', '*.githubusercontent.com', 'gitlab.com', '*.gitlab.com', 'bitbucket.org',
   'pastebin.com', '*.pastebin.com', 'gist.github.com', 'transfer.sh', 'file.io', '*.amazonaws.com',
@@ -257,12 +257,13 @@ const UPLOAD_HOSTS = [
 ]
 
 /** Whether allowing this pattern gives the agent an easy place to send data to; the UI warns about it. */
-export function sandboxRuleIsWide(host: string): boolean {
+export function sandboxRuleWarning(host: string): 'upload' | 'wildcard' | null {
   const value = host.trim().toLowerCase()
-  if (value.startsWith('*.') && value.split('.').length <= 3) return true
-  return UPLOAD_HOSTS.some((pattern) => pattern.startsWith('*.')
+  const upload = UPLOAD_HOSTS.some((pattern) => pattern.startsWith('*.')
     ? value === pattern || value.endsWith(pattern.slice(1))
     : value === pattern || value === `*.${pattern}`)
+  if (upload) return 'upload'
+  return value.startsWith('*.') && value.split('.').length <= 3 ? 'wildcard' : null
 }
 
 /** Keep the broker's literal path, including any tenant prefix. Only fold scheme, host, default port and trailing slashes. */
