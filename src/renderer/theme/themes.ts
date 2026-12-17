@@ -17,7 +17,11 @@ import {
   GITHUB_LIGHT,
   GRUVBOX_LIGHT,
   HIGH_CONTRAST_LIGHT,
-  SOLARIZED_LIGHT
+  ONE_LIGHT,
+  SOLARIZED_LIGHT,
+  T3_LIGHT,
+  VITESSE_LIGHT,
+  VSCODE_LIGHT
 } from './palettes-light'
 import type {
   ApplicationPalette,
@@ -53,6 +57,10 @@ export const DARK_THEMES: readonly ApplicationThemeOption[] = [
 
 /** The light themes in the order the settings list them. */
 export const LIGHT_THEMES: readonly ApplicationThemeOption[] = [
+  T3_LIGHT,
+  VSCODE_LIGHT,
+  ONE_LIGHT,
+  VITESSE_LIGHT,
   GITHUB_LIGHT,
   SOLARIZED_LIGHT,
   CATPPUCCIN_LATTE,

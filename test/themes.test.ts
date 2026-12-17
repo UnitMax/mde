@@ -53,11 +53,15 @@ describe('theme registry', () => {
   it('lists every theme once, dark ones and light ones apart', () => {
     const ids = APPLICATION_THEMES.map((theme) => theme.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(ids).toHaveLength(15)
+    expect(ids).toHaveLength(19)
     expect(DARK_THEMES.every((theme) => theme.mode === 'dark')).toBe(true)
     expect(LIGHT_THEMES.every((theme) => theme.mode === 'light')).toBe(true)
     expect(DARK_THEMES.length + LIGHT_THEMES.length).toBe(APPLICATION_THEMES.length)
     expect(LIGHT_THEMES.map((theme) => theme.id)).toEqual([
+      't3-light',
+      'vscode-light',
+      'one-light',
+      'vitesse-light',
       'github-light',
       'solarized-light',
       'catppuccin-latte',
@@ -88,7 +92,11 @@ describe('theme registry', () => {
       'gruvbox-dark': 'gruvbox',
       'gruvbox-light': 'gruvbox',
       'github-light': 'github',
-      'solarized-light': 'solarized'
+      'solarized-light': 'solarized',
+      't3-light': 't3-code',
+      'vscode-light': 'vscode',
+      'one-light': 'one-light',
+      'vitesse-light': 'vitesse'
     })
   })
 })

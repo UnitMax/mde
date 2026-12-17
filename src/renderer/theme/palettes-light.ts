@@ -7,7 +7,8 @@ import type { ApplicationThemeOption } from './types'
  *
  * Except for High contrast light, the palettes are adapted from the projects named in `source`; see the
  * "Color themes" section of THIRD_PARTY_NOTICES.md. Adapted means the hues are theirs and the surfaces are fitted
- * to MDE's layers, with a few grays moved to keep text readable.
+ * to MDE's layers, with a few grays moved to keep text readable. A color that missed one of the contrast floors in
+ * test/themes.test.ts is darkened by the smallest step that clears it, keeping its hue.
  */
 
 /** Light terminals draw the faint grays programs pick for a dark ground, so xterm lifts them to this ratio. */
@@ -296,5 +297,233 @@ export const GRUVBOX_LIGHT: ApplicationThemeOption = {
     function: '#076678',
     type: '#9a5f0c',
     property: '#427b58'
+  }
+}
+
+export const T3_LIGHT: ApplicationThemeOption = {
+  id: 't3-light',
+  label: 'T3 Light',
+  mode: 'light',
+  source: 't3-code',
+  minimumContrastRatio: LIGHT_MINIMUM_CONTRAST,
+  application: {
+    bg: '#fcfcfc',
+    panel: '#fafafa',
+    elevated: '#ffffff',
+    hover: '#f4f4f5',
+    active: '#e4e4e7',
+    line: '#e4e4e7',
+    lineStrong: '#d4d4d8',
+    fg: '#18181b',
+    fgMuted: '#6f6f79',
+    fgSubtle: '#8d8d96',
+    accent: '#1b4ed8',
+    accentHover: '#193cb8',
+    accentFg: '#ffffff',
+    ok: '#007a55',
+    warn: '#bb4d00',
+    danger: '#c10007',
+    scrollbarHover: '#9f9fa9',
+    shade: '#18181b'
+  },
+  terminal: {
+    background: '#fcfcfc',
+    foreground: '#18181b',
+    cursor: '#26384e',
+    cursorAccent: '#fcfcfc',
+    selectionBackground: '#c9d6ea',
+    black: '#18181b',
+    red: '#c10007',
+    green: '#007a55',
+    yellow: '#bb4d00',
+    blue: '#1447e6',
+    magenta: '#8200db',
+    cyan: '#007595',
+    white: '#52525c',
+    brightBlack: '#71717b',
+    brightRed: '#9f0712',
+    brightGreen: '#006045',
+    brightYellow: '#973c00',
+    brightBlue: '#193cb8',
+    brightMagenta: '#6e11b0',
+    brightCyan: '#005f78',
+    brightWhite: '#3f3f46'
+  }
+}
+
+export const VSCODE_LIGHT: ApplicationThemeOption = {
+  id: 'vscode-light',
+  label: 'VS Code Light',
+  mode: 'light',
+  source: 'vscode',
+  minimumContrastRatio: LIGHT_MINIMUM_CONTRAST,
+  application: {
+    bg: '#ffffff',
+    panel: '#f8f8f8',
+    elevated: '#ffffff',
+    hover: '#f2f2f2',
+    active: '#e8e8e8',
+    line: '#e5e5e5',
+    lineStrong: '#cecece',
+    fg: '#3b3b3b',
+    fgMuted: '#6f6f6f',
+    fgSubtle: '#8b8b8b',
+    accent: '#005fb8',
+    accentHover: '#0258a8',
+    accentFg: '#ffffff',
+    ok: '#107c10',
+    warn: '#8d9100',
+    danger: '#cd3131',
+    scrollbarHover: '#a5a5a5',
+    shade: '#3b3b3b'
+  },
+  terminal: {
+    background: '#ffffff',
+    foreground: '#3b3b3b',
+    cursor: '#005fb8',
+    cursorAccent: '#ffffff',
+    selectionBackground: '#add6ff',
+    black: '#000000',
+    red: '#cd3131',
+    green: '#107c10',
+    yellow: '#7a7d00',
+    blue: '#0451a5',
+    magenta: '#bc05bc',
+    cyan: '#0483a2',
+    white: '#555555',
+    brightBlack: '#666666',
+    brightRed: '#d64343',
+    brightGreen: '#0e8b0e',
+    brightYellow: '#7a7e00',
+    brightBlue: '#337ac9',
+    brightMagenta: '#ab59ab',
+    brightCyan: '#1d829b',
+    brightWhite: '#a5a5a5'
+  },
+  syntax: {
+    keyword: '#0000ff',
+    string: '#a31515',
+    number: '#098658',
+    function: '#795e26',
+    type: '#267f99',
+    property: '#001080'
+  }
+}
+
+export const ONE_LIGHT: ApplicationThemeOption = {
+  id: 'one-light',
+  label: 'One Light',
+  mode: 'light',
+  source: 'one-light',
+  minimumContrastRatio: LIGHT_MINIMUM_CONTRAST,
+  application: {
+    bg: '#fafafa',
+    panel: '#eaeaeb',
+    elevated: '#ffffff',
+    hover: '#dfdfe0',
+    active: '#d3d3d5',
+    line: '#dbdbdc',
+    lineStrong: '#c2c2c4',
+    fg: '#383a42',
+    fgMuted: '#646772',
+    fgSubtle: '#818287',
+    accent: '#3a6edd',
+    accentHover: '#2f63d6',
+    accentFg: '#ffffff',
+    ok: '#489147',
+    warn: '#b76b01',
+    danger: '#ca1243',
+    scrollbarHover: '#a0a1a7',
+    shade: '#383a42'
+  },
+  terminal: {
+    background: '#fafafa',
+    foreground: '#383a42',
+    cursor: '#526fff',
+    cursorAccent: '#fafafa',
+    selectionBackground: '#e5e5e6',
+    black: '#383a42',
+    red: '#ca4c41',
+    green: '#428441',
+    yellow: '#ac6501',
+    blue: '#3b6fe0',
+    magenta: '#a626a4',
+    cyan: '#017cb1',
+    white: '#696c77',
+    brightBlack: '#696c77',
+    brightRed: '#ca1243',
+    brightGreen: '#428441',
+    brightYellow: '#ac6501',
+    brightBlue: '#3b6fe0',
+    brightMagenta: '#a626a4',
+    brightCyan: '#017cb1',
+    brightWhite: '#a0a1a7'
+  },
+  syntax: {
+    keyword: '#a626a4',
+    string: '#438642',
+    number: '#af6601',
+    function: '#3d73e7',
+    type: '#af6601',
+    property: '#cd4d42'
+  }
+}
+
+export const VITESSE_LIGHT: ApplicationThemeOption = {
+  id: 'vitesse-light',
+  label: 'Vitesse Light',
+  mode: 'light',
+  source: 'vitesse',
+  minimumContrastRatio: LIGHT_MINIMUM_CONTRAST,
+  application: {
+    bg: '#ffffff',
+    panel: '#f7f7f7',
+    elevated: '#ffffff',
+    hover: '#f0f0f0',
+    active: '#e7e7e7',
+    line: '#ebebeb',
+    lineStrong: '#d4d4d4',
+    fg: '#393a34',
+    fgMuted: '#6f706b',
+    fgSubtle: '#8b8c87',
+    accent: '#1c6b48',
+    accentHover: '#155a3b',
+    accentFg: '#ffffff',
+    ok: '#1e754f',
+    warn: '#a65e2b',
+    danger: '#ab5959',
+    scrollbarHover: '#b0b1ad',
+    shade: '#393a34'
+  },
+  terminal: {
+    background: '#ffffff',
+    foreground: '#393a34',
+    cursor: '#1c6b48',
+    cursorAccent: '#ffffff',
+    selectionBackground: '#d7e6de',
+    black: '#121212',
+    red: '#ab5959',
+    green: '#1e754f',
+    yellow: '#8a7728',
+    blue: '#296aa3',
+    magenta: '#a13865',
+    cyan: '#258493',
+    white: '#6f706b',
+    brightBlack: '#737373',
+    brightRed: '#ab5959',
+    brightGreen: '#1e754f',
+    brightYellow: '#8a7728',
+    brightBlue: '#296aa3',
+    brightMagenta: '#a13865',
+    brightCyan: '#258493',
+    brightWhite: '#8f908b'
+  },
+  syntax: {
+    keyword: '#1e754f',
+    string: '#b26758',
+    number: '#2f798a',
+    function: '#59873a',
+    type: '#2c897c',
+    property: '#8e7a16'
   }
 }

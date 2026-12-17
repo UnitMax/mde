@@ -17,6 +17,10 @@ export type ApplicationThemeId =
   | 'gruvbox-light'
   | 'github-light'
   | 'solarized-light'
+  | 't3-light'
+  | 'vscode-light'
+  | 'one-light'
+  | 'vitesse-light'
 
 /** Whether a theme draws light text on a dark ground or dark text on a light one. */
 export type ThemeMode = 'dark' | 'light'
@@ -34,6 +38,10 @@ export type ThemeSourceKey =
   | 'dracula'
   | 'nord'
   | 'one-dark'
+  | 't3-code'
+  | 'vscode'
+  | 'one-light'
+  | 'vitesse'
 
 export interface ApplicationPalette {
   bg: string

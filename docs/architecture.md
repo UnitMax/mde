@@ -132,12 +132,13 @@ The interface text is set in Inter, bundled with the app (`@fontsource-variable/
 letters; `--font-sans` falls back to Segoe UI and the system font. In Inbox chat replies (`.chat-markdown`)
 the text is 14px with a line height of 1.65 (the user's own messages match) and the width of the column is
 unchanged. A reply has two levels of text: its words use `--chat-text`, the theme's text color mixed a little
-toward the background, and its headings, bold and inline code use `--chat-strong`, a little brighter than the
-text color (toward white in a dark theme, black in a light one). The high-contrast themes keep the words at full
-contrast. Headings have more space above them than below, so each sits with the section it opens. Reasoning
-keeps its own muted color. Inline code uses the code preview font at 0.88em in regular weight on a faint tint
-(it does not take on the bold of the text around it), list items sit close together, and headings are sized in
-`em` so the smaller reasoning text scales with them.
+toward the background (82% on a dark theme, 90% on a light one), and its headings, bold and inline code use
+`--chat-strong`, a little brighter than the text color on a dark theme and the text color itself on a light one.
+The high-contrast themes keep the words at full contrast. Paragraphs and lists sit 0.65rem apart, bold is 700, and
+links are told by their color alone (a dotted underline on hover). Headings are sized in `rem` (1.25, 1.125, 1 and
+0.875rem), with more space above them than below, so each sits with the section it opens. Reasoning keeps its own
+muted color. Inline code uses the code preview font at 0.88em in regular weight on a faint tint (it does not take
+on the bold of the text around it), and list items sit close together.
 
 What a step of the agent's work was about (the command, the file of a row) uses `--chat-step`, a level below
 the words (full contrast in the high-contrast themes), and brightens when the row is hovered. The rest of an
@@ -2561,10 +2562,11 @@ button keeps its fixed red.
 
 ### Themes
 
-There are fifteen application themes in two groups, which the Appearance setting lists as Dark and Light with a
+There are nineteen application themes in two groups, which the Appearance setting lists as Dark and Light with a
 small swatch of each (panel, working area, accent). Dark: Slate, Ember, Frost, High contrast, Catppuccin Mocha,
-Tokyo Night, Dracula, Nord, One Dark and Gruvbox Dark. Light: GitHub Light, Solarized Light, Catppuccin Latte,
-Gruvbox Light and High contrast light. The choice is saved with the terminal settings; an id that is no longer
+Tokyo Night, Dracula, Nord, One Dark and Gruvbox Dark. Light: T3 Light, VS Code Light, One Light, Vitesse Light,
+GitHub Light, Solarized Light, Catppuccin Latte, Gruvbox Light and High contrast light. The first four are neutral
+white and gray grounds; Solarized, Catppuccin Latte and Gruvbox Light are warmer. The choice is saved with the terminal settings; an id that is no longer
 known falls back to Slate.
 
 A theme (`src/renderer/theme/`) is a `mode` (`dark` or `light`), 18 application colors, a 16-color terminal
@@ -2589,8 +2591,10 @@ the ground is light and can pick its own light colors.
 status colors, syntax and terminal colors), so a new palette cannot ship unreadable. Slate, Ember and Frost
 predate those floors and are exempt from them.
 
-Eight of the themes adapt the palettes of other projects (Catppuccin, GitHub Primer, Solarized, Gruvbox, Tokyo
-Night, Dracula, Nord, One Dark), all MIT licensed. Their copyright lines and license texts are kept verbatim under
+Twelve of the themes adapt the palettes of other projects (Catppuccin, GitHub Primer, Solarized, Gruvbox, Tokyo
+Night, Dracula, Nord, One Dark, T3 Code, Visual Studio Code, One Light, Vitesse), all MIT licensed. A color that
+missed one of the contrast floors is darkened by the smallest step that clears it, keeping its hue, and the
+credit says which ones. Their copyright lines and license texts are kept verbatim under
 `scripts/license-overrides/themes/`, listed with what MDE changed in `scripts/theme-credits.json`, and
 `npm run licenses` writes them into the **Color themes** section of `THIRD_PARTY_NOTICES.md`, which the About
 dialog, the packages and the release draft already carry. A theme adapted from another project needs a `source`

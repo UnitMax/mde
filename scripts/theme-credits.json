@@ -104,6 +104,54 @@
       "copyright": "Copyright (c) 2016 GitHub Inc.",
       "licenseFile": "themes/one-dark-LICENSE",
       "changes": "The syntax colors of Atom's One Dark. Surface shades, the text grays and the bright terminal colors are derived."
+    },
+    {
+      "key": "t3-code",
+      "name": "T3 Code",
+      "themes": [
+        { "id": "t3-light", "label": "T3 Light" }
+      ],
+      "url": "https://github.com/pingdotgg/t3code",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2026 T3 Tools Inc.",
+      "licenseFile": "themes/t3-code-LICENSE",
+      "changes": "The default light appearance of T3 Code: its zinc grays, blue primary and status colors (Tailwind CSS shades). The terminal colors are derived from the same Tailwind shades, and the muted and faint text grays are darkened slightly so they reach MDE's contrast floors."
+    },
+    {
+      "key": "vscode",
+      "name": "Visual Studio Code",
+      "themes": [
+        { "id": "vscode-light", "label": "VS Code Light" }
+      ],
+      "url": "https://github.com/microsoft/vscode",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2015 - present Microsoft Corporation",
+      "licenseFile": "themes/vscode-LICENSE",
+      "changes": "The workbench colors of the Light Modern theme, the Light+ syntax colors and the default light terminal colors. Surface shades between the published ones are derived; the muted text, the warning color and the yellow, cyan and bright terminal colors are darkened so they read on the white ground."
+    },
+    {
+      "key": "one-light",
+      "name": "One Light (Atom)",
+      "themes": [
+        { "id": "one-light", "label": "One Light" }
+      ],
+      "url": "https://github.com/atom/one-light-syntax",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2016 GitHub Inc.",
+      "licenseFile": "themes/one-light-LICENSE",
+      "changes": "The syntax colors of Atom's One Light. Surface shades follow the One Light UI's levels and are otherwise derived; the text grays, the accent, the green and several terminal and syntax colors are darkened for contrast."
+    },
+    {
+      "key": "vitesse",
+      "name": "Vitesse",
+      "themes": [
+        { "id": "vitesse-light", "label": "Vitesse Light" }
+      ],
+      "url": "https://github.com/antfu/vscode-theme-vitesse",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2021 Anthony Fu",
+      "licenseFile": "themes/vitesse-LICENSE",
+      "changes": "The Vitesse Light colors. Surface shades and the text grays are derived from its foreground, and the yellow, cyan and dim gray terminal colors and a few syntax colors are darkened so they read on the white ground."
     }
   ]
 }
