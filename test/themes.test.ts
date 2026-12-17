@@ -4,8 +4,10 @@ import {
   APPLICATION_THEMES,
   DARK_THEMES,
   LIGHT_THEMES,
+  CHAT_TEXT_CONTRAST,
   applyApplicationTheme,
   getApplicationTheme,
+  getChatTextMix,
   getSyntaxPalette,
   getTerminalMinimumContrastRatio,
   getTerminalPalette,
@@ -14,6 +16,7 @@ import {
   type ApplicationPalette,
   type ApplicationThemeOption
 } from '../src/renderer/theme/themes'
+import { contrastRatio, mixOklab } from '../src/renderer/theme/color'
 
 const HEX = /^#[0-9a-f]{6}$/
 
@@ -33,8 +36,8 @@ function contrast(a: string, b: string): number {
   return (light! + 0.05) / (dark! + 0.05)
 }
 
-/** The first three themes were made before the contrast floors below and keep their colors. */
-const LEGACY = new Set(['slate', 'ember', 'frost'])
+/** Ember and Frost were made before the contrast floors below and keep their colors. */
+const LEGACY = new Set(['ember', 'frost'])
 const CURRENT = APPLICATION_THEMES.filter((theme) => !LEGACY.has(theme.id))
 
 const SURFACES = ['bg', 'panel', 'elevated'] as const
@@ -220,10 +223,10 @@ describe('legibility', () => {
 })
 
 describe('light themes in the terminal', () => {
-  it('lift faint text, and dark themes draw colors as asked', () => {
+  it('lift faint text, and dark themes lift only the colors their ground would swallow', () => {
     for (const theme of LIGHT_THEMES) expect(getTerminalMinimumContrastRatio(theme.id)).toBeGreaterThanOrEqual(4.5)
     expect(getTerminalMinimumContrastRatio('high-contrast-light')).toBe(7)
-    for (const theme of DARK_THEMES) expect(getTerminalMinimumContrastRatio(theme.id)).toBe(1)
+    for (const theme of DARK_THEMES) expect(getTerminalMinimumContrastRatio(theme.id)).toBe(3)
   })
 
   it('takes syntax colors from the normal ANSI colors on a light ground, the bright ones on a dark ground', () => {
@@ -232,5 +235,33 @@ describe('light themes in the terminal', () => {
     expect(getSyntaxPalette(dark).keyword).toBe(dark.terminal.brightMagenta)
     expect(getSyntaxPalette(light).keyword).toBe(light.terminal.magenta)
     expect(getSyntaxPalette(light).function).toBe(light.terminal.blue)
+  })
+})
+
+describe('chat text', () => {
+  const NORMAL = APPLICATION_THEMES.filter((theme) => !theme.id.startsWith('high-contrast'))
+
+  it.each(NORMAL.map((theme) => [theme.id, theme] as const))('%s: keeps every level of a reply above its floor', (_id, theme) => {
+    const { fg, fgMuted, fgSubtle, bg } = theme.application
+    const mix = getChatTextMix(theme)
+    const drawn = (color: string, percent: number): number => contrastRatio(mixOklab(color, percent, bg), bg)
+    // The words reach 9:1, or are the theme's own text color where that is softer.
+    expect(drawn(fg, mix.text)).toBeGreaterThanOrEqual(Math.min(CHAT_TEXT_CONTRAST.text, contrastRatio(fg, bg)) - 0.01)
+    expect(drawn(fg, mix.step)).toBeGreaterThanOrEqual(CHAT_TEXT_CONTRAST.step)
+    expect(drawn(fgMuted, mix.aside)).toBeGreaterThanOrEqual(CHAT_TEXT_CONTRAST.aside)
+    expect(drawn(fgSubtle, mix.asideFaint)).toBeGreaterThanOrEqual(CHAT_TEXT_CONTRAST.asideFaint)
+  })
+
+  it('dims a bright theme as before and a soft one less', () => {
+    expect(getChatTextMix(getApplicationTheme('ember')).text).toBe(82)
+    expect(getChatTextMix(getApplicationTheme('one-dark')).text).toBe(100)
+    expect(getChatTextMix(getApplicationTheme('t3-light')).text).toBe(90)
+  })
+
+  it('hands the shares to the page', () => {
+    const properties = new Map<string, string>()
+    applyApplicationTheme('one-dark', { dataset: {}, style: { setProperty: (name: string, value: string) => void properties.set(name, value) } })
+    expect(properties.get('--chat-text-mix')).toBe('100%')
+    expect(properties.get('--chat-aside-faint-mix')).toMatch(/^\d+%$/)
   })
 })

@@ -14,7 +14,7 @@ export const SLATE: ApplicationThemeOption = {
     lineStrong: '#2e3846',
     fg: '#d8dee9',
     fgMuted: '#7b8698',
-    fgSubtle: '#58616f',
+    fgSubtle: '#646d7a',
     accent: '#5b8cff',
     accentHover: '#6f9bff',
     accentFg: '#06090f',

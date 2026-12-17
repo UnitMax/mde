@@ -41,7 +41,7 @@ describe('Inbox chat typography', () => {
 
   it('dims the words of a reply and brightens its headings, bold and inline code', () => {
     expect(read('src/renderer/components/inbox/ChatMarkdown.tsx')).toContain('text-[var(--chat-text)]')
-    expect(css).toMatch(/--chat-text: color-mix\(in oklab, var\(--color-fg\) \d+%, var\(--color-bg\)\)/)
+    expect(css).toContain('--chat-text: color-mix(in oklab, var(--color-fg) var(--chat-text-mix, 82%), var(--color-bg))')
     expect(rule(".chat-reply :is(h1, h2, h3, h4, h5, h6, strong),\n  .chat-reply :not(pre) > code")).toContain('color: var(--chat-strong)')
     // A high-contrast theme keeps its words at full contrast.
     expect(css).toMatch(/:root\[data-theme\^='high-contrast'\] \{\s*--chat-text: var\(--color-fg\);/)

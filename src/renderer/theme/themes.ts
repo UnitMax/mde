@@ -23,6 +23,7 @@ import {
   VITESSE_LIGHT,
   VSCODE_LIGHT
 } from './palettes-light'
+import { mixStrengthForContrast } from './color'
 import type {
   ApplicationPalette,
   ApplicationThemeId,
@@ -128,9 +129,42 @@ export function getTerminalPalette(themeId: ApplicationThemeId): TerminalPalette
   return { foreground, background }
 }
 
-/** The ratio xterm keeps between text and background for this theme; 1 draws colors as the program asked. */
+/**
+ * A dark terminal still lifts the few ANSI colors a palette leaves too dark to read on its ground (a deep red or
+ * blue), but only to a floor this low, so a program's chosen colors otherwise come through as asked.
+ */
+const DARK_MINIMUM_CONTRAST = 3
+
+/** The ratio xterm keeps between text and background for this theme. */
 export function getTerminalMinimumContrastRatio(themeId: ApplicationThemeId): number {
-  return getApplicationTheme(themeId).minimumContrastRatio ?? 1
+  const theme = getApplicationTheme(themeId)
+  return theme.minimumContrastRatio ?? (theme.mode === 'dark' ? DARK_MINIMUM_CONTRAST : 1)
+}
+
+/**
+ * How strongly each text level of a chat reply mixes its color into the ground (percent, for the `--chat-*-mix`
+ * variables in index.css). Each level starts from a fixed share and takes more where that would fall below its
+ * floor, so a theme whose text is already soft (One Dark) is not dimmed into the ground while a bright one keeps
+ * its calmer words. The words aim for 9:1, or their own full color where the theme's text is softer than that.
+ */
+export interface ChatTextMix {
+  text: number
+  step: number
+  aside: number
+  asideFaint: number
+}
+
+export const CHAT_TEXT_CONTRAST = { text: 9, step: 3, aside: 3.5, asideFaint: 3 } as const
+
+export function getChatTextMix(theme: ApplicationThemeOption): ChatTextMix {
+  const { fg, fgMuted, fgSubtle, bg } = theme.application
+  const dark = theme.mode === 'dark'
+  return {
+    text: mixStrengthForContrast(fg, bg, dark ? 82 : 90, CHAT_TEXT_CONTRAST.text),
+    step: mixStrengthForContrast(fg, bg, dark ? 52 : 58, CHAT_TEXT_CONTRAST.step),
+    aside: mixStrengthForContrast(fgMuted, bg, 74, CHAT_TEXT_CONTRAST.aside),
+    asideFaint: mixStrengthForContrast(fgSubtle, bg, 78, CHAT_TEXT_CONTRAST.asideFaint)
+  }
 }
 
 /**
@@ -169,4 +203,9 @@ export function applyApplicationTheme(
   for (const [key, variable] of Object.entries(SYNTAX_COLOR_VARIABLES)) {
     root.style.setProperty(variable, syntax[key as keyof SyntaxPalette])
   }
+  const mix = getChatTextMix(theme)
+  root.style.setProperty('--chat-text-mix', `${mix.text}%`)
+  root.style.setProperty('--chat-step-mix', `${mix.step}%`)
+  root.style.setProperty('--chat-aside-mix', `${mix.aside}%`)
+  root.style.setProperty('--chat-aside-faint-mix', `${mix.asideFaint}%`)
 }

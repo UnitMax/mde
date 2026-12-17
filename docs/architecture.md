@@ -132,8 +132,12 @@ The interface text is set in Inter, bundled with the app (`@fontsource-variable/
 letters; `--font-sans` falls back to Segoe UI and the system font. In Inbox chat replies (`.chat-markdown`)
 the text is 14px with a line height of 1.65 (the user's own messages match) and the width of the column is
 unchanged. A reply has two levels of text: its words use `--chat-text`, the theme's text color mixed a little
-toward the background (82% on a dark theme, 90% on a light one), and its headings, bold and inline code use
-`--chat-strong`, a little brighter than the text color on a dark theme and the text color itself on a light one.
+toward the background, and its headings, bold and inline code use `--chat-strong`, a little brighter than the
+text color on a dark theme and the text color itself on a light one. The words start at 82% of the text color on
+a dark theme and 90% on a light one, but never drop below 9:1 against the ground: `getChatTextMix`
+(`theme/themes.ts`) gives a theme whose text is already soft more of it (up to the full color, as on One Dark), and
+`applyApplicationTheme` hands the shares to the page as `--chat-text-mix` and the other `--chat-*-mix` variables.
+The quieter levels have floors of their own: `--chat-step` 3:1, `--chat-aside` 3.5:1 and `--chat-aside-faint` 3:1.
 The high-contrast themes keep the words at full contrast. Paragraphs and lists sit 0.65rem apart, bold is 700, and
 links are told by their color alone (a dotted underline on hover). Headings are sized in `rem` (1.25, 1.125, 1 and
 0.875rem), with more space above them than below, so each sits with the section it opens. Reasoning keeps its own
@@ -2581,15 +2585,16 @@ component for a shadow, a veil or a border; use `shade` and `fg`, or a light the
 What a mode changes elsewhere: the code viewer's CodeMirror base rules and Mermaid diagrams follow it; syntax colors
 come from the theme's own `syntax` block, or else from the terminal's bright ANSI colors on a dark theme and the
 normal ones on a light theme, where the bright ones fade; light terminals set xterm's `minimumContrastRatio`
-(4.5, and 7 for High contrast light) so the faint grays a program picks for a dark ground stay readable; an
+(4.5, and 7 for High contrast light) so the faint grays a program picks for a dark ground stay readable, and dark
+terminals use 3, which lifts only the deep reds and blues a palette leaves too dark for its ground; an
 agent's own color in the composer is blended with the text color on a light theme (`--agent-color-strength`);
 and the native window gets the brightness of the title bar (see **Window chrome** above). The terminal's
 foreground and background still go to the PTY, so a program asking for the background color (OSC 11) hears that
 the ground is light and can pick its own light colors.
 
 `test/themes.test.ts` holds every theme to contrast floors (text on each surface, the accent and the text on it,
-status colors, syntax and terminal colors), so a new palette cannot ship unreadable. Slate, Ember and Frost
-predate those floors and are exempt from them.
+status colors, syntax and terminal colors), so a new palette cannot ship unreadable. Ember and Frost predate
+those floors and are exempt from them; Slate, the default, is held to them.
 
 Twelve of the themes adapt the palettes of other projects (Catppuccin, GitHub Primer, Solarized, Gruvbox, Tokyo
 Night, Dracula, Nord, One Dark, T3 Code, Visual Studio Code, One Light, Vitesse), all MIT licensed. A color that

@@ -12,7 +12,7 @@
 
   --color-fg: #d8dee9;
   --color-fg-muted: #7b8698;
-  --color-fg-subtle: #58616f;
+  --color-fg-subtle: #646d7a;
 
   --color-accent: #5b8cff;
   --color-accent-hover: #6f9bff;
@@ -49,24 +49,25 @@
   --agent-color-strength: 58%;
 }
 
-/* The two text levels of a chat reply (see .chat-markdown); a high-contrast theme keeps its words at full contrast. */
+/*
+ * The two text levels of a chat reply (see .chat-markdown); a high-contrast theme keeps its words at full contrast.
+ * How much of each color goes into the ground (the --chat-*-mix shares) is set per theme by applyApplicationTheme
+ * (getChatTextMix in theme/themes.ts), which gives a level more of its color where the usual share would leave it
+ * too faint on that theme's ground. The fallbacks here are the usual shares on a dark theme.
+ */
 :root {
-  --chat-text: color-mix(in oklab, var(--color-fg) 82%, var(--color-bg));
+  --chat-text: color-mix(in oklab, var(--color-fg) var(--chat-text-mix, 82%), var(--color-bg));
   --chat-strong: color-mix(in oklab, var(--color-fg) 70%, #fff);
   /* What a step of the agent's work was about (a command, a file): a level below its words, so a row reads as an aside. */
-  --chat-step: color-mix(in oklab, var(--color-fg) 52%, var(--color-bg));
+  --chat-step: color-mix(in oklab, var(--color-fg) var(--chat-step-mix, 52%), var(--color-bg));
   /* The muted and faint text of an activity line (.chat-aside-line), a step further back than elsewhere. */
-  --chat-aside: color-mix(in oklab, var(--color-fg-muted) 74%, var(--color-bg));
-  --chat-aside-faint: color-mix(in oklab, var(--color-fg-subtle) 78%, var(--color-bg));
+  --chat-aside: color-mix(in oklab, var(--color-fg-muted) var(--chat-aside-mix, 74%), var(--color-bg));
+  --chat-aside-faint: color-mix(in oklab, var(--color-fg-subtle) var(--chat-aside-faint-mix, 78%), var(--color-bg));
 }
 
 :root[data-mode='light'] {
-  /* Close to full contrast on a light ground, as T3 Code draws it; bold weight, not a darker ink, lifts the headings. */
-  --chat-text: color-mix(in oklab, var(--color-fg) 90%, var(--color-bg));
+  /* Bold weight, not a darker ink, lifts the headings on a light ground, as T3 Code draws them. */
   --chat-strong: var(--color-fg);
-  --chat-step: color-mix(in oklab, var(--color-fg) 58%, var(--color-bg));
-  --chat-aside: color-mix(in oklab, var(--color-fg-muted) 74%, var(--color-bg));
-  --chat-aside-faint: color-mix(in oklab, var(--color-fg-subtle) 78%, var(--color-bg));
 }
 
 :root[data-theme^='high-contrast'] {
