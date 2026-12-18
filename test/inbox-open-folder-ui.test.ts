@@ -127,21 +127,19 @@ describe('Inbox Files sidebar', () => {
     expect(openInboxInVsCode).toHaveBeenCalledExactlyOnceWith('fld_app')
   })
 
-  it('puts the buttons in the footer beside Refresh, so the tab strip keeps the header', async () => {
+  it('puts the buttons in the footer beside Refresh, under the Files title', async () => {
     await sidebar(sessionFor('ses_one'), 'ses_one')
-    // The tab list sits in its scrolling strip, which sits in the header.
-    const header = container.querySelector('[role="tablist"]')!.parentElement!.parentElement!
+    const panel = container.querySelector<HTMLElement>('[data-testid="file-tree-panel"]')!
+    const header = panel.firstElementChild as HTMLElement
     const footer = button('Refresh files')!.parentElement!
 
+    expect(header.textContent).toBe('Files')
     expect(footer.querySelector(`[aria-label="${VS_CODE}"]`)).not.toBeNull()
     expect(footer.querySelector(`[aria-label="${FOLDER}"]`)).not.toBeNull()
-    expect(header.querySelector(`[aria-label="${VS_CODE}"]`)).toBeNull()
-    expect(header.querySelector(`[aria-label="${FOLDER}"]`)).toBeNull()
-    // The sidebar's own buttons are at the footer's right end too, which leaves the header to the tabs.
-    expect(header.querySelector('[aria-label="Collapse files"]')).toBeNull()
-    expect(header.querySelector('[aria-label="Refresh files"]')).toBeNull()
-    expect(footer.parentElement!.querySelector('[aria-label="Collapse files"]')).not.toBeNull()
-    expect(footer.parentElement!.querySelector('[aria-label="Float as a menu"]')).not.toBeNull()
+    expect(header.querySelector('button')).toBeNull()
+    // Floating and hiding the sidebar belong to the activity bar, not to the view.
+    expect(panel.querySelector('[aria-label="Float as a menu"]')).toBeNull()
+    expect(container.querySelector('[data-testid="inbox-activity-bar"] [aria-label="Float as a menu"]')).not.toBeNull()
   })
 
   it('offers VS Code only for a WSL folder on Windows with WSL installed', async () => {

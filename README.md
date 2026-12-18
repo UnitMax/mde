@@ -33,8 +33,8 @@ local addresses and the hosts you allow (it asks first, with a button to open th
 instead). Right-click any link in MDE to open it in either browser; Settings → Browser chooses which one a left
 click uses and lists the allowed hosts.
 
-The Inbox terminal can also float as a window over the conversation: use the button beside Collapse sidebar on
-the Terminal tab, then F11 shows and hides it. It can be moved, resized from every edge, maximized, and put back.
+The Inbox terminal can also float as a window over the conversation: use the Float button in the footer of
+the sidebar's Terminal view, then F11 shows and hides it. It can be moved, resized from every edge, maximized, and put back.
 
 On Windows, choose the Inbox sidebar terminal's WSL distribution from Settings → Terminal →
 Inbox sidebar terminal. Apply restarts its panes when the distribution changes; the choice is remembered.

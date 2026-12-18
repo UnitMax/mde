@@ -63,9 +63,7 @@ function FileTree({
   root,
   onCollapse,
   browseOnly,
-  heading,
   actions,
-  footerActions,
   fill,
   bare,
   openInTerminal
@@ -74,9 +72,7 @@ function FileTree({
   root: FileRoot | null
   onCollapse: () => void
   browseOnly: boolean
-  heading?: ReactNode
   actions?: ReactNode
-  footerActions?: ReactNode
   bare: boolean
   fill: boolean
   openInTerminal?: (folder: FilesListRequest) => Promise<void>
@@ -349,11 +345,9 @@ function FileTree({
       )}
     >
       {!bare && <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
-        {heading ?? (
-          <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted" title={directory}>
-            Files
-          </span>
-        )}
+        <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted" title={directory}>
+          Files
+        </span>
         {folderTarget && !browseOnly && <OpenFolderButtons target={folderTarget} kind={session.kind} distro={session.distro} />}
         {!browseOnly && (
           <Button
@@ -430,7 +424,7 @@ function FileTree({
         </div>
       )}
       {browseOnly && !bare && (
-        <SidebarFooter actions={footerActions}>
+        <SidebarFooter>
           {folderTarget && <OpenFolderButtons target={folderTarget} kind={session.kind} distro={session.distro} />}
           <Button variant="ghost" size="sm" onClick={refresh} title="Refresh files" aria-label="Refresh files">
             <RefreshCw className="h-3.5 w-3.5" />
@@ -444,16 +438,14 @@ function FileTree({
 
 /**
  * Files of a live terminal root or an Inbox folder. `browseOnly` is for Inbox folders: the folder opens in
- * VS Code or the file manager by its Inbox ID. Those buttons and Refresh sit in a footer there, with the host's
- * `footerActions` at its right end, because the header's 260 px minimum is left to the Inbox sidebar's tabs.
+ * VS Code or the file manager by its Inbox ID. Those buttons and Refresh sit in a footer there, as every Inbox sidebar
+ * view keeps its own buttons in one.
  */
 export function FileTreePanel({
   session,
   root: requestedRoot,
   browseOnly = false,
-  heading,
   actions,
-  footerActions,
   fill = false,
   bare = false,
   openInTerminal
@@ -462,12 +454,8 @@ export function FileTreePanel({
   /** Omit for an Inbox folder; null keeps the panel loading until a terminal reports its directory. */
   root?: FileRoot | null
   browseOnly?: boolean
-  /** Replaces the "Files" title in the header, for a host that offers other tabs beside the files. */
-  heading?: ReactNode
   /** Replaces the collapse button at the end of the header, for a host with buttons of its own there; `null` for none. */
   actions?: ReactNode
-  /** Buttons at the right end of the footer of an Inbox folder (`browseOnly`), such as collapsing the sidebar. */
-  footerActions?: ReactNode
   /** Only the tree, without header, footer or panel chrome, for a host that frames it itself (the floating card). */
   bare?: boolean
   /** Takes the width of its container instead of its own 260px, for a host whose sidebar can be resized. */
@@ -488,29 +476,14 @@ export function FileTreePanel({
   const toggleFileTree = useWorkspace((state) => state.toggleFileTree)
 
   if (collapsed) {
-    const expand = (
-      <Button
-        variant="ghost"
-        size={browseOnly ? 'icon-sm' : 'icon'}
-        onClick={toggleFileTree}
-        title="Expand files"
-        aria-label="Expand files"
-      >
-        <PanelRightOpen className={browseOnly ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
-      </Button>
-    )
-    // In the Inbox the sidebar collapses from its footer, so it expands from the same place: a strip of the
-    // footer's height at the bottom of the rail.
-    return browseOnly ? (
-      <aside data-testid="file-tree-rail" className="fancy-glass flex h-full min-h-0 w-11 shrink-0 flex-col justify-end border-l border-line bg-panel">
-        <div className="flex h-9 shrink-0 items-center justify-center border-t border-line">{expand}</div>
-      </aside>
-    ) : (
+    return (
       <aside data-testid="file-tree-rail" className="fancy-glass flex h-full min-h-0 w-11 shrink-0 flex-col items-center border-l border-line bg-panel py-2">
-        {expand}
+        <Button variant="ghost" size="icon" onClick={toggleFileTree} title="Expand files" aria-label="Expand files">
+          <PanelRightOpen className="h-4 w-4" />
+        </Button>
       </aside>
     )
   }
 
-  return <FileTree key={root ? fileRootKey(root) : 'pending'} session={session} root={root} onCollapse={toggleFileTree} browseOnly={browseOnly} heading={heading} actions={actions} footerActions={footerActions} fill={fill} bare={bare} openInTerminal={openInTerminal} />
+  return <FileTree key={root ? fileRootKey(root) : 'pending'} session={session} root={root} onCollapse={toggleFileTree} browseOnly={browseOnly} actions={actions} fill={fill} bare={bare} openInTerminal={openInTerminal} />
 }

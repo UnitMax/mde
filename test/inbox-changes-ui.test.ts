@@ -433,12 +433,17 @@ it('accepts slow poll results instead of discarding them each time a timer fires
 })
 
 const tab = (name: 'browser' | 'files' | 'changes' | 'tools' | 'permissions' | 'terminal'): HTMLButtonElement | null => container.querySelector(`[data-testid="inbox-sidebar-tab-${name}"]`)
+const tabNames = (scope: ParentNode = container): string[] => Array.from(scope.querySelectorAll<HTMLElement>('[role="tab"]')).map((item) => item.dataset.tab ?? '')
 const changesPanel = (): HTMLElement | null => container.querySelector('[data-testid="inbox-changes-panel"]')
 const sidebar = (): Promise<void> => render(createElement(InboxSidebar, { session, threadId: thread.id }), viewerFor(thread.id))
 
-it('offers Files, Changes, Tools and Terminal tabs for an open thread, starting on Files', async () => {
+it('offers Files, Changes, Tools and Terminal in the activity bar for an open thread, starting on Files', async () => {
   await sidebar()
-  expect(Array.from(container.querySelectorAll('[role="tab"]')).map((item) => item.textContent?.replace(/\d+$/, ''))).toEqual(['Files', 'Changes', 'Tools', 'Terminal'])
+  expect(tabNames()).toEqual(['files', 'changes', 'tools', 'terminal'])
+  expect(tab('files')?.getAttribute('aria-label')).toBe('Files')
+  // The bar is the last thing on the right, beside the resizable panel.
+  const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
+  expect(bar.previousElementSibling?.getAttribute('data-testid')).toBe('inbox-sidebar-frame')
   expect(tab('files')?.getAttribute('aria-selected')).toBe('true')
   expect(tab('changes')?.getAttribute('aria-selected')).toBe('false')
   expect(container.querySelector('[data-testid="file-tree-panel"]')?.textContent).toContain('README.md')
@@ -453,7 +458,7 @@ it('shows the changes on the Changes tab, the same view as the popover, and revi
   expect(changesPanel()?.textContent).toContain('1 file changed')
   expect(changesPanel()?.textContent).toContain('Uncommitted changes against HEAD')
   expect(changes).toHaveBeenLastCalledWith({ threadId: thread.id, details: true })
-  // Only the tab on screen carries tabs.
+  // One activity bar, whichever view is shown.
   expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4)
   const row = changesPanel()!.querySelector<HTMLButtonElement>('[data-testid="inbox-changes-file"]')!
   expect(row.getAttribute('aria-current')).toBeNull()
@@ -502,35 +507,56 @@ it('keeps the file tree mounted behind Changes, so it comes back as it was', asy
 it('counts the changed files on the tab without opening it, and reads Git for just this thread', async () => {
   await sidebar()
   expect(tab('changes')?.textContent).toContain('1')
+  expect(tab('changes')?.getAttribute('aria-label')).toBe('Changes, 1 file changed')
   expect(changes).toHaveBeenCalledTimes(1)
   expect(changes).toHaveBeenCalledWith({ threadId: thread.id, details: false })
 })
 
-it('moves between the tabs with the arrow keys, Home and End', async () => {
+it('moves between the views with the arrow keys, Home and End', async () => {
   await sidebar()
   const key = (name: string): Promise<void> => act(async () => { container.querySelector('[role="tablist"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) })
-  await key('ArrowRight')
+  expect(container.querySelector('[role="tablist"]')?.getAttribute('aria-orientation')).toBe('vertical')
+  await key('ArrowDown')
   expect(tab('changes')?.getAttribute('aria-selected')).toBe('true')
   expect(document.activeElement).toBe(tab('changes'))
-  await key('ArrowRight')
+  await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('tools')
-  await key('ArrowRight')
+  await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('terminal')
   expect(tab('browser')).toBeNull()
   // The ends are joined, as in any set of tabs.
-  await key('ArrowRight')
+  await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('files')
-  await key('ArrowLeft')
+  await key('ArrowUp')
   expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement).toBe(tab('terminal'))
   await key('End')
   expect(useInboxChanges.getState().tab).toBe('terminal')
   await key('Home')
   expect(useInboxChanges.getState().tab).toBe('files')
-  // Choosing the tab that is already showing leaves no pending focus to land somewhere unrelated later.
+  // Moving only switches views; it never hides the sidebar.
   await key('Home')
-  tab('files')!.blur()
+  expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
+})
+
+it('hides the sidebar when the view already shown is chosen again, and opens it on any view, as in VS Code', async () => {
+  await sidebar()
+  await act(async () => tab('files')!.click())
+  expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
+  expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
+  // Hidden, the bar stays, and no view is marked as shown.
+  expect(tabNames()).toEqual(['files', 'changes', 'tools', 'terminal'])
+  expect(container.querySelector('[role="tab"][aria-selected="true"]')).toBeNull()
   await act(async () => tab('changes')!.click())
-  expect(document.activeElement).toBe(tab('changes'))
+  expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
+  expect(tab('changes')?.getAttribute('aria-selected')).toBe('true')
+  expect(changesPanel()).not.toBeNull()
+  // The button at the bottom of the bar does the same.
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-toggle"]')!.click())
+  expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
+  expect(container.querySelector('[aria-label="Show sidebar"]')).not.toBeNull()
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-toggle"]')!.click())
+  expect(changesPanel()).not.toBeNull()
 })
 
 it('refreshes the Changes tab by hand, and keeps the list while it does', async () => {
@@ -547,9 +573,9 @@ it('refreshes the Changes tab by hand, and keeps the list while it does', async 
   expect(changesPanel()?.textContent).toContain('+9')
 })
 
-it('offers only Files and Terminal for a new thread, which has no changes yet, and nothing for a collapsed sidebar', async () => {
+it('offers only Files and Terminal for a new thread, which has no changes yet, and only the bar for a collapsed sidebar', async () => {
   await render(createElement(InboxSidebar, { session }))
-  expect(Array.from(container.querySelectorAll('[role="tab"]')).map((item) => item.textContent)).toEqual(['Files', 'Terminal'])
+  expect(tabNames()).toEqual(['files', 'terminal'])
   expect(container.querySelector('[data-testid="file-tree-panel"]')).not.toBeNull()
   expect(changes).not.toHaveBeenCalled()
   // A choice of Changes made for a thread does not leave the new-thread page without a panel.
@@ -559,10 +585,11 @@ it('offers only Files and Terminal for a new thread, which has no changes yet, a
   expect(changesPanel()).toBeNull()
   useInboxChanges.setState({ tab: 'files' })
   useWorkspace.setState({ fileTreeCollapsed: true })
-  await sidebar()
-  expect(container.querySelector('[role="tablist"]')).toBeNull()
-  expect(container.querySelector('[aria-label="Expand files"]')).not.toBeNull()
+  await render(createElement(InboxSidebar, { session }))
+  expect(tabNames()).toEqual(['files', 'terminal'])
+  expect(container.querySelector('[data-testid="file-tree-panel"]')).toBeNull()
   expect(changes).not.toHaveBeenCalled()
+  useWorkspace.setState({ fileTreeCollapsed: false })
 })
 
 it('lists the changes on the Changes tab even when the thread list does not show them', async () => {
@@ -574,14 +601,13 @@ it('lists the changes on the Changes tab even when the thread list does not show
 
 const terminalPanel = (): HTMLElement | null => container.querySelector('[data-testid="inbox-terminal-panel"]')
 
-it('shows the terminal on the Terminal tab, with the tabs and the collapse button, and keeps the file tree behind it', async () => {
+it('shows the terminal on the Terminal tab under its title, and keeps the file tree behind it', async () => {
   await sidebar()
   const tree = container.querySelector('[data-testid="file-tree-panel"]')
   await act(async () => tab('terminal')!.click())
   expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
-  expect(terminalPanel()?.querySelectorAll('[role="tab"]')).toHaveLength(4)
-  expect(terminalPanel()?.querySelector('[aria-label="Collapse sidebar"]')).not.toBeNull()
+  expect(terminalPanel()?.querySelector('h2')?.textContent).toBe('Terminal')
   expect(container.querySelector('[data-testid="file-tree-panel"]')).toBe(tree)
   expect(tree?.closest('[data-testid="inbox-files-panel"]')?.className).toContain('hidden')
   expect(changesPanel()).toBeNull()
@@ -593,7 +619,7 @@ it('shows the terminal for a new thread too: it belongs to no thread', async () 
   await render(createElement(InboxSidebar, { session }))
   await act(async () => tab('terminal')!.click())
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
-  expect(Array.from(terminalPanel()!.querySelectorAll('[role="tab"]')).map((item) => item.textContent)).toEqual(['Files', 'Terminal'])
+  expect(tabNames()).toEqual(['files', 'terminal'])
   expect(changes).not.toHaveBeenCalled()
 })
 
@@ -625,36 +651,28 @@ it('takes the keyboard to the terminal when the tab is clicked, but not when it 
   expect(focusInboxTerminalWhenShown).toHaveBeenCalledTimes(1)
 })
 
-it('keeps the tab strip alone in the header, and gives every tab a footer with Float and Collapse at its right end', async () => {
+it('titles every view, keeps only its own buttons in a footer, and puts Float and Hide at the foot of the bar', async () => {
   useInboxChat.setState({ threads: {} })
   await sidebar()
-  for (const name of ['files', 'changes', 'tools', 'terminal'] as const) {
+  for (const [name, title] of [['changes', 'Changes'], ['tools', 'Tools'], ['terminal', 'Terminal'], ['files', 'Files']] as const) {
     await act(async () => tab(name)!.click())
-    const strip = container.querySelector('[role="tablist"]')!
-    const header = strip.parentElement!.parentElement!
-    expect(header.querySelectorAll('button:not([role="tab"]):not([data-testid^="scroll-strip"])')).toHaveLength(0)
-    const footers = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="sidebar-footer"]')).filter((item) => item.closest('.hidden') === null)
-    expect(footers).toHaveLength(1)
-    expect(footers[0]!.className).toContain('h-9')
-    const buttons = Array.from(footers[0]!.querySelectorAll('button'))
-    expect(buttons.at(-2)?.getAttribute('aria-label')).toBe('Float as a menu')
-    expect(buttons.at(-1)?.getAttribute('aria-label')).toMatch(/^Collapse (sidebar|files)$/)
+    const frame = container.querySelector('[data-testid="inbox-sidebar-frame"]')!
+    const visible = Array.from(frame.querySelectorAll<HTMLElement>('aside')).filter((item) => item.closest('.hidden') === null)
+    expect(visible).toHaveLength(1)
+    expect(visible[0]!.textContent).toContain(title)
+    expect(frame.querySelector('[aria-label="Float as a menu"]')).toBeNull()
+    expect(frame.querySelector('[aria-label^="Collapse"]')).toBeNull()
+    const footers = Array.from(frame.querySelectorAll<HTMLElement>('[data-testid="sidebar-footer"]')).filter((item) => item.closest('.hidden') === null)
+    // Tools has no buttons of its own, so no footer.
+    expect(footers).toHaveLength(name === 'tools' ? 0 : 1)
   }
+  const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
+  const buttons = Array.from(bar.querySelectorAll('button'))
+  expect(buttons.at(-2)?.getAttribute('aria-label')).toBe('Float as a menu')
+  expect(buttons.at(-1)?.getAttribute('aria-label')).toBe('Hide sidebar')
 })
 
-it('expands the collapsed sidebar from the bottom of its rail, where the footer collapsed it', async () => {
-  await sidebar()
-  const collapse = container.querySelector<HTMLButtonElement>('[data-testid="sidebar-footer"] [aria-label="Collapse files"]')!
-  await act(async () => collapse.click())
-  const rail = container.querySelector<HTMLElement>('[data-testid="file-tree-rail"]')!
-  expect(rail.className).toContain('justify-end')
-  const strip = rail.lastElementChild as HTMLElement
-  expect(strip.className).toContain('h-9')
-  expect(strip.querySelector('[aria-label="Expand files"]')).not.toBeNull()
-  useWorkspace.setState({ fileTreeCollapsed: false })
-})
-
-it('puts every panel in the resizable frame, but not the collapsed rail', async () => {
+it('puts every panel in the resizable frame, and leaves only the bar when hidden', async () => {
   await sidebar()
   expect(container.querySelector('[data-testid="inbox-sidebar-frame"] [data-testid="file-tree-panel"]')).not.toBeNull()
   await act(async () => tab('terminal')!.click())
@@ -662,7 +680,8 @@ it('puts every panel in the resizable frame, but not the collapsed rail', async 
   useWorkspace.setState({ fileTreeCollapsed: true })
   await sidebar()
   expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
-  expect(container.querySelector('[aria-label="Expand files"]')).not.toBeNull()
+  expect(container.querySelector('[data-testid="inbox-activity-bar"]')).not.toBeNull()
+  useWorkspace.setState({ fileTreeCollapsed: false })
 })
 
 describe('Tools tab', () => {
@@ -694,7 +713,7 @@ describe('Tools tab', () => {
   it('counts the calls on the tab and lists them one after another', async () => {
     seed(conversation)
     await sidebar()
-    expect(container.querySelector('[data-testid="inbox-tools-count"]')?.textContent).toBe('3')
+    expect(container.querySelector('[data-testid="inbox-sidebar-count-tools"]')?.textContent).toBe('3')
     await act(async () => tab('tools')!.click())
     expect(toolsPanel()).not.toBeNull()
     expect(toolsPanel()?.querySelector('[data-testid="inbox-tools-flat"]')).not.toBeNull()
@@ -823,7 +842,7 @@ describe('Tools tab', () => {
     useInboxChanges.setState({ tab: 'tools' })
     await sidebar()
     expect(container.querySelector('[data-testid="inbox-tools-empty"]')?.textContent).toContain('No tool calls yet')
-    expect(container.querySelector('[data-testid="inbox-tools-count"]')).toBeNull()
+    expect(container.querySelector('[data-testid="inbox-sidebar-count-tools"]')).toBeNull()
   })
 })
 

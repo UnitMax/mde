@@ -114,7 +114,6 @@
     "src/renderer/components/ui/label.tsx",
     "src/renderer/components/ui/radio-group.tsx",
     "src/renderer/components/ui/alert-dialog.tsx",
-    "src/renderer/components/ui/scroll-strip.tsx",
     "src/renderer/components/ui/sidebar-footer.tsx",
     "src/renderer/components/ui/resize-handle.tsx",
     "src/renderer/components/ui/button.tsx",
