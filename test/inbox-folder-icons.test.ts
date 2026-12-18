@@ -4,6 +4,10 @@ import {
   INBOX_FOLDER_EMOJI_MAX_LENGTH,
   INBOX_FOLDER_SYMBOLS,
   inboxFolderColorHex,
+  inboxFolderHue,
+  inboxFolderInitials,
+  INBOX_FOLDER_MONOGRAM_MAX_LENGTH,
+  isInboxFolderMonogram,
   isInboxFolderColor,
   isInboxFolderEmoji,
   isInboxFolderSymbol,
@@ -45,6 +49,38 @@ describe('inbox folder icons', () => {
     expect(normalizeInboxFolderIcon({ kind: 'symbol', id: 'bug' })).toEqual({ kind: 'symbol', id: 'bug' })
     expect(normalizeInboxFolderIcon({ kind: 'emoji', emoji: '🚀', extra: 1 })).toEqual({ kind: 'emoji', emoji: '🚀' })
     for (const bad of [undefined, null, 'bug', [], {}, { kind: 'symbol' }, { kind: 'symbol', id: 'x' }, { kind: 'symbol', id: 'bug', color: 'x' }, { kind: 'emoji', emoji: 'x' }, { kind: 'emoji' }, { kind: 'other' }]) {
+      expect(normalizeInboxFolderIcon(bad)).toBeUndefined()
+    }
+  })
+
+  it('takes a monogram\'s letters from the project name: two words, a camel-cased name, or one word', () => {
+    expect(inboxFolderInitials('OpenCode')).toBe('OC')
+    expect(inboxFolderInitials('my app')).toBe('MA')
+    expect(inboxFolderInitials('mde-website')).toBe('MW')
+    expect(inboxFolderInitials('mde')).toBe('MD')
+    expect(inboxFolderInitials('x')).toBe('X')
+    expect(inboxFolderInitials('  _docs.site ')).toBe('DS')
+    expect(inboxFolderInitials('Ärger über')).toBe('ÄÜ')
+    expect(inboxFolderInitials('2024 plans')).toBe('2P')
+    expect(inboxFolderInitials('')).toBe('?')
+    expect(inboxFolderInitials('—')).toBe('?')
+  })
+
+  it('gives the same name the same hue, whatever its case or spacing', () => {
+    expect(inboxFolderHue('OpenCode')).toBe(inboxFolderHue('  opencode '))
+    expect(new Set(['app', 'docs', 'mde', 'website', 'api', 'infra'].map(inboxFolderHue)).size).toBeGreaterThan(1)
+  })
+
+  it('takes one to three letters or digits as a monogram\'s own letters, of any script', () => {
+    for (const text of ['A', 'OC', 'mde', 'Ä1', '日本', '42']) expect(isInboxFolderMonogram(text), text).toBe(true)
+    for (const bad of ['', ' ', 'ABCD', 'A B', 'A-', '🚀', '<b>', 'a\n', 7, null, undefined]) expect(isInboxFolderMonogram(bad), String(bad)).toBe(false)
+    expect(isInboxFolderMonogram('x'.repeat(INBOX_FOLDER_MONOGRAM_MAX_LENGTH + 1))).toBe(false)
+  })
+
+  it('normalizes a monogram with its letters and tint kept, either left out, and anything else dropped', () => {
+    expect(normalizeInboxFolderIcon({ kind: 'monogram' })).toEqual({ kind: 'monogram' })
+    expect(normalizeInboxFolderIcon({ kind: 'monogram', text: 'OC', color: 'teal', extra: 1 })).toEqual({ kind: 'monogram', text: 'OC', color: 'teal' })
+    for (const bad of [{ kind: 'monogram', text: 'ABCD' }, { kind: 'monogram', text: '' }, { kind: 'monogram', color: '#fff' }, { kind: 'monogram', text: 7 }]) {
       expect(normalizeInboxFolderIcon(bad)).toBeUndefined()
     }
   })

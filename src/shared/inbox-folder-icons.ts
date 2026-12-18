@@ -98,6 +98,48 @@ export function inboxFolderColorHex(color: InboxFolderColor | undefined): string
   return INBOX_FOLDER_COLORS.find((option) => option.id === color)?.hex
 }
 
+/** The most letters a monogram holds; more would not fit the small square it is drawn in. */
+export const INBOX_FOLDER_MONOGRAM_MAX_LENGTH = 3
+
+/** Whether the text can be a monogram's own letters: one to three letters or digits, of any script. */
+export function isInboxFolderMonogram(value: unknown): value is string {
+  if (typeof value !== 'string' || value.length === 0) return false
+  const chars = Array.from(value)
+  return chars.length <= INBOX_FOLDER_MONOGRAM_MAX_LENGTH && chars.every((char) => /^[\p{L}\p{N}]$/u.test(char))
+}
+
+const isLower = (char: string): boolean => char !== char.toLocaleUpperCase() && char === char.toLocaleLowerCase()
+const isUpper = (char: string): boolean => char !== char.toLocaleLowerCase() && char === char.toLocaleUpperCase()
+
+/**
+ * The letters a monogram takes from a project's name when none were set: the first letters of its first two words
+ * ("my app" → "MA", "mde-website" → "MW"), the humps of a camel-cased name ("OpenCode" → "OC"), or else the first
+ * two letters of the one word ("mde" → "MD"). Only letters and digits count; a name with none gives "?".
+ */
+export function inboxFolderInitials(name: string): string {
+  const words = name.trim().split(/[\s./:_-]+/u)
+    .map((part) => Array.from(part.replace(/[^\p{L}\p{N}]/gu, '')))
+    .filter((chars) => chars.length > 0)
+  const [first, second] = words
+  if (!first) return '?'
+  const head = first[0]!.toLocaleUpperCase()
+  if (second) return head + second[0]!.toLocaleUpperCase()
+  for (let at = 1; at < first.length; at++) {
+    if (isLower(first[at - 1]!) && isUpper(first[at]!)) return head + first[at]
+  }
+  return (head + (first[1] ?? '').toLocaleUpperCase())
+}
+
+/** Hues an automatic monogram is drawn in, spread around the wheel so that neighbouring projects tell apart. */
+const MONOGRAM_HUES = [255, 200, 160, 120, 75, 35, 0, 320, 285] as const
+
+/** The hue of an automatic monogram: the same name always gets the same one, whatever its case or spacing. */
+export function inboxFolderHue(name: string): number {
+  let hash = 0
+  for (const char of name.trim().toLocaleLowerCase()) hash = (hash * 31 + (char.codePointAt(0) ?? 0)) >>> 0
+  return MONOGRAM_HUES[hash % MONOGRAM_HUES.length] ?? MONOGRAM_HUES[0]
+}
+
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/
 const EMOJI_PART = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u
 
@@ -120,6 +162,15 @@ export function normalizeInboxFolderIcon(raw: unknown): InboxFolderIcon | undefi
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const record = raw as Record<string, unknown>
   if (record.kind === 'emoji') return isInboxFolderEmoji(record.emoji) ? { kind: 'emoji', emoji: record.emoji } : undefined
+  if (record.kind === 'monogram') {
+    if (record.text !== undefined && !isInboxFolderMonogram(record.text)) return undefined
+    if (record.color !== undefined && !isInboxFolderColor(record.color)) return undefined
+    return {
+      kind: 'monogram',
+      ...(record.text !== undefined ? { text: record.text as string } : {}),
+      ...(record.color !== undefined ? { color: record.color as InboxFolderColor } : {}),
+    }
+  }
   if (record.kind !== 'symbol' || !isInboxFolderSymbol(record.id)) return undefined
   if (record.color !== undefined && !isInboxFolderColor(record.color)) return undefined
   return { kind: 'symbol', id: record.id, ...(record.color !== undefined ? { color: record.color as InboxFolderColor } : {}) }

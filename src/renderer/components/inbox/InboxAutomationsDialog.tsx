@@ -117,7 +117,7 @@ function AutomationRow({
       <button type="button" onClick={onEdit} data-testid="automation-row-open" className="flex min-w-0 flex-1 flex-col gap-0.5 rounded text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60">
         <span className={cn('block w-full truncate text-[13px]', automation.enabled ? 'text-fg' : 'text-fg-muted')} title={title}>{title}</span>
         <span className="flex min-w-0 max-w-full items-center gap-1.5 text-[11px] text-fg-muted">
-          <ProjectIcon icon={folder?.icon} size="sm" className="shrink-0 text-fg-subtle" />
+          <ProjectIcon icon={folder?.icon} name={folder?.name} size="sm" className="shrink-0 text-fg-subtle" />
           <span className="truncate">
             {folder?.name ?? 'Removed project'}
             {' · '}
@@ -239,7 +239,7 @@ function AutomationEditor({
       </div>
       <div className="flex flex-col gap-1 rounded-md border border-line bg-panel px-3 py-2">
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
-          <ProjectIcon icon={folder?.icon} size="sm" className="shrink-0 text-fg-subtle" />
+          <ProjectIcon icon={folder?.icon} name={folder?.name} size="sm" className="shrink-0 text-fg-subtle" />
           <span className="truncate" data-testid="automation-runs-with" title={folder?.directory}>{runsWith(automation, folder)}</span>
         </span>
         <span className="text-[11px] text-fg-subtle">

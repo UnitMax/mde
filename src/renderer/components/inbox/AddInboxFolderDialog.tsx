@@ -152,7 +152,7 @@ export function AddProjectForm({
         </div>
         <div className="flex flex-col gap-1.5">
           <Label>Icon</Label>
-          <ProjectIconPicker value={icon} onChange={setIcon} />
+          <ProjectIconPicker value={icon} name={name.trim() || (path.trim() ? inboxFolderLabel(path.trim()) : '')} onChange={setIcon} />
         </div>
         {error && <p role="alert" className="text-xs text-danger">{error}</p>}
         <DialogFooter>

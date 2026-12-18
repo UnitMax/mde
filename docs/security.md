@@ -69,8 +69,9 @@ validates in the selected target (WSL only on Windows, native elsewhere), or an
 `fld_` folder ID, an OpenCode model reference and an agent ID. A project's name
 (add and update) is a non-blank string of at most 512 code units without controls.
 Its icon is either `{ kind: 'symbol', id, color? }`, whose `id` and `color` must be
-on the built-in lists in `src/shared/inbox-folder-icons.ts`, or `{ kind: 'emoji', emoji }`,
-which must be exactly one grapheme containing an emoji, at most 32 code units and no controls;
+on the built-in lists in `src/shared/inbox-folder-icons.ts`, `{ kind: 'emoji', emoji }`,
+which must be exactly one grapheme containing an emoji, at most 32 code units and no controls, or
+`{ kind: 'monogram', text?, color? }`, whose `text` is one to three letters or digits and whose `color` is on the list;
 extra keys are rejected, and `inbox:folders-update` takes `icon: null` to clear it. The icon is
 only ever rendered as an SVG chosen from that list or as text, never as a URL, image data or
 markup, and the store validates it again when `inbox.json` is read. Chat requests

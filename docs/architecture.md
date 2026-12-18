@@ -1327,13 +1327,17 @@ and the folder on disk is not touched.
 
 A project's icon is either one of 55 built-in pictures (`INBOX_FOLDER_SYMBOLS` in
 `src/shared/inbox-folder-icons.ts`, drawn with Lucide icons in `ProjectIcon.tsx`) with an optional tint
-from nine colors, or a single emoji (typed, pasted or chosen from a short list; the system's own picker
-works too). It is stored on the folder as `icon` (`{ kind: 'symbol', id, color? }` or
-`{ kind: 'emoji', emoji }`) and shown in place of the plain folder picture on each thread row in the
+from nine colors, a single emoji (typed, pasted or chosen from a short list; the system's own picker
+works too), or a monogram: a small lettered badge like the model providers' marks. A monogram's letters
+default to the project name's initials (`inboxFolderInitials`: the first letters of its first two words,
+the humps of a camel-cased name such as "OpenCode" → "OC", or else the first two letters) and its hue to
+one picked from the name (`inboxFolderHue`), so both follow a rename; one to three letters or digits and
+one of the nine tints can be set instead. It is stored on the folder as `icon` (`{ kind: 'symbol', id, color? }`,
+`{ kind: 'emoji', emoji }` or `{ kind: 'monogram', text?, color? }`) and shown in place of the plain folder picture on each thread row in the
 Inbox sidebar (with the project's name, so a rename is seen there), on draft rows, on the mini Inbox
 window's group headings, in the new-thread page's heading and project menu. A worktree thread or draft
 takes the picture of the project it was cut from. There are no image files: nothing is read from disk
-or fetched, an emoji is only ever drawn as text, and a stored icon that does not validate is dropped
+or fetched, an emoji or monogram is only ever drawn as text, and a stored icon that does not validate is dropped
 when `inbox.json` is read, leaving the plain folder.
 
 The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal and Browser. The Files tab shows the open thread's folder, or the folder a new thread starts in. It is the same tree and viewer as in Sessions mode. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store when no workspace session has that ID.

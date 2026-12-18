@@ -263,7 +263,7 @@ export function ThreadHoverCardBody({
     <>
       <div className="space-y-1.5 px-3.5 pb-3 pt-3">
         <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-fg-muted">
-          <ProjectIcon icon={project?.icon} />
+          <ProjectIcon icon={project?.icon} name={project?.name} />
           <span className="min-w-0 truncate">{projectName}</span>
           {chip && (
             <StatusMark

@@ -4,7 +4,7 @@ import { isPersistedTerminalLayout, MAX_TERMINAL_COUNT } from '@shared/terminal-
 import { IpcChannels } from '@shared/ipc'
 import { BROWSER_URL_LIMIT } from '@shared/browser'
 import { goalObjectiveProblem } from '@shared/goal'
-import { isInboxFolderColor, isInboxFolderEmoji, isInboxFolderSymbol } from '@shared/inbox-folder-icons'
+import { isInboxFolderColor, isInboxFolderEmoji, isInboxFolderMonogram, isInboxFolderSymbol } from '@shared/inbox-folder-icons'
 import { isSessionColor } from '@shared/session-colors'
 import { isSessionIcon } from '@shared/session-icons'
 import { MCP_SERVER_NAME } from '@shared/mcp'
@@ -189,10 +189,14 @@ const automationId: Validator = isAutomationId
 const inboxFolderId: Validator = (value) => typeof value === 'string' && /^fld_[A-Za-z0-9-]{1,64}$/.test(value)
 /** What a project is called; the handler trims it and the store holds it to the same length as a thread title. */
 const projectName = string(512)
-/** One of the built-in pictures with an optional tint, or exactly one emoji. Nothing else, and no extra keys. */
+/**
+ * One of the built-in pictures with an optional tint, exactly one emoji, or a monogram with optional letters and tint.
+ * Nothing else, and no extra keys.
+ */
 const inboxFolderIcon: Validator = (value) =>
   object({ kind: oneOf('symbol'), id: isInboxFolderSymbol, color: optional(isInboxFolderColor) })(value) ||
-  object({ kind: oneOf('emoji'), emoji: isInboxFolderEmoji })(value)
+  object({ kind: oneOf('emoji'), emoji: isInboxFolderEmoji })(value) ||
+  object({ kind: oneOf('monogram'), text: optional(isInboxFolderMonogram), color: optional(isInboxFolderColor) })(value)
 const agentId: Validator = (value) => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(value)
 /** A branch name as the picker shows it; main matches it against the refs Git itself lists. */
 const worktreeBase = string(256)

@@ -83,7 +83,7 @@ function EditProjectForm({ folder, onClose }: { folder: InboxFolder; onClose: ()
       </div>
       <div className="flex flex-col gap-1.5">
         <Label>Icon</Label>
-        <ProjectIconPicker value={icon} onChange={setIcon} />
+        <ProjectIconPicker value={icon} name={name.trim() || folder.name} onChange={setIcon} />
       </div>
       {error && <p role="alert" className="text-xs text-danger">{error}</p>}
       <DialogFooter>
@@ -114,7 +114,7 @@ function ProjectRow({
       className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover"
     >
       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-fg-muted">
-        <ProjectIcon icon={folder.icon} size="md" />
+        <ProjectIcon icon={folder.icon} name={folder.name} size="md" />
       </span>
       <span className="min-w-0 flex-1">
         <span data-testid="inbox-project-name" className="block truncate text-[13px] text-fg" title={folder.name}>{folder.name}</span>

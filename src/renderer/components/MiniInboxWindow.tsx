@@ -112,7 +112,7 @@ export function MiniInboxWindow({
                         <span className={cn('min-w-0 truncate text-fg', unread && 'font-semibold')}>{title}</span>
                       </div>
                       <div className="flex min-w-0 items-center gap-1 text-[10px] text-fg-subtle">
-                        <ProjectIcon icon={project.icon} />
+                        <ProjectIcon icon={project.icon} name={project.name} />
                         <span data-testid="mini-inbox-project" className="min-w-0 truncate">{project.name}</span>
                         {thread.branch && (
                           <>

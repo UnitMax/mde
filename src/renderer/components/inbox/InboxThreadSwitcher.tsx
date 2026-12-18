@@ -143,7 +143,7 @@ export function InboxThreadSwitcher({ open, onOpenChange }: { open: boolean; onO
                   onClick={() => choose(row)}
                   onMouseEnter={() => setActiveIndex(index)}
                 >
-                  <ProjectIcon icon={row.folder?.icon} className="self-start mt-0.5" />
+                  <ProjectIcon icon={row.folder?.icon} name={row.folder?.name} className="self-start mt-0.5" />
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-baseline gap-2">
                       <span className={cn('min-w-0 flex-1 truncate text-[13px]', unread ? 'font-semibold text-fg' : 'font-medium')}>

@@ -212,7 +212,7 @@ export function InboxToolbar({
                       title={item.directory}
                       data-testid={`inbox-project-option-${item.id}`}
                     >
-                      <ProjectIcon icon={item.icon} size="md" testId={`inbox-project-option-icon-${item.id}`} className="text-fg-muted" />
+                      <ProjectIcon icon={item.icon} name={item.name} size="md" testId={`inbox-project-option-icon-${item.id}`} className="text-fg-muted" />
                       <span className="min-w-0 truncate">{item.name}</span>
                       <Counts threads={threads} unread={projectUnread} />
                     </DropdownMenuRadioItem>
@@ -282,7 +282,7 @@ export function InboxToolbar({
               title={project.directory}
               clearLabel="Show all projects"
               clearTestId="inbox-project-filter-clear"
-              icon={<ProjectIcon icon={project.icon} size="md" testId="inbox-project-filter-icon" />}
+              icon={<ProjectIcon icon={project.icon} name={project.name} size="md" testId="inbox-project-filter-icon" />}
               onClear={() => onProjectChange(null)}
             />
           )}

@@ -58,7 +58,7 @@ function DraftRow({
           <span className="flex w-full min-w-0 items-center gap-1.5 group-hover:pr-28 group-focus-within:pr-28">
             {titleIcons && (
               <ProjectIcon
-                icon={project?.icon}
+                icon={project?.icon} name={project?.name}
                 size="title"
                 testId={`inbox-draft-title-icon-${draft.id}`}
                 className="text-fg-muted"
@@ -78,7 +78,7 @@ function DraftRow({
           </span>
           {/* With the icon in front of the title, the line below starts under the pen mark. */}
           <span className={cn('flex w-full min-w-0 items-center gap-1 text-[11px] text-fg-subtle', titleIcons && 'pl-5')}>
-            {!titleIcons && <ProjectIcon icon={project?.icon} />}
+            {!titleIcons && <ProjectIcon icon={project?.icon} name={project?.name} />}
             <span className="min-w-0 truncate">{draftFolderLabel(draft, folders)}</span>
             {draft.choice?.sandbox && (
               <span title="Sandbox" className="ml-1 inline-flex shrink-0">

@@ -239,7 +239,7 @@ export function InboxSidebarMenu({
           className="flex h-8 min-w-0 items-center gap-2.5 px-2.5 text-[13px] font-medium text-fg"
           title={thread?.directory ?? session.path}
         >
-          <span className="flex h-4 w-4 shrink-0 items-center justify-center"><ProjectIcon icon={project?.icon} /></span>
+          <span className="flex h-4 w-4 shrink-0 items-center justify-center"><ProjectIcon icon={project?.icon} name={project?.name} /></span>
           <span className="min-w-0 flex-1 truncate">{name}</span>
         </div>
         {!removed && kind !== 'sandbox' && <OpenFolderRows inboxId={threadId ?? session.id} kind={kind} {...(distro ? { distro } : {})} />}

@@ -310,10 +310,15 @@ export type InboxFolderSymbol =
 export type InboxFolderColor =
   | 'blue' | 'indigo' | 'violet' | 'pink' | 'red' | 'orange' | 'yellow' | 'green' | 'teal'
 
-/** What the sidebar shows for a project: one of the built-in pictures, tinted, or a single emoji. */
+/**
+ * What the sidebar shows for a project: one of the built-in pictures, tinted, a single emoji, or a lettered
+ * monogram. A monogram without `text` takes its letters from the project's name, and without `color` its hue too,
+ * so it follows a rename.
+ */
 export type InboxFolderIcon =
   | { kind: 'symbol'; id: InboxFolderSymbol; color?: InboxFolderColor }
   | { kind: 'emoji'; emoji: string }
+  | { kind: 'monogram'; text?: string; color?: InboxFolderColor }
 
 /**
  * A folder the Inbox can start chat threads in. Inbox folders are separate

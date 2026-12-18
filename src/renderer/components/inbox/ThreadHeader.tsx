@@ -235,7 +235,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
           <Fact
             testId="inbox-thread-folder"
             title={`${thread.directory}${wsl ? ` (${wsl})` : ''}`}
-            icon={<ProjectIcon icon={project?.icon} />}
+            icon={<ProjectIcon icon={project?.icon} name={project?.name} />}
             className="@max-[30rem]/thread:hidden"
           >
             {project?.name ?? inboxFolderLabel(home)}

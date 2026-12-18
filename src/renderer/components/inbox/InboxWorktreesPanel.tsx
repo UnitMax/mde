@@ -357,7 +357,7 @@ export function InboxWorktreesPanel({
           {groups.map((group) => (
             <section key={group.project?.id ?? group.name} aria-label={group.name} className="flex flex-col gap-1.5">
               <h3 className="flex items-center gap-1.5 text-[12px] font-medium text-fg-muted">
-                {group.project ? <ProjectIcon icon={group.project.icon} size="sm" /> : <FolderGit2 aria-hidden className="h-3.5 w-3.5" />}
+                {group.project ? <ProjectIcon icon={group.project.icon} name={group.project.name} size="sm" /> : <FolderGit2 aria-hidden className="h-3.5 w-3.5" />}
                 {group.name}
               </h3>
               <ul className="flex flex-col gap-1.5">

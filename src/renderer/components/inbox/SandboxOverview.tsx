@@ -305,7 +305,7 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
     <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4" data-testid="sandbox-overview-detail">
       <div className="flex flex-col gap-1">
         <div className="flex min-w-0 items-center gap-2">
-          <ProjectIcon icon={folder?.icon} size="md" className="text-fg-muted" />
+          <ProjectIcon icon={folder?.icon} name={folder?.name} size="md" className="text-fg-muted" />
           <h2 className="min-w-0 truncate text-[15px] font-medium text-fg">{folder?.name ?? 'Removed project'}</h2>
           <span className="shrink-0 text-[13px] text-fg-muted">· {sandboxStackLabel(summary.stack, recipes)}</span>
         </div>

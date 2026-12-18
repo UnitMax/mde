@@ -43,8 +43,8 @@ const docs = folder('fld_docs', 'docs', { icon: { kind: 'symbol', id: 'book', co
 const tree = folder('fld_tree', 'app · mde/ab12cd34', { directory: worktree.root, worktree })
 
 describe('ProjectIcon', () => {
-  const markup = (icon?: InboxFolderIcon, size?: 'sm' | 'md' | 'lg'): string =>
-    renderToStaticMarkup(createElement(ProjectIcon, { icon, size }))
+  const markup = (icon?: InboxFolderIcon, size?: 'sm' | 'md' | 'lg', name?: string): string =>
+    renderToStaticMarkup(createElement(ProjectIcon, { icon, size, name }))
 
   it('draws a different picture for every built-in icon, and the plain folder when there is none', () => {
     // Without its own marker, so only what is drawn is compared: a wrong id-to-drawing mapping shows up as a repeat.
@@ -66,6 +66,27 @@ describe('ProjectIcon', () => {
     expect(html).toContain('>🚀</span>')
     expect(html).toContain('aria-hidden="true"')
     expect(markup({ kind: 'emoji', emoji: '<b>x</b>' })).toContain('&lt;b&gt;x&lt;/b&gt;')
+  })
+})
+
+describe('ProjectIcon monogram', () => {
+  const markup = (icon: InboxFolderIcon, name: string): string =>
+    renderToStaticMarkup(createElement(ProjectIcon, { icon, name }))
+
+  it('letters itself from the project name and hues itself from it, so a rename changes both', () => {
+    const html = markup({ kind: 'monogram' }, 'OpenCode')
+    expect(html).toContain('data-icon="monogram"')
+    expect(html).toContain('>OC</span>')
+    expect(html).toMatch(/--project-mark-hue:\d+/)
+    expect(markup({ kind: 'monogram' }, 'my app')).toContain('>MA</span>')
+  })
+
+  it('uses letters and a tint set by hand instead', () => {
+    const html = markup({ kind: 'monogram', text: 'Xy', color: 'red' }, 'OpenCode')
+    expect(html).toContain('>Xy</span>')
+    expect(html).toContain('--project-mark-color:#ef4444')
+    expect(html).toContain('data-tinted="true"')
+    expect(html).not.toContain('--project-mark-hue')
   })
 })
 
@@ -245,6 +266,38 @@ describe('Inbox project manager', () => {
       await click(button('Save'))
       expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', name: 'docs', icon: null })
       expect(rowIcon('docs')).toBe('folder')
+    })
+
+    it('gives a project a monogram from its name, and takes letters and a tint set by hand', async () => {
+      await open()
+      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
+      await click(q('project-icon-tab-monogram'))
+      // Opening the tab chooses the monogram, keeping the tint the icon had.
+      expect(preview().getAttribute('data-icon')).toBe('monogram')
+      expect(preview().textContent).toBe('DO')
+      expect((q('project-monogram-input') as HTMLInputElement).placeholder).toContain('DO')
+      // The automatic letters follow the name as it is typed.
+      await type(nameField(), 'Docs Site')
+      expect(preview().textContent).toBe('DS')
+      const input = q('project-monogram-input') as HTMLInputElement
+      await type(input, 'ABCD')
+      expect(document.body.textContent).toContain('Use up to 3 letters or digits.')
+      expect(preview().textContent).toBe('DS')
+      await type(input, 'Dx')
+      expect(preview().textContent).toBe('Dx')
+      await click(q('project-color-green'))
+      await click(button('Save'))
+      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', name: 'Docs Site', icon: { kind: 'monogram', text: 'Dx', color: 'green' } })
+      expect(row('Docs Site').querySelector('[data-testid="project-icon"]')?.textContent).toBe('Dx')
+
+      // Emptying the letters and choosing the automatic colour leaves both to the name again.
+      await click(row('Docs Site').querySelector('[data-testid="inbox-project-edit-button"]'))
+      expect(q('project-icon-tab-monogram')?.getAttribute('aria-selected')).toBe('true')
+      await type(q('project-monogram-input') as HTMLInputElement, '')
+      await click(q('project-color-none'))
+      expect(q('project-color-none')?.getAttribute('aria-label')).toBe('Automatic color, from the name')
+      await click(button('Save'))
+      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', name: 'Docs Site', icon: { kind: 'monogram' } })
     })
 
     it('cannot be saved without a name, and Cancel and Back save nothing', async () => {
@@ -439,6 +492,13 @@ describe('Inbox sidebar with projects', () => {
     expect(project('ses_a').icon?.textContent).toBe('🚀')
     expect(project('ses_c').label).toBe('docs')
     expect(project('ses_c').icon?.getAttribute('data-icon')).toBe('book')
+  })
+
+  it('letters a monogram from the project’s name in the thread list', async () => {
+    useInboxChat.setState({ folders: [folder('fld_app', 'OpenCode', { icon: { kind: 'monogram' } }), docs, tree] })
+    await render()
+    expect(project('ses_a').icon?.getAttribute('data-icon')).toBe('monogram')
+    expect(project('ses_a').icon?.textContent).toBe('OC')
   })
 
   it('shows the project’s name rather than the folder’s, so a rename is seen', async () => {

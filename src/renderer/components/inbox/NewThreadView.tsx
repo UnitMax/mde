@@ -68,7 +68,7 @@ function FolderItem({
       title={folderTitle(item, folders)}
       data-testid={worktree ? 'inbox-worktree-folder' : 'inbox-folder-item'}
     >
-      {!worktree && <ProjectIcon icon={item.icon} size="md" className="mt-0.5 text-fg-muted" />}
+      {!worktree && <ProjectIcon icon={item.icon} name={item.name} size="md" className="mt-0.5 text-fg-muted" />}
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-1.5">
           <span className="block truncate">{worktree ? worktree.branch : item.name}</span>
@@ -263,8 +263,9 @@ export function NewThreadView(): JSX.Element {
   const folder = folders.find((item) => item.id === composer.folderId) ?? plainFolders[0] ?? folders[0] ?? null
   const hostOptions = useInboxChat((state) => (folder ? state.options[optionsKey({ folderId: folder.id })] : undefined))
   const folderId = folder?.id
-  const headingIcon = folder
-    ? (folder.worktree ? inboxThreadFolder({ folderId: folder.id, worktree: folder.worktree, target: folder.target }, folders) : folder)?.icon
+  // A worktree folder shows the picture of the project it was made from.
+  const headingProject = folder
+    ? (folder.worktree ? inboxThreadFolder({ folderId: folder.id, worktree: folder.worktree, target: folder.target }, folders) : folder)
     : undefined
   const [git, refreshGit, gitLoading] = useInboxGit(folderId, page.id)
 
@@ -438,7 +439,7 @@ export function NewThreadView(): JSX.Element {
                         className="inline-flex max-w-[min(28rem,70vw)] items-baseline gap-1 rounded align-bottom underline decoration-fg-subtle decoration-dotted decoration-2 underline-offset-[6px] outline-none hover:decoration-fg-muted focus-visible:ring-2 focus-visible:ring-accent/60"
                       >
                         {/* A worktree's entry has no picture of its own; the project it was cut from has. */}
-                        <ProjectIcon icon={headingIcon} size="lg" className="self-center text-fg-muted" />
+                        <ProjectIcon icon={headingProject?.icon} name={headingProject?.name} size="lg" className="self-center text-fg-muted" />
                         <span className="truncate">{folder.name}</span>
                         <ChevronDown className="h-4 w-4 shrink-0 self-center text-fg-subtle" />
                       </button>

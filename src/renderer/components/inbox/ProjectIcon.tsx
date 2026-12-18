@@ -56,8 +56,9 @@ import {
   Globe,
   Briefcase,
 } from 'lucide-react'
+import type { CSSProperties } from 'react'
 import type { InboxFolderIcon, InboxFolderSymbol } from '@shared/types'
-import { inboxFolderColorHex } from '@shared/inbox-folder-icons'
+import { inboxFolderColorHex, inboxFolderHue, inboxFolderInitials } from '@shared/inbox-folder-icons'
 import { cn } from '@/lib/utils'
 
 /** How each built-in picture is drawn. Typed over every id, so a picture cannot be added without its drawing. */
@@ -121,30 +122,58 @@ export const PROJECT_SYMBOLS: Record<InboxFolderSymbol, LucideIcon> = {
 
 const SIZES = {
   /** Next to a thread's folder line in the sidebar. */
-  sm: { box: 'h-3 w-3', emoji: 'text-[10px]' },
+  sm: { box: 'h-3 w-3', emoji: 'text-[10px]', mark: 'h-3.5 min-w-3.5 text-[7.5px]' },
   /** In front of a thread's title, which is 13px text. */
-  title: { box: 'h-3.5 w-3.5', emoji: 'text-[12px]' },
-  md: { box: 'h-4 w-4', emoji: 'text-[13px]' },
-  lg: { box: 'h-5 w-5', emoji: 'text-[16px]' },
+  title: { box: 'h-3.5 w-3.5', emoji: 'text-[12px]', mark: 'h-3.5 min-w-3.5 text-[7.5px]' },
+  md: { box: 'h-4 w-4', emoji: 'text-[13px]', mark: 'h-4 min-w-4 text-[8.5px]' },
+  lg: { box: 'h-5 w-5', emoji: 'text-[16px]', mark: 'h-5 min-w-5 text-[10px]' },
 } as const
 
 /**
- * A project's picture: a built-in one in its tint, an emoji, or the plain folder when it has none. It
- * is decoration, so it is hidden from assistive technology; the project's name is always beside it.
+ * How a monogram is coloured: a chosen tint as it is, or, left automatic, a hue taken from the project's name and
+ * drawn like the model providers' marks (`.project-mark` in index.css adjusts it for the light themes).
+ */
+function monogramStyle(icon: Extract<InboxFolderIcon, { kind: 'monogram' }>, name: string): CSSProperties {
+  const hex = inboxFolderColorHex(icon.color)
+  return hex
+    ? ({ '--project-mark-color': hex } as CSSProperties)
+    : ({ '--project-mark-hue': inboxFolderHue(name) } as CSSProperties)
+}
+
+/**
+ * A project's picture: a built-in one in its tint, an emoji, a lettered monogram, or the plain folder when it has
+ * none. It is decoration, so it is hidden from assistive technology; the project's name is always beside it.
  */
 export function ProjectIcon({
   icon,
+  name = '',
   size = 'sm',
   className,
   testId = 'project-icon',
 }: {
   icon?: InboxFolderIcon
+  /** The project's name, which an automatic monogram takes its letters and hue from. */
+  name?: string
   size?: keyof typeof SIZES
   className?: string
   /** Where the picture is used, for tests and tools that need to tell two of them in a row apart. */
   testId?: string
 }): JSX.Element {
   const dimensions = SIZES[size]
+  if (icon?.kind === 'monogram') {
+    return (
+      <span
+        aria-hidden="true"
+        data-testid={testId}
+        data-icon="monogram"
+        data-tinted={icon.color ? 'true' : undefined}
+        className={cn('project-mark', dimensions.mark, className)}
+        style={monogramStyle(icon, name)}
+      >
+        {icon.text ?? inboxFolderInitials(name)}
+      </span>
+    )
+  }
   if (icon?.kind === 'emoji') {
     return (
       <span

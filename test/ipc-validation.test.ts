@@ -852,6 +852,8 @@ describe('Inbox project validation', () => {
       { kind: 'emoji', emoji: '👩‍💻' },
       { kind: 'emoji', emoji: '🇩🇪' },
       { kind: 'emoji', emoji: '1️⃣' },
+      { kind: 'monogram' },
+      { kind: 'monogram', text: 'OC', color: 'violet' },
       null,
     ]) expect(() => assertIpcPayload(update, { id: 'fld_1234', icon })).not.toThrow()
     expect(() => assertIpcPayload(update, { id: 'fld_1234', name: 'Docs' })).not.toThrow()
@@ -868,6 +870,10 @@ describe('Inbox project validation', () => {
       { kind: 'image', data: 'data:image/png;base64,AAAA' },
       { kind: 'emoji', emoji: 'hello' },
       { kind: 'emoji', emoji: '🚀🚀' },
+      { kind: 'monogram', text: 'ABCD' },
+      { kind: 'monogram', text: '<b>' },
+      { kind: 'monogram', color: 'url(x)' },
+      { kind: 'monogram', extra: true },
       { kind: 'emoji', emoji: '🚀 ' },
       { kind: 'emoji', emoji: '' },
       { kind: 'emoji', emoji: '🚀\n' },

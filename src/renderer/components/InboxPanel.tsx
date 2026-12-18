@@ -298,7 +298,7 @@ function InboxThreadRow({
             >
               {titleIcons && (
                 <ProjectIcon
-                  icon={project?.icon}
+                  icon={project?.icon} name={project?.name}
                   size="title"
                   testId={`inbox-thread-title-icon-${thread.id}`}
                   className="text-fg-muted"
@@ -352,7 +352,7 @@ function InboxThreadRow({
             </span>
             {/* With the icon in front of the title, the lines below start where the title does. */}
             <span className={cn('flex w-full min-w-0 items-center gap-1 text-[11px] text-fg-muted', titleIcons && 'pl-5')}>
-              {!titleIcons && <ProjectIcon icon={project?.icon} />}
+              {!titleIcons && <ProjectIcon icon={project?.icon} name={project?.name} />}
               <span className="min-w-0 truncate" title={thread.directory} data-testid={`inbox-thread-project-${thread.id}`}>
                 {project?.name ?? inboxFolderLabel(inboxThreadHome(thread))}
               </span>
