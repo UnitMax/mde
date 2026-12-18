@@ -1,5 +1,5 @@
 import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
-import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from './tool-reviewer'
+import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
@@ -847,7 +847,7 @@ export interface RendererApi {
   toolReviewer: {
     settings(): Promise<ToolReviewerSettings>
     save(req: ToolReviewerSettingsUpdate): Promise<ToolReviewerSettings>
-    test(): Promise<ToolReviewerTestResult>
+    test(req: ToolReviewerTestRequest): Promise<ToolReviewerTestResult>
   }
   /**
    * Sandbox threads: the settings (keys stay in main), whether a project's host can run one, every sandbox for the

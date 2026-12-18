@@ -144,7 +144,7 @@ const validPayloads = {
   [IpcChannels.mdeMcpSetTerminalSettings]: { commands: 'ask', allowedUntil: null },
   [IpcChannels.toolReviewerSettings]: undefined,
   [IpcChannels.toolReviewerSave]: { baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/model:free', askMediumRisk: true, key: null },
-  [IpcChannels.toolReviewerTest]: undefined,
+  [IpcChannels.toolReviewerTest]: { sample: 'curl', askMediumRisk: true },
   [IpcChannels.sandboxSettings]: undefined,
   [IpcChannels.sandboxSave]: {
     endpoints: [{ id: 'models', name: 'Local models', baseUrl: 'https://llm.example/v1', key: null, models: [{ id: 'coder', contextLimit: 32000 }] }],
@@ -947,4 +947,13 @@ describe('OpenCode configuration validation', () => {
     rejects(IpcChannels.opencodeConfigSave, save(configDraft, { revision: 'a'.repeat(129) }))
     rejects(IpcChannels.opencodeConfigSave, save(configDraft, { path: '/home/me/.config/opencode/opencode.jsonc' }))
   })
+})
+
+it('validates draft instructions and accepts only known reviewer samples', () => {
+  const draft = { sample: 'github', askMediumRisk: true, reviewAll: true }
+  for (const customPrompt of ['', ' ', 'x'.repeat(12_001), 'a\0b']) {
+    rejects(IpcChannels.toolReviewerTest, { ...draft, customPrompt })
+  }
+  rejects(IpcChannels.toolReviewerTest, { ...draft, sample: 'unknown' })
+  rejects(IpcChannels.toolReviewerTest, { ...draft, baseUrl: 'https://example.com' })
 })

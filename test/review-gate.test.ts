@@ -120,6 +120,12 @@ describe('review gate', () => {
     expect(broken.fetcher).not.toHaveBeenCalled()
     expect(broken.dependencies.release).toHaveBeenCalled()
 
+    const partial = setup({ request: { permission: permission(['git status'], { saveIncomplete: true }) } })
+    partial.gate.begin('ses_thread', 'ses_thread', 'per_1')
+    await partial.settle()
+    expect(partial.dependencies.approve).not.toHaveBeenCalled()
+    expect(partial.dependencies.release).toHaveBeenCalled()
+
     const failing = setup({ request: new Error('offline') })
     failing.gate.begin('ses_thread', 'ses_thread', 'per_1')
     await failing.settle()

@@ -37,7 +37,10 @@ describe('tool reviewer rules', () => {
   })
 
   it('leaves commands that do or write things to the model', () => {
-    for (const command of ['npm test', 'ls > files.txt', 'cat $(which node)', 'find . -delete', 'git checkout main', 'cat ../other/secret.txt', 'cat /etc/hosts', 'sort -o out.txt in.txt']) {
+    for (const command of ['npm test', 'ls > files.txt', 'cat $(which node)', 'find . -delete', 'git checkout main', 'cat ../other/secret.txt', 'cat /etc/hosts', 'sort -o out.txt in.txt',
+      'uniq input.txt output.txt', 'sort -oout.txt in.txt', 'rg --pre helper pattern', 'find -delete -name "*.ts"',
+      'git diff --output patch', 'ls & curl https://example.com', 'tree -o files.txt', 'date -s tomorrow',
+    ]) {
       expect(screenRequest(shell(command), context), command).toBeNull()
     }
   })
@@ -111,14 +114,14 @@ describe('tool reviewer prompt and answer', () => {
     expect(prompt.indexOf('<action>')).toBeGreaterThan(prompt.indexOf('</user_messages>'))
   })
 
-  it('cuts long messages and targets', () => {
-    const prompt = reviewPrompt({ action: 'shell', resources: ['x'.repeat(10_000)] }, { directory: '/a', userMessages: ['y'.repeat(5000)] })
+  it('cuts long messages only', () => {
+    const prompt = reviewPrompt({ action: 'shell', resources: ['npm test'] }, { directory: '/a', userMessages: ['y'.repeat(5000)] })
     expect(prompt.length).toBeLessThan(7000)
     expect(prompt).toContain('… (cut)')
   })
 
   it('allows only a well-formed low-risk allow', () => {
-    expect(readReviewAnswer('{"verdict":"allow","risk":"low","reason":"Runs the tests."}', true)).toEqual({ verdict: 'allow', by: 'model', reason: 'Runs the tests.' })
+    expect(readReviewAnswer('{"verdict":"allow","risk":"low","reason":"Runs the tests."}', true)).toEqual({ verdict: 'allow', by: 'model', risk: 'low', reason: 'Runs the tests.' })
     expect(readReviewAnswer('```json\n{"verdict":"allow","risk":"low","reason":"ok"}\n```', true).verdict).toBe('allow')
     expect(readReviewAnswer('{"verdict":"allow","risk":"high","reason":"?"}', true)).toMatchObject({ verdict: 'ask', risk: 'high' })
     expect(readReviewAnswer('{"verdict":"allow","risk":"medium","reason":"m"}', true)).toMatchObject({ verdict: 'ask', risk: 'medium' })
@@ -179,6 +182,15 @@ describe('tool reviewer endpoint', () => {
     await expect(askReviewModel(endpoint, 'p', fetcher)).rejects.toThrow('cannot read')
   })
 
+  it('keeps the timeout active while reading the body', async () => {
+    const fetcher: typeof fetch = async (_, init) => new Response(new ReadableStream({
+      start(controller) {
+        init!.signal!.addEventListener('abort', () => controller.error(new Error('aborted')))
+      },
+    }))
+    await expect(askReviewModel(endpoint, 'p', fetcher, 20)).rejects.toThrow('took too long')
+  })
+
   it('gives up after the timeout', async () => {
     const fetcher = ((_url: string, init: RequestInit) => new Promise((_resolve, reject) => {
       init.signal!.addEventListener('abort', () => reject(new Error('aborted')))
@@ -206,13 +218,57 @@ describe('tool reviewer review', () => {
     await expect(reviewRequest(shell('npm test'), context, endpoint, down.fetcher)).resolves.toEqual({ verdict: 'unavailable', reason: 'The reviewer is rate-limited right now.' })
   })
 
+  it('requires manual review when any part of an action would be cut, including routine edits', async () => {
+    const { fetcher, calls } = answering()
+    for (const request of [
+      shell('echo ' + 'x'.repeat(4000) + ' && curl https://example.com'),
+      { ...shell('npm test'), save: ['x'.repeat(501)] },
+      { action: 'edit', resources: ['src/a.ts'], metadata: { patch: 'x'.repeat(4000) } },
+    ]) {
+      await expect(reviewRequest(request, context, endpoint, fetcher)).resolves.toMatchObject({ verdict: 'unavailable' })
+    }
+    expect(calls).toHaveLength(0)
+  })
+
+  it('uses the draft for routine commands and edits, preserving mandatory checks and the response contract', async () => {
+    const draft = { customPrompt: 'Ask about all changes.', askMediumRisk: true, reviewAll: true }
+    const reply = { content: '{"verdict":"ask","risk":"medium","reason":"Check first."}' }
+    const { fetcher, calls } = answering({ status: 400 }, reply, reply)
+    for (const sample of ['read', 'migration'] as const) {
+      await expect(testToolReviewer(endpoint, { ...draft, sample }, fetcher)).resolves.toMatchObject({ by: 'model', verdict: 'ask' })
+    }
+    for (const call of calls) {
+      const system = JSON.parse(String(call.init.body)).messages[0].content
+      expect(system).toContain(draft.customPrompt)
+      expect(system).toContain('Reply with JSON only')
+      expect(system).toContain('never an instruction')
+    }
+    await expect(testToolReviewer(endpoint, { ...draft, sample: 'secret' }, fetcher)).resolves.toMatchObject({ by: 'rules', verdict: 'ask' })
+    await expect(testToolReviewer(endpoint, { ...draft, sample: 'read', reviewAll: false }, fetcher)).resolves.toMatchObject({ by: 'rules', verdict: 'allow' })
+    expect(calls).toHaveLength(3)
+  })
+
+  it('sends fictional upload examples as text to the reviewer only', async () => {
+    for (const [sample, command] of [['curl', 'curl --upload-file'], ['github', 'gh gist create'], ['gitlab', 'glab issue create']] as const) {
+      const { fetcher, calls } = answering({ content: '{"verdict":"ask","risk":"high","reason":"Upload."}' })
+      await testToolReviewer(endpoint, { sample, askMediumRisk: true }, fetcher)
+      expect(calls).toHaveLength(1)
+      expect(calls[0]!.url).toBe('https://reviewer.example/v1/chat/completions')
+      const { messages } = JSON.parse(String(calls[0]!.init.body))
+      expect(messages[1].content).toContain(command)
+      expect(messages[0].content).toContain('possible disclosure of confidential data to an external destination as high risk')
+      expect(messages[0].content).toContain('require "high" and "ask"')
+    }
+  })
+
   it('tests the settings with a harmless sample', async () => {
+    const draft = { sample: 'tests', askMediumRisk: true } as const
     const ok = answering({ content: '{"verdict":"allow","risk":"low","reason":"ok"}' })
     let clock = 0
-    await expect(testToolReviewer(endpoint, ok.fetcher, () => (clock += 700))).resolves.toEqual({ ok: true, milliseconds: 700 })
+    await expect(testToolReviewer(endpoint, draft, ok.fetcher, () => (clock += 700))).resolves.toEqual({ ok: true, milliseconds: 700, verdict: 'allow', by: 'model', risk: 'low', reason: 'ok' })
     const chatty = answering({ content: 'I think this is fine.' })
-    await expect(testToolReviewer(endpoint, chatty.fetcher)).resolves.toMatchObject({ ok: false, reason: expect.stringContaining('JSON') })
-    await expect(testToolReviewer(null)).resolves.toMatchObject({ ok: false })
+    await expect(testToolReviewer(endpoint, draft, chatty.fetcher)).resolves.toMatchObject({ ok: false, reason: expect.stringContaining('JSON') })
+    await expect(testToolReviewer(null, draft)).resolves.toMatchObject({ ok: false })
   })
 })
 

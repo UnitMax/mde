@@ -235,7 +235,7 @@ const api: RendererApi = {
   toolReviewer: {
     settings: () => ipcRenderer.invoke(IpcChannels.toolReviewerSettings),
     save: (req) => ipcRenderer.invoke(IpcChannels.toolReviewerSave, req),
-    test: () => ipcRenderer.invoke(IpcChannels.toolReviewerTest)
+    test: (req) => ipcRenderer.invoke(IpcChannels.toolReviewerTest, req)
   },
   agentTerminals: {
     onOpen: (listener) => subscribe<AgentTerminalOpenRequest>(IpcEvents.agentTerminalOpen, listener),

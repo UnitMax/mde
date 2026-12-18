@@ -698,12 +698,16 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
   `replyPermission` with the revision it read, so a request that changed since is not approved, and only ever
   "once": the reviewer never saves an approval for the project.
 - **Without a reviewer the mode is "Ask first".** No URL and model, a key that cannot be decrypted, a timeout
-  (20 s), an HTTP error, a redirect, an answer that is not exactly `{verdict, risk, reason}` with known values: the
+  (20 s per attempt through the response body), an HTTP error, a redirect, an answer that is not exactly `{verdict, risk, reason}` with known values: the
   request is shown as usual with the reason it was not reviewed. Only `allow` at low risk (or medium, when the person
   turned that switch off) approves.
+- **Complete actions only.** Oversized targets, save patterns and metadata go to manual review before any approval.
+  The editable instructions are sent with fixed data handling and JSON requirements. Draft tests take only a sample
+  ID and policy settings over IPC and use the saved provider. A sample is never executed.
 - **Fixed rules first.** A few shell commands that only read inside the project (`ls`, `cat`, `rg`, `git status`,
   ...; no substitution, redirection or path outside the folder) and edits of ordinary files inside the folder are
-  approved without the model. Plainly dangerous commands (piping a download into a shell, `sudo`, force-push,
+  eligible for local approval. Only a narrow set of arguments qualifies. Ambiguous commands go to the model.
+  Enabling review of routine actions skips local approvals. Plainly dangerous commands (piping a download into a shell, `sudo`, force-push,
   recursive deletes outside the folder, raw network tools) and anything touching `.env` files, keys, `.ssh`, Git
   hooks or CI files are asked about without the model, whatever it would say.
 - **The model sees only what the person wrote and what is asked.** The prompt holds the person's last three
@@ -724,7 +728,8 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
   reviewer setting changed after a thread began.
 - **The key stays in main.** It is stored with `safeStorage` (`tool-reviewer.json`, mode 0600), sent only as the
   `Authorization` header to the configured endpoint, and never returned over IPC: `tool-reviewer:settings` says only
-  whether one is saved. The endpoint must be https, or http on `localhost`, `127.0.0.1` or `[::1]`, with no
+  whether one is saved. Saving a different scheme, host or port, or clearing the endpoint, removes the old key.
+  The endpoint must be https, or http on `localhost`, `127.0.0.1` or `[::1]`, with no
   credentials, query or fragment in the URL.
 
 ### MDE browser boundary

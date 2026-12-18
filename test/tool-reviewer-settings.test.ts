@@ -69,3 +69,28 @@ describe('tool reviewer settings', () => {
     await expect(new ToolReviewerSettingsStore(path, other).endpoint()).resolves.toBeNull()
   })
 })
+
+it('clears keys across origins and keeps a newly supplied replacement', async () => {
+  const store = new ToolReviewerSettingsStore(await file(), cipher())
+  const settings = { baseUrl: 'https://a.example/v1', model: 'm', askMediumRisk: true }
+  await store.save({ ...settings, key: 'original' })
+  await store.save({ ...settings, baseUrl: 'https://b.example/v1' })
+  expect(await store.endpoint()).not.toHaveProperty('key')
+  await store.save({ ...settings, key: 'replacement' })
+  expect(await store.endpoint()).toMatchObject({ key: 'replacement' })
+  await store.save({ ...settings, baseUrl: 'https://a.example:8080/v1' })
+  expect(await store.endpoint()).not.toHaveProperty('key')
+})
+
+it('round trips a policy, including opting out of routine reviews, and clears the override', async () => {
+  const path = await file()
+  const store = new ToolReviewerSettingsStore(path, cipher())
+  const settings = { baseUrl: 'https://a.example/v1', model: 'm', askMediumRisk: true }
+  const policy = { customPrompt: 'Ask before uploads.', reviewAll: false }
+  await store.save({ ...settings, ...policy })
+  const reopened = new ToolReviewerSettingsStore(path, cipher())
+  expect(await reopened.endpoint()).toMatchObject(policy)
+  expect(await reopened.get()).toMatchObject(policy)
+  await reopened.save(settings)
+  expect(await reopened.endpoint()).not.toHaveProperty('customPrompt')
+})

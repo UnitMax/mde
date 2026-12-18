@@ -105,7 +105,7 @@ export class ReviewGate {
         this.settle(requestId)
         return
       }
-      if (request.permission.incomplete) {
+      if (request.permission.incomplete || request.permission.saveIncomplete) {
         verdict = { verdict: 'unavailable', reason: 'MDE cannot read this request in full, so the reviewer did not judge it.' }
       } else {
         const [context, endpoint] = await Promise.all([this.dependencies.context(threadId), this.dependencies.endpoint()])

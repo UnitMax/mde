@@ -4,7 +4,7 @@ import { sandboxOfTerminal } from '@shared/sandbox-terminal'
 import { nativeSearchPath } from './sandbox/host'
 import { sandboxTerminalSpec } from './sandbox/terminal'
 import { resolveWslExecutable } from './windows-executable'
-import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from '@shared/tool-reviewer'
+import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from '@shared/tool-reviewer'
 import type { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { testToolReviewer } from './inbox/tool-reviewer'
 import { constants, promises as fs } from 'node:fs'
@@ -746,7 +746,8 @@ export function registerIpcHandlers(
   }
   handle<void, ToolReviewerSettings>(IpcChannels.toolReviewerSettings, () => reviewerSettings().get())
   handle<ToolReviewerSettingsUpdate, ToolReviewerSettings>(IpcChannels.toolReviewerSave, (req) => reviewerSettings().save(req))
-  handle<void, ToolReviewerTestResult>(IpcChannels.toolReviewerTest, async () => testToolReviewer(await reviewerSettings().endpoint()))
+  handle<ToolReviewerTestRequest, ToolReviewerTestResult>(IpcChannels.toolReviewerTest, async (req) =>
+    testToolReviewer(await reviewerSettings().endpoint(), req))
   const sandboxes = () => {
     if (!inbox.sandboxes) throw new Error('Sandboxes are not available here.')
     return inbox.sandboxes

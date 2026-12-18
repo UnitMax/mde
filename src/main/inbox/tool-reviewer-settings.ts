@@ -1,5 +1,7 @@
 import { promises as fs } from 'node:fs'
 import {
+  sameReviewerOrigin,
+  type ReviewPolicy,
   TOOL_REVIEWER_LIMITS,
   toolReviewerModelError,
   toolReviewerUrlError,
@@ -16,12 +18,20 @@ export interface KeyCipher {
   decrypt(data: Buffer): string
 }
 
-interface Stored {
+interface Stored extends ReviewPolicy {
   baseUrl: string
   model: string
   askMediumRisk: boolean
   /** The encrypted key, base64. */
   key?: string
+}
+
+function policy(settings: ReviewPolicy): ReviewPolicy {
+  const { customPrompt, reviewAll = Boolean(customPrompt) } = settings
+  if (customPrompt !== undefined && (!customPrompt.trim() || customPrompt.length > TOOL_REVIEWER_LIMITS.prompt)) {
+    throw new Error('Enter review instructions within the character limit.')
+  }
+  return { ...(customPrompt ? { customPrompt } : {}), ...(customPrompt || reviewAll ? { reviewAll } : {}) }
 }
 
 const EMPTY: Stored = { baseUrl: '', model: '', askMediumRisk: true }
@@ -38,7 +48,7 @@ export class ToolReviewerSettingsStore {
 
   async get(): Promise<ToolReviewerSettings> {
     const stored = await this.read()
-    return { baseUrl: stored.baseUrl, model: stored.model, askMediumRisk: stored.askMediumRisk, hasKey: Boolean(stored.key) }
+    return { ...policy(stored), baseUrl: stored.baseUrl, model: stored.model, askMediumRisk: stored.askMediumRisk, hasKey: Boolean(stored.key) }
   }
 
   async save(update: ToolReviewerSettingsUpdate): Promise<ToolReviewerSettings> {
@@ -50,15 +60,16 @@ export class ToolReviewerSettingsStore {
       if (problem) throw new Error(problem)
     }
     const current = await this.read()
-    let key = current.key
+    let key = sameReviewerOrigin(current.baseUrl, baseUrl) ? current.key : undefined
     if (update.key === null) key = undefined
     else if (typeof update.key === 'string' && update.key.trim()) {
       const text = update.key.trim()
       if (text.length > TOOL_REVIEWER_LIMITS.key || /[\s\u0000-\u001f\u007f]/.test(text)) throw new Error('That does not look like an API key.')
+      if (!baseUrl) throw new Error('Enter an endpoint before saving a key.')
       if (!this.cipher.available()) throw new Error('This system offers MDE no way to store the key encrypted, so it is not saved.')
       key = this.cipher.encrypt(text).toString('base64')
     }
-    const next: Stored = { baseUrl, model, askMediumRisk: update.askMediumRisk, ...(key ? { key } : {}) }
+    const next: Stored = { ...policy(update), baseUrl, model, askMediumRisk: update.askMediumRisk, ...(key ? { key } : {}) }
     await writeTextAtomic(this.file, `${JSON.stringify(next, null, 2)}\n`, 0o600)
     this.cached = next
     return this.get()
@@ -77,7 +88,7 @@ export class ToolReviewerSettingsStore {
         return null
       }
     }
-    return { baseUrl: stored.baseUrl, model: stored.model, askMediumRisk: stored.askMediumRisk, ...(key ? { key } : {}) }
+    return { ...policy(stored), baseUrl: stored.baseUrl, model: stored.model, askMediumRisk: stored.askMediumRisk, ...(key ? { key } : {}) }
   }
 
   private async read(): Promise<Stored> {
@@ -91,6 +102,10 @@ export class ToolReviewerSettingsStore {
     const value = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
     const text = (entry: unknown, limit: number) => typeof entry === 'string' && entry.length <= limit ? entry : ''
     this.cached = {
+      ...policy({
+        customPrompt: typeof value.customPrompt === 'string' ? value.customPrompt : undefined,
+        reviewAll: typeof value.reviewAll === 'boolean' ? value.reviewAll : undefined,
+      }),
       baseUrl: text(value.baseUrl, TOOL_REVIEWER_LIMITS.baseUrl),
       model: text(value.model, TOOL_REVIEWER_LIMITS.model),
       askMediumRisk: value.askMediumRisk !== false,

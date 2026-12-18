@@ -44,10 +44,11 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   (Settings → Browser, or the ⋯ menu of the Browser tab) deletes it with the rest of the browsing data; turning the
   browser off keeps it.
 - `tool-reviewer.json` under Electron's user-data directory: the tool reviewer's endpoint URL, model ID, whether
-  medium-risk actions still ask, and its API key, which is stored only encrypted by the operating system (Electron
+  medium-risk actions still ask, whether to review routine actions, any custom instructions in plain text,
+  and its API key, which is stored only encrypted by the operating system (Electron
   `safeStorage`: the Keychain on macOS, DPAPI on Windows) and is never sent to the window; where the system offers no
-  encryption, MDE refuses to save a key. Written when you save the reviewer settings; emptying the URL and model and
-  removing the key turns the reviewer off. Its verdicts are kept only in memory while MDE runs.
+  encryption, MDE refuses to save a key. Written when you save the reviewer settings; changing the endpoint origin removes
+  the old key. Emptying the URL and model turns the reviewer off. Its verdicts are kept only in memory while MDE runs.
 - `inbox-asides.json` under Electron's user-data directory: the answered `/btw` side questions of each
   Inbox thread (the question, the answer and when it arrived, the newest 20 per thread), so they can
   be read again after their card is closed and after a restart. Written when a side question is
@@ -461,10 +462,12 @@ model directly. For each permission request of a thread in the "Auto (reviewed)"
 settle, the main process sends a request to `<endpoint>/chat/completions` with: the folder the thread works in, your
 latest three messages in that thread (each cut to 1,500 characters), and the action asked for (its kind, its targets
 such as the shell command, file paths or URL, the patterns "Always allow" would save, and the details OpenCode
-attached, such as an edit's patch or an MCP tool's input, cut to 4,000 characters), plus your API key when you saved
-one. Nothing else from the conversation is sent: no replies of the agent and no tool output. The request uses https
-(plain http only for `localhost`), refuses redirects and gives up after 20 seconds. **Test** in the settings sends
-a fixed sample instead. Which provider then sees and keeps this data is up to the endpoint you chose; a local server
+attached, such as an edit's patch or an MCP tool's input), the review instructions and your saved API key if present.
+Oversized actions require manual review. Editing the default instructions enables sending routine edits and reads
+to the model too. You can turn this off before saving. Nothing else from the conversation is sent: no replies of the agent and no tool output. The request uses https
+(plain http only for `localhost`), refuses redirects and gives up after 20 seconds per attempt. **Test draft** uses
+your draft instructions and a selected fictional sample, including a sample user message. If the rules settle it,
+nothing is sent. Otherwise both go to the saved endpoint. The sample never runs. Which provider then sees and keeps this data is up to the endpoint you chose; a local server
 such as Ollama or LM Studio keeps it on your machine. Threads in other modes send nothing to it. A sandbox thread
 uses the reviewer only when it runs on the host of one of the sandbox's model endpoints, and each attempt is listed
 in its network log. MDE counts the review request body against the sandbox's upload limit before sending it.

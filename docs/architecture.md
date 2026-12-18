@@ -2517,7 +2517,8 @@ answered meanwhile; `permission.replied` settles the review). The gate reads the
 `metadata` and `source.id` (the tool call ID), and the person's latest messages from one page of
 `session.message.list`, then calls `reviewRequest` (`src/main/inbox/tool-reviewer.ts`):
 
-1. No reviewer set up: not reviewed, asks.
+1. No reviewer set up, incomplete request or oversized action means manual review. Serialized targets and metadata
+   each have a 4,000-character limit and saved patterns have a 500-character limit. These checks precede local approval.
 2. `screenRequest`: fixed rules approve plain reading commands and ordinary in-folder edits, and ask about plainly
    dangerous commands and secret, hook and CI paths, without the model.
 3. Otherwise `askReviewModel` posts to `<base URL>/chat/completions` (OpenAI-compatible, `temperature: 0`, a strict
@@ -2529,8 +2530,19 @@ An approval is sent as `replyPermission` "once" with the revision read, and reme
 the reviewer: ..." line under the tool row. Anything else lets the held event through to the recorder (the thread
 needs input) with the verdict on the card (`ChatPermission.review`: asked with risk, reason and whether rules or the
 model decided, or unavailable with why). Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
-model, key and the "Ask about medium risk" switch through `tool-reviewer:settings`/`save`/`test`; main keeps them in
-`tool-reviewer.json` (`ToolReviewerSettingsStore`), the key encrypted with `safeStorage`. Facts checked live on
+model, key, risk threshold, review instructions and routine action switch through `tool-reviewer:settings`/`save`/`test`; main keeps them in
+`tool-reviewer.json` (`ToolReviewerSettingsStore`), the key encrypted with `safeStorage`. Saving a new origin drops the previous key.
+The editor starts with `DEFAULT_REVIEW_PROMPT`. It tells the model to rate possible disclosure of confidential
+data as high risk and ask for approval, including when a file’s contents or the recipient’s trustworthiness are
+uncertain. The model judges these transfers. Use "Ask first" for manual review of every permission request.
+Only overrides are saved, so restoring the default picks up future
+updates. Editing the default turns on model review of routine actions. Turning this off restores local approvals.
+Mandatory requests for human input still take precedence. Main appends the data handling and JSON instructions to
+the selected policy on both model attempts. **Test draft** runs the same decision path with the saved provider,
+draft policy and a fixed fictional request chosen by ID. It reports the decision, source, risk when available,
+reason and time without executing the action or saving the draft.
+
+Facts checked live on
 OpenCode 2.4.1 (a shell request carries the command in `resources` and `save` patterns; an edit the relative path and
 its patch in `metadata.files`; a web fetch the URL; several requests of one step arrive at once) and with a free
 OpenRouter model, which answered in 1 to 4 seconds. OpenCode's own `generate` routes were not used: the stateless

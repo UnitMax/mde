@@ -23,7 +23,7 @@ const toolReviewer = {
   save: vi.fn(async (req: ToolReviewerSettingsUpdate): Promise<ToolReviewerSettings> => ({
     baseUrl: req.baseUrl.trim(), model: req.model.trim(), askMediumRisk: req.askMediumRisk, hasKey: typeof req.key === 'string',
   })),
-  test: vi.fn(async (): Promise<ToolReviewerTestResult> => ({ ok: true, milliseconds: 1400 })),
+  test: vi.fn(async (): Promise<ToolReviewerTestResult> => ({ ok: true, milliseconds: 1400, verdict: 'ask', by: 'model', risk: 'high', reason: 'Upload.' })),
 }
 
 describe('Settings → OpenCode', () => {
@@ -133,7 +133,7 @@ describe('Settings → OpenCode', () => {
       await type('tool-reviewer-model', 'vendor/model:free')
       await type('tool-reviewer-key', 'sk-test-1')
       await act(async () => button('tool-reviewer-save')!.click())
-      expect(toolReviewer.save).toHaveBeenCalledWith({ baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/model:free', askMediumRisk: true, key: 'sk-test-1' })
+      expect(toolReviewer.save).toHaveBeenCalledWith({ baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/model:free', askMediumRisk: true, reviewAll: false, key: 'sk-test-1' })
       expect(field('tool-reviewer-key').value).toBe('')
       expect(field('tool-reviewer-key').placeholder).toContain('Saved')
       expect(button('tool-reviewer-remove-key')).not.toBeNull()
@@ -147,11 +147,30 @@ describe('Settings → OpenCode', () => {
       expect(button('tool-reviewer-save')?.disabled).toBe(true)
     })
 
+    it('tests an unsaved policy and restores the default', async () => {
+      toolReviewer.settings.mockResolvedValueOnce({ baseUrl: 'https://example.com', model: 'm', askMediumRisk: true, hasKey: true })
+      await show('darwin')
+      const area = document.querySelector<HTMLTextAreaElement>('[data-testid="tool-reviewer-prompt"]')!
+      const initial = area.value
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area, 'Ask before uploads.')
+        area.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(async () => button('tool-reviewer-test')!.click())
+      expect(toolReviewer.test).toHaveBeenCalledWith({ sample: 'tests', customPrompt: 'Ask before uploads.', reviewAll: true, askMediumRisk: true })
+      expect(toolReviewer.save).not.toHaveBeenCalled()
+      await act(async () => button('tool-reviewer-reset')!.click())
+      expect(area.value).toBe(initial)
+      await type('tool-reviewer-url', 'https://other.example')
+      expect(document.body.textContent).toContain('removes the previous API key')
+      expect(button('tool-reviewer-test')!.disabled).toBe(true)
+    })
+
     it('tests the saved reviewer and shows how long it took, or why it failed', async () => {
       toolReviewer.settings.mockResolvedValueOnce({ baseUrl: 'http://localhost:11434/v1', model: 'llama', askMediumRisk: true, hasKey: false })
       await show('darwin')
       await act(async () => button('tool-reviewer-test')!.click())
-      expect(document.body.querySelector('[data-testid="tool-reviewer-test-result"]')?.textContent).toBe('The reviewer answered in 1.4 s.')
+      expect(document.body.querySelector('[data-testid="tool-reviewer-test-result"]')?.textContent).toBe('Ask me · Model · high risk · 1.4 s. Upload.')
       toolReviewer.test.mockResolvedValueOnce({ ok: false, reason: 'The reviewer refused the API key.' })
       await act(async () => button('tool-reviewer-test')!.click())
       expect(document.body.querySelector('[data-testid="tool-reviewer-test-result"]')?.textContent).toBe('The reviewer refused the API key.')

@@ -1,5 +1,5 @@
 import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack, sandboxNumberValid } from '@shared/sandbox'
-import { TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
+import { REVIEW_SAMPLES, TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
 import { isPersistedTerminalLayout, MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
 import { IpcChannels } from '@shared/ipc'
 import { BROWSER_URL_LIMIT } from '@shared/browser'
@@ -46,6 +46,12 @@ const hexColor: Validator = (value) => typeof value === 'string' && /^#(?:[0-9a-
 const noPayload: Validator = (value) => value === undefined
 const optional = (validate: Validator): Validator => (value) => value === undefined || validate(value)
 const nullable = (validate: Validator): Validator => (value) => value === null || validate(value)
+const reviewPolicy = {
+  customPrompt: optional((value) => typeof value === 'string' && value.trim().length > 0 &&
+    value.length <= TOOL_REVIEWER_LIMITS.prompt && !PROMPT_CONTROL_CHARACTERS.test(value)),
+  reviewAll: optional(boolean),
+  askMediumRisk: boolean,
+}
 const oneOf = (...values: readonly string[]): Validator => (value) => values.some((entry) => entry === value)
 
 /** Reject extra keys, inherited fields, accessors, symbols and prototype-shaped objects. */
@@ -356,7 +362,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.mdeMcpRemove]: object({ kind, distro: optional(distro) }),
   [IpcChannels.mdeMcpTerminalSettings]: noPayload,
   [IpcChannels.toolReviewerSettings]: noPayload,
-  [IpcChannels.toolReviewerTest]: noPayload,
+  [IpcChannels.toolReviewerTest]: object({ ...reviewPolicy, sample: oneOf(...Object.keys(REVIEW_SAMPLES)) }),
   [IpcChannels.mdeMcpSetTerminalSettings]: object({ commands: oneOf('ask', 'run'), allowedUntil: optional((value) => value === null) }),
   [IpcChannels.sandboxSettings]: noPayload,
   [IpcChannels.sandboxSave]: sandboxSettingsUpdate,
@@ -376,7 +382,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.toolReviewerSave]: object({
     baseUrl: string(TOOL_REVIEWER_LIMITS.baseUrl, true),
     model: string(TOOL_REVIEWER_LIMITS.model, true),
-    askMediumRisk: boolean,
+    ...reviewPolicy,
     key: optional((value) => value === null || (typeof value === 'string' && value.length <= TOOL_REVIEWER_LIMITS.key)),
   }),
   [IpcChannels.agentTerminalClaim]: object({ requestId: id, terminalId: id, palette }),
