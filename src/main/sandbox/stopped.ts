@@ -4,7 +4,7 @@
  */
 export class SandboxStoppedError extends Error {
   constructor() {
-    super('The sandbox is stopped. Start it, or send a message, to continue.')
+    super('The sandbox is stopped. Start it to continue.')
     this.name = 'SandboxStoppedError'
   }
 }

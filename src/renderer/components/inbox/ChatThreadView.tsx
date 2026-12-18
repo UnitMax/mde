@@ -25,6 +25,7 @@ import { CompactChatContext } from '@/components/inbox/chat-ui'
 import { ChatTurnChanges } from '@/components/inbox/ChatTurnChanges'
 import { ReadOnlyThreadNotice } from '@/components/inbox/ReadOnlyThreadNotice'
 import { SandboxChip, SandboxQuestions } from '@/components/inbox/SandboxChip'
+import { SandboxStoppedState, useSandboxGate } from '@/components/inbox/SandboxStopped'
 import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
 import { registerThreadInput } from '@/lib/inbox-thread-input'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
@@ -87,6 +88,11 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   const loadOptions = useInboxChat((store) => store.loadOptions)
   const loadOlder = useInboxChat((store) => store.loadOlder)
   const refresh = useInboxChat((store) => store.refresh)
+  // A stopped sandbox loads neither the conversation nor the models; starting it from here reloads both.
+  const gate = useSandboxGate(thread, () => {
+    void refresh(thread.id)
+    void loadOptions({ threadId: thread.id }, true)
+  })
   const send = useInboxChat((store) => store.send)
   const interrupt = useInboxChat((store) => store.interrupt)
   const discardPending = useInboxChat((store) => store.discardPending)
@@ -336,8 +342,6 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // The centred 768 px column only clears it, cards and all, from a 54 rem pane on; narrower, the conversation and
   // the composer both take a left margin wider than the rail.
   const railGutter = prompts.length >= TIMELINE_MIN_PROMPTS && '@max-[54rem]:pl-14'
-  // The box sits 16px further out than the transcript, so its gutter is that much narrower.
-  const boxRailGutter = prompts.length >= TIMELINE_MIN_PROMPTS && '@max-[54rem]:pl-10'
   // A prompt the timeline names that is not drawn yet: it is drawn first, and jumped to once it is there.
   const jumpAfterDraw = useRef<string | null>(null)
   const jumpToPrompt = useCallback((id: string) => {
@@ -674,7 +678,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           )}
           {compactError && <p role="alert" className="text-xs text-danger" data-testid="chat-compact-error">{compactError}</p>}
           {copyError && <p role="alert" className="text-xs text-danger" data-testid="chat-copy-error">{copyError}</p>}
-          {state?.error && (
+          {gate.shut && (state?.error || shown.length === 0) ? <SandboxStoppedState thread={thread} gate={gate} /> : state?.error && (
             <div role="alert" className="flex items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1">{state.error}</span>
@@ -703,8 +707,9 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
         />
       )}
       </div>
-      {/* The box reaches 16px past the transcript's column on each side, so the text typed in it starts where the replies' text does. */}
-      <div ref={composerSlot} className={cn('mx-auto w-full max-w-3xl shrink-0 px-2 pb-4 pt-2', boxRailGutter)}>
+      {/* The box reaches 16px past the transcript's column on each side, so the text typed in it starts where the replies' text does. It takes no
+          gutter for the prompt timeline, which sits beside the conversation only: the box keeps one size whether a thread has the rail or not. */}
+      <div ref={composerSlot} className="mx-auto w-full max-w-3xl shrink-0 px-2 pb-4 pt-2">
         {goal && <ChatGoalCard key={goal.id} goal={goal} phase={phase} running={running} onAction={(action) => setGoal(thread.id, { action })} />}
         {aside && (
           <ChatAside
@@ -731,6 +736,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           onAgentChange={setAgent}
           onModelChange={setModel}
           onRetryOptions={() => void loadOptions({ threadId: thread.id }, true)}
+          {...(gate.shut && options?.status !== 'ready' ? {
+            unavailable: gate.starting ? { text: 'Starting the sandbox…', busy: true } : { text: 'Sandbox stopped' },
+            placeholder: 'Start the sandbox to continue this thread',
+          } : {})}
           running={running}
           context={context}
           compact={compactMenu}

@@ -22,10 +22,14 @@ import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxTerminal } from '@/store/inbox-terminal'
 import { inboxThreadFolder } from '@/lib/inbox'
 
-/** A sandbox's state as main reports it: read when the thread opens, then kept by its change events. */
-export function useSandboxState(threadId: string): [SandboxState | null, string | null] {
+/**
+ * A sandbox's state as main reports it: read when the thread opens, then kept by its change events. Null reads
+ * nothing (a thread that runs in no sandbox).
+ */
+export function useSandboxState(threadId: string | null): [SandboxState | null, string | null] {
   const [state, setState] = useState<{ threadId: string; value: SandboxState | null; error: string | null } | null>(null)
   useEffect(() => {
+    if (threadId === null) return undefined
     let cancelled = false
     let sandboxId: string | null = null
     const off = window.api.sandbox.onChanged((next) => {
@@ -44,7 +48,7 @@ export function useSandboxState(threadId: string): [SandboxState | null, string 
       off()
     }
   }, [threadId])
-  if (!state || state.threadId !== threadId) return [null, null]
+  if (!state || threadId === null || state.threadId !== threadId) return [null, null]
   return [state.value, state.error]
 }
 

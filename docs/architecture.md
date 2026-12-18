@@ -1028,6 +1028,11 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   /btw, compacting, goals, revert and redo (`InboxChatService.wake`), new threads and forks. Stop closes
   the sandbox's event streams and forgets its cached address; once it runs again, open threads reconnect and reload.
   A `docker stop` that fails is reported and leaves the state as it was; containers already gone count as stopped.
+  Opening a thread whose sandbox is stopped (or failed, or starting) shows why its conversation is empty in place of
+  the conversation (`SandboxStoppedState`, `SandboxStopped.tsx`): **Start sandbox**, which starts it and then reloads
+  the conversation and the models (`useSandboxGate`), and **Sandbox details**, which opens the Sandboxes overview on
+  it. A failed start shows Docker's reason and turns the button into **Try again**. Meanwhile the message box is
+  disabled and says "Sandbox stopped" (or "Starting the sandbox…") quietly instead of the models' error and Retry.
 - **Bringing work back.** **Bring back** uses a temporary container with no network, the saved local image
   and the existing workspace volume. It works when OpenCode cannot start or the original containers are gone.
   A stopped sandbox stays stopped. The helper also mounts the home volume read-only when present so Git

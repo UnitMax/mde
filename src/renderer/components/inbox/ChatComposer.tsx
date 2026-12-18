@@ -254,6 +254,11 @@ export interface ChatComposerProps {
    */
   status?: ReactNode
   /**
+   * Why the box cannot be used yet, said quietly in place of its controls (a sandbox that is stopped or starting).
+   * The box is disabled meanwhile, and no error or Retry about the models is shown: they load once it is ready.
+   */
+  unavailable?: { text: string; busy?: boolean }
+  /**
    * The slash commands the box offers: a message that starts with `/` and one of their names is that
    * command, not a message to send. The new-thread page has none, because a command acts on a thread.
    */
@@ -318,11 +323,12 @@ export const ChatComposer = forwardRef(function ChatComposer({
   compact,
   placeholder = 'Ask for changes or send follow-ups',
   autoFocus = false,
-  disabled = false,
+  disabled: disabledProp = false,
   sendBlocked = false,
   scheduled,
   footer,
   status,
+  unavailable,
   commands = NO_COMMANDS,
   onEscape,
   fileScope,
@@ -330,6 +336,8 @@ export const ChatComposer = forwardRef(function ChatComposer({
   suggestion = null,
   onDismissSuggestion,
 }: ChatComposerProps, ref: ForwardedRef<ChatComposerHandle>): JSX.Element {
+  // A box that cannot be used yet takes nothing, as a disabled one.
+  const disabled = disabledProp || unavailable !== undefined
   // What is typed. The quotes attached to the message are kept apart from it, as cards above the box, and are
   // joined to it as block quotes where the draft is kept and where the message is sent.
   const [text, setText] = useState('')
@@ -1095,7 +1103,14 @@ export const ChatComposer = forwardRef(function ChatComposer({
           <div ref={toolbarRef} className="flex min-w-0 items-center gap-2 px-2 pb-2">
             <div className="flex min-w-0 flex-1 items-center gap-0.5">
               {draftKey && <button type="button" aria-label="Attach files" title="Attach files" disabled={disabled || sending || adding || !loaded} className={iconButton} onClick={() => inputRef.current?.click()}><Paperclip className="h-4 w-4" /></button>}
-              {options?.status === 'ready' ? (
+              {unavailable ? (
+                <span data-testid="chat-composer-unavailable" className="flex min-w-0 items-center gap-2 px-2 text-[12.5px] text-fg-muted">
+                  {unavailable.busy
+                    ? <LoaderCircle aria-hidden className="h-3.5 w-3.5 shrink-0 text-accent motion-safe:animate-spin" />
+                    : <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-subtle" />}
+                  <span className="truncate">{unavailable.text}</span>
+                </span>
+              ) : options?.status === 'ready' ? (
                 <>
                   <ModelPicker models={options.value.models} value={model} onChange={onModelChange} onMenuClosed={() => messageRef.current?.focus()} disabled={disabled} />
                 </>
