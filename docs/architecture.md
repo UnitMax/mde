@@ -1652,7 +1652,9 @@ conversation (the left, because the floating sidebar card takes the top right co
 logic in `lib/chat-timeline.ts`). The marks follow the reading position: the turn being read, the
 last prompt to reach about a third of the way down the view (the last one once scrolled to the
 end), is brightest, other prompts on screen are lit, and the rest are dim. A long conversation draws
-the 18 marks around the turn being read and fades the ends. Hovering the rail grows it into a card
+the 18 marks around the turn being read and fades the ends. Each mark is a 2px line laid on whole screen pixels (`useCrispMarks`
+moves it by the fraction of a pixel its top is off and rounds its thickness): at a display scale like 175% the rows
+are 24.5 screen pixels apart, and marks of one kind were otherwise drawn 3 or 4 pixels thick by turns. Hovering the rail grows it into a card
 listing the prompts (their first line, or the attachment or skill names when there is no text), opened
 on the turn being read; clicking one scrolls the conversation to it, smoothly unless the system asks
 for reduced motion, and a prompt near the end stops at the end. From the keyboard the rail is one tab

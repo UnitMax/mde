@@ -25,9 +25,44 @@ function markState(id: string, place: TimelinePlace): MarkState {
 }
 
 const MARK_CLASS: Record<MarkState, string> = {
-  current: 'w-3.5 bg-fg',
-  visible: 'w-3.5 bg-fg-muted',
-  idle: 'w-2.5 bg-fg-subtle/40',
+  current: 'w-3.5 border-fg',
+  visible: 'w-3.5 border-fg-muted',
+  idle: 'w-2.5 border-fg-subtle/40',
+}
+
+const MARK = 'block h-0 border-t-2 transition-[width,border-color] duration-150'
+
+/**
+ * Lays every mark on whole screen pixels. A mark is 2px, which at a display scale like 175% is 3.5 screen pixels, and
+ * its row of 14px is 24.5: left alone, every other mark fell half a pixel off and was drawn smeared over one more pixel,
+ * so marks of one kind looked unlike. Each mark is moved by the fraction of a pixel its top is off, and its line made a
+ * whole number of screen pixels thick. Measured again whenever the rail's place or the display scale changes.
+ */
+function useCrispMarks(root: RefObject<HTMLElement>, layout: unknown): void {
+  useLayoutEffect(() => {
+    const element = root.current
+    if (!element) return undefined
+    const snap = (): void => {
+      const scale = window.devicePixelRatio || 1
+      const thickness = `${Math.max(1, Math.round(2 * scale)) / scale}px`
+      element.querySelectorAll<HTMLElement>('[data-timeline-mark]').forEach((mark) => {
+        mark.style.transform = ''
+        mark.style.borderTopWidth = thickness
+        const top = mark.getBoundingClientRect().top * scale
+        const off = (Math.round(top) - top) / scale
+        if (Math.abs(off) > 0.001) mark.style.transform = `translateY(${off}px)`
+      })
+    }
+    snap()
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(snap)
+    observer?.observe(element)
+    if (element.parentElement) observer?.observe(element.parentElement)
+    window.addEventListener('resize', snap)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', snap)
+    }
+  }, [root, layout])
 }
 
 /** Fades the end of the rail that has more marks beyond it. */
@@ -107,6 +142,7 @@ function Rail({
   const found = entries.findIndex((entry) => entry.id === place.current)
   const { start, end } = markWindow(total, TIMELINE_MAX_MARKS, found < 0 ? total - 1 : found)
   const mask = fadeMask(start, end, total)
+  useCrispMarks(railRef, `${start}:${end}:${open}:${entries.length}`)
 
   const close = (): void => {
     setPinned(false)
@@ -171,8 +207,9 @@ function Rail({
             <span key={entry.id} aria-hidden className="flex h-3.5 items-center">
               <span
                 data-testid={`chat-timeline-mark-${entry.id}`}
+                data-timeline-mark=""
                 data-state={markState(entry.id, place)}
-                className={cn('block h-[2px] rounded-full transition-[width,background-color] duration-150', MARK_CLASS[markState(entry.id, place)])}
+                className={cn(MARK, MARK_CLASS[markState(entry.id, place)])}
               />
             </span>
           ))}
@@ -209,7 +246,7 @@ function Rail({
                     )}
                   >
                     <span aria-hidden className="flex w-3.5 shrink-0">
-                      <span className={cn('block h-[2px] rounded-full transition-[width,background-color] duration-150', MARK_CLASS[markState(entry.id, place)])} />
+                      <span data-timeline-mark="" className={cn(MARK, MARK_CLASS[markState(entry.id, place)])} />
                     </span>
                     <span className="min-w-0 flex-1 truncate">{entry.label}</span>
                   </button>
