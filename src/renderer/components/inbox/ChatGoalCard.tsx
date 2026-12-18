@@ -198,7 +198,7 @@ export function ChatGoalCard({
       data-testid="chat-goal"
       data-status={goal.status}
       data-phase={active ? settled : undefined}
-      className={cn('chat-goal composer-card relative mb-2 overflow-hidden rounded-2xl border bg-elevated', look.border)}
+      className={cn('chat-goal soft-card relative mb-2 overflow-hidden rounded-2xl border bg-elevated', look.border)}
     >
       {live && (
         <span aria-hidden data-testid="chat-goal-sweep" className="pointer-events-none absolute inset-x-0 top-0 h-0.5 overflow-hidden">

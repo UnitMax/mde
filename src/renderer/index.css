@@ -178,19 +178,19 @@
 
 @layer components {
   /*
-   * The message box and the cards that sit on it (a /btw answer, the goal card): a hairline and a soft lift rather
-   * than a gray halo. On a light ground the shadow stays just under the box; on a dark one, where a shadow barely
+   * The message box, the cards that sit on it (a /btw answer, the goal card) and the floating sidebar card: a hairline
+   * and a soft lift rather than a gray halo. On a light ground the shadow stays just under the box; on a dark one, where a shadow barely
    * shows, a faint top edge catches the light and a deep, diffuse shadow sits beneath. In the components layer, so
    * a state's own border color (focus, a goal's status) still wins.
    */
-  .composer-card {
+  .soft-card {
     border-color: var(--color-line);
     box-shadow:
       0 1px 2px color-mix(in srgb, var(--color-shade) 5%, transparent),
       0 8px 20px -12px color-mix(in srgb, var(--color-shade) 12%, transparent);
   }
 
-  :root[data-mode='dark'] .composer-card {
+  :root[data-mode='dark'] .soft-card {
     border-color: color-mix(in oklab, var(--color-fg) 8%, transparent);
     box-shadow:
       inset 0 1px 0 color-mix(in oklab, var(--color-fg) 5%, transparent),
@@ -198,7 +198,7 @@
   }
 
   /* A high-contrast theme keeps an edge that reads on its own. */
-  :root[data-theme^='high-contrast'] .composer-card {
+  :root[data-theme^='high-contrast'] .soft-card {
     border-color: var(--color-line-strong);
   }
 

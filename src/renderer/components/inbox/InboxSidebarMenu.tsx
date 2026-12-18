@@ -27,7 +27,7 @@ export function floatingTop(threadId: string | undefined): string {
   return threadId ? 'top-14' : 'top-3'
 }
 
-const CARD = 'rounded-xl border border-line-strong bg-elevated/95 shadow-xl shadow-shade/50 backdrop-blur'
+const CARD = 'soft-card rounded-xl border bg-elevated/95 backdrop-blur'
 
 /** Up and Down (Home and End) walk the card's rows. */
 function walkRows(event: ReactKeyboardEvent<HTMLElement>): void {

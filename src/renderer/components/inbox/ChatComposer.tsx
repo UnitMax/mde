@@ -946,7 +946,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
           }
         }}
         style={dragging ? { outline: '2px solid var(--color-accent)' } : undefined}
-        className="composer-card relative rounded-2xl border bg-elevated focus-within:border-accent/60 data-[terminal-drop-over]:outline data-[terminal-drop-over]:outline-2 data-[terminal-drop-over]:outline-accent"
+        className="soft-card relative rounded-2xl border bg-elevated focus-within:border-accent/60 data-[terminal-drop-over]:outline data-[terminal-drop-over]:outline-2 data-[terminal-drop-over]:outline-accent"
       >
         {pickerOpen && (
           <CompletionPicker
