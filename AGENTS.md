@@ -37,6 +37,8 @@ Vitest runs Node-environment tests matched by `test/**/*.test.ts`. Name tests af
 
 Keep `src/renderer/terminal/keyboard-shortcuts.ts` in sync whenever a keyboard shortcut is added or changed.
 
+Every setting in the Settings dialog must be findable by its search. Build settings from `src/renderer/components/settings/settings-ui.tsx`: `SettingRow` or `SwitchRow` inside a `SettingsGroup`, with `keywords` for other words someone might search it by. Anything that belongs to a setting but is drawn outside its row (a warning, a preview, a list it governs) is shown only when `useSettingVisible` says its setting is. Use `SettingsBlock`, which the search only finds as a whole, for content that is not a setting (such as About) or a single control drawn its own way (such as the theme tiles). Add the new setting to a search test (`test/settings-search-ui.test.ts`).
+
 ## Commit & Pull Request Guidelines
 
 Recent commits use short, imperative, sentence-style subjects (for example, `Preserve ANSI terminal colors`). Keep commits focused. Pull requests should explain the user-visible change, implementation impact, and verification commands; include screenshots for UI changes and note Windows/WSL testing. Update documentation or third-party notices when affected.

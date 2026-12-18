@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import type { OpenCodeConfigTarget } from '@shared/opencode-config'
 import type { MdeMcpStatus, MdeMcpTerminalCommands, MdeMcpTerminalSettings } from '@shared/mde-mcp'
+import { SettingRow, SettingsGroup } from '@/components/settings/settings-ui'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useWorkspace } from '@/store/workspace'
@@ -64,21 +64,12 @@ export function MdeMcpSettings(): JSX.Element {
 
   const state = status?.state
   return (
-    <div className="space-y-2 rounded-xl border border-line bg-elevated p-4" data-testid="mde-mcp-settings">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <h4 className="text-[13px] font-semibold text-fg">MDE MCP</h4>
-          <p className="mt-0.5 text-[11px] text-fg-subtle">
-            Lets agents start new Inbox threads, for example to hand off independent work, and open panes in the Inbox
-            terminal, for example to run a dev server. Adds an <code>mde</code> MCP
-            server to OpenCode’s global configuration; OpenCode picks it up within seconds.
-          </p>
-        </div>
+    <>
+      <SettingsGroup title="Installation">
         {wsl && (
-          <div className="flex w-40 shrink-0 flex-col gap-1">
-            <Label htmlFor="mde-mcp-distro" className="text-[11px] text-fg-subtle">WSL distro</Label>
+          <SettingRow title="WSL distro" description="The distro OpenCode runs in, whose configuration gets the server." keywords="wsl distro distribution linux" control={
             <Select value={distro} onValueChange={setDistro} disabled={busy !== null}>
-              <SelectTrigger id="mde-mcp-distro" data-testid="mde-mcp-distro">
+              <SelectTrigger id="mde-mcp-distro" className="w-56" data-testid="mde-mcp-distro" aria-label="WSL distro">
                 <SelectValue placeholder="Choose a distro" />
               </SelectTrigger>
               <SelectContent>
@@ -87,53 +78,63 @@ export function MdeMcpSettings(): JSX.Element {
                 ))}
               </SelectContent>
             </Select>
-          </div>
+          } />
         )}
-      </div>
-      {!target ? (
-        <p className="text-[11px] text-fg-muted">
-          {distros.length === 0 ? 'No WSL distro was found. OpenCode runs inside one.' : 'Choose the WSL distro OpenCode runs in.'}
-        </p>
-      ) : (
-        <>
-          <p className="flex items-center gap-1.5 text-[11px] text-fg-muted" data-testid="mde-mcp-state" aria-live="polite">
-            {busy === 'load' && <LoaderCircle aria-hidden className="h-3 w-3 motion-safe:animate-spin" />}
-            {busy === 'load' ? 'Checking…' : status?.parseError ? `${status.file} cannot be read (${status.parseError}). Fix it by hand first.` : state ? STATE_TEXT[state] : ''}
-          </p>
-          {status && <p className="truncate text-[11px] text-fg-subtle" title={status.file}>{status.file}</p>}
-          <div className="flex gap-2">
-            {state && state !== 'installed' && !status?.parseError && (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                data-testid="mde-mcp-install"
-                disabled={busy !== null}
-                onClick={() => void run('install', target)}
-              >
-                {busy === 'install' && <LoaderCircle aria-hidden className="h-3.5 w-3.5 motion-safe:animate-spin" />}
-                {state === 'outdated' ? 'Update' : 'Install'}
-              </Button>
-            )}
-            {state && state !== 'missing' && !status?.parseError && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-testid="mde-mcp-remove"
-                disabled={busy !== null}
-                onClick={() => void run('remove', target)}
-              >
-                {busy === 'remove' && <LoaderCircle aria-hidden className="h-3.5 w-3.5 motion-safe:animate-spin" />}
-                Remove
-              </Button>
-            )}
-          </div>
-        </>
-      )}
-      {error && <p className="text-[11px] text-danger" data-testid="mde-mcp-error">{error}</p>}
-      <AgentTerminalCommandsSetting />
-    </div>
+        <SettingRow
+          testId="mde-mcp-settings"
+          title="MDE MCP server"
+          description="Adds an mde MCP server to OpenCode’s global configuration; OpenCode picks it up within seconds."
+          keywords="mcp install remove update opencode configuration agents threads"
+          stacked
+        >
+          {!target ? (
+            <p className="mt-2 text-[12px] text-fg-muted">
+              {distros.length === 0 ? 'No WSL distro was found. OpenCode runs inside one.' : 'Choose the WSL distro OpenCode runs in.'}
+            </p>
+          ) : (
+            <div className="mt-2 space-y-2">
+              <p className="flex items-center gap-1.5 text-[12px] text-fg" data-testid="mde-mcp-state" aria-live="polite">
+                {busy === 'load' && <LoaderCircle aria-hidden className="h-3 w-3 motion-safe:animate-spin" />}
+                {busy === 'load' ? 'Checking…' : status?.parseError ? `${status.file} cannot be read (${status.parseError}). Fix it by hand first.` : state ? STATE_TEXT[state] : ''}
+              </p>
+              {status && <p className="truncate font-mono text-[11px] text-fg-subtle" title={status.file}>{status.file}</p>}
+              <div className="flex gap-2">
+                {state && state !== 'installed' && !status?.parseError && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    data-testid="mde-mcp-install"
+                    disabled={busy !== null}
+                    onClick={() => void run('install', target)}
+                  >
+                    {busy === 'install' && <LoaderCircle aria-hidden className="h-3.5 w-3.5 motion-safe:animate-spin" />}
+                    {state === 'outdated' ? 'Update' : 'Install'}
+                  </Button>
+                )}
+                {state && state !== 'missing' && !status?.parseError && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    data-testid="mde-mcp-remove"
+                    disabled={busy !== null}
+                    onClick={() => void run('remove', target)}
+                  >
+                    {busy === 'remove' && <LoaderCircle aria-hidden className="h-3.5 w-3.5 motion-safe:animate-spin" />}
+                    Remove
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+          {error && <p className="mt-1 text-[11px] text-danger" data-testid="mde-mcp-error">{error}</p>}
+        </SettingRow>
+      </SettingsGroup>
+      <SettingsGroup title="Terminals agents open">
+        <AgentTerminalCommandsSetting />
+      </SettingsGroup>
+    </>
   )
 }
 
@@ -171,41 +172,37 @@ function AgentTerminalCommandsSetting(): JSX.Element {
     ? new Date(settings.allowedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     : null
   return (
-    <div className="space-y-1.5 border-t border-line pt-2" data-testid="mde-mcp-terminal-commands">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
-          <Label htmlFor="mde-mcp-terminal-commands" className="text-xs font-medium text-fg">Commands in terminals agents open</Label>
-          <p className="mt-0.5 text-[11px] text-fg-subtle">
-            Asking shows the command over the new pane with Run, Run and allow for an hour, and Don’t run. Running
-            without asking skips OpenCode’s own permission rules for shell commands.
-          </p>
-        </div>
-        <div className="w-40 shrink-0">
-          <Select
-            value={settings?.commands ?? ''}
-            disabled={!settings}
-            onValueChange={(value) => void change({ commands: value as MdeMcpTerminalCommands })}
-          >
-            <SelectTrigger id="mde-mcp-terminal-commands" data-testid="mde-mcp-terminal-commands-select">
-              <SelectValue placeholder="…" />
-            </SelectTrigger>
-            <SelectContent>
-              {(Object.keys(COMMAND_CHOICES) as MdeMcpTerminalCommands[]).map((choice) => (
-                <SelectItem key={choice} value={choice}>{COMMAND_CHOICES[choice]}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      </div>
+    <SettingRow
+      testId="mde-mcp-terminal-commands"
+      title="Commands in terminals agents open"
+      description="Asking shows the command over the new pane with Run, Run and allow for an hour, and Don’t run. Running without asking skips OpenCode’s own permission rules for shell commands."
+      keywords="agent terminal command run ask approval mcp"
+      control={
+        <Select
+          value={settings?.commands ?? ''}
+          disabled={!settings}
+          onValueChange={(value) => void change({ commands: value as MdeMcpTerminalCommands })}
+        >
+          <SelectTrigger id="mde-mcp-terminal-commands" className="w-56" data-testid="mde-mcp-terminal-commands-select" aria-label="Commands in terminals agents open">
+            <SelectValue placeholder="…" />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(COMMAND_CHOICES) as MdeMcpTerminalCommands[]).map((choice) => (
+              <SelectItem key={choice} value={choice}>{COMMAND_CHOICES[choice]}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      }
+    >
       {until && settings && (
-        <p className="flex items-center gap-2 text-[11px] text-fg-muted" data-testid="mde-mcp-terminal-allowed">
+        <p className="mt-1 flex items-center gap-2 text-[11px] text-fg-muted" data-testid="mde-mcp-terminal-allowed">
           Commands run without asking until {until}.
           <Button type="button" variant="ghost" size="sm" onClick={() => void change({ commands: settings.commands, allowedUntil: null })}>
             Ask again now
           </Button>
         </p>
       )}
-      {error && <p className="text-[11px] text-danger">{error}</p>}
-    </div>
+      {error && <p className="mt-1 text-[11px] text-danger">{error}</p>}
+    </SettingRow>
   )
 }

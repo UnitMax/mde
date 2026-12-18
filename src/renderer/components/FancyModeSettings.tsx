@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { useSettingVisible } from '@/components/settings/settings-ui'
 import { SwitchRow } from '@/components/ui/switch'
 import { ThreadEffect } from '@/components/ThreadEffect'
 import { mountBackground } from '@/fancy/background-host'
@@ -86,11 +87,25 @@ function TerminalStrikePreview(): JSX.Element {
   )
 }
 
+const BACKGROUND_LABEL = 'Animated background'
+const BACKGROUND_DESCRIPTION = 'Show an animated background behind the app.'
+const EFFECTS_LABEL = 'Thread effects'
+const EFFECTS_DESCRIPTION = 'Lightning crackles across unread threads in the Inbox, and digital rain falls through the ones that are working.'
+const EFFECTS_KEYWORDS = 'matrix rain lightning unread working'
+const STRIKES_LABEL = 'Terminal lightning'
+const STRIKES_DESCRIPTION = 'Lightning strikes across a terminal each time you enter a command in it. Full-screen programs such as editors are left alone.'
+const STRIKES_KEYWORDS = 'terminal lightning strike command'
+
 /** Settings, Appearance: fancy mode, its background and its thread effects. */
 export function FancyModeSettings(): JSX.Element {
   const settings = useFancyMode((state) => state.settings)
   const update = useFancyMode((state) => state.update)
   const [hovered, setHovered] = useState<FancyBackgroundId | null>(null)
+  // The pictures and previews under a switch go with it when Settings is searched.
+  const backgroundKeywords = FANCY_BACKGROUND_OPTIONS.map((option) => option.label).join(' ')
+  const backgroundShown = useSettingVisible([BACKGROUND_LABEL, BACKGROUND_DESCRIPTION, backgroundKeywords])
+  const effectsShown = useSettingVisible([EFFECTS_LABEL, EFFECTS_DESCRIPTION, EFFECTS_KEYWORDS])
+  const strikesShown = useSettingVisible([STRIKES_LABEL, STRIKES_DESCRIPTION, STRIKES_KEYWORDS])
 
   return (
     <div className="space-y-3" data-testid="fancy-mode-settings">
@@ -98,6 +113,7 @@ export function FancyModeSettings(): JSX.Element {
         checked={settings.enabled}
         label="Fancy mode"
         description="Animated backgrounds, lightning and digital rain on the Inbox's threads, and lightning in terminals. It uses some extra processor time and rests while MDE is hidden. With reduced motion on in your system, it shows still pictures."
+        keywords="fancy effects animation"
         testId="fancy-mode"
         onClick={() => update({ enabled: !settings.enabled })}
       />
@@ -108,16 +124,17 @@ export function FancyModeSettings(): JSX.Element {
           role="group"
           aria-label="Fancy mode options"
           data-testid="fancy-mode-options"
-          className="ml-3 space-y-3 border-l-2 border-accent/40 pl-4"
+          className="ml-3 space-y-3 border-l-2 border-accent/40 pl-4 [&:not(:has([data-setting-match]))]:hidden"
         >
           <SwitchRow
             checked={settings.backgroundEnabled}
-            label="Animated background"
-            description="Show an animated background behind the app."
+            label={BACKGROUND_LABEL}
+            description={BACKGROUND_DESCRIPTION}
+            keywords={backgroundKeywords}
             testId="fancy-background-enabled"
             onClick={() => update({ backgroundEnabled: !settings.backgroundEnabled })}
           />
-          {settings.backgroundEnabled && <div role="radiogroup" aria-label="Animated background" className="grid grid-cols-3 gap-2">
+          {settings.backgroundEnabled && backgroundShown && <div role="radiogroup" aria-label="Animated background" className="grid grid-cols-3 gap-2">
             {FANCY_BACKGROUND_OPTIONS.map((option) => {
               const selected = settings.background === option.id
               return (
@@ -149,21 +166,23 @@ export function FancyModeSettings(): JSX.Element {
 
           <SwitchRow
             checked={settings.threadEffects}
-            label="Thread effects"
-            description="Lightning crackles across unread threads in the Inbox, and digital rain falls through the ones that are working."
+            label={EFFECTS_LABEL}
+            description={EFFECTS_DESCRIPTION}
+            keywords={EFFECTS_KEYWORDS}
             testId="fancy-thread-effects"
             onClick={() => update({ threadEffects: !settings.threadEffects })}
           />
-          {settings.threadEffects && <ThreadEffectPreview />}
+          {settings.threadEffects && effectsShown && <ThreadEffectPreview />}
 
           <SwitchRow
             checked={settings.terminalStrikes}
-            label="Terminal lightning"
-            description="Lightning strikes across a terminal each time you enter a command in it. Full-screen programs such as editors are left alone."
+            label={STRIKES_LABEL}
+            description={STRIKES_DESCRIPTION}
+            keywords={STRIKES_KEYWORDS}
             testId="fancy-terminal-strikes"
             onClick={() => update({ terminalStrikes: !settings.terminalStrikes })}
           />
-          {settings.terminalStrikes && <TerminalStrikePreview />}
+          {settings.terminalStrikes && strikesShown && <TerminalStrikePreview />}
         </div>
       )}
     </div>

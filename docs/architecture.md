@@ -242,7 +242,12 @@ under Appearance.
 
 **Search.** Typing in the field (Ctrl+F from anywhere in Settings) shows the matching settings of every page at once
 under their section, still editable in place, with the words marked; every word must match. Rows match their name,
-description and keywords; a `SettingsBlock` matches as a whole by its title and keywords and is then shown entire.
+description and keywords. Every page is built of such rows, including the larger panels (Notifications, Browser,
+Tool reviewer, MDE MCP, Sandboxes, whose form fields and cards are search-aware themselves, Fancy mode, the Inbox
+sidebar terminal); what belongs to a row but is drawn outside it (WebRTC's warning, Fancy mode's previews) follows its
+row through `useSettingVisible`. Keyboard shortcuts follow the Settings search too, which then replaces their own
+field. A `SettingsBlock` matches as a whole by its title and keywords and is then shown entire; only the theme tiles
+and About use one. A new setting must be searchable (see `AGENTS.md`).
 Cards and pages with no match are hidden with CSS (`:has([data-setting-match])`), so the search needs no separate
 index. Escape clears the search before it closes Settings, and choosing a section clears it too.
 

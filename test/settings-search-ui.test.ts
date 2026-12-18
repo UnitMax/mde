@@ -37,7 +37,13 @@ beforeEach(() => {
   localStorage.clear()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} unobserve(): void {} })
-  vi.stubGlobal('api', { windowChrome: { set: vi.fn(async () => undefined) }, pty: { resize: vi.fn() } })
+  // Every panel is drawn while searching and reads its own data; anything this test does not name is refused.
+  const known: Record<string, Record<string, unknown>> = { windowChrome: { set: vi.fn(async () => undefined) }, pty: { resize: vi.fn() } }
+  vi.stubGlobal('api', new Proxy(known, {
+    get: (target, area: string) => target[area] ?? new Proxy({}, {
+      get: (_inner, name: string) => name.startsWith('on') ? () => () => undefined : () => Promise.reject(new Error('Not in this test.')),
+    }),
+  }))
   useWorkspace.setState({ platform: { platform: 'linux', isWindows: false }, wslAvailable: false, distros: [] })
   useInboxView.setState({ nextSuggestion: false })
   container = document.createElement('div')
@@ -77,12 +83,26 @@ describe('Settings', () => {
     expect(row.getAttribute('aria-checked')).toBe('true')
   })
 
-  it('finds a larger panel by what it holds, and a row by a word only its keywords have', async () => {
+  it('finds single settings inside the larger panels, and a row by a word only its keywords have', async () => {
     await show()
     await type('volume')
-    expect(panel().textContent).toContain('Toasts')
+    expect(q('[data-testid="alert-volume"]')).not.toBeNull()
+    expect(q('[data-testid="alert-toasts"]')).toBeNull()
+    await type('webrtc')
+    expect(q('[data-testid="browser-webrtc"]')).not.toBeNull()
+    expect(q('[data-testid="browser-enabled"]')).toBeNull()
     await type('osc52')
     expect(q('[data-testid="terminal-osc52-policy"]')).not.toBeNull()
+  })
+
+  it('finds keyboard shortcuts by what they do', async () => {
+    await show()
+    await type('another thread')
+    const rows = Array.from(document.body.querySelectorAll('[data-testid^="keyboard-shortcut-row-"]'))
+    expect(rows.length).toBeGreaterThan(0)
+    expect(rows.every((row) => /another thread/i.test(row.textContent ?? ''))).toBe(true)
+    // The list's own search field steps aside for the Settings search.
+    expect(q('[data-testid="keyboard-shortcuts-search"]')).toBeNull()
   })
 
   it('says when nothing matches', async () => {

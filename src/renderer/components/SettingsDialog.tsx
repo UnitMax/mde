@@ -219,23 +219,22 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
             <RowSelect value={settings.codeFamily} onChange={(codeFamily) => updateSettings({ codeFamily })} testId="code-font-family">{fontItems}</RowSelect>
           } />
         </SettingsGroup>
-        <SettingsBlock title="Fancy mode" keywords="fancy animated background aurora lightning matrix rain effects">
-          <FancyModeSettings />
-        </SettingsBlock>
+        <FancyModeSettings />
       </SettingsPage>
     ),
     notifications: () => (
-      <SettingsPage title="Notifications" searching={searching} icon={<Bell aria-hidden className="h-3.5 w-3.5" />}>
-        <SettingsBlock title="Notifications" keywords="toasts sounds volume taskbar flash colour color badge dock background alert done needs input failed">
-          <NotificationSettings />
-        </SettingsBlock>
+      <SettingsPage
+        title="Notifications"
+        description="How MDE tells you that an Inbox thread is done, needs input or has failed. Nothing is sent anywhere: the toasts and sounds are made by MDE itself and the taskbar changes are drawn by your system."
+        searching={searching}
+        icon={<Bell aria-hidden className="h-3.5 w-3.5" />}
+      >
+        <NotificationSettings />
       </SettingsPage>
     ),
     shortcuts: () => (
       <SettingsPage title="Keyboard shortcuts" searching={searching} icon={<Keyboard aria-hidden className="h-3.5 w-3.5" />}>
-        <SettingsBlock title="Keyboard shortcuts" keywords="keys keyboard shortcut hotkey">
-          <KeyboardShortcutsSettings platform={platform?.platform ?? 'other'} escapeExitsFullscreen={settings.escapeExitsFullscreen} />
-        </SettingsBlock>
+        <KeyboardShortcutsSettings platform={platform?.platform ?? 'other'} escapeExitsFullscreen={settings.escapeExitsFullscreen} />
       </SettingsPage>
     ),
     inbox: () => (
@@ -340,18 +339,17 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
             }
           />
         </SettingsGroup>
-        {platform?.isWindows && (
-          <SettingsBlock title="Inbox sidebar terminal" keywords="inbox sidebar terminal wsl distro distribution shell">
-            <InboxTerminalSettings />
-          </SettingsBlock>
-        )}
+        {platform?.isWindows && <InboxTerminalSettings />}
       </SettingsPage>
     ),
     browser: () => (
-      <SettingsPage title="Browser" searching={searching} icon={<Globe aria-hidden className="h-3.5 w-3.5" />}>
-        <SettingsBlock title="Browser" keywords="browser allowed hosts localhost webrtc browsing data cookies cache">
-          <BrowserSettings />
-        </SettingsBlock>
+      <SettingsPage
+        title="Browser"
+        description="The MDE browser is the Browser tab of the Inbox sidebar, for the web apps you are building. It opens localhost, 127.0.0.1 and the hosts listed here. The host list covers web requests and WebSockets, and WebRTC is off."
+        searching={searching}
+        icon={<Globe aria-hidden className="h-3.5 w-3.5" />}
+      >
+        <BrowserSettings />
       </SettingsPage>
     ),
     opencode: () => (
@@ -400,23 +398,27 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
             }
           />
         </SettingsGroup>
-        <SettingsBlock title="Tool reviewer" keywords="tool reviewer auto reviewed permission approve model rules">
-          <ToolReviewerSettings />
-        </SettingsBlock>
+        <ToolReviewerSettings />
       </SettingsPage>
     ),
     mcp: () => (
-      <SettingsPage title="MDE MCP" description="Lets agents start Inbox threads and open terminals through MDE." searching={searching} icon={<Plug aria-hidden className="h-3.5 w-3.5" />}>
-        <SettingsBlock title="MDE MCP" keywords="mcp mde agents threads terminals install wsl distro commands">
-          <MdeMcpSettings />
-        </SettingsBlock>
+      <SettingsPage
+        title="MDE MCP"
+        description="Lets agents start new Inbox threads, for example to hand off independent work, and open panes in the Inbox terminal, for example to run a dev server."
+        searching={searching}
+        icon={<Plug aria-hidden className="h-3.5 w-3.5" />}
+      >
+        <MdeMcpSettings />
       </SettingsPage>
     ),
     sandboxes: () => (
-      <SettingsPage title="Sandboxes" searching={searching} icon={<Box aria-hidden className="h-3.5 w-3.5" />}>
-        <SettingsBlock title="Sandboxes" keywords="sandbox docker models endpoints network proxy upstream certificates images apt npm python maven mirror recipes upload limit">
-          <SandboxSettingsPanel />
-        </SettingsBlock>
+      <SettingsPage
+        title="Sandboxes"
+        description="A sandbox thread runs OpenCode in a Docker container with a copy of one branch. It has no network of its own: a proxy MDE starts beside it is the only way out, and it reaches the model endpoints below and nothing else until you allow it. Its work comes back to the project as a branch when you ask for it. Keep MDE open for network access: if the proxy loses contact with MDE for 30 seconds, it closes outbound connections until MDE reconnects."
+        searching={searching}
+        icon={<Box aria-hidden className="h-3.5 w-3.5" />}
+      >
+        <SandboxSettingsPanel />
       </SettingsPage>
     ),
     about: () => (

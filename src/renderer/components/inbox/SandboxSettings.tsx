@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useState, type ReactNode } from 'react'
 import { ChevronDown, LoaderCircle, Plus, Trash2 } from 'lucide-react'
 import {
   SANDBOX_LIMITS,
@@ -30,6 +30,7 @@ import {
   type SandboxBuiltinStack,
 } from '@shared/sandbox'
 import { SandboxNetworkWarning } from '@/components/inbox/SandboxNetworkWarning'
+import { Highlight, SettingsQueryContext, settingsMatch, useSettingVisible } from '@/components/settings/settings-ui'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
@@ -226,24 +227,36 @@ function updateFrom(form: Form): SandboxSettingsUpdate | string {
 
 const textarea = 'mt-1 block w-full resize-y rounded border border-line-strong bg-bg px-2.5 py-1.5 font-mono text-[12px] text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none'
 
-function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }): JSX.Element {
+/**
+ * A field of the form. While Settings is searched it shows only when its label or hint matches, unless its group
+ * matched as a whole (which clears the search inside it).
+ */
+function Field({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }): JSX.Element | null {
+  const visible = useSettingVisible([label, typeof hint === 'string' ? hint : undefined])
+  if (!visible) return null
   return (
-    <label className="block text-xs font-medium text-fg-muted">
-      {label}
+    <label data-setting-match="" className="block text-xs font-medium text-fg-muted">
+      <Highlight text={label} />
       {children}
-      {hint && <span className="mt-0.5 block text-[11px] font-normal text-fg-subtle">{hint}</span>}
+      {hint && <span className="mt-0.5 block text-[11px] font-normal text-fg-subtle">{typeof hint === 'string' ? <Highlight text={hint} /> : hint}</span>}
     </label>
   )
 }
 
-function Group({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }): JSX.Element {
+/**
+ * A card of the form. A search that matches its title or keywords shows all of it; otherwise only its matching
+ * fields, and the card goes when none does.
+ */
+function Group({ title, description, keywords, children }: { title: string; description?: ReactNode; keywords?: string; children: ReactNode }): JSX.Element {
+  const query = useContext(SettingsQueryContext)
+  const whole = query !== '' && settingsMatch(query, [title, keywords])
   return (
-    <div className="space-y-2 rounded-xl border border-line bg-elevated p-4">
+    <div data-setting-match={whole ? '' : undefined} className="space-y-2 rounded-xl border border-line bg-elevated p-4 [&:not(:has([data-setting-match]))]:hidden">
       <div>
-        <h4 className="text-[13px] font-semibold text-fg">{title}</h4>
+        <h4 className="text-[13px] font-semibold text-fg"><Highlight text={title} /></h4>
         {description && <p className="mt-0.5 text-[11px] text-fg-subtle">{description}</p>}
       </div>
-      {children}
+      <SettingsQueryContext.Provider value={whole ? '' : query}>{children}</SettingsQueryContext.Provider>
     </div>
   )
 }
@@ -336,16 +349,7 @@ export function SandboxSettingsPanel(): JSX.Element {
 
   return (
     <section className="space-y-3" data-testid="sandbox-settings">
-      <p className="text-[13px] leading-relaxed text-fg-muted">
-        A sandbox thread runs OpenCode in a Docker container with a copy of one branch. It has no network of its own:
-        a proxy MDE starts beside it is the only way out, and it reaches the model endpoints below and nothing else
-        until you allow it. Its work comes back to the project as a branch when you ask for it.
-      </p>
-      <p className="text-[13px] leading-relaxed text-fg-muted">
-        Keep MDE open for network access. If the proxy loses contact with MDE for 30 seconds, it closes outbound connections until MDE reconnects.
-      </p>
-
-      <Group title="Model endpoints" description="OpenAI-compatible servers sandboxes use. The proxy adds the key, so the sandbox never sees it. New sandboxes use this model list. To update an existing one, choose Update models from Settings in its Sandboxes overview.">
+      <Group title="Model endpoints" keywords="models endpoints llm provider openai api key base url" description="OpenAI-compatible servers sandboxes use. The proxy adds the key, so the sandbox never sees it. New sandboxes use this model list. To update an existing one, choose Update models from Settings in its Sandboxes overview.">
         {form.endpoints.length === 0 && <p className="text-[11px] text-fg-muted">None yet. A sandbox needs at least one.</p>}
         {endpoints.map((endpoint, index) => (
           <div key={index} className="space-y-2 rounded border border-line p-2" data-testid="sandbox-endpoint">
@@ -402,6 +406,7 @@ export function SandboxSettingsPanel(): JSX.Element {
 
       <Group
         title="Network"
+        keywords="network allow deny refuse hosts ports private upload limit ask"
         description="Anything not listed is held until you answer in the thread, then refused. Write one host per line, with :port to allow only that port, and “private” after it to let it reach an address on a local network (otherwise refused)."
       >
         <Field label="Allowed in every sandbox">
@@ -419,7 +424,7 @@ export function SandboxSettingsPanel(): JSX.Element {
         </Field>
       </Group>
 
-      <Group title="Upstream proxy" description="When this network reaches the internet only through a proxy (CNTLM or another proxy), the sandbox proxy goes through it.">
+      <Group title="Upstream proxy" keywords="proxy upstream cntlm corporate password certificate ca pem bypass" description="When this network reaches the internet only through a proxy (CNTLM or another proxy), the sandbox proxy goes through it.">
         <Field label="Proxy URL" hint="http://host:port. A proxy on this computer is host.docker.internal.">
           <Input value={form.upstreamUrl} onChange={(event) => patch({ upstreamUrl: event.target.value, upstreamPassword: '' })} placeholder="http://host.docker.internal:3128" className="mt-1" spellCheck={false} />
         </Field>
@@ -442,7 +447,7 @@ export function SandboxSettingsPanel(): JSX.Element {
         </Field>
       </Group>
 
-      <Group title="Images" description="What each stack starts from, and where packages come from while MDE builds its image. A change builds new images for new sandboxes.">
+      <Group title="Images" keywords="images stack base docker build proxy mirror apt npm pip python maven memory cpu" description="What each stack starts from, and where packages come from while MDE builds its image. A change builds new images for new sandboxes.">
         <div className="grid grid-cols-2 gap-2">
           {SANDBOX_STACKS.map((stack) => (
             <Field key={stack} label={SANDBOX_STACK_LABELS[stack]}>
@@ -482,6 +487,7 @@ export function SandboxSettingsPanel(): JSX.Element {
 
       <Group
         title="Image recipes"
+        keywords="recipes custom image packages environment files"
         description={<>
           Your own images, offered beside the stacks above when a sandbox starts. Any Debian or Ubuntu image works: MDE
           adds OpenCode, Git and the certificates on top, and the tools in it may write where the image lets them. Inside,

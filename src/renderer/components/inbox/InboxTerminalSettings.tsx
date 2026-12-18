@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
+import { SettingRow, SettingsGroup } from '@/components/settings/settings-ui'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useInboxTerminal } from '@/store/inbox-terminal'
@@ -29,38 +29,39 @@ export function InboxTerminalSettings(): JSX.Element {
   }, [refreshDistros])
 
   return (
-    <form
-      className="space-y-3 rounded-xl border border-line bg-elevated p-4"
-      data-testid="inbox-terminal-settings"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void configureDistro(distro === DEFAULT_DISTRO ? null : distro)
-      }}
-    >
-      <div>
-        <h4 className="text-[13px] font-semibold text-fg">Inbox sidebar terminal</h4>
-        <p className="mt-0.5 text-[11px] text-fg-subtle">
-          Choose its WSL distribution. Changing it restarts all sidebar terminal panes in that
-          distribution&rsquo;s home directory.
-        </p>
-      </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="inbox-terminal-distro">WSL distribution</Label>
-        <Select value={distro} onValueChange={setDistro} disabled={configuring}>
-          <SelectTrigger id="inbox-terminal-distro" data-testid="inbox-terminal-distro">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={DEFAULT_DISTRO}>Default WSL distribution</SelectItem>
-            {unavailable && <SelectItem value={distro} disabled>{distro} (unavailable)</SelectItem>}
-            {distros.map((item) => <SelectItem key={item.name} value={item.name}>{item.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-      {(loadError || error) && <p role="alert" className="text-xs text-danger">{loadError || error}</p>}
-      <Button type="submit" variant="secondary" size="sm" disabled={configuring || unavailable}>
-        {configuring ? 'Applying…' : 'Apply'}
-      </Button>
-    </form>
+    <SettingsGroup title="Inbox sidebar terminal">
+      <form
+        data-testid="inbox-terminal-settings"
+        onSubmit={(event) => {
+          event.preventDefault()
+          void configureDistro(distro === DEFAULT_DISTRO ? null : distro)
+        }}
+      >
+        <SettingRow
+          title="WSL distribution"
+          description="The distribution the Inbox sidebar terminal runs in. Changing it restarts all sidebar terminal panes in that distribution’s home directory."
+          keywords="wsl distro distribution inbox sidebar terminal shell linux"
+          control={
+            <span className="flex items-center gap-2">
+              <Select value={distro} onValueChange={setDistro} disabled={configuring}>
+                <SelectTrigger id="inbox-terminal-distro" className="w-56" data-testid="inbox-terminal-distro" aria-label="WSL distribution">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={DEFAULT_DISTRO}>Default WSL distribution</SelectItem>
+                  {unavailable && <SelectItem value={distro} disabled>{distro} (unavailable)</SelectItem>}
+                  {distros.map((item) => <SelectItem key={item.name} value={item.name}>{item.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Button type="submit" variant="secondary" size="sm" disabled={configuring || unavailable}>
+                {configuring ? 'Applying…' : 'Apply'}
+              </Button>
+            </span>
+          }
+        >
+          {(loadError || error) && <p role="alert" className="mt-1 text-xs text-danger">{loadError || error}</p>}
+        </SettingRow>
+      </form>
+    </SettingsGroup>
   )
 }

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useContext, useState } from 'react'
+import { SettingsQueryContext } from '@/components/settings/settings-ui'
 import type { HostPlatform } from '@shared/types'
 import {
   formatShortcutKey,
@@ -26,7 +27,9 @@ export function KeyboardShortcutsSettings({
   escapeExitsFullscreen: boolean
 }): JSX.Element {
   const [query, setQuery] = useState('')
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  // While Settings itself is searched, its words pick the shortcuts and the list's own field steps aside.
+  const settingsQuery = useContext(SettingsQueryContext)
+  const words = (settingsQuery || query).toLowerCase().split(/\s+/).filter(Boolean)
   const groups = getKeyboardShortcutGroups(platform, escapeExitsFullscreen)
     .map((group) => ({ ...group, shortcuts: group.shortcuts.filter((shortcut) => matches(shortcut, words, platform)) }))
     .filter((group) => group.shortcuts.length > 0)
@@ -37,11 +40,11 @@ export function KeyboardShortcutsSettings({
       aria-label="Keyboard shortcuts"
       data-testid="keyboard-shortcuts-settings"
     >
-      <div>
+      {!settingsQuery && <div>
         <p className="text-[13px] leading-relaxed text-fg-muted">{LIST_KEYS_NOTE}</p>
-      </div>
+      </div>}
 
-      <input
+      {!settingsQuery && <input
         type="search"
         value={query}
         onChange={(event) => setQuery(event.target.value)}
@@ -49,9 +52,9 @@ export function KeyboardShortcutsSettings({
         aria-label="Search shortcuts"
         data-testid="keyboard-shortcuts-search"
         className="h-9 w-full rounded-lg border border-line bg-elevated px-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
-      />
+      />}
 
-      {groups.length === 0 && (
+      {groups.length === 0 && !settingsQuery && (
         <p className="text-xs text-fg-subtle" data-testid="keyboard-shortcuts-empty">
           No shortcut matches “{query.trim()}”.
         </p>
@@ -70,6 +73,7 @@ export function KeyboardShortcutsSettings({
               <div
                 key={shortcut.id}
                 data-testid={`keyboard-shortcut-row-${shortcut.id}`}
+                data-setting-match=""
                 className="grid grid-cols-[12rem_minmax(0,1fr)] gap-x-3 gap-y-1 px-3 py-2"
               >
                 <dt

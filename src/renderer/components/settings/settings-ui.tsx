@@ -17,6 +17,14 @@ export function settingsMatch(query: string, texts: readonly (string | undefined
   return query.split(/\s+/).every((word) => haystack.includes(word))
 }
 
+/**
+ * Whether something that belongs to a setting but is drawn outside its row (a warning under it, a list it governs)
+ * is shown: when the setting would be, that is when the search is empty or matches the same words.
+ */
+export function useSettingVisible(texts: readonly (string | undefined)[]): boolean {
+  return settingsMatch(useContext(SettingsQueryContext), texts)
+}
+
 /** The text with each word of the search marked. */
 export function Highlight({ text }: { text: string }): JSX.Element {
   const query = useContext(SettingsQueryContext)

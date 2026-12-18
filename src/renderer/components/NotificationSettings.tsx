@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Play } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { SettingRow, SettingsGroup } from '@/components/settings/settings-ui'
 import { SwitchRow } from '@/components/ui/switch'
 import {
   ALERT_FLASHES,
@@ -56,23 +57,18 @@ export function NotificationSettings(): JSX.Element {
   }
 
   return (
-    <section className="space-y-4" aria-label="Notifications">
-      <div>
-        <p className="text-[13px] leading-relaxed text-fg-muted">
-          How MDE tells you that an Inbox thread is done, needs input or has failed. Nothing is sent anywhere: the toasts and
-          sounds are made by MDE itself and the taskbar changes are drawn by your system.
-        </p>
-      </div>
+    <>
+      <SettingsGroup title="In MDE">
+        <SwitchRow
+          checked={settings.toasts}
+          label="Toasts"
+          description="Show a small card in the corner of MDE when a thread is done, needs input or fails, when a chat starts in the background, and when an agent uses the MDE MCP. Click one to go there."
+          testId="alert-toasts"
+          onClick={() => update({ toasts: !settings.toasts })}
+        />
+      </SettingsGroup>
 
-      <SwitchRow
-        checked={settings.toasts}
-        label="Toasts"
-        description="Show a small card in the corner of MDE when a thread is done, needs input or fails, when a chat starts in the background, and when an agent uses the MDE MCP. Click one to go there."
-        testId="alert-toasts"
-        onClick={() => update({ toasts: !settings.toasts })}
-      />
-
-      <div className="space-y-3">
+      <SettingsGroup title="Sounds">
         <SwitchRow
           checked={settings.sound}
           label="Sounds"
@@ -80,66 +76,73 @@ export function NotificationSettings(): JSX.Element {
           testId="alert-sound"
           onClick={() => update({ sound: !settings.sound })}
         />
-        <label className="flex items-center gap-3 text-xs font-medium text-fg-muted">
-          <span className="w-16 shrink-0">Volume</span>
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={5}
-            value={Math.round(settings.volume * 100)}
-            disabled={!settings.sound}
-            data-testid="alert-volume"
-            aria-valuetext={`${Math.round(settings.volume * 100)}%`}
-            onChange={(event) => update({ volume: Number(event.target.value) / 100 })}
-            className="min-w-0 flex-1 accent-accent disabled:opacity-50"
-          />
-          <span className="w-9 shrink-0 text-right tabular-nums text-fg-subtle">{Math.round(settings.volume * 100)}%</span>
-        </label>
-
-        <div className="space-y-2 rounded-xl border border-line bg-elevated p-4">
-          {ALERT_KINDS.map((kind) => (
-            <div key={kind} className="flex items-center gap-3">
-              <div className="min-w-0 flex-1">
-                <div className="text-xs font-medium text-fg">{KIND_LABELS[kind].label}</div>
-                <div className="text-[11px] text-fg-subtle">{KIND_LABELS[kind].description}</div>
-              </div>
-              <Select
-                value={settings.sounds[kind]}
+        <SettingRow
+          title="Volume"
+          description="How loud the sounds play."
+          keywords="sound loudness"
+          control={
+            <span className="flex w-56 items-center gap-3">
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={Math.round(settings.volume * 100)}
                 disabled={!settings.sound}
-                onValueChange={(value) => {
-                  if (!isChoice(value)) return
-                  update({ sounds: { ...settings.sounds, [kind]: value } })
-                  // Choosing a sound plays it, as a picker for sounds does.
-                  if (value !== 'off') playAlertChoice(kind, value, settings.volume)
-                }}
-              >
-                <SelectTrigger className="w-40" data-testid={`alert-sound-${kind}`} aria-label={`${KIND_LABELS[kind].label} sound`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {ALERT_SOUND_CHOICES.map((choice) => (
-                    <SelectItem key={choice} value={choice}>
-                      {CHOICE_LABELS[choice]}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                aria-label={`Play the ${KIND_LABELS[kind].label} sound`}
-                data-testid={`alert-play-${kind}`}
-                disabled={settings.sounds[kind] === 'off'}
-                onClick={() => playAlertChoice(kind, settings.sounds[kind], settings.volume)}
-              >
-                <Play className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-          ))}
-        </div>
-
+                aria-label="Volume"
+                data-testid="alert-volume"
+                aria-valuetext={`${Math.round(settings.volume * 100)}%`}
+                onChange={(event) => update({ volume: Number(event.target.value) / 100 })}
+                className="min-w-0 flex-1 cursor-pointer accent-accent disabled:opacity-50"
+              />
+              <span className="w-9 shrink-0 text-right text-[12px] tabular-nums text-fg-subtle">{Math.round(settings.volume * 100)}%</span>
+            </span>
+          }
+        />
+        {ALERT_KINDS.map((kind) => (
+          <SettingRow
+            key={kind}
+            title={`${KIND_LABELS[kind].label} sound`}
+            description={KIND_LABELS[kind].description}
+            keywords="sound chime bell pluck"
+            control={
+              <span className="flex items-center gap-2">
+                <Select
+                  value={settings.sounds[kind]}
+                  disabled={!settings.sound}
+                  onValueChange={(value) => {
+                    if (!isChoice(value)) return
+                    update({ sounds: { ...settings.sounds, [kind]: value } })
+                    // Choosing a sound plays it, as a picker for sounds does.
+                    if (value !== 'off') playAlertChoice(kind, value, settings.volume)
+                  }}
+                >
+                  <SelectTrigger className="w-[11.5rem]" data-testid={`alert-sound-${kind}`} aria-label={`${KIND_LABELS[kind].label} sound`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ALERT_SOUND_CHOICES.map((choice) => (
+                      <SelectItem key={choice} value={choice}>
+                        {CHOICE_LABELS[choice]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  aria-label={`Play the ${KIND_LABELS[kind].label} sound`}
+                  data-testid={`alert-play-${kind}`}
+                  disabled={settings.sounds[kind] === 'off'}
+                  onClick={() => playAlertChoice(kind, settings.sounds[kind], settings.volume)}
+                >
+                  <Play className="h-3.5 w-3.5" />
+                </Button>
+              </span>
+            }
+          />
+        ))}
         <SwitchRow
           checked={settings.onlyWhenAway}
           label="Only when MDE is in the background"
@@ -148,33 +151,33 @@ export function NotificationSettings(): JSX.Element {
           disabled={!settings.sound}
           onClick={() => update({ onlyWhenAway: !settings.onlyWhenAway })}
         />
-      </div>
+      </SettingsGroup>
 
-      <div className="space-y-3">
-        <label className="block text-xs font-medium text-fg-muted">
-          Flash the taskbar button
-          <Select
-            value={settings.flash}
-            onValueChange={(value) => {
-              if (isFlash(value)) update({ flash: value })
-            }}
-          >
-            <SelectTrigger className="mt-1" data-testid="alert-flash">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {ALERT_FLASHES.map((flash) => (
-                <SelectItem key={flash} value={flash}>
-                  {FLASH_LABELS[flash]}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <span className="mt-1 block font-normal text-fg-subtle">
-            Only while MDE is in the background. “A few times” is the system’s own flashing; the other choice starts it again
-            until you switch to MDE.
-          </span>
-        </label>
+      <SettingsGroup title={mac ? 'Dock and taskbar' : 'Taskbar'}>
+        <SettingRow
+          title="Flash the taskbar button"
+          description="Only while MDE is in the background. “A few times” is the system’s own flashing; the other choice starts it again until you switch to MDE."
+          keywords="taskbar flash attention blink"
+          control={
+            <Select
+              value={settings.flash}
+              onValueChange={(value) => {
+                if (isFlash(value)) update({ flash: value })
+              }}
+            >
+              <SelectTrigger className="w-56" data-testid="alert-flash">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ALERT_FLASHES.map((flash) => (
+                  <SelectItem key={flash} value={flash}>
+                    {FLASH_LABELS[flash]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          }
+        />
         {windows && (
           <SwitchRow
             checked={settings.badge}
@@ -193,7 +196,7 @@ export function NotificationSettings(): JSX.Element {
             onClick={() => update({ badge: !settings.badge })}
           />
         )}
-      </div>
-    </section>
+      </SettingsGroup>
+    </>
   )
 }

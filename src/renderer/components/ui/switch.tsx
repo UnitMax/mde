@@ -53,6 +53,7 @@ export function SwitchRow({
   checked,
   label,
   description,
+  keywords,
   testId,
   disabled,
   onClick,
@@ -60,13 +61,15 @@ export function SwitchRow({
   checked: boolean
   label: string
   description: string
+  /** Other words someone might search the setting by. */
+  keywords?: string
   testId: string
   disabled?: boolean
   onClick: () => void
 }): JSX.Element | null {
   const query = React.useContext(SettingsQueryContext)
   const inCard = React.useContext(SettingsCardContext)
-  if (!settingsMatch(query, [label, description])) return null
+  if (!settingsMatch(query, [label, description, keywords])) return null
   return (
     <button
       type="button"
