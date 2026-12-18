@@ -338,6 +338,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // The centred 768 px column only clears it, cards and all, from a 54 rem pane on; narrower, the conversation and
   // the composer both take a left margin wider than the rail.
   const railGutter = prompts.length >= TIMELINE_MIN_PROMPTS && '@max-[54rem]:pl-14'
+  // The box sits 16px further out than the transcript, so its gutter is that much narrower.
+  const boxRailGutter = prompts.length >= TIMELINE_MIN_PROMPTS && '@max-[54rem]:pl-10'
   // A prompt the timeline names that is not drawn yet: it is drawn first, and jumped to once it is there.
   const jumpAfterDraw = useRef<string | null>(null)
   const jumpToPrompt = useCallback((id: string) => {
@@ -703,7 +705,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
         />
       )}
       </div>
-      <div ref={composerSlot} className={cn('mx-auto w-full max-w-3xl shrink-0 px-6 pb-5 pt-2', railGutter)}>
+      {/* The box reaches 16px past the transcript's column on each side, so the text typed in it starts where the replies' text does. */}
+      <div ref={composerSlot} className={cn('mx-auto w-full max-w-3xl shrink-0 px-2 pb-4 pt-2', boxRailGutter)}>
         {goal && <ChatGoalCard key={goal.id} goal={goal} phase={phase} running={running} onAction={(action) => setGoal(thread.id, { action })} />}
         {aside && (
           <ChatAside
@@ -745,7 +748,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
             closeAside()
             return true
           }}
-          extraPickers={<>
+          status={<>
             {thread.sandbox && <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />}
             <PermissionModePicker
               value={thread.permissionMode ?? 'default'}

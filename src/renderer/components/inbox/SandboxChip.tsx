@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSwitchItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { RequestCard } from '@/components/inbox/ChatRequestCards'
 import { bringBackSandbox } from '@/components/inbox/SandboxBringBack'
-import { HoverChevron, toolbarChip, useComposerSize } from '@/components/inbox/composer-toolbar'
+import { HoverChevron, useChipClass, useChipPlace, useComposerSize } from '@/components/inbox/composer-toolbar'
 import { atLeast } from '@/lib/composer-size'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notifyActionError } from '@/lib/toasts'
@@ -433,10 +433,12 @@ export function SandboxMenuContent({
  */
 export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | null {
   const size = useComposerSize()
+  const place = useChipPlace()
+  const chip = useChipClass()
   const model = useSandboxMenu(thread)
   if (!thread.sandbox) return null
   const { state, error, status, refused, busy } = model
-  const labelled = atLeast(size, 'medium')
+  const labelled = atLeast(size, place === 'status' ? 'narrow' : 'medium')
   const direct = state?.directModel === true
   const description = [
     `Sandbox: ${status.label.toLowerCase()}`,
@@ -455,13 +457,13 @@ export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | 
           data-testid="sandbox-chip"
           data-status={state?.status ?? 'stopped'}
           data-direct-model={direct || undefined}
-          className={cn(toolbarChip, 'shrink-0', labelled ? 'px-2' : 'w-7 justify-center px-0', direct && 'text-danger')}
+          className={cn(chip, 'shrink-0', labelled ? (place === 'status' ? 'px-1.5' : 'px-2') : place === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0', direct && 'text-danger')}
         >
           <span className="relative flex">
             {state?.status === 'starting' || busy
-              ? <LoaderCircle aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />
-              : <Box aria-hidden="true" className="h-4 w-4" />}
-            <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full ring-[1.5px] ring-elevated', status.dot)} />
+              ? <LoaderCircle aria-hidden="true" className={cn(place === 'status' ? 'h-3.5 w-3.5' : 'h-4 w-4', 'motion-safe:animate-spin')} />
+              : <Box aria-hidden="true" className={place === 'status' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />}
+            <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full ring-[1.5px]', place === 'status' ? 'ring-bg' : 'ring-elevated', status.dot)} />
           </span>
           {labelled && <span>Sandbox</span>}
           {labelled && direct && (

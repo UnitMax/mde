@@ -4,10 +4,10 @@
  * never turns a word into "M…". The model name is the only text that is ever cut short.
  *
  * - wide, medium: everything.
- * - narrow: the MCP count and the agent's name go; their icons and the badge stay.
- * - tight: the effort goes too.
+ * - narrow: the toolbar's counts and names (a chip's that is not the model's) go; their icons and badges stay.
+ * - tight: the effort, the agents' names and the status line's words go too.
  *
- * The context meter is always its small ring, at every size.
+ * In the toolbar the context meter is always its small ring, at every size.
  */
 export type ComposerSize = 'wide' | 'medium' | 'narrow' | 'tight'
 

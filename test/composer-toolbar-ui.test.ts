@@ -7,7 +7,7 @@ import { ChatSendButton } from '../src/renderer/components/inbox/ChatSendButton'
 import { ContextMeter } from '../src/renderer/components/inbox/ContextMeter'
 import { McpChip } from '../src/renderer/components/inbox/McpChip'
 import { ModelPicker } from '../src/renderer/components/inbox/ModelPicker'
-import { ComposerSizeContext, useMeasuredComposerSize } from '../src/renderer/components/inbox/composer-toolbar'
+import { ChipPlaceContext, ComposerSizeContext, useMeasuredComposerSize } from '../src/renderer/components/inbox/composer-toolbar'
 import type { ComposerSize } from '../src/renderer/lib/composer-size'
 import type { ContextUsage } from '../src/renderer/lib/chat'
 import { useInboxMcp } from '../src/renderer/store/inbox-mcp'
@@ -94,37 +94,57 @@ describe('the model chip', () => {
   })
 })
 
-describe('the agent chip', () => {
-  const chip = (): ReactElement => createElement(AgentPicker, { agents, value: 'build', onChange: () => {} })
+describe('the agent switch', () => {
+  const chip = (value = 'build', onChange: (agent: string) => void = () => {}, list = agents): ReactElement =>
+    createElement(AgentPicker, { agents: list, value, onChange })
+  const checked = (): HTMLElement | null => q('[data-testid="chat-agent-picker"] [aria-checked="true"]')
 
-  it('keeps the name while there is room, then only the icon, with the name in the tooltip', async () => {
-    await at('wide', chip())
-    expect(q('[data-testid="chat-agent-picker"]')?.textContent).toBe('Build')
-    await at('medium', chip())
-    expect(q('[data-testid="chat-agent-picker"]')?.textContent).toBe('Build')
-    for (const size of ['narrow', 'tight'] as const) {
+  it('shows Build and Plan as segments with names while there is room, then only their icons', async () => {
+    for (const size of ['wide', 'medium', 'narrow'] as const) {
       await at(size, chip())
-      const trigger = q('[data-testid="chat-agent-picker"]')!
-      expect(trigger.textContent).toBe('')
-      expect(trigger.getAttribute('title')).toBe('Agent: Build')
-      expect(trigger.getAttribute('aria-label')).toBe('Agent')
-      expect(trigger.querySelector('svg')).not.toBeNull()
+      expect(q('[data-testid="chat-agent-picker"]')?.textContent).toBe('BuildPlan')
+      expect(checked()?.textContent).toBe('Build')
     }
+    await at('tight', chip('plan'))
+    expect(q('[data-testid="chat-agent-picker"]')?.textContent).toBe('')
+    expect(checked()?.getAttribute('aria-label')).toBe('Plan')
+    expect(checked()?.getAttribute('title')).toBe('Plan: Plans')
+    expect(q('[data-testid="chat-agent-picker"]')?.getAttribute('title')).toContain('Shift+Tab')
+  })
+
+  it('switches with one click, and a click on the agent in use does nothing', async () => {
+    const onChange = vi.fn()
+    await at('wide', chip('build', onChange))
+    await act(async () => q('[data-testid="chat-agent-build"]')!.click())
+    expect(onChange).not.toHaveBeenCalled()
+    await act(async () => q('[data-testid="chat-agent-plan"]')!.click())
+    expect(onChange).toHaveBeenCalledWith('plan')
+  })
+
+  it('puts any further agent in a menu at the end, which names it while it is in use', async () => {
+    const more = [...agents, { id: 'review', name: 'Review', description: 'Reviews' }] as ChatAgent[]
+    await at('wide', chip('build', () => {}, more))
+    expect(q('[data-testid="chat-agent-more"]')?.textContent).toBe('')
+    expect(q('[data-testid="chat-agent-more"]')?.getAttribute('aria-checked')).toBe('false')
+    await at('wide', chip('review', () => {}, more))
+    expect(checked()?.textContent).toBe('Review')
+    expect(q('[data-testid="chat-agent-more"]')?.getAttribute('aria-checked')).toBe('true')
   })
 })
 
 describe('where the focus goes when a toolbar menu closes', () => {
-  const chip = (): ReactElement => createElement(AgentPicker, { agents, value: 'build', onChange: () => {} })
-  const trigger = (): HTMLElement => q('[data-testid="chat-agent-picker"]')!
+  const more = [...agents, { id: 'review', name: 'Review', description: 'Reviews' }] as ChatAgent[]
+  const chip = (): ReactElement => createElement(AgentPicker, { agents: more, value: 'build', onChange: () => {} })
+  const trigger = (): HTMLElement => q('[data-testid="chat-agent-more"]')!
   const open = (): Promise<void> => act(async () => { trigger().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
   const menuItem = (name: string): HTMLElement => Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((item) => item.textContent?.includes(name))!
 
   it('leaves the chip without focus, and so without a ring, when the mouse chose or closed', async () => {
     await at('wide', chip())
     await open()
-    expect(menuItem('Plan')).toBeDefined()
+    expect(menuItem('Review')).toBeDefined()
     await act(async () => { window.dispatchEvent(new Event('pointerdown')) })
-    await act(async () => { menuItem('Plan').click() })
+    await act(async () => { menuItem('Review').click() })
     await vi.waitFor(() => expect(document.querySelector('[role="menu"]')).toBeNull())
     // Radix hands the focus back a tick after the menu is gone; give it the chance to.
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)) })
@@ -142,6 +162,14 @@ describe('where the focus goes when a toolbar menu closes', () => {
 
 describe('the context meter', () => {
   const meter = (patch: Partial<ContextUsage> = {}): ReactElement => createElement(ContextMeter, { usage: usage(patch) })
+
+  it('says how full the window is in words when it sits in the status line', async () => {
+    await at('wide', createElement(ChipPlaceContext.Provider, { value: 'status' }, meter()))
+    expect(q('[data-testid="chat-context-ring"]')).not.toBeNull()
+    expect(q('[data-testid="chat-context-meter"]')?.textContent).toBe('11% context')
+    await at('wide', createElement(ChipPlaceContext.Provider, { value: 'status' }, meter({ limit: null, ratio: null })))
+    expect(q('[data-testid="chat-context-meter"]')?.textContent).toBe('21.3K tokens')
+  })
 
   it('is a small ring at every size, with the count in its label', async () => {
     for (const size of ['wide', 'medium', 'narrow', 'tight'] as const) {

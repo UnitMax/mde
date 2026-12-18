@@ -1,5 +1,5 @@
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ForwardedRef, type ReactNode } from 'react'
-import { Paperclip, PenLine, X, File as FileIcon, Folder, Bot, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
+import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ForwardedRef, type ReactNode } from 'react'
+import { Paperclip, PenLine, X, File as FileIcon, Folder, Bot, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
 import { readFileTreeDrop, isFileDrop } from '@/terminal/drop'
 import { TERMINAL_DROP_ATTRIBUTE, TERMINAL_DROP_EVENT, type TerminalDropDetail } from '@/terminal/reference-drag'
 import { terminalReferenceTokens } from '@shared/terminal-references'
@@ -24,7 +24,7 @@ import { onInboxComposerFocusRequest } from '@/lib/inbox-composer-focus'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
 import { ChatSendButton } from '@/components/inbox/ChatSendButton'
-import { ComposerSizeContext, HoverChevron, toolbarChip, useComposerSize, useMeasuredComposerSize } from '@/components/inbox/composer-toolbar'
+import { ChipPlaceContext, ComposerSizeContext, toolbarChip, useComposerSize, useMeasuredComposerSize } from '@/components/inbox/composer-toolbar'
 import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
 import { orderAgents, type ContextUsage } from '@/lib/chat'
 import { atLeast } from '@/lib/composer-size'
@@ -50,11 +50,30 @@ function agentColor(agent: ChatAgent | undefined): string | undefined {
     : undefined
 }
 
-const pickerButton = toolbarChip
-
 /** The toolbar's icon-only buttons: square, so they line up with each other. */
 const iconButton = cn(toolbarChip, 'w-7 shrink-0 justify-center px-0')
 
+/**
+ * The colour a box edge takes for an agent: the agent's own (OpenCode's), or the theme's amber for one that has
+ * none, as OpenCode's Plan is drawn. Build, the agent that just does the work, takes none.
+ */
+export function agentTint(agent: ChatAgent | undefined, id: string | null): string | undefined {
+  if (!id || id === 'build') return undefined
+  return agent?.color && /^#[0-9a-fA-F]{3,8}$/.test(agent.color) ? agent.color : 'var(--color-warn)'
+}
+
+/** The text colour of the agent in use in the switch: the colour its box edge wears, or none for Build. */
+function segmentColor(agent: ChatAgent): string | undefined {
+  return agent.id === 'build' ? undefined : agentColor(agent) ?? 'var(--color-warn)'
+}
+
+/** How many agents the switch shows as segments; any more are in a menu at its end. */
+const AGENT_SEGMENTS = 2
+
+/**
+ * The switch between agents in the message box: Build and Plan as two segments, any more agents in a menu at
+ * the end that names the one in use. Shift+Tab steps through them all from the message box.
+ */
 export function AgentPicker({
   agents,
   value,
@@ -68,44 +87,88 @@ export function AgentPicker({
 }): JSX.Element {
   const size = useComposerSize()
   const ordered = useMemo(() => orderAgents(agents), [agents])
-  const current = ordered.find((agent) => agent.id === value)
-  const name = current?.name ?? value ?? 'Agent'
-  const named = atLeast(size, 'medium')
+  const segments = ordered.slice(0, AGENT_SEGMENTS)
+  const more = ordered.slice(AGENT_SEGMENTS)
+  const moreCurrent = more.find((agent) => agent.id === value)
+  const named = atLeast(size, 'narrow')
+  const segment = (on: boolean): string => cn(
+    'flex h-6 min-w-0 items-center gap-1.5 rounded-md text-[12.5px] transition-colors disabled:pointer-events-none disabled:opacity-50',
+    named ? 'px-2' : 'w-7 justify-center px-0',
+    on ? 'bg-elevated font-medium text-fg shadow-sm ring-1 ring-line' : 'text-fg-muted hover:text-fg',
+  )
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild disabled={disabled}>
-        {/* Narrow, the name goes and the icon stays, in the agent's own color so Build and Plan still tell apart. */}
-        <button
-          type="button"
-          className={cn(pickerButton, 'shrink-0', named ? 'pr-1.5' : 'px-1.5')}
-          aria-label="Agent"
-          title={named ? undefined : `Agent: ${name}`}
-          data-testid="chat-agent-picker"
-          style={{ color: agentColor(current) }}
-        >
-          <AgentIcon id={value ?? ''} className="h-3.5 w-3.5 shrink-0" />
-          {named && <span className="truncate font-medium">{name}</span>}
-          {named && <HoverChevron />}
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="w-64">
-        {ordered.map((agent) => (
-          <DropdownMenuItem
+    <div
+      role="radiogroup"
+      aria-label="Agent"
+      data-testid="chat-agent-picker"
+      title="Agent (Shift+Tab to switch)"
+      className="flex shrink-0 items-center gap-0.5 rounded-lg bg-hover p-0.5"
+    >
+      {segments.map((agent) => {
+        const on = agent.id === value
+        return (
+          <button
             key={agent.id}
-            onSelect={() => onChange(agent.id)}
-            className={cn('items-start', agent.id === value && 'bg-active')}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            aria-label={agent.name}
+            title={agent.description ? `${agent.name}: ${agent.description}` : agent.name}
+            data-testid={`chat-agent-${agent.id}`}
+            disabled={disabled}
+            // A click must not take the caret out of the message box.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => { if (!on) onChange(agent.id) }}
+            className={segment(on)}
+            style={on ? { color: segmentColor(agent) } : undefined}
           >
-            <AgentIcon id={agent.id} className="mt-0.5 h-3.5 w-3.5" />
-            <span className="min-w-0">
-              <span className="block" style={{ color: agentColor(agent) }}>{agent.name}</span>
-              {agent.description && (
-                <span className="line-clamp-2 block text-[11px] text-fg-muted">{agent.description}</span>
-              )}
-            </span>
-          </DropdownMenuItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+            <AgentIcon id={agent.id} className="h-3.5 w-3.5 shrink-0" />
+            {named && <span className="truncate">{agent.name}</span>}
+          </button>
+        )
+      })}
+      {more.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild disabled={disabled}>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={Boolean(moreCurrent)}
+              aria-label={moreCurrent ? moreCurrent.name : 'More agents'}
+              title={moreCurrent ? moreCurrent.name : 'More agents'}
+              data-testid="chat-agent-more"
+              className={cn(segment(Boolean(moreCurrent)), 'group/chip', !moreCurrent && named && 'px-1.5')}
+              style={moreCurrent ? { color: segmentColor(moreCurrent) } : undefined}
+            >
+              {moreCurrent ? (
+                <>
+                  <AgentIcon id={moreCurrent.id} className="h-3.5 w-3.5 shrink-0" />
+                  {named && <span className="truncate">{moreCurrent.name}</span>}
+                </>
+              ) : null}
+              <ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 opacity-70" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-64">
+            {ordered.map((agent) => (
+              <DropdownMenuItem
+                key={agent.id}
+                onSelect={() => onChange(agent.id)}
+                className={cn('items-start', agent.id === value && 'bg-active')}
+              >
+                <AgentIcon id={agent.id} className="mt-0.5 h-3.5 w-3.5" />
+                <span className="min-w-0">
+                  <span className="block" style={{ color: agentColor(agent) }}>{agent.name}</span>
+                  {agent.description && (
+                    <span className="line-clamp-2 block text-[11px] text-fg-muted">{agent.description}</span>
+                  )}
+                </span>
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+    </div>
   )
 }
 
@@ -185,8 +248,11 @@ export interface ChatComposerProps {
   scheduled?: { label: string; title: string }
   /** Shown directly under the box, above any error; the new-thread page puts its Git bar here. */
   footer?: ReactNode
-  /** More controls for the right side of the toolbar, before the context meter; the MCP servers go here. */
-  extraPickers?: ReactNode
+  /**
+   * The quiet line under the box, for what is good to know about the thread but not touched while writing: the
+   * permissions, the MCP servers, side questions, the sandbox. The context meter joins it on the right.
+   */
+  status?: ReactNode
   /**
    * The slash commands the box offers: a message that starts with `/` and one of their names is that
    * command, not a message to send. The new-thread page has none, because a command acts on a thread.
@@ -256,7 +322,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
   sendBlocked = false,
   scheduled,
   footer,
-  extraPickers,
+  status,
   commands = NO_COMMANDS,
   onEscape,
   fileScope,
@@ -527,6 +593,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
   }, [mcpNotice, text])
   const blank = loaded && text === '' && quotes.length === 0 && draft.attachments.length === 0
   const ghost = suggestion && blank && !disabled && !sending ? suggestion : null
+  const tint = options?.status === 'ready' ? agentTint(options.value.agents.find((item) => item.id === agent), agent) : undefined
   const takeSuggestion = (value: string): void => {
     resetHistory()
     pendingCaret.current = value.length
@@ -945,8 +1012,15 @@ export const ChatComposer = forwardRef(function ChatComposer({
             else if (notice) setError(notice)
           }
         }}
-        style={dragging ? { outline: '2px solid var(--color-accent)' } : undefined}
-        className="soft-card relative rounded-2xl border bg-elevated focus-within:border-accent/60 data-[terminal-drop-over]:outline data-[terminal-drop-over]:outline-2 data-[terminal-drop-over]:outline-accent"
+        style={{ ...(dragging ? { outline: '2px solid var(--color-accent)' } : {}), ...(tint ? { '--agent-tint': tint } as CSSProperties : {}) }}
+        // An agent other than Build (Plan, mostly) wears its colour on the box's edge, so its mode shows before a word is sent.
+        data-agent-tint={tint ? '' : undefined}
+        className={cn(
+          'soft-card relative rounded-2xl border bg-elevated data-[terminal-drop-over]:outline data-[terminal-drop-over]:outline-2 data-[terminal-drop-over]:outline-accent',
+          tint
+            ? 'border-[color-mix(in_oklab,var(--agent-tint)_55%,transparent)] focus-within:border-[color-mix(in_oklab,var(--agent-tint)_85%,transparent)]'
+            : 'focus-within:border-accent/60',
+        )}
       >
         {pickerOpen && (
           <CompletionPicker
@@ -984,6 +1058,11 @@ export const ChatComposer = forwardRef(function ChatComposer({
           disabled={disabled || sending || !loaded}
           placeholder={placeholder}
           suggestion={ghost}
+          onTakeSuggestion={() => {
+            if (!ghost) return
+            takeSuggestion(ghost)
+            messageRef.current?.focus()
+          }}
           onChange={(next, caret) => {
             resetHistory()
             setText(next)
@@ -1007,9 +1086,10 @@ export const ChatComposer = forwardRef(function ChatComposer({
           onTooLong={() => setError(TOO_LONG)}
         />
         {/*
-          What runs the message (attach, model, agent) sits on the left, what it knows (MCP, context) and the way
-          out on the right. The groups are told apart by space, not by dividers, and every control reads the same
-          width-based size, so a narrow box takes labels away in one fixed order (see lib/composer-size.ts).
+          Only what is touched while writing: what to attach and which model on the left, the agent and the way out
+          on the right. What is good to know but not touched (permissions, MCP, context) is in the status line under
+          the box. Every control reads the same width-based size, so a narrow box takes labels away in one fixed
+          order (see lib/composer-size.ts).
         */}
         <ComposerSizeContext.Provider value={toolbarBox}>
           <div ref={toolbarRef} className="flex min-w-0 items-center gap-2 px-2 pb-2">
@@ -1018,7 +1098,6 @@ export const ChatComposer = forwardRef(function ChatComposer({
               {options?.status === 'ready' ? (
                 <>
                   <ModelPicker models={options.value.models} value={model} onChange={onModelChange} onMenuClosed={() => messageRef.current?.focus()} disabled={disabled} />
-                  <AgentPicker agents={options.value.agents} value={agent} onChange={onAgentChange} disabled={disabled} />
                 </>
               ) : options?.status === 'error' ? (
                 <span className="flex min-w-0 items-center gap-2 px-2 text-[12px] text-danger">
@@ -1037,8 +1116,9 @@ export const ChatComposer = forwardRef(function ChatComposer({
               )}
             </div>
             <div className="flex shrink-0 items-center gap-0.5">
-              {options?.status === 'ready' && extraPickers}
-              {context && <ContextMeter usage={context} running={running} compact={compact} />}
+              {options?.status === 'ready' && options.value.agents.length > 1 && (
+                <AgentPicker agents={options.value.agents} value={agent} onChange={onAgentChange} disabled={disabled} />
+              )}
               {onSaveDraft && (
                 <button
                   type="button"
@@ -1081,6 +1161,16 @@ export const ChatComposer = forwardRef(function ChatComposer({
           </div>
         </ComposerSizeContext.Provider>
       </div>
+      {(status || context) && options?.status === 'ready' && (
+        <ComposerSizeContext.Provider value={toolbarBox}>
+          <ChipPlaceContext.Provider value="status">
+            <div data-testid="chat-status-line" className="-mt-0.5 flex min-w-0 items-center gap-0.5 px-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">{status}</div>
+              {context && <ContextMeter usage={context} running={running} compact={compact} />}
+            </div>
+          </ChipPlaceContext.Provider>
+        </ComposerSizeContext.Provider>
+      )}
       {footer}
       {mcpNotice && (
         <p role="status" data-testid="chat-terminal-mcp-notice" className="px-2 text-xs text-warn">

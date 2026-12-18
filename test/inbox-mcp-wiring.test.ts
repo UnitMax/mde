@@ -121,12 +121,10 @@ describe('MCP in the Inbox views', () => {
     await render({ ...baseApi, chat: { ...chat, mcp, setMcp: vi.fn(async () => undefined) } })
     await vi.waitFor(() => expect(chip()).not.toBeNull())
     expect(chip()?.getAttribute('aria-label')).toBe('MCP servers: 2 connected')
-    // It sits in the toolbar of the composer, after the agent picker.
-    const composer = q('[data-testid="chat-composer"]')!
-    expect(composer.contains(chip())).toBe(true)
-    expect(composer.contains(q('[data-testid="chat-input"]'))).toBe(true)
-    const agent = q('[data-testid="chat-agent-picker"]')!
-    expect(agent.compareDocumentPosition(chip()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // It sits in the status line under the box, not in the box's toolbar, and says what it counts.
+    expect(q('[data-testid="chat-composer"]')!.contains(chip())).toBe(false)
+    expect(q('[data-testid="chat-status-line"]')!.contains(chip())).toBe(true)
+    expect(chip()?.textContent).toBe('2 MCP')
     expect(mcp).toHaveBeenCalledWith({ threadId: 'ses_one' })
     await vi.waitFor(() => expect(q('[data-kind="mcp"]')).not.toBeNull())
     expect(q('[data-kind="mcp"]')?.textContent).toBe('demo_math')

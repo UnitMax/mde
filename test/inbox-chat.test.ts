@@ -178,7 +178,7 @@ describe('Inbox new thread', () => {
     const view = await render()
     expect(view.querySelector('h1')?.textContent).toContain('What should we build in app')
     await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-model-picker"]')?.textContent).toBe('OCFlint Free'))
-    expect(view.querySelector('[data-testid="chat-agent-picker"]')?.textContent).toContain('Build')
+    expect(view.querySelector('[data-testid="chat-agent-picker"] [aria-checked="true"]')?.textContent).toContain('Build')
     expect(api.chat.options).toHaveBeenCalledWith({ folderId: 'fld_app' })
 
     const send = button(view, 'Send')
@@ -1220,7 +1220,7 @@ describe('Inbox conversation', () => {
     await act(async () => button(view, 'Stop').click())
     expect(api.chat.interrupt).toHaveBeenCalledWith({ threadId: 'ses_one' })
 
-    await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-agent-picker"]')?.textContent).toContain('Build'))
+    await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-agent-picker"] [aria-checked="true"]')?.textContent).toContain('Build'))
     await type(messageInput(view), 'Thanks')
     // This mock still reports the thread as working after the Stop, so the follow-up is a steering one.
     await act(async () => button(view, 'Steer').click())

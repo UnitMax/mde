@@ -1,4 +1,4 @@
-import { toolbarChip } from '@/components/inbox/composer-toolbar'
+import { useChipClass, useChipPlace } from '@/components/inbox/composer-toolbar'
 import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
 import { cn } from '@/lib/utils'
 
@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils'
  * for a thread that has had no side question.
  */
 export function AsideHistoryChip({ count, open, onToggle }: { count: number; open: boolean; onToggle: () => void }): JSX.Element | null {
+  const place = useChipPlace()
+  const chip = useChipClass()
   if (count === 0) return null
   const label = `${count} side ${count === 1 ? 'question' : 'questions'}`
   return (
@@ -20,10 +22,10 @@ export function AsideHistoryChip({ count, open, onToggle }: { count: number; ope
       // A click must not take the caret out of the message box.
       onMouseDown={(event) => event.preventDefault()}
       onClick={onToggle}
-      className={cn(toolbarChip, 'shrink-0 px-2', open && 'bg-hover text-fg')}
+      className={cn(chip, 'shrink-0', place === 'status' ? 'px-1.5' : 'px-2', open && 'bg-hover text-fg')}
     >
-      <SlashCommandIcon name="btw" className={cn('h-4 w-4', open && 'text-accent')} />
-      <span className="tabular-nums">{count}</span>
+      <SlashCommandIcon name="btw" className={cn(place === 'status' ? 'h-3.5 w-3.5' : 'h-4 w-4', open && 'text-accent')} />
+      <span className="tabular-nums">{place === 'status' ? label : count}</span>
     </button>
   )
 }

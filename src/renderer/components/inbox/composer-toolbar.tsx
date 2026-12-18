@@ -49,6 +49,28 @@ export const toolbarChip =
   'group/chip flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-[13px] text-fg-muted transition-colors ' +
   'hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-hover data-[state=open]:text-fg'
 
+/**
+ * Where a chip is drawn: in the box's toolbar, or in the quiet status line under the box, where it is smaller
+ * and says in words what the toolbar would only show as an icon.
+ */
+export type ChipPlace = 'toolbar' | 'status'
+
+export const ChipPlaceContext = createContext<ChipPlace>('toolbar')
+
+export function useChipPlace(): ChipPlace {
+  return useContext(ChipPlaceContext)
+}
+
+/** A chip of the status line under the message box: the toolbar's chip, a size smaller. */
+export const statusChip =
+  'group/chip flex h-6 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-fg-muted transition-colors ' +
+  'hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-hover data-[state=open]:text-fg'
+
+/** The chip class for where the chip is drawn. */
+export function useChipClass(): string {
+  return useChipPlace() === 'status' ? statusChip : toolbarChip
+}
+
 /** The sign that a chip opens a menu. It only shows while the chip is hovered, focused or open. */
 export function HoverChevron({ className }: { className?: string }): JSX.Element {
   return (

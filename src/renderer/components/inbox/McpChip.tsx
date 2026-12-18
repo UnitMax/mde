@@ -11,7 +11,7 @@ import {
   DropdownMenuSwitchItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { toolbarChip, useComposerSize } from '@/components/inbox/composer-toolbar'
+import { useChipClass, useChipPlace, useComposerSize } from '@/components/inbox/composer-toolbar'
 import { atLeast } from '@/lib/composer-size'
 import {
   callCountLabel,
@@ -155,6 +155,8 @@ export function McpChip({
   complete?: boolean
 }): JSX.Element | null {
   const size = useComposerSize()
+  const chipPlace = useChipPlace()
+  const chip = useChipClass()
   const key = mcpKey(place.target, place.directory)
   const entry = useInboxMcp((state) => state.entries[key])
   const watch = useInboxMcp((state) => state.watch)
@@ -174,7 +176,7 @@ export function McpChip({
     [servers, busy],
   )
   if (!entry || servers.length === 0) return null
-  const counted = atLeast(size, 'medium')
+  const counted = atLeast(size, chipPlace === 'status' ? 'narrow' : 'medium')
   const alert = summary.tone === 'danger' || summary.tone === 'warn'
   const Icon = alert ? AlertTriangle : Plug
   const toggle = (server: string, enabled: boolean): void => {
@@ -194,13 +196,13 @@ export function McpChip({
             title={summary.description}
             data-testid="chat-mcp-chip"
             data-tone={summary.tone}
-            className={cn(toolbarChip, 'shrink-0', counted ? 'px-2' : 'w-7 justify-center px-0')}
+            className={cn(chip, 'shrink-0', counted ? (chipPlace === 'status' ? 'px-1.5' : 'px-2') : chipPlace === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0')}
           >
             <span className="relative flex">
-              <Icon aria-hidden="true" className={cn('h-4 w-4', summary.tone === 'danger' && 'text-danger', summary.tone === 'warn' && 'text-warn')} />
-              <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full ring-[1.5px] ring-elevated', TONE_DOT[summary.tone])} />
+              <Icon aria-hidden="true" className={cn(chipPlace === 'status' ? 'h-3.5 w-3.5' : 'h-4 w-4', summary.tone === 'danger' && 'text-danger', summary.tone === 'warn' && 'text-warn')} />
+              <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full ring-[1.5px]', chipPlace === 'status' ? 'ring-bg' : 'ring-elevated', TONE_DOT[summary.tone])} />
             </span>
-            {counted && <span className="tabular-nums">{summary.label}</span>}
+            {counted && <span className="tabular-nums">{chipPlace === 'status' ? `${summary.label} MCP` : summary.label}</span>}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-80 p-1" data-testid="chat-mcp-menu">

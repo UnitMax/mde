@@ -12,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { HoverChevron, toolbarChip, useComposerSize } from '@/components/inbox/composer-toolbar'
+import { HoverChevron, useChipClass, useChipPlace, useComposerSize } from '@/components/inbox/composer-toolbar'
 import { atLeast } from '@/lib/composer-size'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
@@ -60,7 +60,10 @@ export function PermissionModePicker({
   const active = threadPermissionModeInfo(value)
   const Icon = PERMISSION_MODE_ICONS[value]
   const tone = permissionModeTone(value)
-  const label = value !== 'default' && atLeast(size, 'medium')
+  const place = useChipPlace()
+  const chip = useChipClass()
+  // The status line names the mode whenever there is room; the toolbar only names one that is not the default.
+  const label = place === 'status' ? atLeast(size, 'narrow') : value !== 'default' && atLeast(size, 'medium')
   const description = `Permissions: ${active.label}. ${active.description}`
 
   const choose = (mode: ThreadPermissionMode): void => {
@@ -102,11 +105,11 @@ export function PermissionModePicker({
           title={description}
           data-testid="permission-mode-picker"
           data-mode={value}
-          className={cn(toolbarChip, 'shrink-0', label ? 'px-2' : 'w-7 justify-center px-0')}
+          className={cn(chip, 'shrink-0', label ? (place === 'status' ? 'px-1.5' : 'px-2') : place === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0')}
         >
-          <Icon aria-hidden className={cn('h-4 w-4 shrink-0', tone)} />
+          <Icon aria-hidden className={cn(place === 'status' ? 'h-3.5 w-3.5 shrink-0' : 'h-4 w-4 shrink-0', tone)} />
           {label && <span className="truncate">{active.label}</span>}
-          {label && <HoverChevron />}
+          {label && place !== 'status' && <HoverChevron />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

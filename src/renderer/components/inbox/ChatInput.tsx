@@ -167,16 +167,30 @@ const inputTheme = EditorView.theme({
   // Inline, not CodeMirror's inline-block: a placeholder that wraps (a long suggestion) would otherwise be one block
   // several lines tall, and the caret in front of it is drawn as tall as that block.
   '.cm-placeholder': { color: 'var(--color-fg-subtle)', display: 'inline' },
+  // A key cap the size of a small button, as it is one: a click takes the suggestion as Tab does.
   '.chat-input-suggestion-key': {
+    display: 'inline-flex',
+    alignItems: 'center',
+    gap: '4px',
     marginLeft: '8px',
-    padding: '0 5px',
+    padding: '0 6px',
+    height: '20px',
     border: '1px solid var(--color-line-strong)',
-    borderRadius: '4px',
-    fontSize: '10px',
-    lineHeight: '16px',
+    borderBottomWidth: '2px',
+    borderRadius: '5px',
+    backgroundColor: 'var(--color-elevated)',
+    font: 'inherit',
+    fontSize: '11px',
+    lineHeight: '1',
     verticalAlign: '1px',
-    color: 'var(--color-fg-subtle)',
+    color: 'var(--color-fg-muted)',
+    cursor: 'pointer',
+    pointerEvents: 'auto',
+    userSelect: 'none',
+    transition: 'background-color 120ms, color 120ms',
   },
+  '.chat-input-suggestion-key:hover': { backgroundColor: 'var(--color-hover)', color: 'var(--color-fg)' },
+  '.chat-input-suggestion-key svg': { width: '11px', height: '11px' },
   '.cm-selectionBackground': { backgroundColor: 'var(--color-active)' },
   '.chat-input-terminal': {
     display: 'inline-flex',
@@ -205,16 +219,59 @@ function inBulletList(state: EditorState): boolean {
   return false
 }
 
-/** The suggested message as the empty box shows it: the text, then the key that takes it. */
-function suggestionElement(text: string): HTMLElement {
+const SVG = 'http://www.w3.org/2000/svg'
+
+/** Lucide's "arrow-right-to-line", the sign on a Tab key. */
+function tabIcon(): SVGSVGElement {
+  const svg = document.createElementNS(SVG, 'svg')
+  svg.setAttribute('viewBox', '0 0 24 24')
+  svg.setAttribute('fill', 'none')
+  svg.setAttribute('stroke', 'currentColor')
+  svg.setAttribute('stroke-width', '2')
+  svg.setAttribute('stroke-linecap', 'round')
+  svg.setAttribute('stroke-linejoin', 'round')
+  svg.setAttribute('aria-hidden', 'true')
+  for (const d of ['M17 12H3', 'm11 18 6-6-6-6', 'M21 5v14']) {
+    const path = document.createElementNS(SVG, 'path')
+    path.setAttribute('d', d)
+    svg.append(path)
+  }
+  return svg
+}
+
+/**
+ * The suggested message as the empty box shows it: the text, then the key that takes it. The key is a button
+ * too: a click takes the suggestion as Tab does, and the caret stays in the box.
+ */
+function suggestionElement(text: string, onTake: () => void): HTMLElement {
   const element = document.createElement('span')
   element.dataset.testid = 'chat-suggestion'
   element.append(text)
-  const key = document.createElement('kbd')
+  const key = document.createElement('button')
+  key.type = 'button'
+  key.tabIndex = -1
   key.className = 'chat-input-suggestion-key'
-  key.textContent = 'Tab'
+  key.dataset.testid = 'chat-suggestion-take'
+  key.title = 'Use this message (Tab)'
+  key.setAttribute('aria-label', 'Use the suggested message')
+  key.append(tabIcon(), 'Tab')
+  // The editor would take the press as a click into its text; the key keeps it for itself.
+  key.addEventListener('mousedown', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+  })
+  key.addEventListener('click', (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    onTake()
+  })
   element.append(key)
   return element
+}
+
+/** The suggestion as CodeMirror's placeholder: built for each time it is drawn. */
+function suggestionPlaceholder(text: string, onTake: () => void): () => HTMLElement {
+  return () => suggestionElement(text, onTake)
 }
 
 export interface ChatInputHandle {
@@ -238,6 +295,8 @@ interface ChatInputProps {
    * hint. Taking it is the page's (the key goes to `onKeyDown`).
    */
   suggestion?: string | null
+  /** The suggestion's key was clicked: take it, as Tab would. */
+  onTakeSuggestion?: () => void
   autoFocus: boolean
   controls?: string
   activeDescendant?: string
@@ -367,7 +426,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       EditorState.readOnly.of(props.disabled),
       EditorView.editable.of(!props.disabled),
       EditorView.contentAttributes.of(attributes),
-      editorPlaceholder(props.suggestion ? suggestionElement(props.suggestion) : props.placeholder),
+      // A function, so CodeMirror builds the suggestion afresh instead of copying it: a copy would lose the key's listeners.
+      editorPlaceholder(props.suggestion ? suggestionPlaceholder(props.suggestion, () => latest.current.onTakeSuggestion?.()) : props.placeholder),
     ]) })
   }, [props.disabled, props.placeholder, props.suggestion, props.controls, props.activeDescendant])
 

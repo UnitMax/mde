@@ -14,6 +14,7 @@ import {
 import { AddInboxFolderDialog } from '@/components/inbox/AddInboxFolderDialog'
 import { ChatComposer, type ChatComposerHandle } from '@/components/inbox/ChatComposer'
 import { registerNewThreadInput } from '@/lib/inbox-thread-input'
+import { ChipPlaceContext } from '@/components/inbox/composer-toolbar'
 import { ComposerBar } from '@/components/inbox/ComposerBar'
 import { ComposerDock } from '@/components/inbox/ComposerDock'
 import { ModelQuickSwitch } from '@/components/inbox/ModelQuickSwitch'
@@ -355,7 +356,15 @@ export function NewThreadView(): JSX.Element {
   const saveAutomation = useInboxAutomations((state) => state.save)
   const openAutomations = useInboxAutomations((state) => state.openManager)
   const now = useNow()
-  const pickers = <AutomationPicker value={schedule} onChange={chooseSchedule} count={automationCount} onManage={() => openAutomations()} />
+  // The strip under the box holds how the thread starts: on a schedule, with which permissions, with the folder's MCP
+  // servers (a new worktree loads its own, so then they are shown but not switched). A sandbox has no MCP servers.
+  const pickers = (
+    <ChipPlaceContext.Provider value="status">
+      <AutomationPicker value={schedule} onChange={chooseSchedule} count={automationCount} onManage={() => openAutomations()} />
+      <PermissionModePicker value={permissionMode} onChange={choosePermissionMode} {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})} />
+      {folder && !sandboxing && <McpChip place={{ request: { folderId: folder.id }, target: folder.target, directory: folder.directory }} readOnly={choosing} />}
+    </ChipPlaceContext.Provider>
+  )
 
   // Both send paths require a resolved sandbox. Only a deliberate host selection can omit it.
   const destination = () => {
@@ -507,13 +516,6 @@ export function NewThreadView(): JSX.Element {
             disabled={otherProject}
             sendBlocked={Boolean(problem) || (sandboxing && (!agent || !model))}
             commands={commands}
-            // The servers of the folder itself: a new worktree loads its own, so then they are shown but not switched.
-            // The permissions sit in the box's toolbar, where a thread has them too.
-            extraPickers={<>
-              <PermissionModePicker value={permissionMode} onChange={choosePermissionMode} {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})} />
-              {/* A sandbox has no MCP servers: its OpenCode gets only the endpoints. */}
-              {!sandboxing && <McpChip place={{ request: { folderId: folder.id }, target: folder.target, directory: folder.directory }} readOnly={choosing} />}
-            </>}
             // The strip under the box is there for every folder: whether it runs on a schedule, and in a Git folder where it runs.
             // The schedule comes first so that it keeps its place when Git's answer adds the rest.
             footer={git && !(sandboxing && (locked || needsDestination)) ? (

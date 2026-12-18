@@ -100,6 +100,23 @@ describe('the next-message suggestion in a thread', () => {
     expect(api.chat.suggest).toHaveBeenCalledTimes(1)
   })
 
+  it('is taken by a click on its Tab key, as Tab would take it', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    await render()
+    await wait(SUGGESTION_DELAY_MS + 500)
+    await vi.waitFor(() => expect(ghost()).not.toBeNull())
+    const key = document.body.querySelector<HTMLButtonElement>('[data-testid="chat-suggestion-take"]')!
+    expect(key.getAttribute('aria-label')).toBe('Use the suggested message')
+    // The press is the key's own: the editor does not take it as a click into its text.
+    const press = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    key.dispatchEvent(press)
+    expect(press.defaultPrevented).toBe(true)
+    await act(async () => key.click())
+    await vi.waitFor(() => expect(ghost()).toBeNull())
+    expect(document.body.querySelector('.cm-content')?.textContent).toBe('Run the tests')
+    expect(api.chat.draft).toHaveBeenCalledWith(expect.objectContaining({ action: 'text', text: 'Run the tests' }))
+  })
+
   it('is not asked for when the setting is off, while the agent works, or with a draft in the box', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     useInboxView.setState({ nextSuggestion: false })

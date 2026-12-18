@@ -348,7 +348,7 @@ describe('/btw in a conversation', () => {
       await submit(container, '/btw why?')
       await settled()
       const chip = byId('chat-aside-history')!
-      expect(chip.textContent).toBe('1')
+      expect(chip.textContent).toBe('1 side question')
       expect(chip.getAttribute('aria-pressed')).toBe('true')
       // One question has nothing to step to.
       expect(byId('chat-aside-pager')).toBeNull()
@@ -374,7 +374,7 @@ describe('/btw in a conversation', () => {
       answer = async () => ({ text: 'The second answer.' })
       await submit(container, '/btw second?')
       await settled()
-      expect(byId('chat-aside-history')!.textContent).toBe('2')
+      expect(byId('chat-aside-history')!.textContent).toBe('2 side questions')
       expect(position()).toContain('2 / 2')
       expect((byId('chat-aside-next') as HTMLButtonElement).disabled).toBe(true)
       await act(async () => byId('chat-aside-previous')!.click())
@@ -392,7 +392,7 @@ describe('/btw in a conversation', () => {
         { id: 'aside_b', question: 'This morning?', answer: 'A newer answer.', askedAt: Date.now() - 3_600_000 },
       ])
       await render()
-      await vi.waitFor(() => expect(byId('chat-aside-history')?.textContent).toBe('2'))
+      await vi.waitFor(() => expect(byId('chat-aside-history')?.textContent).toBe('2 side questions'))
       expect(asideHistory).toHaveBeenCalledWith({ threadId: 'ses_one' })
       expect(panel()).toBeNull()
       await act(async () => byId('chat-aside-history')!.click())

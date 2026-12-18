@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { FoldVertical, Gauge, LoaderCircle } from 'lucide-react'
 import type { ChatTokens } from '@shared/types'
-import { toolbarChip } from '@/components/inbox/composer-toolbar'
+import { useChipClass, useChipPlace } from '@/components/inbox/composer-toolbar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import {
   formatCost,
@@ -212,7 +212,13 @@ function Details({ usage }: { usage: ContextUsage }): JSX.Element {
  * amber and then red as the window fills; the count is in its label, and clicking it opens the breakdown.
  */
 export function ContextMeter({ usage, running = false, compact }: { usage: ContextUsage; running?: boolean; compact?: ContextCompact }): JSX.Element {
+  const place = useChipPlace()
+  const chip = useChipClass()
   const label = describe(usage)
+  // The status line says how full the window is in words beside the ring; the toolbar has room for the ring only.
+  const short = place !== 'status' ? null
+    : usage.compacted ? 'Compacted'
+      : usage.limit && usage.ratio !== null ? `${formatPercent(usage.ratio)} context` : `${formatTokens(usage.used)} tokens`
   const style = { '--meter': TONE_COLOR[usage.tone] } as CSSProperties
   const tinted = usage.tone === 'normal' ? undefined : { color: 'var(--meter)' }
   // Without a known window there is nothing to fill, so the gauge icon stands in; after a compaction the fold icon
@@ -230,9 +236,10 @@ export function ContextMeter({ usage, running = false, compact }: { usage: Conte
           data-testid="chat-context-meter"
           data-tone={usage.tone}
           style={style}
-          className={cn(toolbarChip, 'w-7 shrink-0 justify-center px-0')}
+          className={cn(chip, 'shrink-0', short ? 'px-1.5' : 'w-7 justify-center px-0')}
         >
           {gauge}
+          {short && <span className="tabular-nums" style={tinted}>{short}</span>}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent side="top" align="end" sideOffset={8} className="w-80 p-0" style={style}>

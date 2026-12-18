@@ -87,7 +87,7 @@ describe('sending after a revert', () => {
     await vi.waitFor(() => expect(container.textContent).toContain('Fixed it.'))
     expect(container.textContent).not.toContain('First, …')
     // The box starts with the last shown reply's agent, Build, which is not the session's.
-    await vi.waitFor(() => expect(container.querySelector('[data-testid="chat-agent-picker"]')?.textContent).toContain('Build'))
+    await vi.waitFor(() => expect(container.querySelector('[data-testid="chat-agent-picker"] [aria-checked="true"]')?.textContent).toContain('Build'))
     await setMessageText(messageInput(container), 'Now do it')
     await act(async () => container.querySelector<HTMLElement>('[data-testid="chat-send"]')!.click())
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ threadId: 'ses_one', text: 'Now do it', agent: 'build', model }))

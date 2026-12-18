@@ -1345,8 +1345,8 @@ The terminal is not a workspace session and is never stored. Terminal requests n
 **New thread.** "New thread" at the top of the Inbox, or selecting nothing, shows "What should we
 build in ‹project›?". The project name, with its icon, opens a menu of the Inbox projects with
 remove buttons, then Add project… and Manage projects…. Changing the folder keeps what was typed; the draft moves to the new folder. Below it is the composer: a prompt box, a model picker (searchable, grouped by
-provider, enabled and non-deprecated models only), an agent picker (Build, Plan, then any other
-primary agent that is not hidden), and a send button. Enter sends; Shift+Enter and Ctrl+J add a newline.
+provider, enabled and non-deprecated models only), an agent switch (Build and Plan as two segments, any other
+primary agent that is not hidden in a menu at its end; Shift+Tab steps through them), and a send button. Enter sends; Shift+Enter and Ctrl+J add a newline.
 On the new-thread page, Ctrl+Enter (also Cmd+Enter on macOS) starts the thread in the background
 and leaves a blank, focused composer for the next thread. The folder, agent, model and worktree
 mode and base stay selected; a custom worktree branch name is cleared for the next thread.
@@ -1957,14 +1957,14 @@ thread, the history (read once when the thread is first opened), the question be
 the card shows. With more than one, the card's header has a pager (earlier / later, "2 / 5"); asking a new
 question shows it in the same card, and an answer that arrives while the card is closed or on an earlier
 question joins the history without moving the card. The way back to a closed card is a chip in the message
-box's toolbar (`AsideHistoryChip`, the `btw` mark and the count, shown once the thread has a side
+box's status line (`AsideHistoryChip`, the `btw` mark and "2 side questions", shown once the thread has a side
 question), which opens the card on the newest one and closes it again; `/btw` with no question does the
 same once there is a history (without one it still asks for a question).
 
 **Next-message suggestion.** Once a thread's turn has ended and stood still for five seconds
 (`SUGGESTION_DELAY_MS`) with the message box empty (nothing typed, quoted or attached), the thread's own model
 guesses the message the person would most likely send next, and the empty box shows it as ghost text with a
-Tab key hint. Tab (or the right arrow) takes it into the box, where it can be changed or sent; Enter in the
+Tab key cap. Tab (or the right arrow), or a click on the key cap, takes it into the box, where it can be changed or sent; Enter in the
 empty box never sends it untaken. Typing hides it and clearing the box shows it again; Escape in the empty
 box puts it away for the rest of the turn (before it closes a side-question card). The guess goes through the
 same `generate` route as a side question (`InboxChatService.suggest`, `chat:suggest`), so it adds nothing to
@@ -2194,10 +2194,10 @@ reason. A script's calls to MCP servers get a row of their own (see **MCP server
 **MCP servers.** OpenCode can be given MCP servers (programs or remote services that offer tools to the
 model) in its configuration. MDE shows the ones OpenCode lists for the folder or thread, and connects or
 disconnects them as OpenCode's terminal UI does; it never reads, writes or starts one itself. A plug
-icon on the right of the composer's toolbar (`McpChip`, on the new-thread page and in a thread) wears a
+icon in the status line under a thread's message box, and in the strip under the new-thread box (`McpChip`), wears a
 badge for the worst state: a failed server or one that needs a sign-in (both with a warning icon instead
-of the plug), one still connecting, or all well. Next to it is how many servers are connected (`1/2` when
-some are not), which narrow boxes leave out (see **Composer toolbar**). It is not there when OpenCode lists no server, or is too old to have the list. It opens a
+of the plug), one still connecting, or all well. Next to it is how many servers are connected (`2 MCP`, `1/2 MCP` when
+some are not), which very narrow boxes leave out (see **Composer toolbar**). It is not there when OpenCode lists no server, or is too old to have the list. It opens a
 list with a switch for each server and its state: Connected, Connecting…, Disabled, Failed (with
 OpenCode's error, shortened and stripped of credentials and paths), or Sign-in needed. A switch calls
 OpenCode's runtime connect or disconnect (`POST /api/experimental/mcp/{server}/connect` or
@@ -2258,8 +2258,20 @@ still loads and the totals are left out. After a compaction the size is not know
 step finishes, so until then it reads "Compacted" (see "Compaction" below). It does not appear in the
 new-thread composer, where nothing has been measured yet.
 
-**Composer toolbar.** The row under the prompt box keeps what runs the message on the left (attach,
-model, agent) and what it knows plus the way out on the right (MCP, context, Send or Stop). The controls
+**Composer toolbar.** The box holds only what is touched while writing: attach and the model on the left,
+the agent switch and Send or Stop on the right (and Save as draft on the new-thread page). The agent switch
+(`AgentPicker`) is two segments, Build and Plan, the one in use raised; further primary agents are in a menu
+at its end that names the one in use. An agent other than Build tints the box's edge with its OpenCode colour,
+or the theme's amber (`--color-warn`) when it has none, as OpenCode draws Plan (`agentTint`); the segment in use
+takes the same colour. The box reaches 16 px past the transcript's column on each side, so its text starts where
+the replies' text does.
+
+What is good to know but not touched while writing is in a **status line** under a thread's box
+(`chat-status-line`): the sandbox, the permission mode, the MCP servers and side questions on the left, the
+context meter on the right. Its chips are a size smaller and say in words what the toolbar would only show as an
+icon (`Ask first`, `2 MCP`, `2 side questions`, `38% context`): they read `ChipPlaceContext` (`'status'`) and take
+`statusChip` instead of `toolbarChip`. On the new-thread page the permission mode and the MCP chip sit in the
+strip under the box, beside the schedule. The controls
 are quiet text and icons that take a background only on hover, with no dividers and no borders; a
 chevron shows only while a chip is hovered, focused or open. The model chip is one line in one type size:
 the provider's lettered badge, the model name in medium weight and the effort behind it in the regular,
@@ -2268,10 +2280,9 @@ providers someone configured themselves get one too: a camel-cased first word gi
 (`OpenRouter` → `OR`), any other name its first letter (`Anthropic` → `A`); the hue is picked from a fixed
 set by a hash of the name. The tooltip spells out `Provider / Model · Effort`. The toolbar measures its own width
 (`useMeasuredComposerSize`) and every control reads the same size from `ComposerSizeContext`, so a
-narrow box drops labels in one fixed order instead of each control truncating on its own. The context
-meter is always its small ring, so it never takes room from the others. Below 540 px the
-MCP count and the agent's name (its coloured icon stays, the name is the tooltip) go (the badge stays);
-below 410 px the effort goes too. Only the model's
+narrow box drops labels in one fixed order instead of each control truncating on its own. In the toolbar the
+context meter is always its small ring. Below 410 px the agents' names go (their icons stay, the name is the
+tooltip), and so do the status line's words; the effort goes too. Only the model's
 name is ever cut short, with an ellipsis, as a last resort. Send never hides; its Steer / Queue word
 stays for screen readers when the box has no room to show it.
 
@@ -2453,9 +2464,9 @@ only when it is in the list for the thread's folder, so a thread cannot reach an
 whose worktree was deleted lists none; an OpenCode without the routes (an untagged 404) lists none either.
 
 **Permission modes.** A thread can run with permissions of its own instead of the OpenCode configuration's
-(`PermissionModePicker`). It is a chip in the composer's toolbar, before the MCP chip, on the new-thread page as in a
-thread (there it only picks; in a thread it changes the running thread), a quiet shield for the default and
-the mode's icon and name otherwise (the name goes below the medium toolbar size). A sidebar row shows a small mark
+(`PermissionModePicker`). It is a chip in the status line under a thread's box and in the strip under the new-thread box, before the MCP
+chip (there it only picks; in a thread it changes the running thread), the mode's icon and name (the name goes
+below the narrow size). A sidebar row shows a small mark
 for a thread that is not on the default, in the warning colour for the two full-access modes. Every fresh new-thread
 page starts on the default; only a saved draft keeps another mode (`ChatDraftChoice.permissionMode`), and nothing
 is remembered across threads.
