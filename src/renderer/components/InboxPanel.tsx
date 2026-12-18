@@ -28,6 +28,7 @@ import { SandboxThreadLine } from '@/components/inbox/SandboxThreadLine'
 import { InboxDraftsSection } from '@/components/inbox/InboxDrafts'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
+import { ThreadHoverCard } from '@/components/inbox/ThreadHoverCard'
 import { ThreadEffect } from '@/components/ThreadEffect'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { PERMISSION_MODE_ICONS, permissionModeTone } from '@/components/inbox/PermissionModePicker'
@@ -255,6 +256,7 @@ function InboxThreadRow({
   const hasDraft = useInboxDrafts((state) => !selected && state.threadDrafts.includes(thread.id))
   // Done is what a thread normally is; anything else is said where the time is (a finished thread back from a snooze too).
   const showStatus = inboxStatusChip(thread) !== null && (thread.status !== 'completed' || Boolean(thread.woke))
+  const [rowElement, setRowElement] = useState<HTMLDivElement | null>(null)
 
   return (
     <>
@@ -263,6 +265,7 @@ function InboxThreadRow({
           {/* The open thread is a raised card with a hairline and a soft lift (as the message box); every row keeps a
               clear border of the same width, so opening one moves nothing. */}
           <div
+            ref={setRowElement}
             className={cn(
               'group relative isolate rounded-md border',
               multiSelected
@@ -275,6 +278,7 @@ function InboxThreadRow({
             )}
           >
           {effect && <ThreadEffect kind={effect} seed={thread.id} />}
+          {!multiSelected && <ThreadHoverCard thread={thread} anchor={rowElement} project={project} branch={branch} hasDraft={hasDraft} />}
           <button
             type="button"
             data-testid={`inbox-thread-${thread.id}`}

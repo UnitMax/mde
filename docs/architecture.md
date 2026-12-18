@@ -468,7 +468,19 @@ full path as a tooltip, the Git branch, and a status mark (the model is left out
 search still finds it). The open thread is a raised card (`.soft-card`, the message box's hairline and soft lift);
 unread rows keep their faint accent tint, and every row has a clear border of the same width, so opening one moves
 nothing. The marks of what kind of thread it is (a fork, started by an agent or an automation, read only, its
-permission mode, pinned, an unsent message) sit at the right end of the project line, so the title line keeps its room for the title. A row leaves out Done, which is what a thread normally is (as the thread's header does), so a status shows
+permission mode, pinned, an unsent message) sit at the right end of the project line, so the title line keeps its room for the title.
+
+**Hover card.** Resting the pointer on a row for 650 ms (or reaching it by keyboard) opens a card beside it
+(`ThreadHoverCard`) that says in words what the row draws or leaves out: the project, the full title, the status
+(Done included), when it was last active and started, an error from its first message, where it runs (this
+computer, the WSL distro, or a sandbox by its ID), its worktree by the name of the worktree's own folder (what tells
+two worktrees apart, as their branches may not) with its full path, the folder it works in when that is deeper, and
+what it was cut from, or, without a worktree, the folder by name and path (paths wrap only after a slash), the branch (or for a sandbox, its branch, base, stack and state), the model with its provider ID, the
+permission mode with what it allows, the Git changes when they are known, and a line for each mark: forked from
+which thread, started by which agent or automation (and its schedule), read only, pinned, an unsent message, parked,
+snoozed until when, tasks in the background. It repeats the row on purpose, so it reads on its own. It is only a look:
+it takes no pointer or focus, is hidden from screen readers (each icon in the row has its own label), and closes when
+the pointer leaves the row, on any press, key, scroll or menu, and when the changes chip's own list opens. A row leaves out Done, which is what a thread normally is (as the thread's header does), so a status shows
 only where something is going on or wanted, and then in the time's place at the top right (the time is in its
 tooltip, and comes back once the thread is done); a finished thread back from a snooze still says "Woke up". A
 snoozed thread shows when it comes back there instead. A thread with an unsent message in its box has a pen among the
