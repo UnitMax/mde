@@ -909,7 +909,10 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   The local control port and OpenCode forward remain available for recovery.
 - **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
   (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
-  denied by policy. New sandboxes use the current model settings. When joining an existing sandbox,
+  denied by policy. The image points `OPENCODE_MODELS_PATH` at an empty model catalogue: OpenCode merges a
+  configured provider into its built-in catalogue when the ID matches (an endpoint called `openrouter` would offer
+  every OpenRouter model), so the empty one leaves only the models from the settings. New sandboxes use the current
+  model settings. When joining an existing sandbox,
   `sandbox:models` reads its generated OpenCode configuration with `docker cp`, even when stopped. The picker
   omits providers removed from the broker and blocks sending if the configuration cannot be read. The agent and
   model picked for a sandbox thread are remembered in their own slot (`composer.sandbox` in `inbox.json`), so they

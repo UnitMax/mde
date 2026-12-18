@@ -14,6 +14,8 @@ export const AGENT_UID = 1000
 
 /** Bump when the generated files change in a way that needs new images. */
 const TEMPLATE_VERSION = '2'
+/** Where the image keeps the empty model catalogue OpenCode reads instead of its built-in one. */
+const EMPTY_MODEL_CATALOG = '/usr/local/share/mde/models.json'
 
 export const PROXY_DOCKERFILE = [
   '# MDE sandbox egress proxy: one static binary, nothing else.',
@@ -146,10 +148,14 @@ export function agentDockerfile(spec: SandboxImageSpec, images: SandboxImageSett
   lines.push(`RUN ${install.join(' && \\\n  ')}`)
   if (stack === 'java') lines.push(writeFileStep('/home/agent/.m2/settings.xml', mavenSettings(images.mavenMirror)))
   for (const file of spec.files) lines.push(writeFileStep(file.path, file.content))
+  // OpenCode merges a configured provider into its built-in model catalogue when the ID matches (an endpoint named
+  // "openrouter" would offer every OpenRouter model). An empty catalogue leaves only the models from the settings.
+  lines.push(writeFileStep(EMPTY_MODEL_CATALOG, '{}\n'))
   // Files in the agent's home must stay the agent's, folders included, or its tools cannot write beside them.
   lines.push(`RUN chown -R ${AGENT_UID}:${AGENT_UID} /home/agent`)
   const env: string[] = [
     'HOME=/home/agent',
+    `OPENCODE_MODELS_PATH=${EMPTY_MODEL_CATALOG}`,
     'NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt',
     'REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt',
     'SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt',

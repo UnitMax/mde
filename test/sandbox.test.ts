@@ -227,6 +227,12 @@ describe('sandbox images and configuration', () => {
     expect(config.mcp).toBeUndefined()
   })
 
+  it('gives OpenCode an empty model catalogue so only configured models are offered', () => {
+    const dockerfile = agentDockerfile(sandboxImageSpec('python', SANDBOX_DEFAULT_SETTINGS), SANDBOX_DEFAULT_SETTINGS.images, 0)
+    expect(dockerfile).toContain('OPENCODE_MODELS_PATH=/usr/local/share/mde/models.json')
+    expect(dockerfile).toContain(`printf %s '${Buffer.from('{}\n').toString('base64')}' | base64 -d > '/usr/local/share/mde/models.json'`)
+  })
+
   it('keeps the build proxy out of the image', () => {
     const images = { ...SANDBOX_DEFAULT_SETTINGS.images, buildProxy: 'http://build.example:3128', pipIndex: 'https://pypi.example.net/simple' }
     const dockerfile = agentDockerfile(sandboxImageSpec('python', { images, recipes: [] }), images, 0)
