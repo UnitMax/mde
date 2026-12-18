@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import {
   clampInboxSidebarWidth,
+  clampInboxThreadListWidth,
   getInboxCommandNames,
   getInboxCompactChat,
   getInboxCompactText,
@@ -11,6 +12,7 @@ import {
   getInboxProjectFilter,
   getInboxSidebarFloating,
   getInboxThreadListHidden,
+  getInboxThreadListWidth,
   getInboxToolTurns,
   getInboxSidebarWidth,
   getInboxSnoozedOpen,
@@ -29,6 +31,7 @@ import {
   saveInboxProjectFilter,
   saveInboxSidebarFloating,
   saveInboxThreadListHidden,
+  saveInboxThreadListWidth,
   saveInboxToolTurns,
   saveInboxSidebarWidth,
   saveInboxSnoozedOpen,
@@ -116,6 +119,10 @@ interface Store {
   /** The left-hand sidebar with the thread list is hidden (from the button left of the conversation's title). Kept between runs. */
   threadListHidden: boolean
   setThreadListHidden: (hidden: boolean) => void
+  /** How wide the left-hand thread list is, in pixels. Kept between runs. */
+  threadListWidth: number
+  /** Dragging sets the width without keeping it; `keep` is for the last step, so storage is written once. */
+  setThreadListWidth: (width: number, keep?: boolean) => void
   /** The Tools tab shows a header for each message of the person's above the calls answering it (a preference, off by default). */
   toolTurns: boolean
   setToolTurns: (on: boolean) => void
@@ -217,6 +224,12 @@ export const useInboxView = create<Store>((set) => ({
   setThreadListHidden: (hidden) => {
     saveInboxThreadListHidden(hidden)
     set({ threadListHidden: hidden })
+  },
+  threadListWidth: getInboxThreadListWidth(),
+  setThreadListWidth: (width, keep = true) => {
+    const next = clampInboxThreadListWidth(width)
+    if (keep) saveInboxThreadListWidth(next)
+    set({ threadListWidth: next })
   },
   toolTurns: getInboxToolTurns(),
   setToolTurns: (on) => {

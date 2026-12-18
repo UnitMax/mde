@@ -91,8 +91,9 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   over the conversation as a menu card instead of standing beside it.
 - The renderer's local storage (`mde.inbox-tool-turns`): whether the Inbox's Tools tab groups tool calls
   under the messages they answered (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-sidebar-width` and `mde.inbox-terminal-layout`): how wide
-  the Inbox's right-hand sidebar is (a number of pixels), and the arrangement of the Inbox terminal
+- The renderer's local storage (`mde.inbox-sidebar-width`, `mde.inbox-thread-list-width` and
+  `mde.inbox-terminal-layout`): how wide the Inbox's right-hand sidebar and its thread list are (numbers of
+  pixels), and the arrangement of the Inbox terminal
   (a tree of pane IDs, split IDs, horizontal or vertical directions, and numeric divider ratios).
   Neither holds terminal content or pane titles; the terminal's shells are not restored on the next run.
 - The renderer's local storage (`mde.fancy-mode`): whether fancy mode is on, whether its animated

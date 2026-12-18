@@ -22,6 +22,7 @@ export const INBOX_MODEL_QUICK_SWITCH_STORAGE_KEY = 'mde.inbox-model-quick-switc
 export const INBOX_NEXT_SUGGESTION_STORAGE_KEY = 'mde.inbox-next-suggestion'
 export const INBOX_PROJECT_FILTER_STORAGE_KEY = 'mde.inbox-project-filter'
 export const INBOX_SIDEBAR_WIDTH_STORAGE_KEY = 'mde.inbox-sidebar-width'
+export const INBOX_THREAD_LIST_WIDTH_STORAGE_KEY = 'mde.inbox-thread-list-width'
 export const INBOX_BESIDE_FILE_SHARE_STORAGE_KEY = 'mde.inbox-beside-file-share'
 export const INBOX_TERMINAL_LAYOUT_STORAGE_KEY = 'mde.inbox-terminal-layout'
 export const INBOX_TERMINAL_DISTRO_STORAGE_KEY = 'mde.inbox-terminal-distro'
@@ -49,6 +50,10 @@ export function saveInboxTerminalDistro(distro: string | null): void {
 export const INBOX_SIDEBAR_DEFAULT_WIDTH = 260
 export const INBOX_SIDEBAR_MIN_WIDTH = 260
 export const INBOX_SIDEBAR_MAX_WIDTH = 1200
+/** The left-hand thread list is this wide until it is dragged. */
+export const INBOX_THREAD_LIST_DEFAULT_WIDTH = 260
+export const INBOX_THREAD_LIST_MIN_WIDTH = 220
+export const INBOX_THREAD_LIST_MAX_WIDTH = 640
 /** However wide the sidebar was set, it leaves the conversation beside it at least this much of the window. */
 export const INBOX_CONVERSATION_MIN_WIDTH = 480
 
@@ -228,6 +233,30 @@ export function saveInboxSnoozedOpen(open: boolean): void {
 export function clampInboxSidebarWidth(width: number): number {
   if (!Number.isFinite(width)) return INBOX_SIDEBAR_DEFAULT_WIDTH
   return Math.round(Math.min(Math.max(width, INBOX_SIDEBAR_MIN_WIDTH), INBOX_SIDEBAR_MAX_WIDTH))
+}
+
+/** A width in pixels the thread list can have, whatever was stored or dragged to. */
+export function clampInboxThreadListWidth(width: number): number {
+  if (!Number.isFinite(width)) return INBOX_THREAD_LIST_DEFAULT_WIDTH
+  return Math.round(Math.min(Math.max(width, INBOX_THREAD_LIST_MIN_WIDTH), INBOX_THREAD_LIST_MAX_WIDTH))
+}
+
+/** How wide the Inbox's thread list was left. The default when never set, and when unreadable. */
+export function getInboxThreadListWidth(): number {
+  try {
+    const stored = localStorage.getItem(INBOX_THREAD_LIST_WIDTH_STORAGE_KEY)
+    return stored === null ? INBOX_THREAD_LIST_DEFAULT_WIDTH : clampInboxThreadListWidth(Number(stored))
+  } catch {
+    return INBOX_THREAD_LIST_DEFAULT_WIDTH
+  }
+}
+
+export function saveInboxThreadListWidth(width: number): void {
+  try {
+    localStorage.setItem(INBOX_THREAD_LIST_WIDTH_STORAGE_KEY, String(clampInboxThreadListWidth(width)))
+  } catch {
+    // A restricted storage environment keeps the width for this session only.
+  }
 }
 
 /**

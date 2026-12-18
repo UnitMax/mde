@@ -503,6 +503,13 @@ drafts. The choice is kept in `localStorage` (`mde.inbox-thread-list-hidden`), o
 Inbox. Ctrl+O still switches threads while the list is hidden. The hidden-terminal reminder sits in that sidebar's
 foot, so it is out of sight too; F11 still brings the terminal back.
 
+Dragging the thread list's right edge makes it wider or narrower (`components/inbox/ThreadListResize.tsx`): never under
+220 px, never over 640 px or 40% of the window, and never so wide that the conversation beside it gets narrower than
+480 px. The edge is the same keyboard-operable separator as the right-hand sidebar's (`components/ui/resize-handle.tsx`:
+arrows by 16 px, 64 with Shift, Home and End for the limits, double-click back to 260 px). The width is kept in
+`localStorage` (`mde.inbox-thread-list-width`) and applies only in the Inbox; Sessions and To Do keep 260 px. While the
+list is hidden it has no handle, and peeks out at the width it was given.
+
 While hidden, the list can be shown for a moment from the window's left edge, like a hidden Dock
 (`components/inbox/thread-list-peek.ts`): a 6 px strip along the left of the area under the title bar shows it after
 the pointer rests there for 100 ms (not while a mouse button is held, so a drag past the edge does not), and it slides

@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useRef,
   useState,
@@ -60,6 +61,7 @@ import { SESSION_ICONS, sessionIconOption } from '@shared/session-icons'
 import { InboxPanel } from '@/components/InboxPanel'
 import { HiddenTerminalIndicator } from '@/components/inbox/HiddenTerminalIndicator'
 import { useThreadListPeek } from '@/components/inbox/thread-list-peek'
+import { useThreadListResize } from '@/components/inbox/ThreadListResize'
 import { useInboxView } from '@/store/inbox-view'
 
 function customSessionColor(color: Session['color']): Session['color'] {
@@ -625,6 +627,16 @@ export function Sidebar({
   // Hidden, not unmounted: the Inbox panel also listens for Ctrl+N and keeps the drafts read.
   const threadListHidden = useInboxView((state) => state.threadListHidden) && activeSection === 'inbox'
   const peek = useThreadListPeek(threadListHidden)
+  // Only the Inbox's thread list is resizable; the other views keep the plain width.
+  const resize = useThreadListResize(activeSection === 'inbox', !threadListHidden)
+  // The peek's ref is a new function each render, so the latest one is called through a ref to keep this one stable.
+  const peekRef = useRef(peek.list.ref)
+  peekRef.current = peek.list.ref
+  const resizeRef = resize.ref
+  const asideRef = useCallback((element: HTMLElement | null) => {
+    peekRef.current(element)
+    resizeRef(element)
+  }, [resizeRef])
 
   const sessionList = sessions.length === 0 ? (
     <p className="px-2 py-1 text-xs text-fg-subtle">No sessions yet.</p>
@@ -730,12 +742,15 @@ export function Sidebar({
     <aside
       data-testid="sidebar"
       data-peek={peek.shown || undefined}
-      ref={peek.list.ref}
+      ref={asideRef}
+      style={resize.style}
       onPointerEnter={threadListHidden ? peek.list.onPointerEnter : undefined}
       onPointerLeave={threadListHidden ? peek.list.onPointerLeave : undefined}
       onBlur={threadListHidden ? peek.list.onBlur : undefined}
       className={cn(
         'fancy-glass flex w-[260px] shrink-0 flex-col border-r border-line bg-panel',
+        // Its resize handle reaches a little over the conversation's edge.
+        resize.handle && 'relative z-10',
         // Hidden, it slides in over the conversation from the left edge and out again, and takes no room.
         threadListHidden && 'absolute inset-y-0 left-0 z-40 transition-[transform,visibility] duration-150 ease-out',
         threadListHidden && (peek.shown ? 'translate-x-0 shadow-2xl' : 'invisible -translate-x-full'),
@@ -812,6 +827,7 @@ export function Sidebar({
           </Button>
         )}
       </div>}
+      {resize.handle}
     </aside>
     </>
   )
