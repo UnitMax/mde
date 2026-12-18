@@ -1,7 +1,7 @@
-import { useId, useState } from 'react'
-import { AlertTriangle, ChevronUp, Image, Layers, Terminal, Users, X } from 'lucide-react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { AlertTriangle, Image, Layers, Terminal, Users, X } from 'lucide-react'
 import { ElapsedTime } from '@/components/ElapsedTime'
-import { barTrigger } from '@/components/inbox/ComposerBar'
+import { useChipClass } from '@/components/inbox/composer-toolbar'
 import { useBackgroundTasks, type BackgroundTasks } from '@/components/inbox/use-background-tasks'
 import { cn } from '@/lib/utils'
 
@@ -18,9 +18,9 @@ const KINDS = {
 } as const
 
 /**
- * The tasks OpenCode is running for this thread and its subagents, as a row of the tray above the message box
- * (`ComposerDock`). Closed it says how many there are and which; open it lists them, each with how long it has been
- * going. Nothing is drawn while there are none.
+ * The tasks OpenCode is running for this thread and its subagents, as a chip of the status line under the message
+ * box: a live dot and how many are running ("2 running"). It opens their list as a card above it, each with how long
+ * it has been going. Nothing is drawn while there are none.
  */
 export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; watched?: BackgroundTasks }): JSX.Element | null {
   // The thread view watches the list for its subagent rows too and hands it down; on its own this watches it itself.
@@ -29,52 +29,77 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
   const [open, setOpen] = useState(false)
   const [hideUnavailable, setHideUnavailable] = useState(unavailableHidden)
   const listId = useId()
+  const chip = useChipClass()
+  const rootRef = useRef<HTMLDivElement>(null)
+  // The card closes on a press outside it or on Escape, as the status line's menus do.
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (event: PointerEvent): void => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
+    }
+    const key = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('pointerdown', away)
+    document.addEventListener('keydown', key)
+    return () => {
+      document.removeEventListener('pointerdown', away)
+      document.removeEventListener('keydown', key)
+    }
+  }, [open])
   const tasks = snapshot?.tasks ?? []
   const unavailable = Boolean(error) || snapshot?.supported === false
   if (!snapshot && !error) return null
   if (unavailable && tasks.length === 0 && hideUnavailable) return null
   if (!unavailable && tasks.length === 0 && !open) return null
   const summary = unavailable ? 'Background task status unavailable' : `${tasks.length} background ${tasks.length === 1 ? 'task' : 'tasks'} running`
-  // What is running, so that the closed row says more than a number.
-  const preview = !open && !unavailable ? tasks.map((task) => task.title).join(', ') : ''
+  const short = unavailable ? (tasks.length > 0 ? `${tasks.length} last seen` : 'Tasks unknown') : `${tasks.length} running`
+  // What is running, so that the closed chip says more than a number.
+  const preview = !unavailable ? tasks.map((task) => task.title).join(', ') : ''
   return (
-    <div data-testid="chat-background-tasks" className="px-1.5 py-1">
-      <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={listId}
-          title="Tasks reported by OpenCode for this thread and its subagents"
-          onClick={() => { setOpen(!open); if (!open) refresh() }}
-          className={cn(barTrigger, 'h-7 min-w-0 flex-1 justify-start px-2')}
-        >
-          {unavailable ? <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0 text-warn" /> : <Layers aria-hidden className="h-3.5 w-3.5 shrink-0 text-accent" />}
-          <span aria-live="polite" className="shrink-0 whitespace-nowrap text-left">{summary}</span>
-          {unavailable && tasks.length > 0 && <span className="shrink-0 text-[11px] text-fg-subtle">{tasks.length} last seen</span>}
-          <span className="min-w-0 flex-1 truncate text-left text-fg-subtle">{preview && `· ${preview}`}</span>
-          {/* The bar sits on the message box and grows upwards, so the chevron points the way it will move: up to open, down to close. */}
-          <ChevronUp aria-hidden className={cn('h-3.5 w-3.5 shrink-0 transition-transform', open && 'rotate-180')} />
-        </button>
-        {unavailable && tasks.length === 0 && <button
-          type="button"
-          aria-label="Hide unavailable background task message"
-          title="Hide this message. Running tasks will still appear when tracking is available."
-          onClick={() => {
-            setHideUnavailable(true)
-            try { localStorage.setItem(HIDE_UNAVAILABLE_KEY, 'true') } catch { /* Still hidden for this view when storage is unavailable. */ }
-          }}
-          className={cn(barTrigger, 'h-6 w-6 shrink-0 justify-center px-0')}
-        ><X aria-hidden className="h-3.5 w-3.5" /></button>}
-      </div>
-      {open && <div id={listId} role="region" aria-label="Background tasks" className="px-1 pb-0.5 pt-1">
-        {unavailable && <div className="mb-1.5 flex items-start gap-2 px-1 text-xs text-fg-muted">
+    <div ref={rootRef} data-testid="chat-background-tasks" className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={listId}
+        aria-label={summary}
+        title={`${preview ? `${preview}. ` : ''}Tasks reported by OpenCode for this thread and its subagents`}
+        onClick={() => { setOpen(!open); if (!open) refresh() }}
+        className={cn(chip, 'shrink-0 px-1.5', open && 'bg-hover text-fg', !unavailable && 'text-fg')}
+      >
+        {unavailable
+          ? <AlertTriangle aria-hidden className="h-3.5 w-3.5 shrink-0 text-warn" />
+          : <span aria-hidden className={cn('mx-[3px] h-[7px] w-[7px] shrink-0 rounded-full bg-accent ring-[3px] ring-accent/20')} />}
+        <span aria-live="polite" className="whitespace-nowrap tabular-nums">{short}</span>
+      </button>
+      {open && <div
+        id={listId}
+        role="region"
+        aria-label="Background tasks"
+        className="soft-card absolute bottom-full left-0 z-30 mb-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-elevated p-1.5"
+      >
+        <p className="px-2 pb-1 pt-0.5 text-[11px] text-fg-subtle">Running in the background</p>
+        {unavailable && <div className="mb-1.5 flex items-start gap-2 px-2 text-xs text-fg-muted">
           <p role={error ? 'alert' : undefined} className="min-w-0 flex-1 leading-relaxed">
             {error ?? 'This OpenCode version cannot list background tasks. Update OpenCode to enable tracking.'}
             {error && tasks.length > 0 && ' The tasks below were last seen running; their current status is unknown.'}
           </p>
-          <button type="button" onClick={refresh} className="shrink-0 rounded px-1 text-accent hover:underline">Retry</button>
+          <span className="flex shrink-0 flex-col items-end gap-0.5">
+            <button type="button" onClick={refresh} className="rounded px-1 text-accent hover:underline">Retry</button>
+            {tasks.length === 0 && <button
+              type="button"
+              aria-label="Hide unavailable background task message"
+              title="Hide this message. Running tasks will still appear when tracking is available."
+              onClick={() => {
+                setHideUnavailable(true)
+                setOpen(false)
+                try { localStorage.setItem(HIDE_UNAVAILABLE_KEY, 'true') } catch { /* Still hidden for this view when storage is unavailable. */ }
+              }}
+              className="flex items-center gap-1 rounded px-1 text-fg-muted hover:text-fg"
+            ><X aria-hidden className="h-3 w-3" />Hide</button>}
+          </span>
         </div>}
-        {tasks.length > 0 ? <ul className="max-h-48 overflow-y-auto" aria-label="Running background tasks">
+        {tasks.length > 0 ? <ul className="max-h-60 overflow-y-auto" aria-label="Running background tasks">
           {tasks.map((task) => {
             const { Icon, label } = KINDS[task.kind as keyof typeof KINDS] ?? { Icon: Layers, label: 'Task' }
             const shell = task.kind === 'shell'

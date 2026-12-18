@@ -18,7 +18,6 @@ export const INBOX_COMMAND_NAMES_STORAGE_KEY = 'mde.inbox-command-names'
 export const INBOX_COMPACT_TEXT_STORAGE_KEY = 'mde.inbox-compact-text'
 /** The compact layouts draw subagents as their cards instead of folding them into the lines. */
 export const INBOX_COMPACT_SUBAGENTS_STORAGE_KEY = 'mde.inbox-compact-subagents'
-export const INBOX_MODEL_QUICK_SWITCH_STORAGE_KEY = 'mde.inbox-model-quick-switch'
 export const INBOX_NEXT_SUGGESTION_STORAGE_KEY = 'mde.inbox-next-suggestion'
 export const INBOX_PROJECT_FILTER_STORAGE_KEY = 'mde.inbox-project-filter'
 export const INBOX_SIDEBAR_WIDTH_STORAGE_KEY = 'mde.inbox-sidebar-width'
@@ -161,15 +160,6 @@ export function getInboxCompactSubagents(): boolean {
 
 export function saveInboxCompactSubagents(on: boolean): void {
   writeSwitch(INBOX_COMPACT_SUBAGENTS_STORAGE_KEY, on)
-}
-
-/** Whether the favorite models are offered as buttons above the message box. On unless turned off. */
-export function getInboxModelQuickSwitch(): boolean {
-  return readSwitchOnByDefault(INBOX_MODEL_QUICK_SWITCH_STORAGE_KEY)
-}
-
-export function saveInboxModelQuickSwitch(on: boolean): void {
-  writeSwitch(INBOX_MODEL_QUICK_SWITCH_STORAGE_KEY, on)
 }
 
 /**

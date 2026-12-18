@@ -6,8 +6,6 @@ import { AsideHistoryChip } from '@/components/inbox/AsideHistoryChip'
 import { ChatFindBar } from '@/components/inbox/ChatFindBar'
 import { ChatBackgroundTasks } from '@/components/inbox/ChatBackgroundTasks'
 import { useBackgroundTasks } from '@/components/inbox/use-background-tasks'
-import { ComposerDock } from '@/components/inbox/ComposerDock'
-import { ModelQuickSwitch } from '@/components/inbox/ModelQuickSwitch'
 import { ChatComposer, type ChatComposerHandle } from '@/components/inbox/ChatComposer'
 import { ChatGoalCard, type GoalAction } from '@/components/inbox/ChatGoalCard'
 import { McpChip } from '@/components/inbox/McpChip'
@@ -718,10 +716,6 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           />
         )}
         {thread.worktreeRemovedAt !== undefined ? <ReadOnlyThreadNotice thread={thread} /> : <>
-        <ComposerDock>
-          <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />
-          {ready && <ModelQuickSwitch models={ready.models} value={model} onChange={setModel} />}
-        </ComposerDock>
         <ChatComposer
           ref={composer}
           key={thread.id}
@@ -749,6 +743,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
             return true
           }}
           status={<>
+            <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />
             {thread.sandbox && <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />}
             <PermissionModePicker
               value={thread.permissionMode ?? 'default'}

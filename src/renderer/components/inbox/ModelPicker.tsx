@@ -113,7 +113,7 @@ export function ModelPicker({
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button
           type="button"
-          className={cn(toolbarChip, 'shrink', atLeast(size, 'medium') && 'pr-1.5')}
+          className={cn(toolbarChip, 'shrink cursor-pointer', atLeast(size, 'medium') && 'pr-1.5')}
           aria-label="Model"
           data-testid="chat-model-picker"
           title={value ? `${provider} / ${name}${effort ? ` · ${effort}` : ''}` : undefined}
@@ -272,7 +272,7 @@ export function ModelPicker({
                           choose(model, selected && model.variants?.includes(value?.variant ?? '') ? value?.variant : undefined)
                           if (model.variants?.length) event.preventDefault()
                         }}
-                        className="min-w-0 flex-1 gap-1.5 text-xs"
+                        className="min-w-0 flex-1 cursor-pointer gap-1.5 text-xs"
                         title={modelKey(model)}
                         aria-label={group.favorite ? `${model.name} (${model.providerName})` : undefined}
                         data-model-key={modelKey(model)}
@@ -293,7 +293,7 @@ export function ModelPicker({
                         aria-label={`${starred ? 'Unstar' : 'Star'} ${model.name} (${model.providerName})`}
                         title={starred ? 'Remove from favorites' : 'Add to favorites'}
                         data-favorite-key={modelKey(model)}
-                        className={cn('h-7 w-7 shrink-0 justify-center gap-0 p-0',
+                        className={cn('h-7 w-7 shrink-0 cursor-pointer justify-center gap-0 p-0',
                           starred ? 'text-accent' : 'text-fg-subtle opacity-0 group-hover/model:opacity-100 group-focus-within/model:opacity-100 [@media(hover:none)]:opacity-100')}
                         trailing={<Star className={cn('h-3.5 w-3.5', starred && 'fill-current')} aria-hidden="true" />}
                       />
@@ -322,12 +322,12 @@ export function ModelPicker({
               </div>
               {preview?.variants?.length ? (
                 <DropdownMenuRadioGroup value={selectedVariant} aria-label={`Reasoning effort for ${preview.name}`} className="max-h-64 overflow-y-auto">
-                  <DropdownMenuRadioItem value="null" onSelect={() => choose(preview)} onPointerLeave={preserveSearchFocus} className="items-start text-xs">
+                  <DropdownMenuRadioItem value="null" onSelect={() => choose(preview)} onPointerLeave={preserveSearchFocus} className="cursor-pointer items-start text-xs">
                     <span>Default<span className="mt-0.5 block text-[10px] text-fg-subtle">Use model settings</span></span>
                   </DropdownMenuRadioItem>
                   <div className="mx-2 my-1 h-px bg-line" />
                   {preview.variants.map((variant) => (
-                    <DropdownMenuRadioItem key={variant} value={JSON.stringify(variant)} onSelect={() => choose(preview, variant)} onPointerLeave={preserveSearchFocus} title={variant} className="text-xs">
+                    <DropdownMenuRadioItem key={variant} value={JSON.stringify(variant)} onSelect={() => choose(preview, variant)} onPointerLeave={preserveSearchFocus} title={variant} className="cursor-pointer text-xs">
                       <span className="truncate">{modelVariantLabel(variant)}</span>
                     </DropdownMenuRadioItem>
                   ))}

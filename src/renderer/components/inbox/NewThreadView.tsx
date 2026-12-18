@@ -16,8 +16,6 @@ import { ChatComposer, type ChatComposerHandle } from '@/components/inbox/ChatCo
 import { registerNewThreadInput } from '@/lib/inbox-thread-input'
 import { ChipPlaceContext } from '@/components/inbox/composer-toolbar'
 import { ComposerBar } from '@/components/inbox/ComposerBar'
-import { ComposerDock } from '@/components/inbox/ComposerDock'
-import { ModelQuickSwitch } from '@/components/inbox/ModelQuickSwitch'
 import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
 import { McpChip } from '@/components/inbox/McpChip'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
@@ -489,11 +487,7 @@ export function NewThreadView(): JSX.Element {
           )}
         </div>
         {folder && (
-          // The tray and the box are one piece, so they sit in a wrapper of their own: the column's gap would float the tray.
           <div>
-          <ComposerDock>
-            {ready && <ModelQuickSwitch models={ready.models} value={model} onChange={chooseModel} />}
-          </ComposerDock>
           <ChatComposer
             ref={composerHandle}
             // The draft stays with the page when its folder is changed, so what was typed is not lost to the switch.

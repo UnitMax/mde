@@ -7,7 +7,6 @@ import {
   getInboxCompactText,
   getInboxCompactSubagents,
   getInboxDraftsCollapsed,
-  getInboxModelQuickSwitch,
   getInboxNextSuggestion,
   getInboxProjectFilter,
   getInboxSidebarFloating,
@@ -26,7 +25,6 @@ import {
   saveInboxCompactText,
   saveInboxCompactSubagents,
   saveInboxDraftsCollapsed,
-  saveInboxModelQuickSwitch,
   saveInboxNextSuggestion,
   saveInboxProjectFilter,
   saveInboxSidebarFloating,
@@ -82,9 +80,6 @@ interface Store {
   /** A folded line of steps names the commands it ran after its summary (a preference, on by default). */
   commandNames: boolean
   setCommandNames: (on: boolean) => void
-  /** Offer the favorite models as buttons above the message box (a preference, on by default). */
-  modelQuickSwitch: boolean
-  setModelQuickSwitch: (on: boolean) => void
   /**
    * After a turn, the thread's model guesses the next message and the message box shows it as ghost text that Tab
    * takes (a preference, on by default). Each guess is one more call to the model.
@@ -153,11 +148,6 @@ export const useInboxView = create<Store>((set) => ({
   setSandboxRows: (on) => {
     saveInboxSandboxRows(on)
     set({ sandboxRows: on })
-  },
-  modelQuickSwitch: getInboxModelQuickSwitch(),
-  setModelQuickSwitch: (on) => {
-    saveInboxModelQuickSwitch(on)
-    set({ modelQuickSwitch: on })
   },
   nextSuggestion: getInboxNextSuggestion(),
   setNextSuggestion: (on) => {

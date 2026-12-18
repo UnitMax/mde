@@ -39,10 +39,11 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-describe('background tasks above the composer', () => {
+describe('background tasks in the status line', () => {
   it('shows the running count, expands the list, and has no stop actions', async () => {
     await render()
-    expect(toggle().textContent).toContain('2 background tasks running')
+    expect(toggle().textContent).toBe('2 running')
+    expect(toggle().getAttribute('aria-label')).toBe('2 background tasks running')
     expect(toggle().getAttribute('aria-expanded')).toBe('false')
     expect(container.querySelector('ul')).toBeNull()
     await click(toggle())
@@ -57,11 +58,10 @@ describe('background tasks above the composer', () => {
   it('says which tasks are running when closed, and how long each has been going when open', async () => {
     listed = { supported: true, tasks: [{ ...task, startedAt: Date.now() - 125_000 }, { id: 'job_child', kind: 'subagent', title: 'Review code' }] }
     await render()
-    expect(toggle().textContent).toContain('2 background tasks running')
-    expect(toggle().textContent).toContain('Web server, Review code')
-    await click(toggle())
-    // Open, the list says it, so the line does not.
+    // Closed, the chip's tooltip names them; the chip itself only counts.
+    expect(toggle().getAttribute('title')).toContain('Web server, Review code')
     expect(toggle().textContent).not.toContain('Web server')
+    await click(toggle())
     const rows = Array.from(container.querySelectorAll('li'))
     expect(rows[0]!.querySelector('[role="timer"]')?.textContent).toBe('2m 5s')
     expect(rows[0]!.getAttribute('title')).toMatch(/^Shell process, started /)
@@ -73,15 +73,24 @@ describe('background tasks above the composer', () => {
     expect(toggle().getAttribute('title')).toContain('reported by OpenCode')
   })
 
-  it('is a row for the tray above the box, and leaves the tray empty when there is nothing to say', async () => {
-    const { ComposerDock } = await import('../src/renderer/components/inbox/ComposerDock')
+  it('draws nothing while there is nothing to say, and appears when a task starts', async () => {
     listed = { supported: true, tasks: [] }
-    await act(async () => root.render(createElement(ComposerDock, null, createElement(ChatBackgroundTasks, { threadId: 'ses_one' }))))
-    const dock = container.querySelector('[data-testid="composer-dock"]')!
-    expect(dock.childNodes.length).toBe(0)
+    await render()
+    expect(container.childNodes.length).toBe(0)
     listed = { supported: true, tasks: [task] }
     await act(async () => listener?.({ type: 'background', threadId: 'ses_one' }))
-    expect(dock.querySelector('[data-testid="chat-background-tasks"]')).not.toBeNull()
+    expect(container.querySelector('[data-testid="chat-background-tasks"]')).not.toBeNull()
+  })
+
+  it('closes its card on a press outside it or on Escape', async () => {
+    await render()
+    await click(toggle())
+    expect(container.querySelector('[role="region"]')).not.toBeNull()
+    await act(async () => document.body.dispatchEvent(new Event('pointerdown', { bubbles: true })))
+    expect(container.querySelector('[role="region"]')).toBeNull()
+    await click(toggle())
+    await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(container.querySelector('[role="region"]')).toBeNull()
   })
 
   it('keeps an open list visible when the last task finishes', async () => {
@@ -99,7 +108,7 @@ describe('background tasks above the composer', () => {
     await render()
     listed = { supported: true, tasks: [task] }
     await act(async () => { await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_MS) })
-    expect(toggle().textContent).toContain('1 background task running')
+    expect(toggle().getAttribute('aria-label')).toBe('1 background task running')
     await act(async () => listener?.({ type: 'reconnected', threadId: 'ses_one' }))
     await act(async () => window.dispatchEvent(new Event('focus')))
     expect(backgroundTasks).toHaveBeenCalledTimes(4)
@@ -117,7 +126,7 @@ describe('background tasks above the composer', () => {
     await click(toggle())
     backgroundTasks.mockRejectedValue(new Error('Service offline'))
     await act(async () => { await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_MS) })
-    expect(toggle().textContent).toContain('status unavailable')
+    expect(toggle().getAttribute('aria-label')).toContain('status unavailable')
     expect(toggle().textContent).toContain('2 last seen')
     expect(container.textContent).toContain('current status is unknown')
     expect(container.querySelectorAll('li')).toHaveLength(2)
@@ -126,7 +135,8 @@ describe('background tasks above the composer', () => {
   it('distinguishes unsupported tracking from an empty task list', async () => {
     listed = { supported: false, tasks: [] }
     await render()
-    expect(toggle().textContent).toContain('status unavailable')
+    expect(toggle().getAttribute('aria-label')).toContain('status unavailable')
+    expect(toggle().textContent).toBe('Tasks unknown')
     await click(toggle())
     expect(container.textContent).toContain('Update OpenCode')
     expect(container.textContent).not.toContain('0 background tasks running')
@@ -149,6 +159,7 @@ describe('background tasks above the composer', () => {
   it('remembers dismissing the unavailable message across threads and remounts', async () => {
     listed = { supported: false, tasks: [] }
     await render()
+    await click(toggle())
     const hide = buttons().find((button) => button.getAttribute('aria-label') === 'Hide unavailable background task message')!
     await click(hide)
     expect(container.querySelector('[data-testid="chat-background-tasks"]')).toBeNull()
@@ -159,10 +170,11 @@ describe('background tasks above the composer', () => {
   it('still shows tasks when tracking becomes available after dismissing the message', async () => {
     listed = { supported: false, tasks: [] }
     await render()
+    await click(toggle())
     await click(buttons().find((button) => button.getAttribute('aria-label') === 'Hide unavailable background task message')!)
     listed = { supported: true, tasks: [task] }
     await act(async () => window.dispatchEvent(new Event('focus')))
-    expect(toggle().textContent).toContain('1 background task running')
+    expect(toggle().getAttribute('aria-label')).toBe('1 background task running')
     await click(toggle())
     backgroundTasks.mockRejectedValue(new Error('Service offline'))
     await act(async () => { await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_MS) })
