@@ -12,6 +12,7 @@ import {
   inboxThreadWorking,
   inboxWorktreeShared,
   sessionAge,
+  shortAge,
   visibleInboxThreads,
   workingInboxThreads
 } from '../src/renderer/lib/inbox'
@@ -47,6 +48,7 @@ describe('inbox list helpers', () => {
     expect(sessionAge(now - 7_200_000, now)).toBe('2h ago')
     expect(sessionAge(now - 172_800_000, now)).toBe('2d ago')
     expect(sessionAge(NaN, now)).toBe('Unknown')
+    expect([0, 120_000, 7_200_000, 172_800_000, 400 * 86_400_000].map((ago) => shortAge(now - ago, now))).toEqual(['now', '2m', '2h', '2d', '1y'])
   })
 
   const threads = [

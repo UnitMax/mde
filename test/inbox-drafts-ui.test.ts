@@ -195,13 +195,13 @@ describe('Inbox Drafts section', () => {
     expect(text('drf_one')).toContain('Add a dark theme')
     expect(text('drf_one')).not.toContain('with a toggle')
     expect(text('drf_one')).toContain('app')
-    expect(text('drf_one')).toContain('5m ago')
+    expect(text('drf_one')).toContain('5m')
     expect(text('drf_two')).toContain('mockup.png and 1 more')
     expect(text('drf_two')).toContain('docs')
-    expect(text('drf_two')).toContain('2h ago')
+    expect(text('drf_two')).toContain('2h')
     expect(text('drf_two')).toContain('2')
     expect(text('drf_three')).toContain('Removed folder')
-    expect(text('drf_three')).toContain('2d ago')
+    expect(text('drf_three')).toContain('2d')
   })
 
   it('says Delete draft where a thread says Park, and a thread still says Park', async () => {

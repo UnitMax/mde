@@ -13,7 +13,7 @@ import {
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { draftFolderLabel, draftProject, draftTitle } from '@/lib/inbox-drafts'
 import { ipcErrorMessage } from '@/lib/ipc-error'
-import { sessionAge, sessionDate } from '@/lib/inbox'
+import { sessionDate, shortAge } from '@/lib/inbox'
 import { cn } from '@/lib/utils'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useInboxView } from '@/store/inbox-view'
@@ -46,7 +46,8 @@ function DraftRow({
 
   return (
     <>
-      <div className={cn('group relative rounded', selected ? 'bg-active' : 'hover:bg-hover')}>
+      {/* The open draft is the same raised card as the open thread (see InboxPanel). */}
+      <div className={cn('group relative rounded-lg border', selected ? 'soft-card bg-elevated' : 'border-transparent hover:bg-hover')}>
         <button
           type="button"
           data-testid={`inbox-draft-${draft.id}`}
@@ -72,7 +73,7 @@ function DraftRow({
               title={sessionDate(draft.updatedAt)}
               className="shrink-0 text-[11px] text-fg-subtle group-hover:hidden group-focus-within:hidden"
             >
-              {sessionAge(draft.updatedAt, now)}
+              {shortAge(draft.updatedAt, now)}
             </time>
           </span>
           {/* With the icon in front of the title, the line below starts under the pen mark. */}

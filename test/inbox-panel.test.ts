@@ -284,13 +284,15 @@ describe('Inbox', () => {
     const first = rows[0] as HTMLElement
     expect(first.dataset.unread).toBe('true')
     expect(first.textContent).toContain('Fix login')
-    expect(first.textContent).toContain('5m ago')
+    expect(first.textContent).toContain('5m')
     expect(first.textContent).toContain('app')
     expect(first.textContent).toContain('feature/login')
-    expect(first.textContent).toContain('model-1')
-    expect(first.textContent).toContain('Done')
+    // The model is left out of the row; the thread's header says it.
+    expect(first.textContent).not.toContain('model-1')
+    // Done is what a thread normally is, so its row does not say it.
+    expect(first.textContent).not.toContain('Done')
     expect((rows[1] as HTMLElement).dataset.unread).toBeUndefined()
-    expect(rows[1]!.textContent).toContain('2h ago')
+    expect(rows[1]!.textContent).toContain('2h')
     // Unread stands out by weight and colour, not by the dot alone: bold and full colour against regular and softer.
     const title = (row: Element) => row.querySelector('.truncate')!.className
     expect(title(rows[0]!)).toContain('font-bold')
@@ -342,7 +344,7 @@ describe('Inbox', () => {
         panel.querySelector(`[data-testid="inbox-thread-${id}"] [data-testid="inbox-status-chip"]`)?.textContent ?? undefined
       expect(chip('ses_one')).toBe('Working·1m 30s')
       expect(chip('ses_two')).toBe('Working')
-      expect(chip('ses_three')).toBe('Done')
+      expect(chip('ses_three')).toBeUndefined()
 
       // The count moves on a moment after each whole second has passed, never before it.
       await act(async () => { vi.advanceTimersByTime(900) })
@@ -366,7 +368,7 @@ describe('Inbox', () => {
       await act(async () => {
         useWorkspace.setState({ inboxThreads: [thread({ status: 'completed' })] })
       })
-      expect(panel.querySelector('[data-testid="inbox-status-chip"]')?.textContent).toBe('Done')
+      expect(panel.querySelector('[data-testid="inbox-status-chip"]')).toBeNull()
       expect(panel.querySelector('[role="timer"]')).toBeNull()
       // Nothing is left ticking once the pill no longer shows a count.
       expect(vi.getTimerCount()).toBeLessThanOrEqual(1)
@@ -377,7 +379,8 @@ describe('Inbox', () => {
 
   it('cues something new in the thread being read with a glow on its row and a pop of its chip, for a moment', async () => {
     useWorkspace.setState({
-      inboxThreads: [thread({ status: 'completed', readAt: Date.now() }), thread({ id: 'ses_two', status: 'completed', readAt: Date.now() })],
+      // Failed rather than Done, which a row does not show.
+      inboxThreads: [thread({ status: 'error', readAt: Date.now() }), thread({ id: 'ses_two', status: 'error', readAt: Date.now() })],
       inboxCues: { ses_one: Date.now() - 100, ses_two: Date.now() - 60_000 }
     })
     const panel = await render(createElement(InboxPanel))
@@ -565,9 +568,9 @@ describe('Inbox thread fork', () => {
     expect(row?.getAttribute('aria-current')).toBe('true')
     // The original is where it was, unchanged.
     expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')?.getAttribute('aria-current')).toBeNull()
-    // The open thread carries an accent bar beside it, and every title is in the full text colour, read or not.
-    expect(panel.querySelector('[data-testid="inbox-thread-selected-bar-ses_fork"]')).not.toBeNull()
-    expect(panel.querySelector('[data-testid="inbox-thread-selected-bar-ses_one"]')).toBeNull()
+    // The open thread is the raised card, and every title is in the full text colour, read or not.
+    expect(panel.querySelector('[data-testid="inbox-thread-ses_fork"]')?.parentElement?.className).toContain('soft-card')
+    expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')?.parentElement?.className).not.toContain('soft-card')
     expect(panel.querySelector('[data-testid="inbox-thread-ses_one"] .truncate')?.className).toContain('text-fg')
     expect(panel.querySelector('[data-testid="inbox-thread-ses_one"] .truncate')?.className).not.toContain('text-fg-muted')
     expect(useWorkspace.getState().inboxThreads.find((item) => item.id === 'ses_one')).toEqual(thread({ lastActivityAt: expect.any(Number) }))
@@ -672,6 +675,8 @@ describe('Inbox fork marker', () => {
     const panel = await render(createElement(InboxPanel))
     expect(panel.querySelector('[data-testid="inbox-thread-fork-mark-ses_fork"]')?.getAttribute('aria-label')).toBe('Forked thread')
     expect(panel.querySelector('[data-testid="inbox-thread-fork-mark-ses_one"]')).toBeNull()
+    // The mark sits at the end of the project line, leaving the title line to the title.
+    expect(panel.querySelector('[data-testid="inbox-thread-marks-ses_fork"] [data-testid="inbox-thread-fork-mark-ses_fork"]')).not.toBeNull()
   })
 
   it('says in the header which thread this one was forked from, and opens that thread from there', async () => {

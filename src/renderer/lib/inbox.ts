@@ -332,6 +332,19 @@ export function sessionAge(value: number, now = Date.now()): string {
   return `${Math.floor(days / 365)}y ago`
 }
 
+/** The same age in the fewest characters, as a list of threads shows it: `now`, `4m`, `3h`, `7d`, `1y`. */
+export function shortAge(value: number, now = Date.now()): string {
+  if (!Number.isFinite(new Date(value).getTime())) return '?'
+  const minutes = Math.max(0, Math.floor((now - value) / 60_000))
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h`
+  const days = Math.floor(hours / 24)
+  if (days < 365) return `${days}d`
+  return `${Math.floor(days / 365)}y`
+}
+
 export function sessionDate(value: number): string {
   const date = new Date(value)
   return Number.isNaN(date.getTime()) ? 'Unknown date' : date.toLocaleString(undefined, {

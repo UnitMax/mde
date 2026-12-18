@@ -65,14 +65,13 @@ import {
   inboxLocked,
   inboxThreadWorking,
   inboxCueActive,
-  inboxModelLabel,
   inboxStatusChip,
   inboxSnoozeOptions,
   inboxSnoozeTime,
   inboxThreadListed,
   isInboxThreadSnoozed,
   isInboxThreadUnread,
-  sessionAge,
+  shortAge,
   sessionDate,
   snoozedInboxThreads,
   visibleInboxThreads,
@@ -118,7 +117,8 @@ export function InboxStatusBadge({
 }): JSX.Element | null {
   const chip = inboxStatusChip(thread)
   const cueAt = useWorkspace((state) => state.inboxCues[thread.id])
-  if (!chip || (hideDone && thread.status === 'completed')) return null
+  // A finished thread back from a snooze still says it woke up.
+  if (!chip || (hideDone && thread.status === 'completed' && !thread.woke)) return null
   const cued = inboxCueActive(cueAt)
   return (
     <StatusMark
@@ -247,7 +247,6 @@ function InboxThreadRow({
   const project = useInboxChat((state) => inboxThreadFolder(thread, state.folders))
   const titleIcons = useInboxView((state) => state.titleIcons)
   const sandboxRows = useInboxView((state) => state.sandboxRows)
-  const model = inboxModelLabel(thread.model)
   const showChanges = useInboxChanges((state) => state.sidebarChanges)
   const checkout = useInboxChanges((state) => state.entries[inboxChangesKey(thread.id)]?.value)
   const branch = checkout?.available ? checkout.branch : thread.branch
@@ -259,9 +258,21 @@ function InboxThreadRow({
     <>
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          <div className={cn('group relative isolate rounded', selected || multiSelected ? 'bg-active' : unread ? 'bg-accent/[0.08] hover:bg-hover' : 'hover:bg-hover', multiSelected && 'ring-1 ring-inset ring-accent')}>
+          {/* The open thread is a raised card with a hairline and a soft lift (as the message box); every row keeps a
+              clear border of the same width, so opening one moves nothing. */}
+          <div
+            className={cn(
+              'group relative isolate rounded-lg border',
+              multiSelected
+                ? 'border-transparent bg-active ring-1 ring-inset ring-accent'
+                : selected
+                  ? 'soft-card bg-elevated'
+                  : unread
+                    ? 'border-transparent bg-accent/[0.08] hover:bg-hover'
+                    : 'border-transparent hover:bg-hover',
+            )}
+          >
           {effect && <ThreadEffect kind={effect} seed={thread.id} />}
-          {selected && <span aria-hidden="true" data-testid={`inbox-thread-selected-bar-${thread.id}`} className="pointer-events-none absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent" />}
           <button
             type="button"
             data-testid={`inbox-thread-${thread.id}`}
@@ -293,37 +304,6 @@ function InboxThreadRow({
                   className="h-2 w-2 shrink-0 rounded-full bg-accent"
                 />
               )}
-              {thread.forkedFrom && (
-                <GitFork
-                  role="img"
-                  aria-label="Forked thread"
-                  data-testid={`inbox-thread-fork-mark-${thread.id}`}
-                  className="h-3 w-3 shrink-0 text-fg-subtle"
-                />
-              )}
-              {thread.spawnedBy && (
-                <span title="Started by an agent" data-testid={`inbox-thread-spawned-mark-${thread.id}`}>
-                  <Bot role="img" aria-label="Started by an agent" className="h-3 w-3 shrink-0 text-fg-subtle" />
-                </span>
-              )}
-              {thread.automationId && (
-                <span title="Started by an automation" data-testid={`inbox-thread-automation-mark-${thread.id}`}>
-                  <CalendarClock role="img" aria-label="Started by an automation" className="h-3 w-3 shrink-0 text-fg-subtle" />
-                </span>
-              )}
-              {thread.worktreeRemovedAt !== undefined && (
-                <span title="Its worktree was deleted; kept to read" data-testid={`inbox-thread-read-only-mark-${thread.id}`}>
-                  <FolderX role="img" aria-label="Read only: its worktree was deleted" className="h-3 w-3 shrink-0 text-fg-subtle" />
-                </span>
-              )}
-              {thread.permissionMode && <PermissionModeMark thread={thread} />}
-              {thread.pinned && (
-                <Pin
-                  role="img"
-                  aria-label="Pinned thread"
-                  className="h-3 w-3 shrink-0 text-fg-subtle"
-                />
-              )}
               <span
                 className={cn(
                   'min-w-0 flex-1 truncate text-[14px]',
@@ -351,7 +331,7 @@ function InboxThreadRow({
                   title={sessionDate(thread.lastActivityAt)}
                   className={cn('shrink-0 text-[11px] group-hover:hidden group-focus-within:hidden', unread ? 'font-semibold text-fg' : 'text-fg-muted')}
                 >
-                  {sessionAge(thread.lastActivityAt, now)}
+                  {shortAge(thread.lastActivityAt, now)}
                 </time>
               )}
             </span>
@@ -369,16 +349,48 @@ function InboxThreadRow({
                   </span>
                 </>
               )}
+              {/* What kind of thread it is (a fork, started by an agent, its permissions, pinned…) sits at the end of this
+                  line rather than before the title, which keeps all the room it can get. */}
+              <span className="ml-auto flex shrink-0 items-center gap-1 pl-1 empty:hidden" data-testid={`inbox-thread-marks-${thread.id}`}>
+                {thread.forkedFrom && (
+                  <GitFork
+                    role="img"
+                    aria-label="Forked thread"
+                    data-testid={`inbox-thread-fork-mark-${thread.id}`}
+                    className="h-3 w-3 shrink-0 text-fg-subtle"
+                  />
+                )}
+                {thread.spawnedBy && (
+                  <span title="Started by an agent" data-testid={`inbox-thread-spawned-mark-${thread.id}`}>
+                    <Bot role="img" aria-label="Started by an agent" className="h-3 w-3 shrink-0 text-fg-subtle" />
+                  </span>
+                )}
+                {thread.automationId && (
+                  <span title="Started by an automation" data-testid={`inbox-thread-automation-mark-${thread.id}`}>
+                    <CalendarClock role="img" aria-label="Started by an automation" className="h-3 w-3 shrink-0 text-fg-subtle" />
+                  </span>
+                )}
+                {thread.worktreeRemovedAt !== undefined && (
+                  <span title="Its worktree was deleted; kept to read" data-testid={`inbox-thread-read-only-mark-${thread.id}`}>
+                    <FolderX role="img" aria-label="Read only: its worktree was deleted" className="h-3 w-3 shrink-0 text-fg-subtle" />
+                  </span>
+                )}
+                {thread.permissionMode && <PermissionModeMark thread={thread} />}
+                {thread.pinned && (
+                  <Pin
+                    role="img"
+                    aria-label="Pinned thread"
+                    className="h-3 w-3 shrink-0 text-fg-subtle"
+                  />
+                )}
+              </span>
             </span>
             {sandboxRows && thread.sandbox && <SandboxThreadLine thread={thread} indent={titleIcons} />}
-            {(model || hasDraft || inboxStatusChip(thread)) && (
+            {/* The model is left out of the row: the thread's header and its box say it where it matters. */}
+            {/* Done is what a thread normally is, so only the other states (and a draft) take this line. */}
+            {(hasDraft || (inboxStatusChip(thread) && (thread.status !== 'completed' || thread.woke))) && (
               <span className={cn('flex w-full min-w-0 items-center gap-1.5 text-[11px]', titleIcons && 'pl-5')}>
-                <span
-                  className="min-w-0 flex-1 truncate text-fg-muted"
-                  title={thread.model ? `${thread.model.providerId}/${thread.model.id}` : undefined}
-                >
-                  {model}
-                </span>
+                <span aria-hidden="true" className="min-w-0 flex-1" />
                 {hasDraft && (
                   <StatusMark
                     tone="muted"
@@ -389,7 +401,7 @@ function InboxThreadRow({
                     Draft
                   </StatusMark>
                 )}
-                <InboxStatusBadge thread={thread} elapsed />
+                <InboxStatusBadge thread={thread} elapsed hideDone />
               </span>
             )}
           </button>
