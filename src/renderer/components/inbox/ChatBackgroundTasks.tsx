@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { AlertTriangle, Image, Layers, Terminal, Users, X } from 'lucide-react'
+import { AlertTriangle, Image, Layers, RefreshCw, Terminal, Users, X } from 'lucide-react'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { useChipClass } from '@/components/inbox/composer-toolbar'
 import { useBackgroundTasks, type BackgroundTasks } from '@/components/inbox/use-background-tasks'
@@ -79,13 +79,16 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
         className="soft-card absolute bottom-full left-0 z-30 mb-2 w-[22rem] max-w-[calc(100vw-2rem)] rounded-xl border bg-elevated p-1.5"
       >
         <p className="px-2 pb-1 pt-0.5 text-[11px] text-fg-subtle">Running in the background</p>
-        {unavailable && <div className="mb-1.5 flex items-start gap-2 px-2 text-xs text-fg-muted">
-          <p role={error ? 'alert' : undefined} className="min-w-0 flex-1 leading-relaxed">
+        {unavailable && <div className="mb-1 px-2 text-xs text-fg-muted">
+          <p role={error ? 'alert' : undefined} className="leading-relaxed">
             {error ?? 'This OpenCode version cannot list background tasks. Update OpenCode to enable tracking.'}
             {error && tasks.length > 0 && ' The tasks below were last seen running; their current status is unknown.'}
           </p>
-          <span className="flex shrink-0 flex-col items-end gap-0.5">
-            <button type="button" onClick={refresh} className="rounded px-1 text-accent hover:underline">Retry</button>
+          {/* The ways out sit together under the reason, lined up with its text. */}
+          <div className="-ml-1.5 mt-1.5 flex items-center gap-1">
+            <button type="button" onClick={refresh} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-accent transition-colors hover:bg-hover">
+              <RefreshCw aria-hidden className="h-3 w-3" />Retry
+            </button>
             {tasks.length === 0 && <button
               type="button"
               aria-label="Hide unavailable background task message"
@@ -95,9 +98,9 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
                 setOpen(false)
                 try { localStorage.setItem(HIDE_UNAVAILABLE_KEY, 'true') } catch { /* Still hidden for this view when storage is unavailable. */ }
               }}
-              className="flex items-center gap-1 rounded px-1 text-fg-muted hover:text-fg"
+              className="flex h-6 items-center gap-1 rounded-md px-1.5 text-fg-muted transition-colors hover:bg-hover hover:text-fg"
             ><X aria-hidden className="h-3 w-3" />Hide</button>}
-          </span>
+          </div>
         </div>}
         {tasks.length > 0 ? <ul className="max-h-60 overflow-y-auto" aria-label="Running background tasks">
           {tasks.map((task) => {

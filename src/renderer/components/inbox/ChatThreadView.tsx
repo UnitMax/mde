@@ -752,7 +752,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
             return true
           }}
           status={<>
-            <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />
+            {/* A stopped sandbox runs nothing, and its tasks cannot be read: the chip would only say "Tasks unknown". */}
+            {!gate.shut && <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />}
             {thread.sandbox && <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />}
             <PermissionModePicker
               value={thread.permissionMode ?? 'default'}
