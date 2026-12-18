@@ -468,8 +468,11 @@ full path as a tooltip, the Git branch, and a status mark (the model is left out
 search still finds it). The open thread is a raised card (`.soft-card`, the message box's hairline and soft lift);
 unread rows keep their faint accent tint, and every row has a clear border of the same width, so opening one moves
 nothing. The marks of what kind of thread it is (a fork, started by an agent or an automation, read only, its
-permission mode, pinned) sit at the right end of the project line, so the title line keeps its room for the title. A row leaves out Done, which is what a thread normally is (as the thread's header does), so a status shows
-only where something is going on or wanted; a finished thread back from a snooze still says "Woke up". A status
+permission mode, pinned, an unsent message) sit at the right end of the project line, so the title line keeps its room for the title. A row leaves out Done, which is what a thread normally is (as the thread's header does), so a status shows
+only where something is going on or wanted, and then in the time's place at the top right (the time is in its
+tooltip, and comes back once the thread is done); a finished thread back from a snooze still says "Woke up". A
+snoozed thread shows when it comes back there instead. A thread with an unsent message in its box has a pen among the
+marks at the end of the project line. A status
 mark is one of: Needs input or Needs permission, Done, Failed, or Working. The mark (`StatusMark`, `.status-mark` in `index.css`, also used in the thread header, the mini Inbox and for the Draft mark) is a glyph and a label with no box around them, so that a long list stays calm. The glyph tells the states apart without the color: a spinner while working, a beating dot where the person is wanted (still under reduced motion), a check for Done, a cross for Failed. "Needs" is the strongest (the state's color, heavier type), Failed is in its color, Done the quietest (a green check and a muted label) and Working the neutral one with an accent spinner. The label is the state's color mixed toward the text color, so it reads on dark and light themes; `test/status-mark.test.ts` holds every theme to a readable label and a visible glyph. Threads
 with activity you have not opened are bold with a dot, and the tab shows how many there are. The
 list can be searched by title, folder, branch and model, and filtered to All, Unread or Parked (see **Toolbar** below).

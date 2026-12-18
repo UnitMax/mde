@@ -345,6 +345,9 @@ describe('Inbox', () => {
       expect(chip('ses_one')).toBe('Working·1m 30s')
       expect(chip('ses_two')).toBe('Working')
       expect(chip('ses_three')).toBeUndefined()
+      // A status takes the time's place at the top of the row; a finished thread shows its time there instead.
+      expect(panel.querySelector('[data-testid="inbox-thread-ses_one"] time')).toBeNull()
+      expect(panel.querySelector('[data-testid="inbox-thread-ses_three"] time')).not.toBeNull()
 
       // The count moves on a moment after each whole second has passed, never before it.
       await act(async () => { vi.advanceTimersByTime(900) })

@@ -47,7 +47,7 @@ function DraftRow({
   return (
     <>
       {/* The open draft is the same raised card as the open thread (see InboxPanel). */}
-      <div className={cn('group relative rounded-lg border', selected ? 'soft-card bg-elevated' : 'border-transparent hover:bg-hover')}>
+      <div className={cn('group relative rounded-md border', selected ? 'soft-card bg-elevated' : 'border-transparent hover:bg-hover')}>
         <button
           type="button"
           data-testid={`inbox-draft-${draft.id}`}

@@ -253,6 +253,8 @@ function InboxThreadRow({
   const cueAt = useWorkspace((state) => state.inboxCues[thread.id])
   // An unsent message waits in this thread's box. The open thread is left out: its box is right there.
   const hasDraft = useInboxDrafts((state) => !selected && state.threadDrafts.includes(thread.id))
+  // Done is what a thread normally is; anything else is said where the time is (a finished thread back from a snooze too).
+  const showStatus = inboxStatusChip(thread) !== null && (thread.status !== 'completed' || Boolean(thread.woke))
 
   return (
     <>
@@ -262,7 +264,7 @@ function InboxThreadRow({
               clear border of the same width, so opening one moves nothing. */}
           <div
             className={cn(
-              'group relative isolate rounded-lg border',
+              'group relative isolate rounded-md border',
               multiSelected
                 ? 'border-transparent bg-active ring-1 ring-inset ring-accent'
                 : selected
@@ -325,6 +327,15 @@ function InboxThreadRow({
                   <AlarmClock aria-hidden="true" className="h-3 w-3" />
                   {inboxSnoozeTime(thread.snoozedUntil, now)}
                 </time>
+              ) : showStatus ? (
+                // While something is going on or wanted, that takes the time's place; Done gives it back. The time stays in
+                // the tooltip.
+                <span
+                  className="flex shrink-0 items-center text-[11px] group-hover:hidden group-focus-within:hidden"
+                  title={`Last activity ${sessionDate(thread.lastActivityAt)}`}
+                >
+                  <InboxStatusBadge thread={thread} elapsed hideDone />
+                </span>
               ) : (
                 <time
                   dateTime={new Date(thread.lastActivityAt).toISOString()}
@@ -352,6 +363,11 @@ function InboxThreadRow({
               {/* What kind of thread it is (a fork, started by an agent, its permissions, pinned…) sits at the end of this
                   line rather than before the title, which keeps all the room it can get. */}
               <span className="ml-auto flex shrink-0 items-center gap-1 pl-1 empty:hidden" data-testid={`inbox-thread-marks-${thread.id}`}>
+                {hasDraft && (
+                  <span title="There is an unsent message in this thread’s box" data-testid={`inbox-thread-draft-${thread.id}`}>
+                    <PenLine role="img" aria-label="Unsent message" className="h-3 w-3 shrink-0 text-fg-subtle" />
+                  </span>
+                )}
                 {thread.forkedFrom && (
                   <GitFork
                     role="img"
@@ -387,23 +403,6 @@ function InboxThreadRow({
             </span>
             {sandboxRows && thread.sandbox && <SandboxThreadLine thread={thread} indent={titleIcons} />}
             {/* The model is left out of the row: the thread's header and its box say it where it matters. */}
-            {/* Done is what a thread normally is, so only the other states (and a draft) take this line. */}
-            {(hasDraft || (inboxStatusChip(thread) && (thread.status !== 'completed' || thread.woke))) && (
-              <span className={cn('flex w-full min-w-0 items-center gap-1.5 text-[11px]', titleIcons && 'pl-5')}>
-                <span aria-hidden="true" className="min-w-0 flex-1" />
-                {hasDraft && (
-                  <StatusMark
-                    tone="muted"
-                    data-testid={`inbox-thread-draft-${thread.id}`}
-                    title="There is an unsent message in this thread’s box"
-                  >
-                    <PenLine aria-hidden="true" className="status-mark-glyph" />
-                    Draft
-                  </StatusMark>
-                )}
-                <InboxStatusBadge thread={thread} elapsed hideDone />
-              </span>
-            )}
           </button>
           {showChanges && <InboxChangesBadge threadId={thread.id} />}
           <button

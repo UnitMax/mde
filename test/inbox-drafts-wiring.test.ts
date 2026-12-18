@@ -679,7 +679,7 @@ describe('A thread with an unsent message', () => {
     expect(kept.get('thread:ses_one')?.text).toBe('And then add a test')
     await select(null)
     await vi.waitFor(() => expect(q('[data-testid="inbox-thread-draft-ses_one"]')).not.toBeNull())
-    expect(q('[data-testid="inbox-thread-draft-ses_one"]')?.textContent).toBe('Draft')
+    expect(q('[data-testid="inbox-thread-draft-ses_one"] [aria-label="Unsent message"]')).not.toBeNull()
     // Opening it again shows its text, and takes the marker away.
     await select('ses_one')
     await vi.waitFor(() => expect(text()).toBe('And then add a test'))

@@ -501,7 +501,7 @@ describe('Inbox Drafts section', () => {
       storedThreads = ['ses_one', 'ses_two']
       await render()
       await settle()
-      expect(mark('ses_two')?.textContent).toBe('Draft')
+      expect(mark('ses_two')?.querySelector('[aria-label="Unsent message"]')).not.toBeNull()
       expect(mark('ses_two')?.closest('[data-testid="inbox-thread-ses_two"]')).not.toBeNull()
       // Its box is in front of the person, who sees the text there.
       expect(mark('ses_one')).toBeNull()
@@ -520,7 +520,7 @@ describe('Inbox Drafts section', () => {
       await settle()
       expect(drafts).toHaveBeenCalled()
       expect(mark('ses_two')).toBeNull()
-      expect(mark('ses_one')?.textContent).toBe('Draft')
+      expect(mark('ses_one')?.querySelector('[aria-label="Unsent message"]')).not.toBeNull()
     })
 
     it('shows on a row that has no model or status to show, and is gone once the box is empty', async () => {
