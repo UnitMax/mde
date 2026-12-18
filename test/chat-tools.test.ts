@@ -818,8 +818,26 @@ describe('turnFolds', () => {
     expect(folds.tools.get('u1')).toBe(3)
     expect(folds.folded.get('a1')).toEqual([])
     expect(folds.folded.get('a2')).toEqual(plans.get('a2'))
+    expect(folds.foldable.has('u1')).toBe(true)
     // The same layout again is the same arrays, so nothing is drawn again.
     const again = turnFolds(messages, compactPlans(messages, undefined, plans), new Set(['u1']), folds)
     expect(again.folded.get('a2')).toBe(folds.folded.get('a2'))
+  })
+
+  it('keeps the answer when a routine note comes after it, and has nothing to fold in a turn that is only a reply', () => {
+    const notice = { kind: 'note', id: 'n1', time: 3, tone: 'info', text: 'Instructions updated', activity: 'notice' } as ChatMessage
+    const messages = [
+      user('u1'), step('a1', [{ kind: 'reasoning', text: 'Formulas, then.' }, text('Here is a gallery.')]), notice,
+      user('u2'), step('a2', [text('You are welcome!')]),
+    ]
+    const plans = compactPlans(messages, undefined)
+    const folds = turnFolds(messages, plans, new Set(['u1', 'u2']))
+    // The thought and the note fold away; the answer stays.
+    expect(folds.folded.get('a1')).toEqual([plans.get('a1')![1]])
+    expect(folds.folded.get('n1')).toEqual([])
+    expect(folds.foldable.has('u1')).toBe(true)
+    // A reply alone: the line has nothing to open.
+    expect(folds.folded.get('a2')).toEqual(plans.get('a2'))
+    expect(folds.foldable.has('u2')).toBe(false)
   })
 })

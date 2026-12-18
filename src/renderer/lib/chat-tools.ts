@@ -962,6 +962,13 @@ export interface TurnFolds {
   tools: Map<string, number>
   /** What a message of a shut turn still draws: the answer, if it holds some of it, and nothing else. */
   folded: Map<string, RenderBlock[]>
+  /** The turns, by the id of the message that began them, that have anything to fold away; the others need no toggle. */
+  foldable: Set<string>
+}
+
+/** A group of nothing but routine notifications (OpenCode updating its instructions, say). */
+function onlyNotes(block: RenderBlock): boolean {
+  return block.kind === 'activity' && block.items.length > 0 && block.items.every((item) => item.part.kind === 'note')
 }
 
 /**
@@ -979,20 +986,26 @@ export function turnFolds(
   starts: ReadonlySet<string>,
   previous?: TurnFolds,
 ): TurnFolds {
-  const folds: TurnFolds = { turnOf: new Map(), tools: new Map(), folded: new Map() }
+  const folds: TurnFolds = { turnOf: new Map(), tools: new Map(), folded: new Map(), foldable: new Set() }
   let start: string | null = null
   let members: string[] = []
   const close = (): void => {
     if (start === null) return
     const blocks = members.flatMap((id) => (plans.get(id) ?? []).map((block) => ({ id, block })))
-    let cut = blocks.length
+    // Routine notifications written after the answer (OpenCode updating its instructions) fold away, but they are not
+    // what the answer is measured from: the answer is the text before them, after the last other thing that is not text.
+    let end = blocks.length
+    while (end > 0 && onlyNotes(blocks[end - 1]!.block)) end -= 1
+    let cut = end
     while (cut > 0) {
       const block = blocks[cut - 1]!.block
       if (block.kind !== 'part' || block.part.kind !== 'text') break
       cut -= 1
     }
+    const answer = new Set(blocks.slice(cut, end).map((entry) => entry.block))
+    if (answer.size < blocks.length) folds.foldable.add(start)
     for (const id of members) {
-      const kept = blocks.slice(cut).filter((entry) => entry.id === id).map((entry) => entry.block)
+      const kept = blocks.filter((entry) => entry.id === id && answer.has(entry.block)).map((entry) => entry.block)
       const before = previous?.folded.get(id)
       folds.turnOf.set(id, start)
       folds.folded.set(id, before && samePlan(before, kept) ? before : kept)

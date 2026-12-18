@@ -105,7 +105,7 @@ export interface TurnFolding {
   /** The layout a message draws: the folded one while its turn is shut, else its own. */
   planFor: (id: string) => readonly RenderBlock[] | undefined
   /** What the line that opens the turn begun by `id` adds in the Compact layout: its tool calls and its toggle. */
-  toggleFor: (id: string) => { tools: number; open: boolean; onToggle: () => void } | undefined
+  toggleFor: (id: string) => { tools: number; open?: boolean; onToggle?: () => void } | undefined
 }
 
 /**
@@ -150,8 +150,11 @@ export function useTurnFolding(
       if (turn === undefined) return plans?.get(id)
       return opened.has(turn) ? flat(plans?.get(id)) : folds!.folded.get(id)
     },
-    toggleFor: (id) => (folds && turns.startedBy.has(id)
-      ? { tools: folds.tools.get(id) ?? 0, open: opened.has(id), onToggle: () => toggle(id) }
-      : undefined),
+    // A turn with nothing to fold (a reply and nothing else) has the line without a toggle that would do nothing.
+    toggleFor: (id) => {
+      if (!folds || !turns.startedBy.has(id)) return undefined
+      const tools = folds.tools.get(id) ?? 0
+      return folds.foldable.has(id) ? { tools, open: opened.has(id), onToggle: () => toggle(id) } : { tools }
+    },
   }
 }
