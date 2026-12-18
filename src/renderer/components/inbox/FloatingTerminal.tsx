@@ -171,7 +171,7 @@ function FloatingTerminalWindow({ bounds }: { bounds: FloatingBounds }): JSX.Ele
       data-dragging={dragging || undefined}
       data-drag-mode={drag?.mode}
       className={cn(
-        'pointer-events-auto absolute flex min-h-0 flex-col overflow-hidden border border-line bg-panel shadow-2xl shadow-black/40',
+        'soft-card pointer-events-auto absolute flex min-h-0 flex-col overflow-hidden border bg-panel',
         maximized ? 'rounded-none border-0' : 'rounded-lg'
       )}
       style={{

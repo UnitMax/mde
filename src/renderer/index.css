@@ -178,8 +178,10 @@
 
 @layer components {
   /*
-   * The message box, the cards that sit on it (a /btw answer, the goal card) and the floating sidebar card: a hairline
-   * and a soft lift rather than a gray halo. On a light ground the shadow stays just under the box; on a dark one, where a shadow barely
+   * Everything that floats over the conversation: the message box and the cards on it (a /btw answer, the goal card),
+   * the floating sidebar and terminal, the timeline's card, the find bar, the quote button, the Scroll to bottom pill,
+   * the command, file and skill picker, and the list of a thread's changes: a hairline and a soft lift rather than a
+   * gray halo. On a light ground the shadow stays just under the box; on a dark one, where a shadow barely
    * shows, a faint top edge catches the light and a deep, diffuse shadow sits beneath. In the components layer, so
    * a state's own border color (focus, a goal's status) still wins.
    */

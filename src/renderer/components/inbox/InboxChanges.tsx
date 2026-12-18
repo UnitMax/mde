@@ -266,8 +266,8 @@ function Popover({
         visibility: place ? 'visible' : 'hidden',
       }}
       className={cn(
-        'fixed z-50 flex w-[22rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-md border border-line-strong bg-elevated outline-none',
-        'shadow-xl shadow-shade/50 [animation:mde-menu-in_90ms_ease-out]'
+        'soft-card fixed z-50 flex w-[22rem] max-w-[calc(100vw-1.5rem)] flex-col overflow-hidden rounded-md border bg-elevated outline-none',
+        '[animation:mde-menu-in_90ms_ease-out]'
       )}
     >
       {children}
