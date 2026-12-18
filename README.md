@@ -14,7 +14,7 @@ button in the Inbox toolbar lists, pauses, edits and deletes them.
 Add, rename, remove and give icons to the folders threads start in from Projects (the folder button
 beside the Inbox settings); the icon shows beside each project's threads. On macOS and in WSL,
 Settings → OpenCode → Edit configuration changes OpenCode's own configuration file: permission rules,
-custom OpenAI-compatible providers and disabled providers, and Settings → OpenCode → MDE MCP → Install
+custom OpenAI-compatible providers and disabled providers, and Settings → MDE MCP → Install
 lets agents start new Inbox threads themselves (`tools.mde.create_thread`) and open panes in the Inbox
 terminal (`tools.mde.open_terminal`, for example to run a dev server; commands wait for your approval unless
 you choose otherwise there), read an Inbox terminal pane you put into a message (hold Ctrl+Shift and drag

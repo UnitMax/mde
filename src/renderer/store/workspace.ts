@@ -29,12 +29,14 @@ export type { WorkspaceView } from '@/lib/workspace-navigation'
 
 export type SettingsSection =
   | 'appearance'
-  | 'terminal'
   | 'notifications'
   | 'shortcuts'
-  | 'opencode'
-  | 'sandboxes'
+  | 'inbox'
+  | 'terminal'
   | 'browser'
+  | 'opencode'
+  | 'mcp'
+  | 'sandboxes'
   | 'about'
 
 export interface SettingsDialogState {
@@ -82,7 +84,8 @@ interface WorkspaceState {
   inboxCues: Record<string, number>
   settingsDialog: SettingsDialogState
   /** The OpenCode configuration editor, opened from Settings → OpenCode. */
-  opencodeConfigDialog: { open: boolean }
+  /** `returnTo`: the Settings section that opened the editor, which closing it opens again. */
+  opencodeConfigDialog: { open: boolean; returnTo?: SettingsSection }
   platform: PlatformInfo | null
   /** Owned by the main process, which resizes the window; mirrored here to pick the UI. */
   windowMode: WindowMode
@@ -146,7 +149,7 @@ interface WorkspaceState {
   clearExit: (id: string) => void
   openSettings: (section?: SettingsSection) => void
   closeSettings: () => void
-  openOpenCodeConfig: () => void
+  openOpenCodeConfig: (returnTo?: SettingsSection) => void
   closeOpenCodeConfig: () => void
   selectInboxThread: (id: string | null) => void
   setInboxThreadRead: (id: string, read: boolean) => Promise<void>
@@ -512,9 +515,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   closeSettings: () =>
     set((state) => ({ settingsDialog: { ...state.settingsDialog, open: false } })),
 
-  openOpenCodeConfig: () => set({ opencodeConfigDialog: { open: true } }),
+  openOpenCodeConfig: (returnTo) => set({ opencodeConfigDialog: returnTo ? { open: true, returnTo } : { open: true } }),
 
-  closeOpenCodeConfig: () => set({ opencodeConfigDialog: { open: false } }),
+  closeOpenCodeConfig: () => set((state) => {
+    const returnTo = state.opencodeConfigDialog.returnTo
+    return returnTo
+      ? { opencodeConfigDialog: { open: false }, settingsDialog: { open: true, section: returnTo } }
+      : { opencodeConfigDialog: { open: false } }
+  }),
 
   selectInboxThread: (id) => {
     set({ selectedInboxThreadId: id, ...(id ? { activeWorkspaceView: 'inbox' as const } : {}) })

@@ -97,9 +97,9 @@ export function ToolReviewerSettings(): JSX.Element {
   }
 
   return (
-    <fieldset disabled={!saved || busy !== null} onChange={() => setTest(null)} className="min-w-0 space-y-2 rounded border border-line bg-panel p-3" data-testid="tool-reviewer-settings">
+    <fieldset disabled={!saved || busy !== null} onChange={() => setTest(null)} className="min-w-0 space-y-2 rounded-xl border border-line bg-elevated p-4" data-testid="tool-reviewer-settings">
       <div>
-        <h4 className="text-xs font-medium text-fg">Tool reviewer</h4>
+        <h4 className="text-[13px] font-semibold text-fg">Tool reviewer</h4>
         <p className="mt-0.5 text-[11px] text-fg-subtle">
           The model behind the “Auto (reviewed)” permission mode. It approves the safe actions of such a thread and leaves
           the risky ones to you; it never rejects one. Any OpenAI-compatible endpoint works. Each action it judges (a

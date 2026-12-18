@@ -100,7 +100,7 @@ belongs in the new one: the selected session's focused terminal (not while a fil
 message box (`focusInboxComposerWhenReady`, which waits a few frames for the box to mount). F2 stays the rename key and
 F5 the MDE browser's reload.
 
-Keyboard shortcuts are listed in the app under Settings → Shortcuts, grouped by where they work
+Keyboard shortcuts are listed in the app under Settings → Keyboard shortcuts, grouped by where they work
 (Everywhere, Inbox, Terminal, Files and To Do) and searchable; that list is defined in
 `src/renderer/terminal/keyboard-shortcuts.ts`. It holds only shortcuts worth looking up: the keys every
 list, menu and dialog answers to (arrows, Enter, Esc) are one footnote, and longer explanations live in
@@ -229,6 +229,23 @@ The Settings dialog is a single dialog mounted by `App` (`src/renderer/component
 and opened through the workspace store's `openSettings(section)`, so any view can open it at a
 given section. The Settings button in the title bar, next to the mini Inbox button, opens it at Appearance and is available in every mode.
 
+It is a large window (up to 72 × 46 rem, inside the MDE window): a sidebar with a search field and the sections in
+three groups (General: Appearance, Notifications, Keyboard shortcuts; Workspace: Inbox, Terminal, Browser; Agents:
+OpenCode, MDE MCP, Sandboxes), About MDE at its foot. OpenCode and MDE MCP are only offered where the Inbox's
+OpenCode runs (macOS, and Windows through WSL). Each section is a page of titled cards of rows, built from
+`components/settings/settings-ui.tsx`: `SettingsGroup` (a card), `SettingRow` (name, one line on what it does,
+control on the right), `SwitchRow` (a row that is a switch) and `SettingsBlock` (a larger panel that keeps its own
+layout, such as the sandbox settings). The theme is chosen from preview tiles on Light and Dark tabs
+(`settings/ThemePicker.tsx`). The Inbox section holds the switches of the Inbox toolbar's gear (which stays as a
+shortcut) and Search parked threads; the terminal's font, size and line height are under Terminal, the code font
+under Appearance.
+
+**Search.** Typing in the field (Ctrl+F from anywhere in Settings) shows the matching settings of every page at once
+under their section, still editable in place, with the words marked; every word must match. Rows match their name,
+description and keywords; a `SettingsBlock` matches as a whole by its title and keywords and is then shown entire.
+Cards and pages with no match are hidden with CSS (`:has([data-setting-match])`), so the search needs no separate
+index. Escape clears the search before it closes Settings, and choosing a section clears it too.
+
 ### OpenCode configuration editor
 
 Settings → OpenCode → **Edit configuration…** closes Settings and opens a second dialog
@@ -280,7 +297,7 @@ the model list it cached for the Inbox so that the model picker asks again.
 
 ### MDE MCP
 
-Agents can start Inbox threads through MDE's own MCP server, `mde`. Settings → OpenCode → **MDE MCP**
+Agents can start Inbox threads through MDE's own MCP server, `mde`. Settings → **MDE MCP**
 (`MdeMcpSettings`; on Windows for the WSL distro chosen there) shows whether OpenCode's global configuration
 has it and offers **Install**, **Update** (the entry starts another copy of MDE, or was edited) and
 **Remove**. The MCP chip's menu links there when no `mde` server is listed. OpenCode picks the change up
@@ -390,7 +407,7 @@ toward the pane limit, so requests at once cannot pass it; at most four requests
 agents may open ten terminals a minute.
 
 The command is typed by main from its own copy (`writeWhenStarted`: on the shell's first output, or after
-3 s, followed by Enter). Settings → OpenCode → MDE MCP → **Commands in terminals agents open** chooses **Ask
+3 s, followed by Enter). Settings → MDE MCP → **Commands in terminals agents open** chooses **Ask
 me first** (the default) or **Run without asking**, kept in `mde-mcp.json` in the user-data folder. When
 asking, the pane shows an approval bar (`AgentCommandBar`, through `TerminalView`'s `paneNotice`) with the
 whole command, the thread that asked, and **Run**, **Run, and allow for an hour**, **Don't run**
@@ -424,7 +441,7 @@ never the lowest free number as in Sessions, and the window tells main when a pa
 (`terminal-reference:forget`). An agent given a pane therefore never reads a shell the person did not share.
 Only Inbox terminal panes that are running can get one. After a drop the box asks whether OpenCode's configuration
 for the thread's target has the MDE MCP (`mde-mcp:status`); when it is missing, or starts another copy of MDE,
-a line under the box says the agent cannot read the terminal and links to Settings → OpenCode. It goes once no
+a line under the box says the agent cannot read the terminal and links to Settings → MDE MCP. It goes once no
 terminal is left in the message.
 
 `read_terminal({ terminal, lines? })` reads such a pane: main sends `terminal-read:request` to the window, which
@@ -1720,7 +1737,7 @@ copies as usual; Cmd+C on a Mac only ever copies.
 
 **Search over all threads.** Ctrl+Shift+F (Cmd+Shift+F on a Mac), in the Inbox view only, opens an overlay like the session switcher (`InboxSearchDialog`). The
 conversations live in OpenCode, so the main process reads them (`main/inbox/search.ts`, `InboxSearch`):
-every thread that is not parked (parked ones too only with Settings → OpenCode → Search parked threads,
+every thread that is not parked (parked ones too only with Settings → Inbox → Search parked threads,
 sent as `includeParked`; text read of them is dropped once they are left out again), newest first, three at
 a time, all pages of messages, keeping only the user's text and the agent's text parts in memory. A thread
 holds at most 2,000,000 characters, its newest, and all threads together at most 50,000,000

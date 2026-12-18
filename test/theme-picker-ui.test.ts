@@ -18,21 +18,13 @@ let root: Root
 let container: HTMLDivElement
 const windowChromeSet = vi.fn(async () => undefined)
 
-const trigger = (): HTMLElement => {
-  const label = Array.from(document.body.querySelectorAll('label')).find((element) => element.textContent?.startsWith('Application theme'))!
-  return label.querySelector<HTMLElement>('[role="combobox"]')!
-}
-const options = (): HTMLElement[] => Array.from(document.body.querySelectorAll<HTMLElement>('[role="option"]'))
+const tile = (id: string): HTMLElement | null => document.body.querySelector<HTMLElement>(`[data-testid="theme-option-${id}"]`)
+const tiles = (): HTMLElement[] => Array.from(document.body.querySelectorAll<HTMLElement>('[data-testid^="theme-option-"]'))
+const click = (element: HTMLElement): Promise<void> => act(async () => element.click())
 
 async function show(): Promise<void> {
   useWorkspace.setState({ settingsDialog: { open: true, section: 'appearance' } })
   await act(async () => root.render(createElement(SettingsDialog, { terminalIds: [] })))
-}
-
-async function openList(): Promise<void> {
-  await act(async () => {
-    trigger().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-  })
 }
 
 beforeEach(() => {
@@ -62,38 +54,29 @@ afterEach(async () => {
 })
 
 describe('Settings → Appearance → Application theme', () => {
-  it('shows the saved theme with its swatch', async () => {
+  it('opens on the tab of the saved theme, with that tile chosen', async () => {
     saveTerminalSettings({ ...getTerminalSettings(), theme: 'catppuccin-latte' })
     await show()
-
-    expect(trigger().textContent).toContain('Catppuccin Latte')
-    expect(trigger().querySelector('[data-testid="theme-swatch-catppuccin-latte"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="theme-mode-light"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(tile('catppuccin-latte')?.getAttribute('aria-checked')).toBe('true')
+    expect(tiles().filter((item) => item.getAttribute('aria-checked') === 'true')).toHaveLength(1)
   })
 
-  it('lists the dark themes and the light themes in two groups, each with a swatch', async () => {
+  it('shows the light and the dark themes on two tabs, as preview tiles named after them', async () => {
+    saveTerminalSettings({ ...getTerminalSettings(), theme: 'slate' })
     await show()
-    await openList()
-
-    const groups = Array.from(document.body.querySelectorAll<HTMLElement>('[role="group"]'))
-    expect(groups.map((group) => group.querySelector('[role="presentation"], div')?.textContent?.trim())).toEqual(['Dark', 'Light'])
-    const names = (group: HTMLElement): string[] => Array.from(group.querySelectorAll('[role="option"]')).map((option) => option.textContent!.trim())
-    expect(names(groups[0]!)).toEqual(DARK_THEMES.map((theme) => theme.label))
-    expect(names(groups[1]!)).toEqual(LIGHT_THEMES.map((theme) => theme.label))
-    expect(options()).toHaveLength(APPLICATION_THEMES.length)
-    for (const theme of APPLICATION_THEMES) {
-      expect(document.body.querySelectorAll(`[role="option"] [data-testid="theme-swatch-${theme.id}"]`)).toHaveLength(1)
-    }
+    expect(tiles().map((item) => item.textContent)).toEqual(DARK_THEMES.map((theme) => theme.label))
+    await click(document.body.querySelector<HTMLElement>('[data-testid="theme-mode-light"]')!)
+    expect(tiles().map((item) => item.textContent)).toEqual(LIGHT_THEMES.map((theme) => theme.label))
+    expect(DARK_THEMES.length + LIGHT_THEMES.length).toBe(APPLICATION_THEMES.length)
   })
 
   it('applies a light theme at once, saves it, and tells the window', async () => {
     await show()
-    await openList()
-    const choice = options().find((option) => option.textContent!.includes('Solarized Light'))!
-    await act(async () => {
-      choice.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, cancelable: true, pointerType: 'mouse' }))
-      choice.click()
-    })
+    await click(document.body.querySelector<HTMLElement>('[data-testid="theme-mode-light"]')!)
+    await click(tile('solarized-light')!)
 
+    expect(tile('solarized-light')?.getAttribute('aria-checked')).toBe('true')
     expect(document.documentElement.dataset.theme).toBe('solarized-light')
     expect(document.documentElement.dataset.mode).toBe('light')
     expect(document.documentElement.style.getPropertyValue('--color-bg')).toBe('#fdf6e3')

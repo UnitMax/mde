@@ -238,9 +238,9 @@ function Field({ label, hint, children }: { label: string; hint?: ReactNode; chi
 
 function Group({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }): JSX.Element {
   return (
-    <div className="space-y-2 rounded border border-line bg-panel p-3">
+    <div className="space-y-2 rounded-xl border border-line bg-elevated p-4">
       <div>
-        <h4 className="text-xs font-medium text-fg">{title}</h4>
+        <h4 className="text-[13px] font-semibold text-fg">{title}</h4>
         {description && <p className="mt-0.5 text-[11px] text-fg-subtle">{description}</p>}
       </div>
       {children}
@@ -336,12 +336,12 @@ export function SandboxSettingsPanel(): JSX.Element {
 
   return (
     <section className="space-y-3" data-testid="sandbox-settings">
-      <p className="text-[11px] text-fg-subtle">
+      <p className="text-[13px] leading-relaxed text-fg-muted">
         A sandbox thread runs OpenCode in a Docker container with a copy of one branch. It has no network of its own:
         a proxy MDE starts beside it is the only way out, and it reaches the model endpoints below and nothing else
         until you allow it. Its work comes back to the project as a branch when you ask for it.
       </p>
-      <p className="text-[11px] text-fg-subtle">
+      <p className="text-[13px] leading-relaxed text-fg-muted">
         Keep MDE open for network access. If the proxy loses contact with MDE for 30 seconds, it closes outbound connections until MDE reconnects.
       </p>
 

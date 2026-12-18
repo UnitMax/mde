@@ -30,7 +30,7 @@ export function InboxTerminalSettings(): JSX.Element {
 
   return (
     <form
-      className="space-y-3 rounded border border-line bg-panel p-3"
+      className="space-y-3 rounded-xl border border-line bg-elevated p-4"
       data-testid="inbox-terminal-settings"
       onSubmit={(event) => {
         event.preventDefault()
@@ -38,7 +38,7 @@ export function InboxTerminalSettings(): JSX.Element {
       }}
     >
       <div>
-        <h4 className="text-xs font-medium text-fg">Inbox sidebar terminal</h4>
+        <h4 className="text-[13px] font-semibold text-fg">Inbox sidebar terminal</h4>
         <p className="mt-0.5 text-[11px] text-fg-subtle">
           Choose its WSL distribution. Changing it restarts all sidebar terminal panes in that
           distribution&rsquo;s home directory.

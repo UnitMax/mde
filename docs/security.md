@@ -876,7 +876,7 @@ place where something other than the window can ask the main process to act, so 
 - **Reach.** Any process running as the same user that can read the token can start threads, which run
   agents with your OpenCode configuration and cost model usage. That is no more than such a process could do
   through OpenCode's own service password or the terminal. Agents that have the MCP installed can do the
-  same, within the limits above. Removing the entry (Settings → OpenCode → MDE MCP → Remove) stops it.
+  same, within the limits above. Removing the entry (Settings → MDE MCP → Remove) stops it.
 - **Stopped while MDE is closed.** On quitting MDE disconnects the server through OpenCode's service and on
   starting connects it again (`standby.ts`). The server name is the fixed `mde`, never one read from a file or
   an answer, and the directories are ones MDE itself sent to the service in this run; the file that carries
@@ -897,7 +897,7 @@ place where something other than the window can ask the main process to act, so 
 - **Terminals agents open.** `open_terminal` can make a shell run a command, which OpenCode's own permission
   rules for shell commands (a `bash` rule of `ask` or `deny`, the plan agent) do not see. So commands wait
   for the person by default: the pane shows the whole command on an approval bar and nothing is typed until
-  **Run**. **Run without asking** (Settings → OpenCode → MDE MCP, kept in `mde-mcp.json`) and **Run, and allow
+  **Run**. **Run without asking** (Settings → MDE MCP, kept in `mde-mcp.json`) and **Run, and allow
   for an hour** (in memory only; the settings can only clear it, `agent-terminal:decide` and the settings
   channel cannot set or extend it) are the person's choice. A command must be one line of at most 2,000
   characters with no control characters (no second command through a line break, no escape sequences for the

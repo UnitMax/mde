@@ -222,7 +222,7 @@ export function McpChip({
             ))}
           </div>
           {!servers.some((server) => server.name === MDE_MCP_SERVER_NAME) && (
-            <DropdownMenuItem data-testid="chat-mcp-install-mde" onSelect={() => openSettings('opencode')} className="text-[12px] text-fg-muted">
+            <DropdownMenuItem data-testid="chat-mcp-install-mde" onSelect={() => openSettings('mcp')} className="text-[12px] text-fg-muted">
               Let agents start threads: install the MDE MCP…
             </DropdownMenuItem>
           )}

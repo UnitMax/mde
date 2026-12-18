@@ -34,17 +34,11 @@ export function KeyboardShortcutsSettings({
   return (
     <section
       className="space-y-4"
-      aria-labelledby="keyboard-shortcuts-settings"
+      aria-label="Keyboard shortcuts"
       data-testid="keyboard-shortcuts-settings"
     >
       <div>
-        <h3
-          id="keyboard-shortcuts-settings"
-          className="text-xs font-semibold uppercase tracking-wide text-fg-subtle"
-        >
-          Keyboard shortcuts
-        </h3>
-        <p className="mt-1 text-xs text-fg-subtle">{LIST_KEYS_NOTE}</p>
+        <p className="text-[13px] leading-relaxed text-fg-muted">{LIST_KEYS_NOTE}</p>
       </div>
 
       <input
@@ -54,7 +48,7 @@ export function KeyboardShortcutsSettings({
         placeholder="Search shortcuts"
         aria-label="Search shortcuts"
         data-testid="keyboard-shortcuts-search"
-        className="w-full rounded border border-line bg-canvas px-2.5 py-1.5 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+        className="h-9 w-full rounded-lg border border-line bg-elevated px-3 text-[13px] text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
       />
 
       {groups.length === 0 && (
@@ -71,7 +65,7 @@ export function KeyboardShortcutsSettings({
             </h4>
             <span className="text-[11px] text-fg-subtle">{group.where}</span>
           </div>
-          <dl className="divide-y divide-line rounded border border-line bg-panel">
+          <dl className="divide-y divide-line rounded-xl border border-line bg-elevated">
             {group.shortcuts.map((shortcut) => (
               <div
                 key={shortcut.id}

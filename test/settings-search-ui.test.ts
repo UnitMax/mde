@@ -1,0 +1,117 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { SettingsDialog } from '../src/renderer/components/SettingsDialog'
+import { useInboxView } from '../src/renderer/store/inbox-view'
+import { useWorkspace } from '../src/renderer/store/workspace'
+
+vi.mock('../src/renderer/terminal/sessions', () => ({
+  applyTerminalSettings: vi.fn(),
+  fitSession: () => ({ cols: 80, rows: 24 }),
+  getSession: () => undefined,
+}))
+
+let root: Root
+let container: HTMLDivElement
+
+const q = (selector: string): HTMLElement | null => document.body.querySelector<HTMLElement>(selector)
+const tabs = (): string[] => Array.from(document.body.querySelectorAll<HTMLElement>('[role="tab"][id^="terminal-settings-tab-"]')).map((tab) => tab.textContent ?? '')
+const panel = (): HTMLElement => q('#terminal-settings-panel')!
+
+async function show(section: 'appearance' | 'inbox' = 'appearance'): Promise<void> {
+  useWorkspace.setState({ settingsDialog: { open: true, section } })
+  await act(async () => root.render(createElement(SettingsDialog, { terminalIds: [] })))
+}
+
+async function type(value: string): Promise<void> {
+  const input = q('[data-testid="settings-search"]') as HTMLInputElement
+  const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+  await act(async () => {
+    setValue.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} unobserve(): void {} })
+  vi.stubGlobal('api', { windowChrome: { set: vi.fn(async () => undefined) }, pty: { resize: vi.fn() } })
+  useWorkspace.setState({ platform: { platform: 'linux', isWindows: false }, wslAvailable: false, distros: [] })
+  useInboxView.setState({ nextSuggestion: false })
+  container = document.createElement('div')
+  document.body.append(container)
+  root = createRoot(container)
+})
+
+afterEach(async () => {
+  await act(async () => root.unmount())
+  document.body.innerHTML = ''
+  localStorage.clear()
+  vi.unstubAllGlobals()
+})
+
+describe('Settings', () => {
+  it('lists its sections in three groups, About last, without OpenCode where OpenCode does not run', async () => {
+    await show()
+    expect(tabs()).toEqual(['Appearance', 'Notifications', 'Keyboard shortcuts', 'Inbox', 'Terminal', 'Browser', 'Sandboxes', 'About MDE'])
+    expect(q('nav[aria-label="Settings"]')?.textContent).toContain('Workspace')
+  })
+
+  it('finds a setting in any section by its words, marks them, and keeps it working there', async () => {
+    await show()
+    await type('suggest next')
+    expect(panel().textContent).toContain('Results for “suggest next”')
+    const row = q('[data-testid="settings-inbox-next-suggestion"]')!
+    expect(row).not.toBeNull()
+    expect(row.querySelectorAll('mark').length).toBeGreaterThan(0)
+    // The other Inbox switches do not match, and nothing of Appearance does.
+    expect(q('[data-testid="settings-inbox-working"]')).toBeNull()
+    expect(q('[data-testid="terminal-cards"]')).toBeNull()
+    expect(q('[data-testid="theme-picker"]')).toBeNull()
+    // No tab is the current one while searching.
+    expect(q('[role="tab"][aria-selected="true"]')).toBeNull()
+    await act(async () => row.click())
+    expect(useInboxView.getState().nextSuggestion).toBe(true)
+    expect(row.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('finds a larger panel by what it holds, and a row by a word only its keywords have', async () => {
+    await show()
+    await type('volume')
+    expect(panel().textContent).toContain('Toasts')
+    await type('osc52')
+    expect(q('[data-testid="terminal-osc52-policy"]')).not.toBeNull()
+  })
+
+  it('says when nothing matches', async () => {
+    await show()
+    await type('zzzz nothing')
+    expect(q('[data-setting-match]')).toBeNull()
+    expect(panel().textContent).toContain('No setting matches')
+  })
+
+  it('clears the search with Escape before anything else, and with a section chosen on the left', async () => {
+    await show()
+    await type('font')
+    const input = q('[data-testid="settings-search"]') as HTMLInputElement
+    await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+    expect(input.value).toBe('')
+    expect(q('[role="dialog"]')).not.toBeNull()
+    await type('font')
+    await act(async () => q('#terminal-settings-tab-inbox')!.click())
+    expect(input.value).toBe('')
+    expect(q('#terminal-settings-tab-inbox')?.getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('has the Inbox gear’s switches in an Inbox section', async () => {
+    await show('inbox')
+    expect(panel().textContent).toContain('Thread list')
+    const working = q('[data-testid="settings-inbox-working"]')!
+    const before = useInboxView.getState().workingSection
+    await act(async () => working.click())
+    expect(useInboxView.getState().workingSection).toBe(!before)
+    expect(q('[data-testid="inbox-search-parked-setting"]')).not.toBeNull()
+  })
+})

@@ -116,6 +116,18 @@ describe('OpenCode configuration dialog', () => {
     expect((q('opencode-config-revert') as HTMLButtonElement).disabled).toBe(true)
   })
 
+  it('offers the way back to Settings only when opened from there', async () => {
+    await openDialog()
+    expect(q('opencode-config-back')).toBeNull()
+    await act(async () => useWorkspace.getState().closeOpenCodeConfig())
+    await act(async () => useWorkspace.getState().openOpenCodeConfig('opencode'))
+    await settle()
+    expect(q('opencode-config-back')?.textContent).toBe('Settings')
+    await act(async () => q('opencode-config-back')!.click())
+    expect(useWorkspace.getState().opencodeConfigDialog.open).toBe(false)
+    expect(useWorkspace.getState().settingsDialog).toEqual({ open: true, section: 'opencode' })
+  })
+
   it('says when the file does not exist yet', async () => {
     read.mockResolvedValue(snapshot({ file: { displayPath: '~/.config/opencode/opencode.jsonc', exists: false }, draft: emptyDraft() }))
     await openDialog()

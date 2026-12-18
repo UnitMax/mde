@@ -56,12 +56,9 @@ export function NotificationSettings(): JSX.Element {
   }
 
   return (
-    <section className="space-y-4" aria-labelledby="notification-settings">
+    <section className="space-y-4" aria-label="Notifications">
       <div>
-        <h3 id="notification-settings" className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">
-          Notifications
-        </h3>
-        <p className="mt-1 text-xs text-fg-subtle">
+        <p className="text-[13px] leading-relaxed text-fg-muted">
           How MDE tells you that an Inbox thread is done, needs input or has failed. Nothing is sent anywhere: the toasts and
           sounds are made by MDE itself and the taskbar changes are drawn by your system.
         </p>
@@ -100,7 +97,7 @@ export function NotificationSettings(): JSX.Element {
           <span className="w-9 shrink-0 text-right tabular-nums text-fg-subtle">{Math.round(settings.volume * 100)}%</span>
         </label>
 
-        <div className="space-y-2 rounded border border-line bg-panel p-3">
+        <div className="space-y-2 rounded-xl border border-line bg-elevated p-4">
           {ALERT_KINDS.map((kind) => (
             <div key={kind} className="flex items-center gap-3">
               <div className="min-w-0 flex-1">

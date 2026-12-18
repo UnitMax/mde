@@ -117,7 +117,7 @@ describe('the MDE MCP notice after a drop', () => {
     await vi.waitFor(() => expect(container.querySelector('[data-testid="chat-terminal-mcp-notice"]')?.textContent).toContain('not installed'))
     expect(status).toHaveBeenCalledWith({ kind: 'wsl', distro: 'Ubuntu' })
     await act(async () => { (container.querySelector('[data-testid="chat-terminal-mcp-settings"]') as HTMLButtonElement).click() })
-    expect(openSettings).toHaveBeenCalledWith('opencode')
+    expect(openSettings).toHaveBeenCalledWith('mcp')
 
     await setMessageText(box, 'no terminal any more')
     expect(container.querySelector('[data-testid="chat-terminal-mcp-notice"]')).toBeNull()

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { LoaderCircle, RotateCcw } from 'lucide-react'
+import { ChevronLeft, LoaderCircle, RotateCcw } from 'lucide-react'
 import { validateDraft, type OpenCodeConfigTarget } from '@shared/opencode-config'
 import {
   AlertDialog,
@@ -50,6 +50,8 @@ function Banner({ tone, testId, children }: { tone: 'warn' | 'danger'; testId: s
 export function OpenCodeConfigDialog(): JSX.Element {
   const open = useWorkspace((state) => state.opencodeConfigDialog.open)
   const closeDialog = useWorkspace((state) => state.closeOpenCodeConfig)
+  // Opened from Settings, closing goes back there; the link says so.
+  const fromSettings = useWorkspace((state) => state.opencodeConfigDialog.returnTo !== undefined)
   const platform = useWorkspace((state) => state.platform)
   const distros = useWorkspace((state) => state.distros)
   const refreshDistros = useWorkspace((state) => state.refreshDistros)
@@ -126,6 +128,17 @@ export function OpenCodeConfigDialog(): JSX.Element {
         >
           <DialogHeader className="mb-3 flex flex-row items-start justify-between gap-4 pr-6">
             <div className="min-w-0 space-y-1">
+              {fromSettings && (
+                <button
+                  type="button"
+                  data-testid="opencode-config-back"
+                  onClick={requestClose}
+                  className="-ml-1 mb-1 flex cursor-pointer items-center gap-0.5 rounded px-1 text-[12px] text-fg-muted transition-colors hover:text-fg"
+                >
+                  <ChevronLeft aria-hidden className="h-3.5 w-3.5" />
+                  Settings
+                </button>
+              )}
               <DialogTitle>OpenCode configuration</DialogTitle>
               <DialogDescription>
                 {snapshot ? (

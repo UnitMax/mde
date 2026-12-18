@@ -64,10 +64,10 @@ export function MdeMcpSettings(): JSX.Element {
 
   const state = status?.state
   return (
-    <div className="space-y-2 rounded border border-line bg-panel p-3" data-testid="mde-mcp-settings">
+    <div className="space-y-2 rounded-xl border border-line bg-elevated p-4" data-testid="mde-mcp-settings">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h4 className="text-xs font-medium text-fg">MDE MCP</h4>
+          <h4 className="text-[13px] font-semibold text-fg">MDE MCP</h4>
           <p className="mt-0.5 text-[11px] text-fg-subtle">
             Lets agents start new Inbox threads, for example to hand off independent work, and open panes in the Inbox
             terminal, for example to run a dev server. Adds an <code>mde</code> MCP

@@ -1192,7 +1192,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
           {mcpNotice === 'missing'
             ? 'The agent cannot read this terminal: the MDE MCP is not installed for this thread’s OpenCode.'
             : 'The agent may not read this terminal: OpenCode’s MDE MCP entry starts another copy of MDE.'}
-          <button type="button" data-testid="chat-terminal-mcp-settings" className="ml-2 text-accent hover:underline" onClick={() => useWorkspace.getState().openSettings('opencode')}>
+          <button type="button" data-testid="chat-terminal-mcp-settings" className="ml-2 text-accent hover:underline" onClick={() => useWorkspace.getState().openSettings('mcp')}>
             {mcpNotice === 'missing' ? 'Install it in Settings' : 'Update it in Settings'}
           </button>
         </p>

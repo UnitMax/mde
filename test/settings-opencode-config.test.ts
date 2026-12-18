@@ -31,10 +31,10 @@ describe('Settings → OpenCode', () => {
   let container: HTMLDivElement
 
   const entry = (): HTMLElement | null => document.body.querySelector<HTMLElement>('[data-testid="opencode-config-entry"]')
-  const show = async (platform: 'darwin' | 'win32' | 'linux'): Promise<void> => {
+  const show = async (platform: 'darwin' | 'win32' | 'linux', section: 'opencode' | 'mcp' = 'opencode'): Promise<void> => {
     useWorkspace.setState({
       platform: { platform, isWindows: platform === 'win32' },
-      settingsDialog: { open: true, section: 'opencode' },
+      settingsDialog: { open: true, section },
       opencodeConfigDialog: { open: false },
     })
     await act(async () => root.render(createElement(SettingsDialog, { terminalIds: [] })))
@@ -76,6 +76,7 @@ describe('Settings → OpenCode', () => {
   it('offers nothing on a platform without the Inbox', async () => {
     await show('linux')
     expect(sectionTabs()).not.toContain('OpenCode')
+    expect(sectionTabs()).not.toContain('MDE MCP')
     expect(entry()).toBeNull()
     expect(executable()).toBeNull()
   })
@@ -83,6 +84,7 @@ describe('Settings → OpenCode', () => {
   it.each(['darwin', 'win32'] as const)('lists the OpenCode section on %s', async (platform) => {
     await show(platform)
     expect(sectionTabs()).toContain('OpenCode')
+    expect(sectionTabs()).toContain('MDE MCP')
     expect(sectionTabs()).not.toContain('Agents')
   })
 
@@ -106,7 +108,11 @@ describe('Settings → OpenCode', () => {
     await show('darwin')
     await act(async () => entry()!.querySelector<HTMLButtonElement>('button')!.click())
     expect(useWorkspace.getState().settingsDialog.open).toBe(false)
-    expect(useWorkspace.getState().opencodeConfigDialog.open).toBe(true)
+    expect(useWorkspace.getState().opencodeConfigDialog).toEqual({ open: true, returnTo: 'opencode' })
+    // Closing the editor goes back to where it was opened from.
+    await act(async () => useWorkspace.getState().closeOpenCodeConfig())
+    expect(useWorkspace.getState().opencodeConfigDialog.open).toBe(false)
+    expect(useWorkspace.getState().settingsDialog).toEqual({ open: true, section: 'opencode' })
   })
 
   describe('Tool reviewer', () => {
@@ -187,7 +193,7 @@ describe('Settings → OpenCode', () => {
     })
 
     it('installs it in this computer’s OpenCode and then offers to remove it', async () => {
-      await show('darwin')
+      await show('darwin', 'mcp')
       expect(mdeMcp.status).toHaveBeenCalledWith({ kind: 'native' })
       expect(card()?.textContent).toContain('Not installed.')
       expect(button('mde-mcp-remove')).toBeNull()
@@ -202,21 +208,21 @@ describe('Settings → OpenCode', () => {
 
     it('offers to update an entry that starts another copy of MDE', async () => {
       mdeMcp.status.mockResolvedValueOnce({ ...missing, state: 'outdated' })
-      await show('darwin')
+      await show('darwin', 'mcp')
       expect(button('mde-mcp-install')?.textContent).toBe('Update')
       expect(button('mde-mcp-remove')).not.toBeNull()
     })
 
     it('leaves a file it cannot read alone and says why', async () => {
       mdeMcp.status.mockResolvedValueOnce({ ...missing, parseError: 'ValueExpected at offset 9' })
-      await show('darwin')
+      await show('darwin', 'mcp')
       expect(card()?.textContent).toContain('cannot be read (ValueExpected at offset 9)')
       expect(button('mde-mcp-install')).toBeNull()
     })
 
     it('says until when commands in agents\' terminals run without asking, and asks again on request', async () => {
       mdeMcp.terminalSettings.mockResolvedValueOnce({ commands: 'ask', allowedUntil: Date.now() + 30 * 60_000 })
-      await show('darwin')
+      await show('darwin', 'mcp')
       const setting = document.body.querySelector<HTMLElement>('[data-testid="mde-mcp-terminal-commands"]')!
       expect(setting.textContent).toContain('Commands in terminals agents open')
       expect(setting.textContent).toContain('Ask me first')
@@ -229,7 +235,7 @@ describe('Settings → OpenCode', () => {
 
     it('shows what went wrong', async () => {
       mdeMcp.install.mockRejectedValueOnce(new Error("Error invoking remote method 'mde-mcp:install': Error: Disk full"))
-      await show('darwin')
+      await show('darwin', 'mcp')
       await act(async () => button('mde-mcp-install')!.click())
       expect(document.body.querySelector('[data-testid="mde-mcp-error"]')?.textContent).toContain('Disk full')
     })
@@ -239,7 +245,7 @@ describe('Settings → OpenCode', () => {
         distros: [{ name: 'Debian', isDefault: false }, { name: 'Ubuntu-24.04', isDefault: true }],
         refreshDistros: vi.fn(async () => {}),
       } as never)
-      await show('win32')
+      await show('win32', 'mcp')
       expect(mdeMcp.status).toHaveBeenCalledWith({ kind: 'wsl', distro: 'Ubuntu-24.04' })
       expect(button('mde-mcp-distro')).not.toBeNull()
     })

@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { Highlight, SettingsCardContext, SettingsQueryContext, settingsMatch } from '@/components/settings/settings-ui'
 
 /** The track and thumb of a switch, for a button that already carries `role="switch"`. */
 export function SwitchTrack({ checked }: { checked: boolean }): JSX.Element {
@@ -43,7 +44,11 @@ export const Switch = React.forwardRef<HTMLButtonElement, SwitchProps>(
 )
 Switch.displayName = 'Switch'
 
-/** A bordered settings row: a label and a description on the left, the switch on the right. */
+/**
+ * A settings row that is a switch as a whole: the name and a line on what it does on the left, the switch on the
+ * right. In a card of rows it is drawn flush; on its own it is a card itself. While Settings is searched it shows
+ * only when it matches, with the words marked.
+ */
 export function SwitchRow({
   checked,
   label,
@@ -58,7 +63,10 @@ export function SwitchRow({
   testId: string
   disabled?: boolean
   onClick: () => void
-}): JSX.Element {
+}): JSX.Element | null {
+  const query = React.useContext(SettingsQueryContext)
+  const inCard = React.useContext(SettingsCardContext)
+  if (!settingsMatch(query, [label, description])) return null
   return (
     <button
       type="button"
@@ -66,12 +74,16 @@ export function SwitchRow({
       aria-checked={checked}
       disabled={disabled}
       data-testid={testId}
+      data-setting-match=""
       onClick={onClick}
-      className="flex w-full items-center justify-between rounded border border-line bg-panel px-3 py-2 text-left text-xs text-fg-muted hover:bg-hover disabled:cursor-not-allowed disabled:opacity-60"
+      className={cn(
+        'flex w-full items-center gap-6 px-4 py-3 text-left transition-colors hover:bg-hover/60 disabled:cursor-not-allowed disabled:opacity-60',
+        !inCard && 'rounded-xl border border-line bg-elevated',
+      )}
     >
-      <span>
-        <span className="block font-medium text-fg">{label}</span>
-        <span className="mt-0.5 block text-fg-subtle">{description}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px] font-medium text-fg"><Highlight text={label} /></span>
+        <span className="mt-0.5 block text-[12px] leading-snug text-fg-muted"><Highlight text={description} /></span>
       </span>
       <SwitchTrack checked={checked} />
     </button>

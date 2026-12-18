@@ -35,12 +35,9 @@ export function BrowserSettings(): JSX.Element {
   }
   const available = mdeBrowserAvailable()
   return (
-    <section className="space-y-4" aria-labelledby="browser-settings">
+    <section className="space-y-4" aria-label="Browser">
       <div>
-        <h3 id="browser-settings" className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">
-          Browser
-        </h3>
-        <p className="mt-1 text-xs text-fg-subtle">
+        <p className="text-[13px] leading-relaxed text-fg-muted">
           The MDE browser is the Browser tab of the Inbox sidebar, for the web apps you are building. It opens localhost,
           127.0.0.1 and the hosts listed here. The host list covers web requests and WebSockets, and WebRTC is off.
         </p>
@@ -87,9 +84,9 @@ export function BrowserSettings(): JSX.Element {
         </span>
       </label>
 
-      <div className="space-y-2 rounded border border-line bg-panel p-3" data-testid="browser-allowed-hosts">
+      <div className="space-y-2 rounded-xl border border-line bg-elevated p-4" data-testid="browser-allowed-hosts">
         <div>
-          <h4 className="text-xs font-medium text-fg">Allowed hosts</h4>
+          <h4 className="text-[13px] font-semibold text-fg">Allowed hosts</h4>
           <p className="mt-0.5 text-[11px] text-fg-subtle">
             Hosts besides local ones that the MDE browser may open and load from, on any port. Add only hosts you trust,
             such as your own staging servers.
@@ -205,9 +202,9 @@ export function BrowserSettings(): JSX.Element {
         {webrtcError && !store.state.webrtcUnsaved && <p role="alert" className="px-1 text-[11px] text-danger">{webrtcError}</p>}
       </div>
 
-      <div className="space-y-2 rounded border border-line bg-panel p-3">
+      <div className="space-y-2 rounded-xl border border-line bg-elevated p-4">
         <div>
-          <h4 className="text-xs font-medium text-fg">Browsing data</h4>
+          <h4 className="text-[13px] font-semibold text-fg">Browsing data</h4>
           <p className="mt-0.5 text-[11px] text-fg-subtle">
             Cookies, storage, the cache and the history of the MDE browser, kept apart from MDE itself. Clearing them signs
             you out of the apps opened in it and forgets the pages opened.
