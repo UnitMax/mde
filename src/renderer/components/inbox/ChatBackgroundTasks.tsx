@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { AlertTriangle, Image, Layers, RefreshCw, Terminal, Users, X } from 'lucide-react'
+import { AlertTriangle, Image, Layers, RefreshCw, Terminal, X } from 'lucide-react'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { useChipClass } from '@/components/inbox/composer-toolbar'
 import { useBackgroundTasks, type BackgroundTasks } from '@/components/inbox/use-background-tasks'
@@ -13,12 +13,11 @@ function unavailableHidden(): boolean {
 
 const KINDS = {
   shell: { Icon: Terminal, label: 'Shell process' },
-  subagent: { Icon: Users, label: 'Subagent' },
   image: { Icon: Image, label: 'Image generation' },
 } as const
 
 /**
- * The tasks OpenCode is running for this thread and its subagents, as a chip of the status line under the message
+ * The tasks OpenCode is running for this thread and its subagents, other than the subagents themselves, as a chip of the status line under the message
  * box: a live dot and how many are running ("2 running"). It opens their list as a card above it, each with how long
  * it has been going. Nothing is drawn while there are none.
  */
@@ -47,7 +46,10 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
       document.removeEventListener('keydown', key)
     }
   }, [open])
-  const tasks = snapshot?.tasks ?? []
+  // Subagents have their own count in the thread header, their list and their rows in the conversation, so they are
+  // left out here: this is for the shells and image jobs that have no other place. The thread view still reads them
+  // from the same list, to tell when a subagent ended without an answer.
+  const tasks = (snapshot?.tasks ?? []).filter((task) => task.kind !== 'subagent')
   const unavailable = Boolean(error) || snapshot?.supported === false
   if (!snapshot && !error) return null
   if (unavailable && tasks.length === 0 && hideUnavailable) return null

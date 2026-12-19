@@ -41,6 +41,7 @@ afterEach(async () => {
 
 describe('background tasks in the status line', () => {
   it('shows the running count, expands the list, and has no stop actions', async () => {
+    listed = { supported: true, tasks: [task, { id: 'job_build', kind: 'shell', title: 'Build' }] }
     await render()
     expect(toggle().textContent).toBe('2 running')
     expect(toggle().getAttribute('aria-label')).toBe('2 background tasks running')
@@ -50,16 +51,16 @@ describe('background tasks in the status line', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('true')
     expect(container.querySelectorAll('li')).toHaveLength(2)
     expect(container.textContent).toContain('python3 server.py')
-    expect(container.textContent).toContain('Review code')
+    expect(container.textContent).toContain('Build')
     expect(buttons().filter((button) => button.getAttribute('aria-label')?.startsWith('Stop '))).toHaveLength(0)
     expect(container.querySelector('script')).toBeNull()
   })
 
   it('says which tasks are running when closed, and how long each has been going when open', async () => {
-    listed = { supported: true, tasks: [{ ...task, startedAt: Date.now() - 125_000 }, { id: 'job_child', kind: 'subagent', title: 'Review code' }] }
+    listed = { supported: true, tasks: [{ ...task, startedAt: Date.now() - 125_000 }, { id: 'job_image', kind: 'image', title: 'A logo' }] }
     await render()
     // Closed, the chip's tooltip names them; the chip itself only counts.
-    expect(toggle().getAttribute('title')).toContain('Web server, Review code')
+    expect(toggle().getAttribute('title')).toContain('Web server, A logo')
     expect(toggle().textContent).not.toContain('Web server')
     await click(toggle())
     const rows = Array.from(container.querySelectorAll('li'))
@@ -67,10 +68,21 @@ describe('background tasks in the status line', () => {
     expect(rows[0]!.getAttribute('title')).toMatch(/^Shell process, started /)
     // A task with no start time has no clock, and the kind is for a screen reader.
     expect(rows[1]!.querySelector('[role="timer"]')).toBeNull()
-    expect(rows[1]!.querySelector('.sr-only')?.textContent).toBe('Subagent: ')
+    expect(rows[1]!.querySelector('.sr-only')?.textContent).toBe('Image generation: ')
     // The explanation is a tooltip, not a line of its own.
     expect(container.textContent).not.toContain('Tasks reported by OpenCode')
     expect(toggle().getAttribute('title')).toContain('reported by OpenCode')
+  })
+
+  it('leaves subagents out, which have their own count and list, and draws nothing when only they run', async () => {
+    await render()
+    expect(toggle().textContent).toBe('1 running')
+    await click(toggle())
+    expect(container.textContent).not.toContain('Review code')
+    await click(toggle())
+    listed = { supported: true, tasks: [{ id: 'job_child', kind: 'subagent', title: 'Review code' }] }
+    await act(async () => listener?.({ type: 'background', threadId: 'ses_one' }))
+    expect(container.querySelector('[data-testid="chat-background-tasks"]')).toBeNull()
   })
 
   it('draws nothing while there is nothing to say, and appears when a task starts', async () => {
@@ -127,9 +139,10 @@ describe('background tasks in the status line', () => {
     backgroundTasks.mockRejectedValue(new Error('Service offline'))
     await act(async () => { await vi.advanceTimersByTimeAsync(BACKGROUND_REFRESH_MS) })
     expect(toggle().getAttribute('aria-label')).toContain('status unavailable')
-    expect(toggle().textContent).toContain('2 last seen')
+    // The subagent of the default list is not one of them.
+    expect(toggle().textContent).toContain('1 last seen')
     expect(container.textContent).toContain('current status is unknown')
-    expect(container.querySelectorAll('li')).toHaveLength(2)
+    expect(container.querySelectorAll('li')).toHaveLength(1)
   })
 
   it('distinguishes unsupported tracking from an empty task list', async () => {
