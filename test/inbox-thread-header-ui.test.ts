@@ -7,7 +7,6 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
   focusInboxTerminalWhenShown: vi.fn(),
 }))
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
-import { InboxSidebarToggle } from '../src/renderer/components/inbox/InboxActivityBar'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxFind } from '../src/renderer/store/inbox-find'
@@ -271,7 +270,7 @@ describe('Inbox thread header', () => {
     expect(tools.querySelector('[aria-label="Find in the thread"]')).not.toBeNull()
     expect(tools.querySelector('[aria-label="Layout: Every step"]')).not.toBeNull()
     expect(tools.querySelector('[aria-label="Open folder in File Explorer"]')).not.toBeNull()
-    // The sidebar's button is in the title bar.
+    // The sidebar's button is on the activity bar.
     expect(byLabel('Hide the sidebar')).toBeNull()
     expect(byLabel('Thread actions')).toBeNull()
   })
@@ -408,19 +407,6 @@ describe('Inbox thread header', () => {
     useInboxView.setState({ pinned: [], peek: 'tools' })
     await render()
     expect(useInboxView.getState().peek).toBeNull()
-  })
-
-  it('shows and hides the right-hand sidebar from the title bar button', async () => {
-    await act(async () => root.render(createElement(InboxSidebarToggle)))
-    const toggle = (): HTMLButtonElement => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-toggle"]')!
-    expect(toggle().getAttribute('aria-label')).toBe('Hide the sidebar')
-    expect(toggle().getAttribute('aria-pressed')).toBe('true')
-    expect(toggle().title).toBe('Hide the sidebar (F10)')
-    await act(async () => toggle().click())
-    expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
-    expect(toggle().getAttribute('aria-label')).toBe('Show the sidebar')
-    await act(async () => toggle().click())
-    expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
   })
 
   it('renames in the inspector, and starts there with the name chosen on a double-click', async () => {

@@ -116,8 +116,8 @@ describe('Inbox Files sidebar', () => {
       expect(header.textContent).toBe('Files')
       expect(Array.from(header.querySelectorAll('button')).map((item) => item.getAttribute('aria-label'))).toEqual(['Refresh files'])
       expect(panel.querySelector('[data-testid="sidebar-footer"]')).toBeNull()
-      // Hiding the sidebar belongs to the title bar, not to the view.
-      expect(container.querySelector('[data-testid="inbox-sidebar-toggle"]')).toBeNull()
+      // The activity bar owns the toggle, outside the Files panel.
+      expect(panel.querySelector('[data-testid="inbox-sidebar-toggle"]')).toBeNull()
     }
   })
 })

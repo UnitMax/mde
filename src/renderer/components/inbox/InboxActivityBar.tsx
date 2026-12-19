@@ -3,11 +3,10 @@ import { AppWindow, FileDiff, Folder, Globe, PanelBottom, PanelRightClose, Panel
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { useHiddenTerminalNews } from './TerminalTile'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
-import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
+import { toggleInboxSidebar, useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxChat } from '@/store/inbox-chat'
 import type { InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
-import { TitleBarButton } from '@/components/TitleBar'
 import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
 
@@ -175,28 +174,25 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
           )
         })}
       </div>
+      <InboxSidebarToggle collapsed={collapsed} />
     </nav>
   )
 }
 
-
-/**
- * The right-hand sidebar's one show/hide button, in the title bar beside the window's own controls (F10 does the same).
- * The activity bar's views open it too.
- */
-export function InboxSidebarToggle(): JSX.Element {
-  const collapsed = useWorkspace((state) => state.fileTreeCollapsed)
+function InboxSidebarToggle({ collapsed }: { collapsed: boolean }): JSX.Element {
   const label = collapsed ? 'Show the sidebar' : 'Hide the sidebar'
   const Icon = collapsed ? PanelRightOpen : PanelRightClose
   return (
-    <TitleBarButton
+    <button
+      type="button"
       data-testid="inbox-sidebar-toggle"
-      onClick={() => useWorkspace.getState().toggleFileTree()}
+      onClick={toggleInboxSidebar}
       title={`${label} (F10)`}
       aria-label={label}
-      aria-pressed={!collapsed}
+      aria-expanded={!collapsed}
+      className="mt-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
     >
-      <Icon className="h-3.5 w-3.5" />
-    </TitleBarButton>
+      <Icon aria-hidden className="h-[18px] w-[18px]" />
+    </button>
   )
 }

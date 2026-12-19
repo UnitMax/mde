@@ -571,7 +571,7 @@ window is too narrow for the widths they were given. Each sidebar measures the r
 When those measurements also capped the sidebars' widths, the two took turns growing into the room the other had
 just given up, and at some window widths the layout flipped between two states on every frame. A window too
 narrow for both sidebars at their minimums beside a 480 px conversation puts the right sidebar's panel away and
-keeps its icon column (the saved state is untouched); clicking an icon opens it anyway until the window has room
+keeps its icon column (the saved state is untouched); choosing a sidebar view, clicking Show or pressing F10 opens it anyway until the window has room
 again, and only then, or when even the thread list at its minimum leaves less than 480 px, does the conversation get
 narrower, so nothing is cut off at the window's edge (`store/inbox-room.ts`, measured in `App.tsx` from the row's
 width less its fixed icon columns, never from the sidebars' drawn widths).
@@ -594,7 +594,7 @@ Terminal tab, the bottom panel or the shown floating window), to the pane last u
 which checks that a pane's screen is on the page and not hidden); with no terminal to be seen it stays in the box. So
 F9 switches between the box and a visible terminal. The box on screen listens through `lib/inbox-composer-focus.ts`.
 
-F10 shows or hides the right-hand sidebar (`toggleFileTree`, as the title bar's sidebar button does), caught the same
+F10 shows or hides the right-hand sidebar (`toggleInboxSidebar`, shared with the activity bar button), caught the same
 way and under the same `inbox-composer-key:active` flag (sent to the renderer as `inbox-sidebar:toggle`), so a
 terminal never sees it and on Windows it never opens the window menu. An open dialog ignores the key.
 
@@ -792,9 +792,9 @@ sidebar only when pinned there: after a line, each marked with a small pin, in t
 takes no more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and
 its count (changed files, tool calls), is in its tooltip and accessible name; the count is also a small mark on the
 icon's corner. Choosing the view already shown hides the sidebar, leaving only the bar, and choosing any view opens it
-again on that view. The bar is a vertical `tablist`: Up, Down, Home and End switch views, and holds nothing else: the
-sidebar's one Hide/Show button (`InboxSidebarToggle`) is in the title bar, the last button before the window's own
-controls, shown only in the Inbox.
+again on that view. The views form a vertical `tablist` where Up, Down, Home and End switch views.
+The Show/Hide button sits at the bottom of the activity bar, outside the tab list. It follows the panel's actual
+visibility and reopens the last available view, defaulting to Files.
 
 Each view has its name in the same title row at the top (`SIDEBAR_TITLE_ROW` in `components/ui/sidebar-title.ts`: 36 px
 with a line under it, the buttons at the same right edge), so switching views never moves the line; and its own

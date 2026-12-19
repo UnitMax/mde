@@ -11,6 +11,7 @@ import { focusInboxTerminalWhenShown } from '../src/renderer/components/inbox/In
 import { useInboxFloatingTerminal } from '../src/renderer/store/inbox-floating-terminal'
 import { CHANGES_LIST_LIMIT, InboxChangesBadge, InboxChangeViewer, InboxSidebar } from '../src/renderer/components/inbox/InboxChanges'
 import { SandboxChip } from '../src/renderer/components/inbox/SandboxChip'
+import { useInboxRoom } from '../src/renderer/store/inbox-room'
 import { useInboxChanges, inboxChangesKey } from '../src/renderer/store/inbox-changes'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
@@ -59,6 +60,7 @@ beforeEach(() => {
   changes.mockReset().mockResolvedValue(value)
   changeDiff.mockReset().mockResolvedValue(diff)
   useWorkspace.setState({ inboxThreads: [thread], selectedInboxThreadId: thread.id, inboxCues: {}, activeWorkspaceView: 'inbox', fileTreeCollapsed: false, openFiles: {} })
+  useInboxRoom.getState().measure(Infinity, true)
   useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files' })
   useInboxView.setState({ pinned: ['changes', 'tools'], peek: null })
   container = document.createElement('div')
@@ -552,8 +554,27 @@ it('hides the sidebar when the view already shown is chosen again, and opens it 
   expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
   expect(tab('changes')?.getAttribute('aria-selected')).toBe('true')
   expect(changesPanel()).not.toBeNull()
-  // Showing and hiding it is the title bar's button, not the bar's.
-  expect(container.querySelector('[data-testid="inbox-sidebar-toggle"]')).toBeNull()
+  await act(async () => sidebarToggle().click())
+  expect(changesPanel()).toBeNull()
+  await act(async () => sidebarToggle().click())
+  expect(changesPanel()).not.toBeNull()
+})
+
+const sidebarToggle = (): HTMLButtonElement =>
+  container.querySelector<HTMLButtonElement>('[data-testid="inbox-activity-bar"] > [data-testid="inbox-sidebar-toggle"]:last-child')!
+
+it.each([false, true])('opens Files on the first click in a narrow window (collapsed %s)', async (fileTreeCollapsed) => {
+  useWorkspace.setState({ fileTreeCollapsed })
+  useInboxRoom.getState().measure(700, true)
+  await sidebar()
+  expect(sidebarToggle().getAttribute('aria-label')).toBe('Show the sidebar')
+  expect(sidebarToggle().getAttribute('aria-expanded')).toBe('false')
+  await act(async () => sidebarToggle().click())
+  expect(tab('files')?.getAttribute('aria-selected')).toBe('true')
+  expect(sidebarToggle().title).toBe('Hide the sidebar (F10)')
+  expect(sidebarToggle().getAttribute('aria-expanded')).toBe('true')
+  await act(async () => sidebarToggle().click())
+  expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
 })
 
 it('refreshes the Changes tab by hand, and keeps the list while it does', async () => {
@@ -663,7 +684,7 @@ it('takes the keyboard to the terminal when the tab is clicked, but not when it 
   expect(focusInboxTerminalWhenShown).toHaveBeenCalledTimes(1)
 })
 
-it('titles every view, keeps only its own buttons in a footer, and leaves only views in the bar', async () => {
+it('titles every view, keeps only its own buttons in a footer, and keeps the toggle outside the tab list', async () => {
   useInboxChat.setState({ threads: {} })
   await sidebar()
   for (const [name, title] of [['changes', 'Changes'], ['tools', 'Tools'], ['terminal', 'Terminal'], ['files', 'Files']] as const) {
@@ -678,7 +699,7 @@ it('titles every view, keeps only its own buttons in a footer, and leaves only v
     expect(footers).toHaveLength(name === 'changes' ? 1 : 0)
   }
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
-  expect(Array.from(bar.querySelectorAll('button')).every((item) => item.getAttribute('role') === 'tab')).toBe(true)
+  expect(Array.from(bar.querySelectorAll('button:not([role="tab"])'))).toEqual([sidebarToggle()])
   expect(bar.querySelector('[data-testid="inbox-sidebar-float"]')).toBeNull()
 })
 

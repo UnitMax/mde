@@ -5,6 +5,17 @@ import { useWorkspace } from './workspace'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { getInboxSidebarChanges, saveInboxSidebarChanges } from '@/lib/inbox-settings'
 
+/** A narrow window can hide the panel without changing the saved collapse state. */
+export function toggleInboxSidebar(): void {
+  const room = useInboxRoom.getState()
+  const workspace = useWorkspace.getState()
+  if (panelSqueezedOut(room)) {
+    room.force()
+    if (!workspace.fileTreeCollapsed) return
+  }
+  workspace.toggleFileTree()
+}
+
 export interface ChangesState {
   value?: InboxChangesResponse
   loading: boolean

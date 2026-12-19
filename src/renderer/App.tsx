@@ -20,7 +20,6 @@ import { inTerminal, isFilePickerShortcut } from '@/lib/inbox-file-picker'
 import { TerminalView } from '@/components/TerminalView'
 import { TitleBar, TitleBarButton } from '@/components/TitleBar'
 import { WslResourceMeter } from '@/components/WslResourceMeter'
-import { InboxSidebarToggle } from '@/components/inbox/InboxActivityBar'
 import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
 import { WorkspaceNavigation } from '@/components/WorkspaceNavigation'
 import { TodoProjectView } from '@/components/TodoProjectView'
@@ -72,7 +71,7 @@ import type { FilesListRequest, TerminalDirectoryRequest } from '@shared/ipc'
 import { fileRootKey } from '@/lib/file-root'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxTerminal } from '@/store/inbox-terminal'
-import { useInboxChanges } from '@/store/inbox-changes'
+import { toggleInboxSidebar, useInboxChanges } from '@/store/inbox-changes'
 import { useSessionGitGraph } from '@/store/session-git-graph'
 import { focusInboxComposerWhenReady, requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
 import { conversationMinWidth, panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
@@ -718,10 +717,10 @@ export function App(): JSX.Element {
       // After the covers are gone, so nothing hands the keyboard elsewhere as it closes.
       requestAnimationFrame(requestInboxComposerFocus)
     })
-    // F10 shows or hides the right-hand sidebar, as the button at the end of the thread's header does.
+    // F10 shows or hides the right-hand sidebar, like the button at the bottom of the activity bar.
     const stopSidebar = api.onSidebarToggle(() => {
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-      useWorkspace.getState().toggleFileTree()
+      if (inboxRootId) toggleInboxSidebar()
     })
     return () => {
       stop()
@@ -871,7 +870,6 @@ export function App(): JSX.Element {
         >
           <Settings2 className="h-3.5 w-3.5" />
         </TitleBarButton>
-        {activeWorkspaceView === 'inbox' && <InboxSidebarToggle />}
       </TitleBar>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
