@@ -438,6 +438,15 @@ describe('sandbox overview', () => {
     ])
     expect(calls).toHaveLength(2)
     expect(JSON.stringify(list)).not.toContain('pw')
+    expect(await manager.quitCandidates()).toEqual({
+      running: ['sbx000000000001', 'sbx000000000002'],
+      unknown: ['sbx000000000004'],
+    })
+    calls.length = 0
+    expect(await manager.stopForQuit()).toBe(false)
+    const stops = calls.filter((call) => call.includes('stop -t'))
+    expect(stops).toHaveLength(3)
+    expect(stops.join(' ')).not.toContain('sbx000000000003')
   })
 })
 

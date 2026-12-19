@@ -1,7 +1,7 @@
 import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeImage, nativeTheme, powerMonitor, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, session, shell } from 'electron'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { IpcEvents } from '@shared/ipc'
 import { registerIpcHandlers } from './ipc'
@@ -27,6 +27,7 @@ import { InboxWorktrees } from './inbox/worktree'
 import { OpenCodeServiceClient } from './opencode/service/client'
 import { createOpenCodeConfigService } from './opencode/config'
 import { discoverOpenCodeService, hostTarget, targetSession } from './opencode/service/discovery'
+import { confirmSandboxQuit } from './sandbox/quit'
 import { SandboxManager } from './sandbox/manager'
 import { SandboxSettingsStore } from './sandbox/settings'
 import { defaultSandboxHost } from './sandbox/host'
@@ -60,7 +61,47 @@ let sandboxes: SandboxManager | null = null
 let mdeMcp: McpListener | null = null
 let browser: MdeBrowser | null = null
 let bridgeStandby: BridgeStandby | null = null
-let quitPrepared = false
+let quitPhase: 'idle' | 'checking' | 'saving' | 'ready' = 'idle'
+
+// Window close precedes before-quit on the last window. Keep it alive until Cancel is no longer possible.
+function requestQuit(event: { preventDefault(): void }): void {
+  if (quitPhase === 'ready') return
+  event.preventDefault()
+  if (quitPhase !== 'idle') return
+  quitPhase = 'checking'
+  void prepareQuit().catch(() => {
+    quitPhase = 'idle'
+    console.warn('[app] Could not prepare to quit.')
+  })
+}
+
+async function prepareQuit(): Promise<void> {
+  if (sandboxes && !await confirmSandboxQuit(sandboxes, async (options) => {
+    const result = mainWindow && !mainWindow.isDestroyed()
+      ? await dialog.showMessageBox(mainWindow, options)
+      : await dialog.showMessageBox(options)
+    return result.response
+  })) {
+    quitPhase = 'idle'
+    return
+  }
+  quitPhase = 'saving'
+  voice.cancel()
+  ptyManager.disposeAll()
+  wslResources.dispose()
+  inboxChat?.stop()
+  inboxRecorder?.dispose()
+  inboxAutomations?.dispose()
+  sandboxes?.dispose()
+  browser?.dispose()
+  void mdeMcp?.close()
+  // Save the last pane directories and Inbox state before exiting.
+  await Promise.all([terminalDirectories.flush(), inboxStore?.flush(), inboxDrafts?.flush(), inboxAsides?.flush(), inboxAutomations?.flush(), browser?.flush(), bridgeStandby?.pause()])
+    .catch(() => console.warn('[app] Could not finish saving local state.'))
+  quitPhase = 'ready'
+  app.quit()
+}
+
 /** The Inbox (and with it the MDE MCP) runs OpenCode natively on macOS and inside WSL on Windows. */
 const inboxEnabled = (): boolean => process.platform === 'darwin' || process.platform === 'win32'
 const rendererUrl = rendererEntryUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
@@ -174,6 +215,7 @@ function createWindow(): void {
   mainWindow.on('focus', () => taskbarAttention.windowFocused())
   // Leaving the window is one of the quiet moments at which unsent Inbox drafts are written to disk.
   mainWindow.on('blur', () => { void inboxDrafts?.save() })
+  mainWindow.on('close', requestQuit)
   mainWindow.on('closed', () => {
     taskbarAttention.dispose()
     wslResources.dispose()
@@ -474,23 +516,5 @@ if (bridgeLaunch) {
     app.quit()
   })
 
-  app.on('before-quit', (event) => {
-    voice.cancel()
-    if (quitPrepared) return
-    quitPrepared = true
-    ptyManager.disposeAll()
-    wslResources.dispose()
-    inboxChat?.stop()
-    inboxRecorder?.dispose()
-    inboxAutomations?.dispose()
-    // Sandboxes keep running, as the host OpenCode services do; the next start watches them again.
-    sandboxes?.dispose()
-    browser?.dispose()
-    void mdeMcp?.close()
-    // Save the last pane directories and Inbox state before exiting.
-    event.preventDefault()
-    void Promise.all([terminalDirectories.flush(), inboxStore?.flush(), inboxDrafts?.flush(), inboxAsides?.flush(), inboxAutomations?.flush(), browser?.flush(), bridgeStandby?.pause()])
-      .catch(() => console.warn('[app] Could not finish saving local state.'))
-      .finally(() => app.quit())
-  })
+  app.on('before-quit', requestQuit)
 }

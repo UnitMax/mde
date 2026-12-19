@@ -370,8 +370,9 @@ project's repository. The proxy keeps the model keys and the upstream proxy pass
 when it stops or loses contact with MDE for 30 seconds.
 
 A sandbox's code, work and OpenCode conversations stay in Docker volumes (`mde-<id>-work`, `-home`, `-etc`)
-even after you delete its last Inbox thread. A running sandbox can keep running. To stop it or permanently
-delete its containers and volumes, open **Sandboxes** in the Inbox toolbar. Deleting the sandbox also removes
+even after you delete its last Inbox thread. When you quit, MDE checks for running sandboxes and offers
+to stop them. If you leave them running, processes can continue to change files inside the sandbox after
+MDE closes. To stop a sandbox or permanently delete its containers and volumes, open **Sandboxes** in the Inbox toolbar. Deleting the sandbox also removes
 its remaining Inbox threads. The images MDE builds (`mde-sandbox-<stack>`, `mde-sandbox-custom-<recipe>`,
 `mde-sandbox-proxy`) stay in Docker until you remove them; the stack images contain your OpenCode executable, any
 certificates you added and a recipe's files and variables.

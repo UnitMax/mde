@@ -293,6 +293,7 @@ export class SandboxManager {
   private policyQueue = Promise.resolve()
   private readonly operations = new Map<string, Promise<void>>()
   private disposed = false
+  private stoppingForQuit = false
   private readonly live = new Map<string, Live>()
   private readonly endpoints = new Map<string, { at: number; endpoint: Promise<string> }>()
   private readonly fetch: typeof fetch
@@ -806,6 +807,7 @@ export class SandboxManager {
   }
 
   private async launch(record: SandboxRecord): Promise<SandboxEndpoint> {
+    if (this.stoppingForQuit || this.disposed) throw new Error('MDE is quitting.')
     const { id } = record
     const live = this.liveOf(id)
     const names = sandboxNames(id)
@@ -1267,11 +1269,8 @@ export class SandboxManager {
     return found
   }
 
-  /**
-   * Every sandbox for the overview, with what Docker says about its containers: they keep running when MDE quits,
-   * so a sandbox MDE is not watching can still be running. One `docker ps` per host and Docker daemon.
-   */
-  async list(): Promise<Omit<SandboxSummary, 'threadIds'>[]> {
+  /** One Docker query per daemon, including sandboxes with no threads or live connection. */
+  private async containerSnapshot() {
     const records = await this.load()
     const daemonKey = (record: SandboxRecord) => `${hostKey(record.host)}\n${record.docker ?? ''}`
     const daemons = new Map<string, DockerTarget>()
@@ -1281,12 +1280,44 @@ export class SandboxManager {
       states.set(key, await this.containerStates(on))
     }))
     return records.map((record) => {
-      const live = this.liveOf(record.id)
       const names = sandboxNames(record.id)
       const found = states.get(daemonKey(record))
-      const agent = found?.get(names.agent)
-      const proxy = found?.get(names.proxy)
-      const containers: SandboxSummary['containers'] = !found ? 'unknown'
+      return { record, known: !!found, agent: found?.get(names.agent), proxy: found?.get(names.proxy) }
+    })
+  }
+
+  async quitCandidates() {
+    const running: string[] = []
+    const unknown: string[] = []
+    for (const { record, known, agent, proxy } of await this.containerSnapshot()) {
+      // Even if its partner is missing, a single live container needs to be stopped.
+      if (this.live.get(record.id)?.status === 'starting' ||
+          [agent, proxy].some((state) => state === 'running' || state === 'restarting' || state === 'paused')) {
+        running.push(record.id)
+      } else if (!known) {
+        unknown.push(record.id)
+      }
+    }
+    return { running, unknown }
+  }
+
+  async stopForQuit(): Promise<boolean> {
+    this.stoppingForQuit = true
+    // A sandbox may have started while the dialog was open. Block new launches before checking again.
+    const candidates = await this.quitCandidates().catch(() => null)
+    if (candidates) {
+      const ids = [...candidates.running, ...candidates.unknown]
+      const results = await Promise.allSettled(ids.map((id) => this.stop(id)))
+      if (results.every((result) => result.status === 'fulfilled')) return true
+    }
+    this.stoppingForQuit = false
+    return false
+  }
+
+  async list(): Promise<Omit<SandboxSummary, 'threadIds'>[]> {
+    return (await this.containerSnapshot()).map(({ record, known, agent, proxy }) => {
+      const live = this.liveOf(record.id)
+      const containers: SandboxSummary['containers'] = !known ? 'unknown'
         : !agent || !proxy ? 'missing'
         : agent === 'running' && proxy === 'running' ? 'running'
         : agent === 'running' || proxy === 'running' ? 'partly'

@@ -951,8 +951,13 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   chips and overview. It runs every ten seconds, or every five while the overview is open, and stops when the
   last view unmounts. Focus, sandbox reconnects and status changes trigger fresh reads. Live `sandbox:changed`
   events update questions and MDE status immediately. Only Docker readings determine container state.
+- **Quitting.** Closing the main window and quitting the app share a check before any teardown. MDE asks
+  Docker about every recorded sandbox, including those without threads. If any are active or their status
+  is unknown, the user can stop all and quit (default), leave them alone and quit, or cancel. Stop all
+  blocks new launches, checks again and waits for all stops. If a stop fails, MDE asks before quitting
+  anyway. Cancelling at that point leaves successfully stopped sandboxes stopped.
 - **Overview.** `SandboxManager.list()` reads the records and asks Docker once per host (`docker ps -a`) about the
-  containers, because they keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
+  containers, because they can keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
   watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers
   its questions and edits its own rules. Its IPC names a sandbox by ID; the thread chip names it through a thread
   (`SandboxRef`, exactly one of the two). The Inbox toolbar always offers **Sandboxes**, even with no threads.
