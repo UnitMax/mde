@@ -43,6 +43,7 @@ const gitGraph = vi.fn(async (): Promise<InboxGitGraph> => graph)
 const gitCommit = vi.fn(async (): Promise<InboxGitCommitDetails> => details)
 const gitFetch = vi.fn(async () => ({ remotes: ['origin'] }))
 const commitDiff = vi.fn(async () => ({ path: 'src/a.ts', diff: '@@ -1 +1,2 @@\n-old\n+new\n+more', binary: false, truncated: false }))
+const changeDiff = vi.fn(async () => ({ path: 'src/a.ts', diff: '@@ -1 +1 @@\n-was\n+is', binary: false, truncated: false }))
 let root: Root
 let container: HTMLDivElement
 
@@ -61,13 +62,15 @@ beforeEach(() => {
   vi.stubGlobal('IntersectionObserver', undefined)
   vi.stubGlobal('api', {
     inbox: { changes: vi.fn(async () => changes), changeDiff: vi.fn(), setRead: vi.fn(async () => null) },
-    git: { graph: gitGraph, commit: gitCommit, fetch: gitFetch, commitDiff },
+    git: { graph: gitGraph, commit: gitCommit, fetch: gitFetch, commitDiff, changeDiff, changes: vi.fn(async () => changes) },
     files: { list: vi.fn(async ({ path }: { path: string }) => ({ path, truncated: false, entries: [] })) },
     clipboard: { writeText: vi.fn(async () => undefined) },
   })
   gitGraph.mockReset().mockResolvedValue(graph)
   gitCommit.mockReset().mockResolvedValue(details)
   gitFetch.mockReset().mockResolvedValue({ remotes: ['origin'] })
+  commitDiff.mockClear()
+  changeDiff.mockClear()
   try { localStorage.clear() } catch { /* not needed */ }
   useWorkspace.setState({ inboxThreads: [thread], selectedInboxThreadId: thread.id, activeWorkspaceView: 'inbox', fileTreeCollapsed: false, openFiles: {} })
   useInboxChanges.setState({ entries: {}, selectedPath: null, graphThreadId: null, graphReturn: null, tab: 'changes' })
@@ -83,6 +86,14 @@ afterEach(async () => {
 })
 
 describe('Git graph view', () => {
+  const list = (): HTMLElement => container.querySelector<HTMLElement>('[data-testid="git-graph-list"]')!
+  const key = (target: Element, k: string, init: KeyboardEventInit = {}): Promise<void> =>
+    act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })) })
+  const level = (): string | undefined => view()?.dataset.level
+  const openMenu = (trigger: Element | null): Promise<void> =>
+    act(async () => { trigger!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  const frame = (): Promise<void> => act(async () => { await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))) })
+
   it('opens from the Changes tab and shows the commits, refs, HEAD and upstream', async () => {
     await render()
     expect(view()).toBeNull()
@@ -94,7 +105,8 @@ describe('Git graph view', () => {
     expect(gitGraph).toHaveBeenCalledWith({ threadId: thread.id, limit: 400, scope: 'all', threads: true })
     // The uncommitted changes sit above HEAD, then every commit.
     expect(rows().map((r) => r.dataset.hash)).toEqual(['working-tree', h('d'), h('c'), h('b'), h('a')])
-    expect(row('working-tree').textContent).toContain('Uncommitted changes · 2 files')
+    expect(row('working-tree').textContent).toContain('Uncommitted changes2 files')
+    expect(row('working-tree').textContent).toContain('+4')
     expect(row(h('c')).dataset.head).toBe('true')
     const current = row(h('c')).querySelector('[data-testid="git-graph-ref"][data-current]')
     expect(current?.textContent).toBe('main')
@@ -105,9 +117,25 @@ describe('Git graph view', () => {
     expect(head.querySelector('[aria-label="1 ahead"]')).not.toBeNull()
     expect(head.querySelector('[aria-label="2 behind"]')).not.toBeNull()
     expect(head.textContent).toContain('origin/main')
+    // The header goes back to the conversation.
+    expect(container.querySelector('[data-testid="git-graph-back"]')?.textContent).toContain('Conversation')
     // The same button closes it again.
     await click(button)
     expect(view()).toBeNull()
+  })
+
+  it('shows an author and a time only where they change from the row above', async () => {
+    useInboxChanges.getState().openGraph(thread.id)
+    await render()
+    const authors = rows().map((r) => r.querySelector('[data-testid="git-graph-author"]')?.textContent ?? '')
+    expect(authors).toEqual(['', 'B', 'A', '', ''])
+    // The hash and author columns can be switched off, and that is remembered.
+    expect(row(h('b')).textContent).toContain(h('b').slice(0, 7))
+    await openMenu(container.querySelector('[data-testid="git-graph-show"]'))
+    await click(document.body.querySelector('[data-testid="git-graph-columns"]'))
+    expect(row(h('b')).textContent).not.toContain(h('b').slice(0, 7))
+    expect(container.querySelector('[data-testid="git-graph-author"]')).toBeNull()
+    expect(localStorage.getItem('mde.gitGraph.columns')).toBe('off')
   })
 
   it('shows a commit with its message and files when it is chosen, and goes to its parent', async () => {
@@ -115,35 +143,42 @@ describe('Git graph view', () => {
     await render()
     await click(row(h('b')))
     const panel = container.querySelector('[data-testid="git-graph-details"]')!
+    expect(level()).toBe('details')
     expect(gitCommit).toHaveBeenCalledWith({ threadId: thread.id, hash: h('b') })
     expect(panel.textContent).toContain('Shared work')
     expect(panel.textContent).toContain('Why it was done.')
     expect(panel.querySelector('[data-testid="git-graph-files"]')?.textContent).toContain('a.ts')
-    await click(Array.from(panel.querySelectorAll('button')).find((b) => b.textContent === h('a').slice(0, 7))!)
+    // The parent is named by its subject too, and goes there; the panel follows.
+    const parent = panel.querySelector<HTMLElement>('[data-testid="git-graph-parent"]')!
+    expect(parent.textContent).toContain('First')
+    await click(parent)
     expect(row(h('a')).getAttribute('aria-selected')).toBe('true')
+    expect(gitCommit).toHaveBeenLastCalledWith({ threadId: thread.id, hash: h('a') })
     // Escape closes the details first, then the graph.
-    await act(async () => { view()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    await key(view()!, 'Escape')
     expect(container.querySelector('[data-testid="git-graph-details"]')).toBeNull()
-    await act(async () => { view()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(row(h('a')).getAttribute('aria-selected')).toBe('true')
+    await key(view()!, 'Escape')
     expect(view()).toBeNull()
   })
 
-  it('lists the uncommitted changes beside the graph, and comes back to it from a diff', async () => {
+  it('lists the uncommitted changes in the panel, and opens a file’s diff there', async () => {
     useInboxChanges.getState().openGraph(thread.id)
     await render()
     await click(row('working-tree'))
-    expect(view()).not.toBeNull()
     expect(row('working-tree').getAttribute('aria-selected')).toBe('true')
     const files = (): HTMLElement[] => Array.from(container.querySelectorAll<HTMLElement>('[data-testid="git-graph-working-file"]'))
-    expect(files().map((f) => f.title)).toEqual(['src/a.ts', 'new.ts'])
+    expect(files().map((f) => f.textContent)).toEqual([expect.stringContaining('a.ts'), expect.stringContaining('new.ts')])
     await click(files()[0]!)
-    expect(view()).toBeNull()
-    expect(useInboxChanges.getState().selectedPath).toEqual({ threadId: thread.id, path: 'src/a.ts' })
-    // Closing the review (its close button or Escape) returns to the graph, still on that row.
-    await act(async () => useInboxChanges.getState().closeFile(true))
-    expect(view()).not.toBeNull()
-    expect(row('working-tree').getAttribute('aria-selected')).toBe('true')
+    // The diff opens in the panel, over nothing: the graph is still there, the list narrowed beside it.
+    expect(level()).toBe('diff')
+    expect(changeDiff).toHaveBeenCalledWith({ threadId: thread.id, path: 'src/a.ts' })
+    expect(container.querySelector('[data-testid="git-graph-diff"]')?.textContent).toContain('Uncommitted, against HEAD.')
+    expect(useInboxChanges.getState().selectedPath).toBeNull()
+    await key(container.querySelector('[data-testid="git-graph-diff-body"]')!, 'Escape')
+    expect(level()).toBe('details')
     expect(container.querySelector('[data-testid="git-graph-working"]')).not.toBeNull()
+    expect(files()[0]!.getAttribute('aria-selected')).toBe('true')
   })
 
   it('does not come back to the graph when a review opened elsewhere closes', async () => {
@@ -153,34 +188,66 @@ describe('Git graph view', () => {
     expect(view()).toBeNull()
   })
 
-  it('reviews a file of a commit over the graph, and keeps the commit chosen after', async () => {
+  it('reviews a file of a commit in the panel, steps through the files, and goes back to the commit', async () => {
+    gitCommit.mockResolvedValue({ ...details, files: [...details.files, { path: 'src/b.ts', status: 'added', additions: 2, deletions: 0, binary: false }] })
     useInboxChanges.getState().openGraph(thread.id)
     await render()
     await click(row(h('b')))
     await click(container.querySelector('[data-testid="git-graph-commit-file"]'))
     expect(commitDiff).toHaveBeenCalledWith({ threadId: thread.id, hash: h('b'), path: 'src/a.ts' })
-    const viewer = container.querySelector<HTMLElement>('[data-testid="inbox-change-viewer"]')!
-    expect(viewer.textContent).toContain(`Commit ${h('b').slice(0, 7)}, against its parent.`)
-    expect(viewer.textContent).toContain('new')
-    await act(async () => { viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    expect(container.querySelector('[data-testid="inbox-change-viewer"]')).toBeNull()
+    const diff = container.querySelector<HTMLElement>('[data-testid="git-graph-diff"]')!
+    expect(diff.textContent).toContain(`Commit ${h('b').slice(0, 7)}, against its parent.`)
+    expect(diff.textContent).toContain('new')
+    expect(container.querySelector('[data-testid="git-graph-diff-position"]')?.textContent).toBe('1 / 2')
+    await key(container.querySelector('[data-testid="git-graph-diff-body"]')!, 'ArrowDown', { ctrlKey: true })
+    expect(commitDiff).toHaveBeenLastCalledWith({ threadId: thread.id, hash: h('b'), path: 'src/b.ts' })
+    expect(container.querySelector('[data-testid="git-graph-diff-position"]')?.textContent).toBe('2 / 2')
+    await key(container.querySelector('[data-testid="git-graph-diff-body"]')!, 'Escape')
+    expect(level()).toBe('details')
     expect(view()).not.toBeNull()
-    expect(container.querySelector('[data-testid="git-graph-details"]')).not.toBeNull()
-    expect(commitDiff).toHaveBeenCalledTimes(1)
+    // The file looked at last is the one chosen in the list.
+    const chosen = container.querySelector('[data-testid="git-graph-commit-file"][aria-selected="true"]')
+    expect(chosen?.textContent).toContain('b.ts')
   })
 
-  it('moves through the commits with the arrow keys', async () => {
+  it('keeps the diff on the same file when another commit is chosen, and goes back to its details when it has none', async () => {
     useInboxChanges.getState().openGraph(thread.id)
     await render()
-    const list = container.querySelector<HTMLElement>('[data-testid="git-graph-list"]')!
-    const key = (k: string): Promise<void> => act(async () => { list.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true })) })
-    await key('ArrowDown')
-    expect(list.getAttribute('aria-activedescendant')).toBe('git-graph-row-working-tree')
-    await key('ArrowDown')
-    await key('ArrowDown')
-    expect(list.getAttribute('aria-activedescendant')).toBe(`git-graph-row-${h('c')}`)
-    await key('End')
-    expect(list.getAttribute('aria-activedescendant')).toBe(`git-graph-row-${h('a')}`)
+    await click(row(h('b')))
+    await click(container.querySelector('[data-testid="git-graph-commit-file"]'))
+    gitCommit.mockResolvedValue({ ...details, hash: h('c'), files: [{ path: 'src/a.ts', status: 'modified', additions: 1, deletions: 1, binary: false }] })
+    await key(list(), 'ArrowUp')
+    expect(row(h('c')).getAttribute('aria-selected')).toBe('true')
+    expect(level()).toBe('diff')
+    expect(commitDiff).toHaveBeenLastCalledWith({ threadId: thread.id, hash: h('c'), path: 'src/a.ts' })
+    gitCommit.mockResolvedValue({ ...details, hash: h('d'), files: [{ path: 'other.ts', status: 'added', additions: 1, deletions: 0, binary: false }] })
+    await key(list(), 'ArrowUp')
+    expect(level()).toBe('details')
+  })
+
+  it('moves through the commits with the arrow keys, Enter and Right go in, Left and Escape come back', async () => {
+    useInboxChanges.getState().openGraph(thread.id)
+    await render()
+    await key(list(), 'ArrowDown')
+    expect(list().getAttribute('aria-activedescendant')).toBe('git-graph-row-working-tree')
+    await key(list(), 'ArrowDown')
+    await key(list(), 'ArrowDown')
+    expect(list().getAttribute('aria-activedescendant')).toBe(`git-graph-row-${h('c')}`)
+    // Moving does not open anything; Enter opens the commit, with the keys on its files.
+    expect(level()).toBe('list')
+    await key(list(), 'Enter')
+    expect(level()).toBe('details')
+    await frame()
+    const files = container.querySelector<HTMLElement>('[data-testid="git-graph-files"]')!
+    expect(document.activeElement).toBe(files)
+    await key(files, 'ArrowDown')
+    await key(files, 'ArrowRight')
+    expect(level()).toBe('diff')
+    await key(container.querySelector('[data-testid="git-graph-diff-body"]')!, 'Escape')
+    await key(container.querySelector('[data-testid="git-graph-files"]')!, 'ArrowLeft')
+    expect(level()).toBe('list')
+    await key(list(), 'End')
+    expect(list().getAttribute('aria-activedescendant')).toBe(`git-graph-row-${h('a')}`)
   })
 
   it('fetches, reads the graph again, and shows a failed fetch', async () => {
@@ -190,10 +257,21 @@ describe('Git graph view', () => {
     await click(fetch)
     expect(gitFetch).toHaveBeenCalledWith({ threadId: thread.id })
     expect(gitGraph).toHaveBeenCalledTimes(2)
-    expect(container.querySelector('[data-testid="git-graph-fetched"]')?.textContent).toBe('Fetched just now')
+    expect(container.querySelector('[data-testid="git-graph-fetched"]')?.textContent).toBe('· fetched just now')
     gitFetch.mockRejectedValueOnce(new Error('Could not fetch: fatal: Authentication failed'))
     await click(fetch)
     expect(container.querySelector('[role="alert"]')?.textContent).toContain('Authentication failed')
+  })
+
+  it('tells about the repository from the capsule, and fetches from there too', async () => {
+    useInboxChanges.getState().openGraph(thread.id)
+    await render()
+    await openMenu(container.querySelector('[data-testid="git-graph-head"]'))
+    const repo = document.body.querySelector('[data-testid="git-graph-repo"]')!
+    expect(repo.textContent).toContain('origin/main · 1 ahead, 2 behind')
+    expect(repo.textContent).toContain('origin')
+    await click(document.body.querySelector('[data-testid="git-graph-repo-fetch"]'))
+    expect(gitFetch).toHaveBeenCalledWith({ threadId: thread.id })
   })
 
   it('cannot fetch a repository without remotes', async () => {
@@ -203,25 +281,52 @@ describe('Git graph view', () => {
     expect(container.querySelector<HTMLButtonElement>('[data-testid="git-graph-fetch"]')!.disabled).toBe(true)
   })
 
-  it('narrows to the current branch and remembers the choice', async () => {
+  it('narrows to the current branch from the Show menu and remembers the choice', async () => {
     useInboxChanges.getState().openGraph(thread.id)
     await render()
-    await click(container.querySelector('[data-testid="git-graph-scope-head"]'))
+    await openMenu(container.querySelector('[data-testid="git-graph-show"]'))
+    await click(document.body.querySelector('[data-testid="git-graph-scope-head"]'))
     expect(gitGraph).toHaveBeenLastCalledWith({ threadId: thread.id, limit: 400, scope: 'head', threads: true })
-    expect(container.querySelector('[data-testid="git-graph-scope-head"]')?.getAttribute('aria-checked')).toBe('true')
+    expect(localStorage.getItem('mde.inbox.gitGraph.scope')).toBe('head')
   })
 
-  it('dims commits that do not match the search', async () => {
+  it('finds with Ctrl+F: dims the rest, or shows only the matches', async () => {
     useInboxChanges.getState().openGraph(thread.id)
     await render()
+    await key(list(), 'f', { ctrlKey: true })
     const input = container.querySelector<HTMLInputElement>('[data-testid="git-graph-search"]')!
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-      setter.call(input, 'feature')
+      setter.call(input, 'work')
       input.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(row(h('d')).className).not.toContain('opacity-35')
-    expect(row(h('b')).className).toContain('opacity-35')
+    expect(row(h('d')).dataset.dim).toBeUndefined()
+    expect(row(h('a')).dataset.dim).toBe('true')
+    expect(container.querySelector('[data-testid="git-graph-find-count"]')?.textContent).toBe('– of 3')
+    await key(input, 'Enter')
+    expect(row(h('d')).getAttribute('aria-selected')).toBe('true')
+    await click(container.querySelector('[data-testid="git-graph-find-only"]'))
+    expect(rows().map((r) => r.dataset.hash)).toEqual([h('d'), h('c'), h('b')])
+    // Escape clears the query, then closes the bar, and only then goes back.
+    await key(input, 'Escape')
+    expect(input.value).toBe('')
+    await key(container.querySelector('[data-testid="git-graph-search"]')!, 'Escape')
+    expect(container.querySelector('[data-testid="git-graph-find"]')).toBeNull()
+    expect(view()).not.toBeNull()
+  })
+
+  it('shows and hides with Ctrl+Shift+G, but not from a terminal', async () => {
+    await render()
+    await key(document.body, 'G', { ctrlKey: true, shiftKey: true })
+    expect(view()).not.toBeNull()
+    await key(document.body, 'G', { ctrlKey: true, shiftKey: true })
+    expect(view()).toBeNull()
+    const terminal = document.createElement('div')
+    terminal.className = 'xterm'
+    document.body.append(terminal)
+    await key(terminal, 'G', { ctrlKey: true, shiftKey: true })
+    expect(view()).toBeNull()
+    terminal.remove()
   })
 
   it('gives way to a changed file opened for review', async () => {
@@ -310,15 +415,13 @@ describe('Git graph threads', () => {
     expect(view()).not.toBeNull()
   })
 
-  it('takes the markers off the graph with the switch, and remembers that', async () => {
+  it('takes the markers off the graph with the switch in the Show menu, and remembers that', async () => {
     await start()
-    await openMenu(container.querySelector('[data-testid="git-graph-threads"]'))
+    await openMenu(container.querySelector('[data-testid="git-graph-show"]'))
     await click(document.body.querySelector('[data-testid="git-graph-threads-shown"]'))
     expect(container.querySelector('[data-testid="git-graph-thread"]')).toBeNull()
     expect(container.querySelector('[data-testid="git-graph-thread-group"]')).toBeNull()
     expect(localStorage.getItem('mde.gitGraph.threads')).toBe('off')
-    // The list of threads stays where it was.
-    expect(items()).toHaveLength(4)
   })
 
   it('follows a thread’s state, and reads the graph again when it changes', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { layoutGitGraph, relativeCommitTime, type GraphRow } from '../src/renderer/lib/git-graph'
+import { authorInitials, compactCommitTime, layoutGitGraph, relativeCommitTime, type GraphRow } from '../src/renderer/lib/git-graph'
 
 /** The lanes a row draws, as `from>to` per half, for compact comparisons. */
 const halves = (row: GraphRow): { top: string[]; bottom: string[] } => ({
@@ -81,5 +81,30 @@ describe('relativeCommitTime', () => {
   })
   it('gives an older time as a date', () => {
     expect(relativeCommitTime(now / 1000 - 40 * 86_400, now)).not.toMatch(/ago/)
+  })
+})
+
+describe('compactCommitTime', () => {
+  // Local noon, so that "today" and "yesterday" do not depend on the time zone the tests run in.
+  const now = new Date(2026, 10, 11, 12).getTime()
+  it('is as short as a column of times can take', () => {
+    expect(compactCommitTime(now / 1000 - 20, now)).toBe('now')
+    expect(compactCommitTime(now / 1000 - 9 * 60, now)).toBe('9m')
+    expect(compactCommitTime(now / 1000 - 5 * 3600, now)).toBe('5h')
+    expect(compactCommitTime(new Date(2026, 10, 10, 23).getTime() / 1000, now)).toBe('Yesterday')
+  })
+  it('gives an older time as a day, with the year when it is not this one', () => {
+    expect(compactCommitTime(new Date(2026, 10, 2).getTime() / 1000, now)).not.toMatch(/2026/)
+    expect(compactCommitTime(new Date(2025, 10, 2).getTime() / 1000, now)).toMatch(/2025/)
+  })
+})
+
+describe('authorInitials', () => {
+  it('takes the first letters of the first and last name, or of the one name', () => {
+    expect(authorInitials('Ada Lovelace')).toBe('AL')
+    expect(authorInitials('Grace Brewster Hopper')).toBe('GH')
+    expect(authorInitials('max')).toBe('M')
+    expect(authorInitials('jane.doe')).toBe('JD')
+    expect(authorInitials('  ')).toBe('?')
   })
 })

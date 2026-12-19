@@ -1275,39 +1275,54 @@ the tree or leaving the thread. Patch previews are capped at 64 KiB and marked w
 Binary files have no text preview. The only thing persisted is the thread-list switch above.
 The file tree keeps its open folders while Changes is showing.
 
-**Git graph.** The Changes tab's footer has a **Git graph** button, which lays the history of the
-thread's checkout over the conversation (`GitGraphView`), in the place of a diff review: a file
-opened for review, or from the tree, closes it, and opening it closes them. Pressing the button
-again, Escape, or leaving the thread closes it. Each commit is a row with its lane in the graph,
-its message, author, age and short hash. Lanes are laid out in the renderer
-(`src/renderer/lib/git-graph.ts`), newest commit first: a lane waits for the parent of the commit
-above it, a merge opens a lane for its other parent, and lanes meet where they reach the same
-commit. Their colors come from the theme. Branches, remote branches and tags are chips on the
-commit they point at; the checked-out branch comes first with a check mark, a remote branch of the
-same name at the same commit folds into the local chip as a cloud, and a detached HEAD has its own
-chip. A row shows as many chips as it has room for beside the thread marker and a readable part of
-the message (counted from the list's width and the names' lengths, `fitRefChips`); the rest go
-behind a `+N` chip that lists them, so a commit many worktree branches point at keeps its threads
-and message in view. The first chip, the checked-out branch when it is there, is always shown. HEAD is a ring. When the checkout has uncommitted changes, a dashed row above HEAD says how
-many files; choosing it lists those files beside the graph, like a commit's, and choosing a file
-there reviews its diff, whose close (or Escape) comes back to the graph with the row still chosen. The header names the branch and how far it is ahead
-of and behind its upstream, as of the last fetch.
+**Git graph.** The Changes tab's footer has a **Git graph** button, and **Ctrl+Shift+G** (Cmd+Shift+G on a Mac; not
+in a terminal) shows and hides it too. It lays the history of the thread's checkout over the conversation
+(`GitGraphView`), in the place of a diff review: a file opened for review, or from the tree, closes it, and opening it
+closes them. Leaving the thread closes it.
 
-**All**, **Local** and **Current** choose the history read: every local branch, remote-tracking
-branch and tag, then local branches and tags, then only what HEAD reaches (always with HEAD). The
-choice is kept in `localStorage` (`mde.inbox.gitGraph.scope`). Rows are drawn only near the
-visible part of the list. The first 400 commits are read, and 400 more when the list scrolls near
-its end, up to 5,000. Find dims the commits whose message, author, ref or hash prefix does not
-match, and Enter (Shift+Enter) goes to the next (previous) match. The arrow keys, Page Up/Down,
-Home and End move through the commits, and the crosshair goes to HEAD. Choosing a commit opens its
-details beside the list: the full message (the wrapped lines of a plain paragraph joined), author
-and date, parents (go to one by choosing it), a copy button for the full hash, and the files it
-changed with their line counts, against the first parent for a merge, at most 500. Choosing one of
-those files reviews its change in that commit in the same read-only diff review as an uncommitted
-file, laid over the graph, which keeps its place beneath; Escape or the close button goes back to
-it. The graph is
-read again after a Changes refresh with a different summary (a commit in the thread clears its
-changes), after a fetch, and with Refresh.
+It is a page with the app's floating header (`.thread-header`, 52 px, the list scrolling under it): **← Conversation**
+on the left (Esc), a **capsule** in the middle with the checked-out branch, the checkout's folder name, how the branch
+stands against its upstream as of the last fetch (in sync, or ↑ ahead ↓ behind) and when this view last fetched, and a
+tool cluster on the right: **Find** (Ctrl+F), **Show**, **Threads** (when the repository has any), **Go to HEAD** and
+**Fetch**. The capsule opens the repository's details: what is checked out, the upstream, the remotes, when it was
+fetched, the checkout's folder (Copy) and **Fetch all remotes**. Labels give way as the page narrows (container
+queries on `gitpage`).
+
+Each commit is a 30 px row: its lane in the graph, its branches and tags, its message, the threads at it, and on the
+right its author (initials in a colour of their own), its time (`9m`, `5h`, `Yesterday`, `18 Dec`,
+`compactCommitTime`) and short hash. An author or a time the row above already has is left out, so the columns show
+where they change; **Show** can switch the author and hash columns off (`mde.gitGraph.columns`). Lanes are laid out
+in the renderer (`src/renderer/lib/git-graph.ts`), newest commit first: a lane waits for the parent of the commit
+above it, a merge opens a lane for its other parent, and lanes meet where they reach the same commit. Their colors
+come from the theme. A branch is its name on a faint wash of its lane's colour; the checked-out one is stronger,
+with a check mark, and a remote branch of the same name at the same commit folds into it as a cloud. A tag, or a
+branch only on a remote, is plain text, and a detached HEAD has its own chip. Merges are drawn quieter. A row shows as
+many chips as it has room for beside the thread marker and a readable part of the message (counted from the list's
+width and the names' lengths, `fitRefChips`); the rest go behind a `+N` chip that lists them. HEAD is a ring. When
+the checkout has uncommitted changes, a dashed row above HEAD says how many files and lines.
+
+**Show** chooses the history read: all branches (local, remote-tracking and tags), local branches and tags, or the
+current branch (what HEAD reaches); kept in `localStorage` (`mde.inbox.gitGraph.scope`). It also switches the threads
+on their commits and the author and hash columns. Rows are drawn only near the visible part of the list. The first
+400 commits are read, and 400 more when the list scrolls near its end, up to 5,000. **Find** (Ctrl+F) is a bar under
+the header like the conversation's: commits whose message, author, ref or hash prefix does not match are dimmed, Enter
+(Shift+Enter) goes to the next (previous) match, and its filter button shows only the matches (without lanes).
+
+**Levels.** The page is one stack: the list; a commit's details in a panel beside it; one file's diff in the place of
+that panel. Escape, or Left, always goes back exactly one level (diff → commit → list → the conversation), and each
+level keeps its place (the chosen commit, the file looked at last). Up and Down (Page Up/Down, Home, End) choose a
+commit; Enter or Right, or a click, opens it, with the keys on its files; there Up and Down choose a file and Enter or
+Right opens its diff. Nothing covers the graph: the diff takes the panel's place, wide, and the list narrows to the
+graph and the messages beside it, so moving through the commits there (Up and Down in the list) keeps the diff on the
+same file when the next commit changes it too, and goes back to that commit's details when it does not. In a diff,
+Ctrl+Up and Ctrl+Down go to the previous and next file of the commit. The keys are in the shortcut list. A commit's
+panel (`CommitPanel`) shows its subject, author and time, its branches and threads, its message (cut to four lines,
+**Show full message**; the wrapped lines of a plain paragraph joined), its parents with their subjects (choosing one
+goes there), a copy button for the full hash, newer/older buttons, and the files it changed with their line counts
+and a small bar of added and removed lines, against the first parent for a merge, at most 500. The dashed row's panel
+(`WorkingPanel`) lists the uncommitted files (`git:changes`); their diffs are read with `git:change-diff`, a commit's
+with `git:commit-diff`, both into the same diff body as the Changes review (`ChangeDiffBody`). The graph is read again
+after a Changes refresh with a different summary (a commit in the thread clears its changes) and after a fetch.
 
 **Threads in the graph.** The graph also shows where the Inbox threads of the repository are: a
 thread runs in a checkout (the repository's main working tree or one of its worktrees), and that
@@ -1318,7 +1333,7 @@ collected into one button (their glyphs and a count) that lists them, most press
 opening its thread. The toolbar's Threads button (shown when the repository has any) lists every
 thread by checkout, the graph's own first; a checkout's line goes to its commit, or says *not
 shown* when that commit is not among those read (the Current scope, or further down than the
-commits loaded). Its switch **Show threads on the graph** takes the markers off or puts them back
+commits loaded). The Show menu's switch **Threads on their commits** takes the markers off or puts them back
 and is kept in `localStorage` (`mde.gitGraph.threads`, on by default). Opening a thread closes the
 graph. The graph is read again when a listed thread changes state or the number of threads
 changes, since an agent that stopped may have committed. `git:graph` takes an optional `threads`
@@ -3124,8 +3139,7 @@ changes, which a commit made in another pane does, and it closes when the pane c
 session changes, or a file is opened over the terminals. Its dashed row lists the uncommitted
 files (`git:changes`, the Inbox Changes reader for the terminal's checkout), and choosing one opens
 its diff (`git:change-diff`, which, like `inbox:change-diff`, accepts only a path still in Git
-status) in the same review as the Inbox's (`ChangeDiffViewer`), over the graph; closing it shows
-the graph again as it was. The Inbox terminal's panes (in the sidebar or floating) have the same chip,
+status) in the graph's own panel, as in the Inbox; its header goes back to the terminals. The Inbox terminal's panes (in the sidebar or floating) have the same chip,
 and their graph is laid over the conversation instead, by `components/inbox/InboxTerminalGitGraph.tsx`
 (mounted in `App.tsx` with the Inbox's other overlays): only one of it, the thread's own graph and a
 diff under review is open at a time, the one opened last, and it closes when its pane closes or the

@@ -2,8 +2,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, SyntheticEvent } from 'react'
 import { GitBranch, GitCommitHorizontal, MessagesSquare } from 'lucide-react'
 import type { GitGraphThread, InboxThread } from '@shared/types'
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuSwitchItem,
-  DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { inboxStatusChip } from '@/lib/inbox'
 import { cn } from '@/lib/utils'
@@ -104,9 +103,9 @@ function ThreadItem({ item, current, onOpen }: { item: PlacedThread; current: bo
   )
 }
 
-const pill = 'inline-flex h-[18px] shrink-0 items-center gap-1 rounded-[5px] border border-line bg-panel px-1.5 text-[11px] leading-none ' +
-  'text-fg-muted outline-none transition-colors hover:border-line-strong hover:bg-elevated hover:text-fg ' +
-  'focus-visible:border-accent/60 focus-visible:text-fg data-[state=open]:border-line-strong data-[state=open]:bg-elevated data-[state=open]:text-fg'
+const pill = 'inline-flex h-[19px] shrink-0 items-center gap-1.5 rounded-full border border-line-strong px-2 text-[11px] leading-none ' +
+  'text-fg-muted outline-none transition-colors hover:bg-hover hover:text-fg ' +
+  'focus-visible:border-accent/60 focus-visible:text-fg data-[state=open]:bg-hover data-[state=open]:text-fg'
 
 /**
  * How wide a commit's thread marker is drawn, near enough to keep room for it in the row before the
@@ -180,20 +179,21 @@ export function GraphThreadMarker({ threads, currentId, onOpen }: {
 }
 
 /**
- * The toolbar's Threads button: every thread in the repository, collected by the checkout it runs
- * in. A checkout's line goes to its commit in the graph, a thread opens it, and the switch decides
- * whether the commits carry the markers.
+ * The header's Threads button: every thread in the repository, collected by the checkout it runs
+ * in. A checkout's line goes to its commit in the graph, and a thread opens it. Whether the commits
+ * carry the markers is switched in the graph's Show menu.
  */
-export function GraphThreadsMenu({ checkouts, count, shown, currentId, inGraph, onShownChange, onLocate, onOpen }: {
+export function GraphThreadsMenu({ checkouts, count, shown, currentId, inGraph, onLocate, onOpen, className }: {
   checkouts: readonly ThreadCheckout[]
   count: number
+  /** Whether the commits carry the markers, which the button's icon shows. */
   shown: boolean
   currentId?: string
   /** Whether a commit is among those the graph has loaded. */
   inGraph: (hash: string) => boolean
-  onShownChange: (shown: boolean) => void
   onLocate: (hash: string) => void
   onOpen: (threadId: string) => void
+  className?: string
 }): JSX.Element {
   return (
     <DropdownMenu>
@@ -203,21 +203,13 @@ export function GraphThreadsMenu({ checkouts, count, shown, currentId, inGraph, 
           data-testid="git-graph-threads"
           title={`${count} ${count === 1 ? 'thread' : 'threads'} in this repository`}
           aria-label={`Threads in this repository: ${count}`}
-          className={cn(
-            'flex h-7 shrink-0 items-center gap-1.5 rounded px-2 text-[11.5px] outline-none transition-colors',
-            'hover:bg-hover focus-visible:bg-hover data-[state=open]:bg-hover',
-            shown ? 'text-fg' : 'text-fg-muted',
-          )}
+          className={className}
         >
           <MessagesSquare className={cn('h-3.5 w-3.5', shown && 'text-accent')} aria-hidden />
           <span className="tabular-nums">{count}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[min(28rem,70vh)] w-[22rem] overflow-y-auto" onClick={contain} onKeyDown={contain}>
-        <DropdownMenuSwitchItem checked={shown} onCheckedChange={(next) => onShownChange(next === true)} data-testid="git-graph-threads-shown" className="text-[12.5px]">
-          <span className="flex-1">Show threads on the graph</span>
-        </DropdownMenuSwitchItem>
-        <DropdownMenuSeparator />
         <DropdownMenuLabel>Threads in this repository</DropdownMenuLabel>
         {checkouts.map((checkout) => {
           const visible = checkout.head !== null && inGraph(checkout.head)

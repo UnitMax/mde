@@ -62,29 +62,30 @@ describe('Sessions Git graph', () => {
     expect(view()).not.toBeNull()
     expect(graphRead).toHaveBeenCalledWith({ terminalId: pane, limit: 400, scope: 'all', threads: true })
     const working = container.querySelector<HTMLElement>('[data-testid="git-graph-row"][data-hash="working-tree"]')!
-    expect(working.textContent).toContain('Uncommitted changes · 2 files')
-    await act(async () => working.click())
+    expect(working.textContent).toContain('Uncommitted changes2 files')
     expect(changesRead).toHaveBeenCalledWith({ terminalId: pane })
+    await act(async () => working.click())
     const files = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="git-graph-working-file"]'))
-    expect(files.map((f) => f.title)).toEqual(['src/a.ts', 'b.ts'])
+    expect(files.map((f) => f.textContent)).toEqual([expect.stringContaining('a.ts'), expect.stringContaining('b.ts')])
+    // Its header goes back to the terminals.
+    expect(container.querySelector('[data-testid="git-graph-back"]')?.textContent).toContain('Terminals')
     await act(async () => { view()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     await act(async () => { view()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     expect(view()).toBeNull()
     expect(useSessionGitGraph.getState().terminalId).toBeNull()
   })
 
-  it('reviews an uncommitted file over the graph, and the graph is still there, on the same row, after', async () => {
+  it('reviews an uncommitted file in the graph’s panel, and the graph is still there, on the same row, after', async () => {
     useSessionGitGraph.setState({ terminalId: pane })
     await render()
     await act(async () => container.querySelector<HTMLElement>('[data-testid="git-graph-row"][data-hash="working-tree"]')!.click())
-    await act(async () => container.querySelector<HTMLElement>('[data-testid="git-graph-working-file"][title="src/a.ts"]')!.click())
+    await act(async () => container.querySelector<HTMLElement>('[data-testid="git-graph-working-file"]')!.click())
     expect(changeDiff).toHaveBeenCalledWith({ terminalId: pane, path: 'src/a.ts' })
-    const viewer = container.querySelector<HTMLElement>('[data-testid="inbox-change-viewer"]')!
-    expect(viewer.textContent).toContain('a.ts')
-    expect(viewer.textContent).toContain('main')
-    // Escape closes the review only; the graph keeps the chosen row and the file list.
-    await act(async () => { viewer.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
-    expect(container.querySelector('[data-testid="inbox-change-viewer"]')).toBeNull()
+    const diff = container.querySelector<HTMLElement>('[data-testid="git-graph-diff"]')!
+    expect(diff.textContent).toContain('a.ts')
+    // Escape goes back to the file list only; the graph keeps the chosen row.
+    await act(async () => { container.querySelector('[data-testid="git-graph-diff-body"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+    expect(container.querySelector('[data-testid="git-graph-diff"]')).toBeNull()
     expect(view()).not.toBeNull()
     expect(container.querySelector('[data-testid="git-graph-row"][data-hash="working-tree"]')?.getAttribute('aria-selected')).toBe('true')
     expect(container.querySelector('[data-testid="git-graph-working"]')).not.toBeNull()

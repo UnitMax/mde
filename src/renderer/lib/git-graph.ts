@@ -102,3 +102,29 @@ export function relativeCommitTime(seconds: number, now = Date.now()): string {
   const sameYear = date.getFullYear() === new Date(now).getFullYear()
   return date.toLocaleDateString(undefined, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
 }
+
+/**
+ * When a commit was made, as short as a column of them can take: `now`, `9m`, `5h` today, `Yesterday`, then the
+ * day (`18 Dec`), with the year when it is not this one.
+ */
+export function compactCommitTime(seconds: number, now = Date.now()): string {
+  const elapsed = Math.max(0, now / 1000 - seconds)
+  if (elapsed < 60) return 'now'
+  if (elapsed < 3600) return `${Math.floor(elapsed / 60)}m`
+  const date = new Date(seconds * 1000)
+  const today = new Date(now)
+  const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
+  if (date.getTime() >= startOfToday) return `${Math.floor(elapsed / 3600)}h`
+  if (date.getTime() >= startOfToday - 86_400_000) return 'Yesterday'
+  const sameYear = date.getFullYear() === today.getFullYear()
+  return date.toLocaleDateString(undefined, sameYear ? { day: 'numeric', month: 'short' } : { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+/** One or two letters for an author's mark: the first letters of the first and last name, or of the one name. */
+export function authorInitials(author: string): string {
+  const words = author.replace(/[<(].*$/, '').trim().split(/[\s._-]+/).filter(Boolean)
+  if (words.length === 0) return '?'
+  const first = words[0]!.charAt(0)
+  const last = words.length > 1 ? words[words.length - 1]!.charAt(0) : ''
+  return (first + last).toUpperCase()
+}

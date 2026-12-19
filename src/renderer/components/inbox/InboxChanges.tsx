@@ -817,26 +817,17 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
 }
 
 /**
- * A read-only review of one uncommitted file's diff, laid over the conversation (Inbox) or the Git
- * graph over the terminals (Sessions). `readDiff` reads it for the checkout the caller names, again
- * whenever `reloadKey` changes; a failed read keeps the last diff shown under the error.
+ * One file's diff, read with `readDiff` for the checkout the caller names, again whenever `reloadKey` changes; a
+ * failed read keeps the last diff shown under the error. Only the body: the caller draws the frame around it.
  */
-export function ChangeDiffViewer({ identity, file, branch, note = GIT_CHANGES_NOTE, stale, reloadKey, readDiff, onClose }: {
-  /** The thread or terminal: another one starts without the previous diff. */
+export function ChangeDiffBody({ identity, file, reloadKey, readDiff }: {
+  /** The thread, terminal or commit: another one starts without the previous diff. */
   identity: string
-  file: InboxChangedFile
-  /** The checkout's branch (null for a detached HEAD); left out when it is not known. */
-  branch?: string | null
-  /** What the diff is against, under the header. */
-  note?: string
-  stale?: boolean
+  file: Pick<InboxChangedFile, 'path' | 'additions' | 'deletions' | 'binary'>
   reloadKey?: unknown
   readDiff: (path: string) => Promise<InboxChangeDiff>
-  onClose: () => void
 }): JSX.Element {
   const [preview, setPreview] = useState<{ identity: string; path: string; value?: InboxChangeDiff; error?: string } | null>(null)
-  const [family, setFamily] = useState(() => getTerminalSettings().codeFamily)
-  const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     let current = true
     setPreview((previous) => previous?.identity === identity && previous.path === file.path
@@ -854,12 +845,6 @@ export function ChangeDiffViewer({ identity, file, branch, note = GIT_CHANGES_NO
     )
     return () => { current = false }
   }, [identity, file.path, reloadKey, readDiff])
-  useEffect(() => subscribeTerminalSettings(() => setFamily(getTerminalSettings().codeFamily)), [])
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    ref.current?.focus()
-    return () => { if (previous?.isConnected) previous.focus() }
-  }, [file.path])
   const patch = preview?.identity === identity && preview.path === file.path ? preview : null
   const hunks = useMemo(() => parseUnifiedDiff(patch?.value?.diff ?? ''), [patch?.value?.diff])
   const binary = patch?.value?.binary || file.binary
@@ -887,6 +872,39 @@ export function ChangeDiffViewer({ identity, file, branch, note = GIT_CHANGES_NO
   } else if (!patch?.error) {
     body = <ViewerMessage role="status">Loading Git diff…</ViewerMessage>
   }
+  return (
+    <>
+      {patch?.error && <ViewerMessage tone="danger" role="alert">{patch.error}</ViewerMessage>}
+      {body}
+    </>
+  )
+}
+
+/**
+ * A read-only review of one uncommitted file's diff, laid over the conversation (Inbox). `readDiff` reads it for
+ * the checkout the caller names, again whenever `reloadKey` changes.
+ */
+export function ChangeDiffViewer({ identity, file, branch, note = GIT_CHANGES_NOTE, stale, reloadKey, readDiff, onClose }: {
+  /** The thread or terminal: another one starts without the previous diff. */
+  identity: string
+  file: InboxChangedFile
+  /** The checkout's branch (null for a detached HEAD); left out when it is not known. */
+  branch?: string | null
+  /** What the diff is against, under the header. */
+  note?: string
+  stale?: boolean
+  reloadKey?: unknown
+  readDiff: (path: string) => Promise<InboxChangeDiff>
+  onClose: () => void
+}): JSX.Element {
+  const [family, setFamily] = useState(() => getTerminalSettings().codeFamily)
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => subscribeTerminalSettings(() => setFamily(getTerminalSettings().codeFamily)), [])
+  useEffect(() => {
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    ref.current?.focus()
+    return () => { if (previous?.isConnected) previous.focus() }
+  }, [file.path])
 
   return (
     <div
@@ -920,8 +938,7 @@ export function ChangeDiffViewer({ identity, file, branch, note = GIT_CHANGES_NO
         <span className="min-w-0 truncate">{note}{stale ? ' Previous counts may be out of date.' : ''}</span>
       </p>
       <div className="min-h-0 flex-1 overflow-auto">
-        {patch?.error && <ViewerMessage tone="danger" role="alert">{patch.error}</ViewerMessage>}
-        {body}
+        <ChangeDiffBody identity={identity} file={file} reloadKey={reloadKey} readDiff={readDiff} />
       </div>
     </div>
   )

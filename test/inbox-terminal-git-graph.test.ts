@@ -36,7 +36,7 @@ const render = (filePath?: string): Promise<void> => act(async () => {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('api', {
-    git: { graph: vi.fn(async () => graph), terminalInfo: vi.fn(async () => info), changes: vi.fn(), changeDiff: vi.fn(), commit: vi.fn(), fetch: vi.fn() },
+    git: { graph: vi.fn(async () => graph), terminalInfo: vi.fn(async () => info), changes: vi.fn(async () => ({ available: false, branch: null, worktree: null, additions: 0, deletions: 0, fileCount: 0 })), changeDiff: vi.fn(), commit: vi.fn(), fetch: vi.fn() },
   })
   useSessionGitGraph.setState({ terminalId: null })
   useInboxChanges.setState({ graphThreadId: null, selectedPath: null, graphReturn: null })

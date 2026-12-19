@@ -62,5 +62,5 @@ export function InboxTerminalGitGraph({ area, filePath }: { area: RefObject<HTML
     if (shown !== null) hideFloatingTerminalOver(area.current)
   }, [shown, area])
 
-  return <SessionGitGraph sessionId={INBOX_TERMINAL_SESSION_ID} terminalIds={terminalIds} filePath={filePath} />
+  return <SessionGitGraph sessionId={INBOX_TERMINAL_SESSION_ID} terminalIds={terminalIds} filePath={filePath} backLabel="Conversation" />
 }
