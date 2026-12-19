@@ -9,13 +9,14 @@ import {
   getInboxDraftsCollapsed,
   getInboxNextSuggestion,
   getInboxProjectFilter,
-  getInboxSidebarFloating,
+  getInboxPinnedViews,
   getInboxThreadListHidden,
   getInboxThreadListWidth,
   getInboxToolTurns,
   getInboxSidebarWidth,
   getInboxSnoozedOpen,
   getInboxTitleIcons,
+  getInboxTerminalTile,
   getInboxSandboxRows,
   getInboxTurnChanges,
   getInboxWorkingCollapsed,
@@ -27,21 +28,22 @@ import {
   saveInboxDraftsCollapsed,
   saveInboxNextSuggestion,
   saveInboxProjectFilter,
-  saveInboxSidebarFloating,
+  saveInboxPinnedViews,
   saveInboxThreadListHidden,
   saveInboxThreadListWidth,
   saveInboxToolTurns,
   saveInboxSidebarWidth,
   saveInboxSnoozedOpen,
   saveInboxTitleIcons,
+  saveInboxTerminalTile,
   saveInboxSandboxRows,
   saveInboxTurnChanges,
   saveInboxWorkingCollapsed,
   saveInboxWorkingSection,
+  type InboxPinnableView,
 } from '@/lib/inbox-settings'
 
-/** What the floating card can open out in place: the files, the thread's Git changes or its tool calls. */
-export type FloatingSection = 'files' | 'changes' | 'tools' | 'permissions'
+export type { InboxPinnableView } from '@/lib/inbox-settings'
 
 interface Store {
   /** List the working threads in a section under the thread list (a preference, off by default). */
@@ -53,6 +55,9 @@ interface Store {
    */
   titleIcons: boolean
   setTitleIcons: (on: boolean) => void
+  /** The terminal tile in the conversation's bottom-left corner (Settings → Terminal). On by default. */
+  terminalTile: boolean
+  setTerminalTile: (on: boolean) => void
   /** A sandbox thread's row has a line saying which sandbox it runs in and how that is doing. */
   sandboxRows: boolean
   setSandboxRows: (on: boolean) => void
@@ -106,11 +111,11 @@ interface Store {
   /** Dragging sets the width without keeping it; `keep` is for the last step, so storage is written once. */
   setSidebarWidth: (width: number, keep?: boolean) => void
   /**
-   * The sidebar floats over the conversation as a menu card, which opens into a panel, instead of standing beside it
-   * (a preference, off by default).
+   * The views pinned into the right-hand sidebar, each with its icon there. A view that is not pinned opens as a peek
+   * card from its count in the thread header instead. Kept between runs.
    */
-  sidebarFloating: boolean
-  setSidebarFloating: (on: boolean) => void
+  pinned: InboxPinnableView[]
+  setPinned: (view: InboxPinnableView, on: boolean) => void
   /** The left-hand sidebar with the thread list is hidden (from the button left of the conversation's title). Kept between runs. */
   threadListHidden: boolean
   setThreadListHidden: (hidden: boolean) => void
@@ -121,15 +126,9 @@ interface Store {
   /** The Tools tab shows a header for each message of the person's above the calls answering it (a preference, off by default). */
   toolTurns: boolean
   setToolTurns: (on: boolean) => void
-  /** With the sidebar floating: the section of the card that is opened out below its row, or null. Not kept between runs. */
-  floatingSection: FloatingSection | null
-  setFloatingSection: (section: FloatingSection | null) => void
-  /**
-   * How wide the floating card (or the button it hides to) is on screen, in pixels; 0 when there is none. The
-   * conversation makes way for it where there is room (`floatingReserve`).
-   */
-  floatingCardWidth: number
-  setFloatingCardWidth: (width: number) => void
+  /** The peek card open under the thread header's counts, or null. Not kept between runs. */
+  peek: InboxPinnableView | null
+  setPeek: (peek: InboxPinnableView | null) => void
 }
 
 /** How the Inbox sidebar is laid out, as the user last left it. */
@@ -143,6 +142,11 @@ export const useInboxView = create<Store>((set) => ({
   setTitleIcons: (on) => {
     saveInboxTitleIcons(on)
     set({ titleIcons: on })
+  },
+  terminalTile: getInboxTerminalTile(),
+  setTerminalTile: (on) => {
+    saveInboxTerminalTile(on)
+    set({ terminalTile: on })
   },
   sandboxRows: getInboxSandboxRows(),
   setSandboxRows: (on) => {
@@ -205,11 +209,14 @@ export const useInboxView = create<Store>((set) => ({
     if (keep) saveInboxSidebarWidth(next)
     set({ sidebarWidth: next })
   },
-  sidebarFloating: getInboxSidebarFloating(),
-  setSidebarFloating: (on) => {
-    saveInboxSidebarFloating(on)
-    set({ sidebarFloating: on, floatingSection: null })
-  },
+  pinned: getInboxPinnedViews(),
+  setPinned: (view, on) => set((state) => {
+    if (state.pinned.includes(view) === on) return state
+    const pinned = on ? [...state.pinned, view] : state.pinned.filter((item) => item !== view)
+    saveInboxPinnedViews(pinned)
+    // A view pinned is in the sidebar now, so its peek closes.
+    return { pinned, peek: state.peek === view ? null : state.peek }
+  }),
   threadListHidden: getInboxThreadListHidden(),
   setThreadListHidden: (hidden) => {
     saveInboxThreadListHidden(hidden)
@@ -226,8 +233,6 @@ export const useInboxView = create<Store>((set) => ({
     saveInboxToolTurns(on)
     set({ toolTurns: on })
   },
-  floatingSection: null,
-  setFloatingSection: (section) => set({ floatingSection: section }),
-  floatingCardWidth: 0,
-  setFloatingCardWidth: (width) => set((state) => (state.floatingCardWidth === width ? state : { floatingCardWidth: width })),
+  peek: null,
+  setPeek: (peek) => set({ peek }),
 }))

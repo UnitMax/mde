@@ -21,12 +21,12 @@ import { inTerminal, isFilePickerShortcut } from '@/lib/inbox-file-picker'
 import { TerminalView } from '@/components/TerminalView'
 import { TitleBar, TitleBarButton } from '@/components/TitleBar'
 import { WslResourceMeter } from '@/components/WslResourceMeter'
+import { InboxSidebarToggle } from '@/components/inbox/InboxActivityBar'
 import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
 import { WorkspaceNavigation } from '@/components/WorkspaceNavigation'
 import { TodoProjectView } from '@/components/TodoProjectView'
 import { InboxThreadView } from '@/components/InboxThreadView'
 import { BesideFilePane } from '@/components/inbox/BesideFilePane'
-import { FileBesideContext } from '@/components/inbox/use-floating-reserve'
 import { useInboxLock } from '@/components/InboxPanel'
 import { inboxFileRoot } from '@/lib/inbox'
 import { SettingsDialog } from '@/components/SettingsDialog'
@@ -721,13 +721,10 @@ export function App(): JSX.Element {
       // After the covers are gone, so nothing hands the keyboard elsewhere as it closes.
       requestAnimationFrame(requestInboxComposerFocus)
     })
-    // F10 switches the right-hand sidebar between docked and the floating menu card. A hidden sidebar comes back
-    // in the other mode, so the key always shows what it did.
+    // F10 shows or hides the right-hand sidebar, as the button at the end of the thread's header does.
     const stopSidebar = api.onSidebarToggle(() => {
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-      const view = useInboxView.getState()
-      view.setSidebarFloating(!view.sidebarFloating)
-      if (useWorkspace.getState().fileTreeCollapsed) useWorkspace.getState().toggleFileTree()
+      useWorkspace.getState().toggleFileTree()
     })
     return () => {
       stop()
@@ -802,10 +799,9 @@ export function App(): JSX.Element {
   // The Inbox in a narrow window (see store/inbox-room.ts): the row's width less its fixed icon columns decides
   // whether the right sidebar's panel fits and how narrow the conversation may get.
   const threadListHidden = useInboxView((s) => s.threadListHidden)
-  const sidebarFloating = useInboxView((s) => s.sidebarFloating)
   const fileTreeCollapsed = useWorkspace((s) => s.fileTreeCollapsed)
   const inboxRoom = useInboxRoom()
-  const inboxPanelShown = !fileTreeCollapsed && !sidebarFloating && !panelSqueezedOut(inboxRoom)
+  const inboxPanelShown = !fileTreeCollapsed && !panelSqueezedOut(inboxRoom)
   useLayoutEffect(() => {
     const main = mainRef.current
     const row = main?.parentElement
@@ -906,6 +902,7 @@ export function App(): JSX.Element {
         >
           <Settings2 className="h-3.5 w-3.5" />
         </TitleBarButton>
+        {activeWorkspaceView === 'inbox' && <InboxSidebarToggle />}
       </TitleBar>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
@@ -928,9 +925,7 @@ export function App(): JSX.Element {
                     in the same place either way. */}
                 <div className="flex h-full min-h-0">
                   <div className="relative h-full min-w-0 flex-1">
-                    <FileBesideContext.Provider value={inboxFileViewer?.beside ?? false}>
-                      <InboxThreadView />
-                    </FileBesideContext.Provider>
+                    <InboxThreadView />
                   </div>
                   {inboxFileViewer?.beside && <BesideFilePane>{inboxFileViewer.viewer}</BesideFilePane>}
                 </div>

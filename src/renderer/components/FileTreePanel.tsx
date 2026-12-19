@@ -17,11 +17,11 @@ import type { Session } from '@shared/types'
 import type { FileRoot, FilesListRequest } from '@shared/ipc'
 import { fileRootKey } from '@/lib/file-root'
 import { Button } from '@/components/ui/button'
-import { SidebarFooter } from '@/components/ui/sidebar-footer'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { OpenFolderButtons, type OpenFolderTarget } from '@/components/OpenFolderButtons'
 import { useWorkspace } from '@/store/workspace'
 import { cn } from '@/lib/utils'
+import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import {
   parentPath,
@@ -344,24 +344,23 @@ function FileTree({
         !bare && (fill ? 'w-full min-w-0' : 'w-[260px] shrink-0')
       )}
     >
-      {!bare && <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted" title={directory}>
+      {/* In the Inbox, the title row every view of its sidebar has (see sidebar-title.ts). */}
+      {!bare && <div className={browseOnly ? SIDEBAR_TITLE_ROW : 'flex shrink-0 items-center gap-1 px-3 pb-2 pt-3'}>
+        <span className={SIDEBAR_TITLE_TEXT} title={directory}>
           Files
         </span>
         {folderTarget && !browseOnly && <OpenFolderButtons target={folderTarget} kind={session.kind} distro={session.distro} />}
-        {!browseOnly && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0"
-            onClick={refresh}
-            disabled={!root}
-            title="Refresh files"
-            aria-label="Refresh files"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </Button>
-        )}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={cn('shrink-0', browseOnly && 'text-fg-subtle hover:text-fg')}
+          onClick={refresh}
+          disabled={!root}
+          title="Refresh files"
+          aria-label="Refresh files"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+        </Button>
         {actions !== undefined ? actions : (
           <Button
             variant="ghost"
@@ -422,15 +421,6 @@ function FileTree({
             <X aria-hidden className="h-3 w-3" />
           </button>
         </div>
-      )}
-      {browseOnly && !bare && (
-        <SidebarFooter>
-          {folderTarget && <OpenFolderButtons target={folderTarget} kind={session.kind} distro={session.distro} />}
-          <Button variant="ghost" size="sm" onClick={refresh} title="Refresh files" aria-label="Refresh files">
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </Button>
-        </SidebarFooter>
       )}
     </aside>
   )

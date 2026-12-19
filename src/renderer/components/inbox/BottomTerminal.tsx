@@ -1,6 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { Minus, PanelRight, Terminal } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import {
   INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT,
   INBOX_BOTTOM_TERMINAL_MIN_HEIGHT,
@@ -8,8 +6,8 @@ import {
 } from '@/lib/inbox-settings'
 import { cn } from '@/lib/utils'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
-import { dockTerminal, FloatTerminalButton } from './FloatingTerminal'
 import { InboxTerminal } from './InboxTerminal'
+import { TerminalHeader } from './TerminalHeader'
 
 const KEY_STEP = 16
 const KEY_STEP_LARGE = 64
@@ -124,31 +122,7 @@ function BottomTerminalPanel({ focusOnMount }: { focusOnMount: boolean }): JSX.E
       >
         <span aria-hidden className="h-0.5 w-full bg-transparent transition-colors group-hover:bg-accent/60" />
       </div>
-      <div className="flex h-8 shrink-0 select-none items-center gap-1 border-b border-line px-2">
-        <Terminal className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-subtle">Terminal</span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title="Move back to the sidebar"
-          aria-label="Move terminal back to the sidebar"
-          data-testid="bottom-terminal-dock"
-          onClick={dockTerminal}
-        >
-          <PanelRight className="h-3.5 w-3.5" />
-        </Button>
-        <FloatTerminalButton />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title="Hide (F11)"
-          aria-label="Hide terminal"
-          data-testid="bottom-terminal-hide"
-          onClick={() => useInboxFloatingTerminal.getState().hide()}
-        >
-          <Minus className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      <TerminalHeader className="h-8 border-b border-line pl-2.5 pr-1.5" />
       <div className="flex min-h-0 flex-1 flex-col" data-testid="bottom-terminal-body">
         <InboxTerminal focusOnMount={focusOnMount} />
       </div>

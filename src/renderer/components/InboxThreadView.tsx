@@ -1,28 +1,59 @@
 import { InboxAutomationsDialog } from '@/components/inbox/InboxAutomationsDialog'
-import { useRef, type ReactNode } from 'react'
+import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { InboxLockedNotice, useInboxLock } from '@/components/InboxPanel'
 import { ChatThreadView } from '@/components/inbox/ChatThreadView'
-import { ThreadHeader } from '@/components/inbox/ThreadHeader'
+import { THREAD_HEADER_SPACE, ThreadHeader } from '@/components/inbox/ThreadHeader'
+import { TerminalTile } from '@/components/inbox/TerminalTile'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { NewThreadView } from '@/components/inbox/NewThreadView'
 import { SubagentView } from '@/components/inbox/SubagentView'
 import { useSubagentNav } from '@/store/subagent-nav'
-import { useFloatingReserve } from '@/components/inbox/use-floating-reserve'
+import { inboxHistoryKey, useInboxHistory } from '@/store/inbox-history'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/store/workspace'
 
+/** The area under the thread's header, which the conversation (or the new-thread page) fills. */
+function ThreadArea({ page = false, children }: { page?: boolean; children: ReactNode }): JSX.Element {
+  return <div className={cn('flex min-h-0 flex-1 flex-col', page && 'h-full')}>{children}</div>
+}
+
 /**
- * Where the sidebar floats as a card over the conversation's corner, the conversation moves out from under it while
- * there is room for both side by side; with too little, the card floats over it.
+ * Back and Forward through the threads opened in the Inbox: Alt+Left and Alt+Right (Cmd+[ and Cmd+] on a Mac), and the
+ * mouse's side buttons. Not from a terminal, where Alt+Left moves the shell's cursor by a word.
  */
-function MakesWayForCard({ page = false, children }: { page?: boolean; children: ReactNode }): JSX.Element {
-  const area = useRef<HTMLDivElement>(null)
-  const style = useFloatingReserve(area)
-  return (
-    <div ref={area} data-testid="inbox-card-reserve" style={style} className={cn('flex min-h-0 flex-1 flex-col transition-[padding] duration-150 motion-reduce:transition-none', page && 'h-full')}>
-      {children}
-    </div>
-  )
+function useInboxHistoryKeys(): void {
+  useEffect(() => {
+    const inInbox = (): boolean => {
+      const { activeWorkspaceView, windowMode } = useWorkspace.getState()
+      return activeWorkspaceView === 'inbox' && windowMode === 'normal'
+    }
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const mac = useWorkspace.getState().platform?.platform === 'darwin'
+      const direction = inboxHistoryKey(event, mac)
+      if (!direction || event.defaultPrevented || !inInbox()) return
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest('.xterm, [role="dialog"], [role="alertdialog"], [role="menu"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      const history = useInboxHistory.getState()
+      if (direction === 'back') history.goBack()
+      else history.goForward()
+    }
+    // Buttons 3 and 4 are the mouse's back and forward buttons.
+    const onMouseUp = (event: MouseEvent): void => {
+      if ((event.button !== 3 && event.button !== 4) || !inInbox()) return
+      event.preventDefault()
+      const history = useInboxHistory.getState()
+      if (event.button === 3) history.goBack()
+      else history.goForward()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('mouseup', onMouseUp)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('mouseup', onMouseUp)
+    }
+  }, [])
 }
 
 /**
@@ -36,6 +67,7 @@ export function InboxThreadView(): JSX.Element {
   const markSeen = useWorkspace((state) => state.markOpenInboxThreadSeen)
   const thread = threads.find((item) => item.id === selectedId) ?? null
   const trail = useSubagentNav((state) => (thread ? state.stacks[thread.id] : undefined))
+  useInboxHistoryKeys()
 
   // Without a thread there is no title bar to hold the thread list's button, so it sits in the corner.
   const corner = <ThreadListToggle className="absolute left-3 top-2 z-10" />
@@ -44,7 +76,7 @@ export function InboxThreadView(): JSX.Element {
     return (
       <div className="relative h-full">
         {corner}
-        <MakesWayForCard page><NewThreadView /></MakesWayForCard>
+        <ThreadArea page><NewThreadView /></ThreadArea>
         <InboxAutomationsDialog />
       </div>
     )
@@ -57,11 +89,18 @@ export function InboxThreadView(): JSX.Element {
       {/* A subagent opened from the thread is read in its place. The thread stays drawn underneath, hidden, so going
           back finds it as it was left, with its message box and scroll place. */}
       {trail && trail.length > 0 && (
-        <MakesWayForCard><SubagentView key={trail[trail.length - 1]!.sessionId} thread={thread} trail={trail} /></MakesWayForCard>
+        <ThreadArea><SubagentView key={trail[trail.length - 1]!.sessionId} thread={thread} trail={trail} /></ThreadArea>
       )}
-      <div className={cn('flex min-h-0 flex-1 flex-col', trail && trail.length > 0 && 'hidden')}>
+      {/* The header floats over the top of the conversation, which starts below it and scrolls on beneath it. Its
+          peeks open above what floats over the conversation, such as the find bar; isolated, so what opens over the
+          whole area (a diff, the Git graph) still covers the header. */}
+      <div
+        className={cn('@container/conversation relative isolate flex min-h-0 flex-1 flex-col', trail && trail.length > 0 && 'hidden')}
+        style={{ '--thread-header-space': THREAD_HEADER_SPACE } as CSSProperties}
+      >
         <ThreadHeader thread={thread} />
-        <MakesWayForCard><ChatThreadView key={thread.id} thread={thread} /></MakesWayForCard>
+        <ThreadArea><ChatThreadView key={thread.id} thread={thread} /></ThreadArea>
+        <TerminalTile />
       </div>
       <InboxAutomationsDialog />
     </div>

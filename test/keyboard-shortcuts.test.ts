@@ -45,7 +45,7 @@ describe('KeyboardShortcutsSettings', () => {
     const section = container.querySelector<HTMLElement>('[data-testid="keyboard-shortcuts-settings"]')
 
     expect(section).not.toBeNull()
-    expect(section?.querySelectorAll('[data-testid^="keyboard-shortcut-row-"]')).toHaveLength(37)
+    expect(section?.querySelectorAll('[data-testid^="keyboard-shortcut-row-"]')).toHaveLength(38)
     expect(section?.querySelectorAll('button')).toHaveLength(0)
     expect(Array.from(section?.querySelectorAll('h4') ?? []).map((heading) => heading.textContent))
       .toEqual(['Everywhere', 'Inbox', 'MDE browser', 'Terminal', 'Files and To Do'])
@@ -53,6 +53,7 @@ describe('KeyboardShortcutsSettings', () => {
     expect(section?.querySelector('[data-testid="keyboard-shortcut-keys-terminal-fullscreen"]')?.textContent).toBe('Ctrl+Shift+Enter')
     expect(section?.querySelector('[data-testid="keyboard-shortcut-keys-inbox-search-all"]')?.textContent).toBe('Ctrl+Shift+F')
     expect(section?.querySelector('[data-testid="keyboard-shortcut-keys-inbox-find"]')?.textContent).toBe('Ctrl+F')
+    expect(section?.querySelector('[data-testid="keyboard-shortcut-keys-inbox-history"]')?.textContent).toContain('Alt+Left')
     expect(section?.querySelector('[data-testid="keyboard-shortcut-keys-zoom"]')?.classList.contains('flex-col')).toBe(true)
     expect(section?.textContent).toContain('Ctrl+O')
     expect(section?.textContent).toContain('Ctrl+Shift+1–9')

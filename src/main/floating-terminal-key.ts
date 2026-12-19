@@ -12,8 +12,8 @@ interface FloatingTerminalInput {
 }
 
 /**
- * What a key press means for the Inbox's floating terminal. F11 shows and hides it, but only while it is
- * broken out of the sidebar: otherwise the key keeps its usual job of putting the window in full screen. A
+ * What a key press means for the Inbox's terminal. F11 shows and hides it, wherever it is, while the Inbox is open
+ * (the renderer says so): elsewhere the key keeps its usual job of putting the window in full screen. A
  * held key is swallowed ('ignore') so its repeats neither flicker the terminal nor reach the shell.
  */
 export function getFloatingTerminalAction(input: FloatingTerminalInput, active: boolean): FloatingTerminalAction | null {
@@ -28,7 +28,7 @@ export function getFloatingTerminalAction(input: FloatingTerminalInput, active: 
   return input.isAutoRepeat ? 'ignore' : 'toggle'
 }
 
-/** Whether the renderer has a floating terminal that F11 should reach, as it last said. */
+/** Whether the renderer has an Inbox terminal that F11 should reach, as it last said. */
 export class FloatingTerminalKey {
   private active = false
 

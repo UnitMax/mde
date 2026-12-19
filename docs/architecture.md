@@ -379,8 +379,9 @@ Tools:
   worktree project. The new-thread page's saved agent and model are not changed. If the first message
   cannot be sent, the thread stays idle with the prompt as its draft, and the tool reports an error.
 
-A thread started this way carries `spawnedBy: { threadId? }` in `inbox.json`. The header shows "Started by
-<parent>" (a link to it) or "Started by an agent", and the sidebar row a small bot icon. It appears like any
+A thread started this way carries `spawnedBy: { threadId? }` in `inbox.json`. The header's capsule shows a bot
+mark on the project icon, its inspector "Started by <parent>" (a link to it) or "Started by an agent", and the
+sidebar row a small bot icon. It appears like any
 other new thread, under Working, without taking focus; projects an agent adds reach the window through the
 `inbox:folders-changed` event. Limits: 10 threads a minute across all agents, and chains stop at three levels
 of agent-started threads. Security details are in `docs/security.md` under "MDE MCP boundary".
@@ -456,10 +457,9 @@ whole command, the thread that asked, and **Run**, **Run, and allow for an hour*
 and a change to the setting made while a pane is being added still applies to it. Closing the pane or its
 shell ending drops a waiting command.
 
-While the floating terminal is hidden, the reminder at the foot of the thread list (`HiddenTerminalIndicator`)
-lights up for 4 s when an agent opens a terminal ("New agent terminal"): the button glows, a small
-terminal icon drops into it and its dot pings (`hidden-terminal-arrival` in `index.css`; without motion only
-the words change). While commands wait, it says so ("1 command to approve") until they are answered.
+While the terminal cannot be seen, an agent opening one puts a pinging dot on the activity bar's Terminal icon
+until it is shown, and the terminal tile (see **Terminal tile**) gets a still dot of its own. While commands wait,
+the dots stay, and the tile's accessible name says so ("A command waits for approval"), until they are answered.
 
 **Terminals put into a message.** With Ctrl+Shift held, a pane of the Inbox terminal is picked up as it is for
 swapping panes (`beginReorder` in `TerminalView`); carried out of the terminal it shows a small chip with its
@@ -558,8 +558,7 @@ The button just left of the thread's title (`ThreadListToggle`; in the top-left 
 no title bar) hides the left-hand sidebar with the thread list so the conversation gets the full width, and shows it
 again. The sidebar is only hidden with CSS, not unmounted, because the Inbox panel also handles Ctrl+N and reads the
 drafts. The choice is kept in `localStorage` (`mde.inbox-thread-list-hidden`), off by default, and only applies in the
-Inbox. Ctrl+O still switches threads while the list is hidden. The hidden-terminal reminder sits in that sidebar's
-foot, so it is out of sight too; F11 still brings the terminal back.
+Inbox. Ctrl+O still switches threads while the list is hidden.
 
 Dragging the thread list's right edge makes it wider or narrower (`components/inbox/ThreadListResize.tsx`): never under
 220 px, never over 640 px or 40% of the window, and never so wide that the conversation beside it gets narrower than
@@ -595,10 +594,9 @@ Terminal tab, the bottom panel or the shown floating window), to the pane last u
 which checks that a pane's screen is on the page and not hidden); with no terminal to be seen it stays in the box. So
 F9 switches between the box and a visible terminal. The box on screen listens through `lib/inbox-composer-focus.ts`.
 
-F10 switches the right-hand sidebar between docked and the floating menu card (`useInboxView.setSidebarFloating`),
-caught the same way and under the same `inbox-composer-key:active` flag (sent to the renderer as
-`inbox-sidebar:toggle`), so a terminal never sees it and on Windows it never opens the window menu. A collapsed
-sidebar is shown again in the other mode; an open dialog ignores the key.
+F10 shows or hides the right-hand sidebar (`toggleFileTree`, as the title bar's sidebar button does), caught the same
+way and under the same `inbox-composer-key:active` flag (sent to the renderer as `inbox-sidebar:toggle`), so a
+terminal never sees it and on Windows it never opens the window menu. An open dialog ignores the key.
 
 Ctrl-click (or Command-click on macOS) selects threads across the list and the Working and Snoozed sections without opening them.
 The open thread joins the selection when visible. The context menu of a selected thread applies its pin,
@@ -787,22 +785,50 @@ saying why it takes a while.
 ### Inbox sidebar activity bar
 
 The right-hand sidebar is laid out like VS Code's: a 44 px column of icons along the window's right edge (the
-activity bar, `components/inbox/InboxActivityBar.tsx`) chooses the view shown in the resizable panel beside it:
-Files, Changes, Tools, Permissions, Terminal and Browser (offered as described for each). Being a column, it takes no
-more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and its count
-(changed files, tool calls, saved approvals), is in its tooltip and accessible name; the count is also a small mark on
-the icon's corner. Choosing the view already shown hides the sidebar, leaving only the bar, and choosing any view
-opens it again on that view. The bar is a vertical `tablist`: Up, Down, Home and End switch views. Its foot holds
-Float as a menu and Hide/Show sidebar.
+activity bar, `components/inbox/InboxActivityBar.tsx`) chooses the view shown in the resizable panel beside it.
+The sidebar holds what is worked in: Files, Terminal and Browser (offered as described for each). Changes and Tools,
+which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
+sidebar only when pinned there: after a line, each marked with a small pin, in the order pinned. Being a column, it
+takes no more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and
+its count (changed files, tool calls), is in its tooltip and accessible name; the count is also a small mark on the
+icon's corner. Choosing the view already shown hides the sidebar, leaving only the bar, and choosing any view opens it
+again on that view. The bar is a vertical `tablist`: Up, Down, Home and End switch views, and holds nothing else: the
+sidebar's one Hide/Show button (`InboxSidebarToggle`) is in the title bar, the last button before the window's own
+controls, shown only in the Inbox.
 
-Each view has its name as a title at the top, and its own buttons, when it has any, in a footer of the same height
-(`SidebarFooter`, 36 px): Open folder and Refresh for Files, Git graph and Refresh for Changes, Bottom and Float for
-Terminal. Tools, Permissions and Browser have none.
+Each view has its name in the same title row at the top (`SIDEBAR_TITLE_ROW` in `components/ui/sidebar-title.ts`: 36 px
+with a line under it, the buttons at the same right edge), so switching views never moves the line; and its own
+buttons, when it has any, in a footer of the same height
+(`SidebarFooter`, 36 px): Git graph and Refresh for Changes. Files has only Refresh, a quiet icon beside its title, so
+it needs no footer; Terminal's title row is the terminal's own header in that row's shape, without its icon (see
+**Where the terminal is**); Tools and
+Browser have none. A pinned view's title has **Unpin**, which sends it back to being a peek and
+opens that peek, so it is plain where it went.
+
+### Header peeks
+
+The counts in the thread header's tool cluster (the changes' `+a −d`, the wrench with the number of tool calls) open
+a peek card under it (`components/inbox/HeaderPeek.tsx`) instead of changing the layout: the changes (the files, each
+opening its diff over the conversation, which closes the peek; the branch with Refresh and **Graph**) or the tool
+calls (the same list as the Tools view, `InboxToolCalls`). Its caret points at the count it came from; another count
+swaps it, the same count closes it, and so do Escape (from the card, its count or nothing focused, so the message
+box and the terminal keep their Escape) and a press anywhere else but a menu opened from it. Opened, it takes the
+keyboard, and Escape gives it back to the count. It takes the height its list needs, up to 560 px and
+ending 16 px above the window's bottom, and the list scrolls within past that. A thread opened in its place closes it (`peek` in `useInboxView`, not kept between runs).
+
+**Pin** in the card moves the view into the sidebar for good (`pinned` in `useInboxView`, kept in `localStorage` as
+`mde.inbox-pinned-views`, none by default) and shows it there; its count in the header then opens the sidebar on it,
+or hides the sidebar when it already shows it. The peek and the sidebar can be open at once, so the terminal can stay
+in view while the changes are checked.
+
+The Git changes count stays current while a thread is open (`watch` from the header and the sidebar). Saved
+approvals and the fork lineage, which only some threads have, are rows of the thread's inspector (see **Thread
+header**).
 
 ### MDE browser
 
 The MDE browser is off until it is enabled in Settings → Browser (`enabled` in `browser.json`); until then its tab,
-the floating menu's Browser row and "Open in MDE browser" are not shown. The Browser tab of the Inbox sidebar
+the sidebar's Browser icon and "Open in MDE browser" are not shown. The Browser tab of the Inbox sidebar
 (`InboxBrowser.tsx`) opens the web apps being developed next to the conversation. It is one browser for the whole
 Inbox, like the terminal, and is offered on the new-thread page too.
 Its tabs are owned by the main process (`src/main/browser.ts`, `MdeBrowser`): each is a `WebContentsView` in the
@@ -861,41 +887,17 @@ that is not allowed, which then asks. Where the Inbox is not available there is 
 system browser. Settings → Browser also lists the allowed hosts (add, remove) and clears the browsing data (with the
 history).
 
-### Floating sidebar menu
+### Fork lineage
 
-The right-hand sidebar can float over the conversation instead of standing beside it: the docked sidebar's
-**Float as a menu** button (at the foot of the activity bar) turns it into a card in the conversation's top right corner, below
-the thread header, and the card's **Dock as sidebar** row turns it back. The choice is kept in `localStorage`
-(`mde.inbox-sidebar-floating`), off by default. The card lists the project, Open in File Explorer (and VS Code where
-offered), Files, Terminal and Browser and, for a thread, a Sandbox row when it runs in one (its short name and state, opening the same sandbox menu
-as the message box's chip, which also names the project folder and branch the sandbox was made from), its branch (opening the Git graph), Changes with the lines added
-and removed, Tools with how many actions (commands and MCP calls) and failures, and Permissions with how many
-approvals the project has saved (only while it has any), and Lineage with how many threads are in the thread's fork
-tree (only for a thread that has forks or was forked from another). Lineage opens a dialog drawing that tree
-(`lib/fork-lineage.ts`, `components/inbox/ForkLineageDialog.tsx`), built from the recorded `forkedFrom` alone: from the
-thread it all began with (or, when that one was removed, a placeholder for it, so its other forks are still found) down
-through every fork of a fork, oldest first, each with its state, Archived when it is, and when it was made. The open
-thread is marked and has the keyboard first; the arrows move, and choosing a thread opens it. Only the floating card has
-it; the docked sidebar does not.
+The thread inspector's **Lineage** row (only for a thread that has forks or was forked from another, with how many
+threads are in its fork tree) opens a dialog drawing that tree (`lib/fork-lineage.ts`,
+`components/inbox/ForkLineageDialog.tsx`), built from the recorded `forkedFrom` alone: from the thread it all began
+with (or, when that one was removed, a placeholder for it, so its other forks are still found) down through every fork
+of a fork, oldest first, each with its state, Archived when it is, and when it was made. The open thread is marked and
+has the keyboard first; the arrows move, and choosing a thread opens it.
 
-Files, Changes, Tools and Permissions open out below their row, one at a time (`floatingSection` in `useInboxView`, not kept
-between runs): the file tree without its panel chrome, the changed files (each opening its diff over the
-conversation, with a refresh button), and the tool calls. The card widens to at least 22rem (or the sidebar's width)
-while a section is open and scrolls when it runs past the window. The card steps aside while the Git graph is open.
-Terminal shows the floating terminal when there is one (F11); otherwise it docks the sidebar on its Terminal tab, which
-needs the room. "Open in Terminal" from the file tree does the same. Browser always docks the sidebar on its
-Browser tab, since the page is a native view laid over the docked panel. The card's hide button shrinks it to one small
-button in its corner (the same collapsed state as the docked sidebar's).
-
-Where there is room, the conversation makes way for the card instead of running under it (`lib/floating-reserve.ts`,
-applied by `InboxThreadView`): a chat or the new-thread page, a centred column of at most 768 px, takes just enough
-right padding that the column ends 16 px short of the card, and none when centred it already does. The card publishes its measured width (`floatingCardWidth`
-in `useInboxView`), so opening a section, which widens it, moves the conversation along. When beside the card the
-conversation would be narrower than 520 px, it keeps its width and the card floats over it again. Hidden for the Git
-graph, the card keeps its place, so the conversation under the graph does not move.
-
-A chat's scrollbar shows only while the pointer is over the conversation (`.hover-scrollbar` in `index.css`);
-otherwise it would run as a bar down the gap beside the card. Chromium does not repaint a scrollbar thumb on a
+A chat's scrollbar shows only while the pointer is over the conversation (`.hover-scrollbar` in `index.css`), so
+it does not run as a bar down the side of a calm conversation. Chromium does not repaint a scrollbar thumb on a
 plain `:hover` rule, so the pointer sets a `data-scrollbar-shown` attribute on enter and leave instead
 (`lib/hover-scrollbar.ts`, also used by the Usage dialog).
 
@@ -1162,8 +1164,8 @@ counts from now and makes nothing up. A clock set back pulls `nextRunAt` back to
 from now.
 
 A thread an automation started is an ordinary thread: working and read at first, unread when it finishes,
-fails or needs input. It carries `automationId`, shown as a calendar-clock mark in the list and **Started by
-an automation** in the header (a button to the automation while it exists), and a toast says that it started.
+fails or needs input. It carries `automationId`, shown as a calendar-clock mark in the list and on the header's
+project icon, and as **Started by an automation** in the thread's inspector (a button to the automation while it exists), and a toast says that it started.
 Like an agent-started thread it does not change the remembered folder, agent and model, and a first message
 that could not be sent becomes the thread's draft.
 
@@ -1190,8 +1192,8 @@ opened detail. A direct MCP call and a tool MDE does not know give their name (`
 their arguments in fainter type; a call with nothing else to show gives a Code Mode script's first line or the
 tool's OpenCode name (`rowText` in `lib/tool-review.ts`). No row has a chip or a heading in plain type, so every
 row reads alike. Each row ends with how long the call took; a failed call, including a command with a non-zero
-exit, is red. In the floating card the Tools section keeps the card's width, where Files and Changes widen it; the
-search box gives way to the toolbar's buttons. Opening a row shows the tool's OpenCode name, the exit code, its input as key/value pairs, the output
+exit, is red. In the header's peek, which is narrower than a wide sidebar, the search box gives way to the toolbar's
+buttons. Opening a row shows the tool's OpenCode name, the exit code, its input as key/value pairs, the output
 (an MCP result laid out as JSON or Markdown), the error and, for a Code Mode script, each call it made and the
 script itself, each with a copy button.
 
@@ -1332,7 +1334,7 @@ Inbox list, header and mini inbox; search matches both names. OpenCode title upd
 continue independently, including title regeneration. Setting or clearing the custom
 name preserves activity, unread status, pinning and parking and sends nothing to OpenCode.
 
-The open thread's header has a **Regenerate title** item in its thread menu (the ⋯ button, with Rename thread, Fork thread and Copy folder path) and in the right-click menu of its title (see **Thread header** below). A spinner beside the title shows while it runs, and the item is disabled until it is done. It asks OpenCode's native title
+The open thread's inspector has a **Regenerate title** button (the sparkle in its name field), and the right-click menu of the header's capsule has the same item (see **Thread header** below). A spinner beside the title shows while it runs, and the button is disabled until it is done. It asks OpenCode's native title
 agent to regenerate the current title (`PATCH /api/session/{sessionID}` with `title: ""`),
 including while the conversation is running or parked. OpenCode chooses the title model
 and conversation context using its own configuration. It may keep the same title when
@@ -1387,7 +1389,7 @@ when `inbox.json` is read, leaving the plain folder.
 
 The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal and Browser. The Files tab shows the open thread's folder, or the folder a new thread starts in. It is the same tree and viewer as in Sessions mode. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store when no workspace session has that ID.
 
-**Opening a folder.** The Files tab's footer has the same Open folder in VS Code and Open folder in File Explorer buttons as the Sessions file sidebar (there they sit in the header; in the Inbox every view keeps its buttons in a footer), and a thread's header has one **Open** button (`OpenFolderMenu`): it opens the folder in the file manager, and where VS Code is offered a chevron beside it adds that choice. VS Code is offered for a WSL folder on Windows with WSL installed, as in Sessions; the file manager works for a folder on the Mac as well, and opens a WSL folder through its `\\wsl.localhost` path. The new-thread page's Files tab opens the project the new thread starts in. The renderer sends only the thread or project ID (`path:reveal-inbox`, `path:open-inbox-in-vscode`); the main process resolves it in the Inbox store and checks the folder like a terminal's directory (a plain absolute path that is still a directory in the distro, with symlinks resolved) before handing it to the desktop, and does nothing for an ID that is no longer in the Inbox.
+**Opening a folder.** The Sessions file sidebar has Open folder in VS Code and Open folder in File Explorer buttons in its header; the Inbox's Files tab does not (the tree's right-click menu still opens a folder in File Explorer). A thread's header has one **Open** button in its tool cluster: it opens the folder in the file manager, and where VS Code is offered a chevron beside it adds that choice. The thread's inspector ends with the same two as buttons. VS Code is offered for a WSL folder on Windows with WSL installed, as in Sessions; the file manager works for a folder on the Mac as well, and opens a WSL folder through its `\\wsl.localhost` path. The renderer sends only the thread or project ID (`path:reveal-inbox`, `path:open-inbox-in-vscode`); the main process resolves it in the Inbox store and checks the folder like a terminal's directory (a plain absolute path that is still a directory in the distro, with symlinks resolved) before handing it to the desktop, and does nothing for an ID that is no longer in the Inbox.
 
 **Right-click in the Files tree.** In both views, right-clicking a folder in the Files tree offers **Open folder in File Explorer** for that folder, right-clicking a file offers its containing folder, and right-clicking empty space in the tree opens the folder the tree shows. The renderer sends the tree's root (terminal or Inbox ID, as for a listing) and the folder's path relative to it (`path:reveal-tree-folder`, `''` for the root); the main process checks the relative path like a listing's, verifies root and folder as directories, resolves both to their real paths (`realpath` inside the distro for WSL) and refuses a folder that is not the root or below it, so a link out of the tree opens nothing.
 
@@ -1397,13 +1399,17 @@ The same menu has **Open in Terminal** (on a file, **Open containing folder in T
 
 **Terminal tab.** The Inbox has one terminal, shared by every thread: it is the same whichever thread (or the new-thread page) is open, and it keeps running while the sidebar shows another tab or the Sessions view is open. It reuses the Sessions view's terminal layout (`TerminalView` in its embedded mode: no tab strip or session header, and Ctrl split controls, Ctrl+Shift+Enter and the pane-switch shortcuts acting only while the keyboard is inside it, so typing in the composer is never intercepted). Splitting any pane on any side, resizing the dividers, reordering panes, pane titles, fullscreen and restart work as in Sessions. Each pane reopens in its last reported directory, falling back to home: `~` in the chosen WSL distro on Windows, the home directory on the Mac. The layout and its dividers are kept in `localStorage` (`mde.inbox-terminal-layout`) and come back as fresh shells on the next run; the shell processes themselves are not restored. Directories are saved separately in the main-process terminal records. The layout edits shared with the Sessions view live in `src/renderer/terminal/layout-edits.ts`, and the Inbox's copy of the state in `src/renderer/store/inbox-terminal.ts`.
 
-**Floating terminal.** The Float button in the Terminal view's footer lifts the same terminal out of the sidebar into a window drawn inside the app window, over everything under the title bar: the thread list, the conversation and the right sidebar (not a separate OS window, so it has no taskbar button). It is the same `InboxTerminal`, so the shells, panes and layout are the same ones; only one of the two places renders it at a time, and moving between them reattaches the live xterm (as switching tabs does). While it floats, the Terminal tab shows a notice with *Show/Hide terminal* and *Move back to the sidebar*. Everything the sidebar terminal does works in the window: Ctrl+click splits to the left, right, top or bottom, divider drags, reordering, per-pane fullscreen (which fills the window) and restart. The window itself drags by its title bar, resizes from all four edges and corners (never smaller than 320 x 180 or outside that area), maximizes to all of it (button or double-click on the title bar), hides, and docks back (it then opens the sidebar's Terminal tab and focuses the terminal). While the window is dragged, it slides after the pointer by a CSS transform in whole pixels, with `left`/`top` left where the move started, so the browser only moves the terminal's already drawn layer and the live xterm (its WebGL canvas) stays on screen without being laid out or repainted (moving it by `left`/`top` on every step flickered); a resize leaves the window alone and draws an outline that follows the pointer, so the terminal and its shell are refitted once, on release, instead of on every step. The place is saved on release only. The geometry is pure code in `src/renderer/lib/floating-window.ts`; the state in `src/renderer/store/inbox-floating-terminal.ts`; the window in `components/inbox/FloatingTerminal.tsx`, mounted in `App.tsx` beside the sidebars, while the Inbox view is showing. Whether it floats, its rectangle and whether it is maximized are kept in `localStorage` (`mde.inbox-floating-terminal`); it always starts hidden, so a restart never covers the conversation. Whatever opens over the conversation (a pane's or the thread's Git graph, a diff under review, a file from the tree) hides the window, as F11 does, when it lies over the conversation area, so what was asked for is not left beneath it; a window parked clear of that area stays (`hideFloatingTerminalOver` in `components/inbox/InboxTerminalGitGraph.tsx`). It does not come back by itself when that closes.
+**Where the terminal is.** The terminal has three places: the sidebar's Terminal view, a panel below the conversation, and a window floating over everything (`placement`, `sidebar`, `bottom` or `floating`). Wherever it is, it has the same header (`TerminalHeader` in `components/inbox/TerminalHeader.tsx`): its name and the number of panes when there are several, then **New terminal pane** (beside the pane last used: to its right when the terminal is wide, below it in the sidebar), a switch of three icons for the places (sidebar, bottom panel, floating window; a `radiogroup`, the current place pressed), **Fill the window** and **Hide**. In the sidebar, the header is the Terminal view's title row, and Hide hides the sidebar. Fill the window works from every place: a floating window is filled where it is; from the sidebar or the bottom panel, the terminal is lifted into a filled floating window (`filledFrom` in the store) and restoring puts it back where it was. The switch keeps showing that place, a place chosen while filled ends the fill, and a restart finds the terminal in its place rather than filled.
 
-**Bottom panel.** The terminal can also sit in a panel along the bottom of the conversation, like an editor's bottom panel: the Terminal tab's footer has *Move to the bottom* beside *Float*, and the floating window's title bar has it too; the panel's header moves it back to the sidebar or floats it. Only the terminal can go there; the other sidebar tabs stay in the sidebar. The panel sits inside the conversation's `<main>` column, below the conversation area (`components/inbox/BottomTerminal.tsx`, mounted in `App.tsx`), so the thread list and the right-hand sidebar keep their full height, and what opens over the conversation (a Git graph, a diff, a file) covers only the area above it. Its top edge drags it taller or shorter (arrow keys, Home and End work on it, a double-click resets it to 300 px); it is never shorter than 120 px and never so tall that the conversation above gets under 200 px, and a height set in a taller window is kept but shown only as tall as this one allows. The placement (`sidebar`, `bottom` or `floating`) and the height are kept with the floating window's state in `mde.inbox-floating-terminal`; the older `floating: true` is read as floating. Unlike the floating window, the panel covers nothing, so it opens as it was left: shown (without taking the keyboard) unless it was hidden with F11 or its Hide button, which is kept as `bottomHidden`. While it is there, new panes from the Files tree or an agent split to the right, as in the floating window, and the sidebar's Terminal tab shows the same notice as for the floating window.
+While the terminal is not in the sidebar, the activity bar keeps its Terminal icon, with a small mark of where it is (a bottom panel or a window) on its corner; clicking it shows or hides the terminal there, and the sidebar never shows a placeholder for it (the stored Terminal tab falls back to Files). An agent that opens a terminal while it cannot be seen puts a dot on the icon until it is shown, as does a command waiting for approval (`useHiddenTerminalNews`); the terminal tile carries the same dot.
 
-While the terminal floats or is at the bottom but is hidden, a small button sits at the foot of the thread list, bottom left (`components/inbox/HiddenTerminalIndicator.tsx`, mounted by `Sidebar.tsx` in the Inbox view): it says *Terminal hidden* (or how many terminals, when the layout is split), shows the F11 key, and a click shows the window again. It takes its own row below the list, so it never covers a thread, and it is gone as soon as the window is on screen or docked.
+**Terminal tile.** While shells run (the terminal has been on screen in this run, or an agent opened a pane: `started` in `store/inbox-terminal.ts`, and not every pane has exited), a tile sits in the conversation's bottom-left corner, like the layers tile of a map (`TerminalTile` in `components/inbox/TerminalTile.tsx`, mounted by `InboxThreadView`). It is a small soft card like the others in the app (60 px wide, with the message box's border and shadow): a little screen in the app's own colours with a column of faint lines for each pane (up to three), the prompt and cursor in the accent, and *Terminal* under it; the activity bar's round count badge on its corner when there are several panes. It is a drawing, not what the shells show, and nothing on it moves. A click shows or hides the terminal where it is, as F11 does; while the terminal is on screen the card is pressed (the active ground, an accent edge). A right-click (or the keyboard's context-menu key) opens a card beside it with the three places drawn as small windows (Sidebar, Bottom, Floating, the current one marked), which move the terminal there; Escape, a click elsewhere or a choice closes it. Hovering opens nothing. An agent's terminal that arrives while the terminal is hidden, or a command waiting for approval, puts an accent dot on its corner until the terminal is shown. It is hidden where the conversation is narrower than 60rem (a container query on the conversation's column), so it never covers the message box, and Settings → Terminal → Inbox → **Terminal tile** turns it off (`mde.inbox-terminal-tile`, on by default).
 
-F11 shows and hides the floating window or the bottom panel. Like F12 it is caught in the main process (`before-input-event`, `src/main/floating-terminal-key.ts`) so it works whichever pane has the keyboard and the shell never receives it, and a held key is swallowed. The renderer tells the main process through `floating-terminal:active` while the terminal floats or is at the bottom (and the main process forgets it when the page reloads); at all other times F11 keeps the default of putting the window in full screen. The press comes back as the `floating-terminal:toggle` event.
+**Floating terminal.** The floating place of the header's switch lifts the same terminal out of the sidebar into a window drawn inside the app window, over everything under the title bar: the thread list, the conversation and the right sidebar (not a separate OS window, so it has no taskbar button). It is the same `InboxTerminal`, so the shells, panes and layout are the same ones; only one of the two places renders it at a time, and moving between them reattaches the live xterm (as switching tabs does). Everything the sidebar terminal does works in the window: Ctrl+click splits to the left, right, top or bottom, divider drags, reordering, per-pane fullscreen (which fills the window) and restart. The window itself drags by its title bar, resizes from all four edges and corners (never smaller than 320 x 180 or outside that area), fills all of it (the header's Fill the window, or a double-click on the header), hides, and moves to another place from the header's switch (to the sidebar, it then opens the sidebar's Terminal view and focuses the terminal). While the window is dragged, it slides after the pointer by a CSS transform in whole pixels, with `left`/`top` left where the move started, so the browser only moves the terminal's already drawn layer and the live xterm (its WebGL canvas) stays on screen without being laid out or repainted (moving it by `left`/`top` on every step flickered); a resize leaves the window alone and draws an outline that follows the pointer, so the terminal and its shell are refitted once, on release, instead of on every step. The place is saved on release only. The geometry is pure code in `src/renderer/lib/floating-window.ts`; the state in `src/renderer/store/inbox-floating-terminal.ts`; the window in `components/inbox/FloatingTerminal.tsx`, mounted in `App.tsx` beside the sidebars, while the Inbox view is showing. Whether it floats, its rectangle and whether it is maximized are kept in `localStorage` (`mde.inbox-floating-terminal`); it always starts hidden, so a restart never covers the conversation. Whatever opens over the conversation (a pane's or the thread's Git graph, a diff under review, a file from the tree) hides the window, as F11 does, when it lies over the conversation area, so what was asked for is not left beneath it; a window parked clear of that area stays (`hideFloatingTerminalOver` in `components/inbox/InboxTerminalGitGraph.tsx`). It does not come back by itself when that closes.
+
+**Bottom panel.** The terminal can also sit in a panel along the bottom of the conversation, like an editor's bottom panel: the header's switch puts it there from any place. Only the terminal can go there; the other sidebar tabs stay in the sidebar. The panel sits inside the conversation's `<main>` column, below the conversation area (`components/inbox/BottomTerminal.tsx`, mounted in `App.tsx`), so the thread list and the right-hand sidebar keep their full height, and what opens over the conversation (a Git graph, a diff, a file) covers only the area above it. Its top edge drags it taller or shorter (arrow keys, Home and End work on it, a double-click resets it to 300 px); it is never shorter than 120 px and never so tall that the conversation above gets under 200 px, and a height set in a taller window is kept but shown only as tall as this one allows. The placement (`sidebar`, `bottom` or `floating`) and the height are kept with the floating window's state in `mde.inbox-floating-terminal`; the older `floating: true` is read as floating. Unlike the floating window, the panel covers nothing, so it opens as it was left: shown (without taking the keyboard) unless it was hidden with F11 or its Hide button, which is kept as `bottomHidden`. While it is there, new panes from the Files tree or an agent split to the right, as in the floating window.
+
+F11 shows and hides the terminal wherever it is: the floating window, the bottom panel, or the sidebar opened on its Terminal view (taking the keyboard as it shows). Like F12 it is caught in the main process (`before-input-event`, `src/main/floating-terminal-key.ts`) so it works whichever pane has the keyboard and the shell never receives it, and a held key is swallowed. The renderer tells the main process through `floating-terminal:active` while the Inbox is open (and the main process forgets it when the page reloads); outside the Inbox, F11 keeps the default of putting the window in full screen. The press comes back as the `floating-terminal:toggle` event.
 
 On Windows, Settings → Terminal → Inbox sidebar terminal chooses an installed WSL distribution or follows the
 Windows default. The choice is kept in `localStorage` (`mde.inbox-terminal-distro`, absent for default)
@@ -1631,8 +1637,8 @@ worktree through the delete dialog also drops its entry and its draft, and a wor
 stays listed until it is removed from the menu. Threads started in a worktree before this existed are
 not listed.
 
-The sidebar and thread header name the folder the thread was started in rather than the worktree's
-random directory, and the header shows the worktree's branch with a worktree icon, whose tooltip has the worktree's path and base branch. A fork of a worktree thread shares the worktree, as it shares the directory.
+The sidebar and the thread's inspector name the folder the thread was started in rather than the worktree's
+random directory, and the inspector shows the worktree's branch with a worktree icon and its base branch, whose tooltip has the worktree's path, with **Manage** leading to the worktree manager. A fork of a worktree thread shares the worktree, as it shares the directory.
 
 **Removing a worktree.** The delete dialog for a thread whose worktree no other thread uses has an
 unticked "Also remove the worktree" box. Ticking it runs `git worktree remove` (never `--force`)
@@ -1679,7 +1685,7 @@ of what is quoted or found. Assistant text and reasoning are Markdown rendered r
 with the preview's extensions (raw HTML off, links opened through the external-link validator).
 Reasoning is a "Thought" row that updates as it streams, using the same Markdown renderer as
 replies; each tool call is a row too (see **Activity rows** below), whose input and output are each
-cut at 64 KB. Subagent calls (OpenCode's `subagent` tool) are shown as activity rows instead, without a frame: a branch icon, the agent type and that it is a subagent ("General subagent", "Explore subagent"), the title (or the task's first line when there is none), and at the right the provider's lettered mark (as in the model picker, its name in the tooltip), the selected model and variant, and how long it ran. A running subagent spins and shimmers, and its time counts up from the call's start (`time.ran`, passed as `startedAt`); a stopped or failed one says so, and a finished one needs no word. A subagent started in the background returns at once (the call is `completed` with `metadata.status` "running"); MDE marks it `background`, keeps no duration for the call itself, and treats it as running until OpenCode's report arrives: a synthetic message with `metadata.source` "subagent", the child session in `childID` and its final `state`. The renderer (`attachSubagentReports`) folds the latest report into its call, so the row counts up until then and afterwards shows the time from start to report and opens onto the report's answer; the report itself is no longer drawn as a note. A report whose call is on an unloaded older page stays a note. A subagent row with a session leads to the subagent's own conversation (`SubagentView`), drawn in place of the thread and read-only: no message box, revert, fork or title controls. A header shows the way back up (the thread, then each subagent opened on the way, every level but the last a link; the arrow and Escape go up one level), and a subagent's own subagents open deeper down the same trail (`store/subagent-nav.ts`, per thread, in memory only). The thread stays drawn underneath, hidden, so going back finds its scroll place and draft as they were. The renderer reads a subagent through its thread (`chat:messages` with `sessionId`): the main process accepts the session only when its chain of parents leads to that thread, the same check that answers a subagent's permission requests, and reads it without the thread's extras (held messages, totals, revert). `chat:watch-subagent`, under the same check, passes on the open subagent's message, run and model events as a `subagent` event, and the view reads its newest page again. A row whose subagent has no session yet still opens onto its task and answer in place. A subagent that never reports, for example because OpenCode was closed while it worked, would otherwise count up for ever: the thread view reads the same running jobs as the background tasks chip (one `useBackgroundTasks` for both; a subagent job names its child session in `childSessionID`), and a waiting subagent missing from them for 15 seconds (the report and the job's end are read separately) is shown as ended with "No answer", the row explaining that OpenCode no longer runs it. While the jobs are unknown (not read yet, unsupported, a failed read, or an OpenCode whose subagent jobs do not name their session) nothing is judged; a job that comes back, or a report that arrives later, wins. The model uses the same display name as the composer; hovering reveals the full provider/model ID. MDE reads the child session named by the tool's metadata (or its result/error wrapper), checks that it belongs to the recorded parent, and returns only its model. OpenCode saves the child session with the call only once the subagent has finished; while it runs, it says so only in a passing `session.tool.progress` event (`metadata.sessionID`, keyed by the call ID), which MDE keeps per subscribed thread until the call carries the session itself. For a thread opened while a subagent is already running, MDE lists the thread's child sessions (`GET /api/session?parentID=…`, which carries each child's model) and takes the one titled with the call's description, only when exactly one child not already claimed by another call is; otherwise the row shows no model until the subagent finishes. So the model is shown from the moment the subagent starts. Reads are deduplicated per page, limited to four at once, and time out after two seconds; unavailable models do not prevent the conversation from loading. Model and agent selection events in these child sessions refresh the open parent. Subagents started together sit under one line with their count and state, and a row opens onto the answer rendered as Markdown, then the task it was given. The subagent's own steps are not shown. Agent and model switches, failures and stops appear as small notes. Text streams in as OpenCode
+cut at 64 KB. Subagent calls (OpenCode's `subagent` tool) are shown as activity rows instead, without a frame: a branch icon, the agent type and that it is a subagent ("General subagent", "Explore subagent"), the title (or the task's first line when there is none), and at the right the provider's lettered mark (as in the model picker, its name in the tooltip), the selected model and variant, and how long it ran. A running subagent spins and shimmers, and its time counts up from the call's start (`time.ran`, passed as `startedAt`); a stopped or failed one says so, and a finished one needs no word. A subagent started in the background returns at once (the call is `completed` with `metadata.status` "running"); MDE marks it `background`, keeps no duration for the call itself, and treats it as running until OpenCode's report arrives: a synthetic message with `metadata.source` "subagent", the child session in `childID` and its final `state`. The renderer (`attachSubagentReports`) folds the latest report into its call, so the row counts up until then and afterwards shows the time from start to report and opens onto the report's answer; the report itself is no longer drawn as a note. A report whose call is on an unloaded older page stays a note. A subagent row with a session leads to the subagent's own conversation (`SubagentView`), drawn in place of the thread and read-only: no message box, revert, fork or title controls. Its header is laid out as a thread's (see **Thread header**), floating over the conversation at the same height: the thread list's button with Back and Forward on the left; a capsule in the middle with the subagent mark (the accent while it works), the way back up (the thread, then each subagent opened on the way, every level but the last a link), *Working* while it works and a lock with *Read only*; and on the right the same cluster of tools with only what applies (Find, which searches the thread, disabled; the layout menu; Open). In the message box's place a card of the same look says it can only be read, with a link back. Back (the button, Escape, Alt+Left, the mouse's back button) goes up one level, and Forward (Alt+Right, the mouse's forward button) opens again the subagent last gone back from, before either walks to another thread; opening another subagent or thread forgets that. A subagent's own subagents open deeper down the same trail (`store/subagent-nav.ts`, per thread, in memory only). The thread stays drawn underneath, hidden, so going back finds its scroll place and draft as they were. A hidden view has no size, which `ChatThreadView`'s resize observers would read as being at the end (and the browser forgets a hidden element's scroll offset), so while its height is 0 the view keeps the place it was last scrolled to and whether it was following the end, ignores the observers, and puts the place back when it shows again. A subagent's view is drawn anew for each subagent, so opening a subagent from one keeps that view's place (by thread and session, while MDE runs) and going back opens it there rather than at its end. The renderer reads a subagent through its thread (`chat:messages` with `sessionId`): the main process accepts the session only when its chain of parents leads to that thread, the same check that answers a subagent's permission requests, and reads it without the thread's extras (held messages, totals, revert). `chat:watch-subagent`, under the same check, passes on the open subagent's message, run and model events as a `subagent` event, and the view reads its newest page again. A row whose subagent has no session yet still opens onto its task and answer in place. A subagent that never reports, for example because OpenCode was closed while it worked, would otherwise count up for ever: the thread view reads the same running jobs as the background tasks chip (one `useBackgroundTasks` for both; a subagent job names its child session in `childSessionID`), and a waiting subagent missing from them for 15 seconds (the report and the job's end are read separately) is shown as ended with "No answer", the row explaining that OpenCode no longer runs it. While the jobs are unknown (not read yet, unsupported, a failed read, or an OpenCode whose subagent jobs do not name their session) nothing is judged; a job that comes back, or a report that arrives later, wins. The model uses the same display name as the composer; hovering reveals the full provider/model ID. MDE reads the child session named by the tool's metadata (or its result/error wrapper), checks that it belongs to the recorded parent, and returns only its model. OpenCode saves the child session with the call only once the subagent has finished; while it runs, it says so only in a passing `session.tool.progress` event (`metadata.sessionID`, keyed by the call ID), which MDE keeps per subscribed thread until the call carries the session itself. For a thread opened while a subagent is already running, MDE lists the thread's child sessions (`GET /api/session?parentID=…`, which carries each child's model) and takes the one titled with the call's description, only when exactly one child not already claimed by another call is; otherwise the row shows no model until the subagent finishes. So the model is shown from the moment the subagent starts. Reads are deduplicated per page, limited to four at once, and time out after two seconds; unavailable models do not prevent the conversation from loading. Model and agent selection events in these child sessions refresh the open parent. Subagents started together sit under one line with their count and state, and a row opens onto the answer rendered as Markdown, then the task it was given. The subagent's own steps are not shown. Agent and model switches, failures and stops appear as small notes. Text streams in as OpenCode
 produces it. Permission requests (Allow once, Always allow, Reject) and questions (option buttons,
 checkboxes, free text) are answered inline as cards; a question with field types MDE cannot show
 asks you to answer it in a terminal. A subagent's requests and questions are shown the same way, marked with the
@@ -2151,7 +2157,9 @@ with every streamed token. Once the thought is done the row says "Thought" and t
 Notes (agent switches, errors, goals) are quiet rows of the same kind, and a finished compaction is a
 rule across the conversation that opens onto the summary.
 
-**Thread header.** One row of 44 px (`ThreadHeader`), so the conversation gets the height. The title is the only strong text; double-clicking it opens the Rename dialog (shared with the sidebar's, `ThreadRename`), and right-clicking it opens a small menu with **Regenerate title** and **Rename thread**, the same two items as in the thread menu. Beside it, in muted type: a status mark only while the thread is working, needs input or failed (never "Done", which is what a thread normally is and the sidebar shows), the project's name and icon (the tooltip has the full path and, in WSL, the distro, as the title's tooltip has the last activity), the branch, and for a fork where it came from. These three drop out as the pane narrows, by container query on the header: the fork mark first, then the branch, then the folder; with a long title they are clipped before the title is shortened. The model is not in the header: the composer's model chip shows and changes it. At the end are **Open**, the layout menu (chat threads only) and the thread menu. Errors from regenerating the title, forking or copying are shown in error toasts (see **Toasts**).
+**Thread header.** No bar: the header (`ThreadHeader`) floats over the top of the conversation (`absolute`, 52 px, `THREAD_HEADER_SPACE`), whose ground fades in behind it (`.thread-header` in `index.css`) so text scrolling up goes out of sight under it (one unbroken gradient, so nothing under it shows a band where it ends). Its peeks and inspector open above the find bar and the rest of what floats over the conversation; the conversation's area is isolated (`isolate`), so a diff or the Git graph opened over it still covers the header. The transcript starts that much lower (`--thread-header-space`, also used by the find bar), and the header lets clicks through outside its controls. Left: the thread list's button and **Back** and **Forward** (`store/inbox-history.ts`, see below). Middle, centred: the **capsule**, a rounded soft card with the project icon, the title (the only strong text), the state in words while the thread is working, needs input or failed (never "Done", and no timer: the conversation counts the time), and a chevron. The state is also a ring around the icon (`.thread-ring`): a turning accent arc while working, a full accent ring where the person is wanted (the capsule's edge too, in the colour of the Needs mark), a danger ring after a failure, an accent ring after waking from a snooze. A small mark on the icon's corner says how the thread came to be or where it runs when that is unusual: deleted worktree, sandbox, automation, agent, fork (first that applies). Clicking the capsule opens the **inspector**, a non-modal Radix dialog placed under it: the name as a field (Enter or leaving it saves; emptied, or set back to OpenCode's title, it clears the custom name; **Use OpenCode's title** when there is one), the sparkle to regenerate the title, the state with its timer, when it started and was last active; then the facts, a row each; a row with something to do is one button across it, naming what it does at its end: project (**Manage** opens the projects), folder (**Copy**, which says Copied for a moment), branch (**Graph**) or worktree (**Manage**) or sandbox, where it runs, the model by provider and name (as the thread's OpenCode lists them, else their IDs), where it came from (forked from, started by an agent or an automation, links while they exist), the fork lineage (**Show**, see **Fork lineage**) and the approvals the project has saved (**Review**, see **Saved approvals**), each only when there is one; then **Fork**, **Pin**, **Snooze** (1 hour, 5 hours, tomorrow morning) or Unsnooze, and **Park** or To Inbox; and Open in File Explorer, with Open in VS Code beside it where offered. Double-clicking the capsule, or **Rename thread** in its right-click menu (beside **Regenerate title**), opens it with the name selected. Right: one tool cluster, the thread's changes (`+a −d`, only while there are some; it opens their peek, or the sidebar once Changes is pinned there, see **Header peeks**), the number of tool calls (a wrench and the count, a red dot when one failed; it opens their peek the same way), **Find** (the Ctrl+F bar), the layout menu and **Open** (the file manager; where VS Code is offered, a chevron beside it adds that choice). The right-hand sidebar's button is not here but in the title bar (see **Inbox sidebar activity bar**). By container query on the header, Back and Forward go first as it narrows, then the state's words (the ring stays) and the changes' deletions, then Open's label. Errors from regenerating the title, renaming, forking or copying are shown in error toasts (see **Toasts**).
+
+**Back and Forward.** The Inbox remembers the threads opened, like a browser's history (memory only, 50 each way): any change of the open thread puts the one left on the Back list and forgets Forward; Back and Forward walk them, skipping threads removed since. The header's arrows, Alt+Left and Alt+Right (Cmd+[ and Cmd+] on a Mac, where Alt+Left moves by a word) and the mouse's side buttons do it, anywhere in the Inbox but in a terminal (where Alt+Left is the shell's), a dialog or a menu. With a subagent open, they go up and down its trail first (see the subagent view, above).
 
 **Compact mode.** A layout menu in the thread's header (not to be confused with compacting the context, above) (chat threads only; `CompactChatToggle`)
 chooses between three layouts: **Every step** (the normal layout), **Compact** and **Compact with text**. It is
@@ -2518,19 +2526,19 @@ read the draft again, take focus and put the caret after the added text. A compo
 whenever it sees it, including when it appears after it was set, and then calls `clearDraftReload`,
 so what runs first, the box or the text, does not matter and a thread opened later is not told
 again. Attachments are not put back in the box, as with a revert, and both threads share one working
-directory, so file changes made by either show up in both, which the tooltip of the new thread's "Forked from" mark in its header says. When
+directory, so file changes made by either show up in both, which the tooltip of the new thread's "Forked from" line in its inspector says. When
 that directory is a worktree MDE made for the original, the fork shares the worktree too, and it is
 removed only with the last thread that uses it.
 
-The new thread's header says "Forked from" with the original's title (a muted mark beside the folder and branch), a link while the original is
+The new thread's header has a fork mark on its project icon, its inspector says "Forked from" with the original's title, a link while the original is
 still in the Inbox, and the sidebar row shows a small fork icon. `forkedFrom` is stored in
 `inbox.json` as a thread ID and dropped if it is not one; it is not otherwise used.
 
 **Saved approvals.** "Always allow" on a permission request makes OpenCode save an approval for the project (a Git
 repository and its worktrees are one project): the action (`shell`, `edit`, an MCP tool's `<server>_<tool>`) and the
 pattern the request offered to save (`git status *`, `*`). OpenCode saves no rejections, so there is no "always deny"
-to list. While the open thread's project has any, the sidebar has a **Permissions** tab, and the floating card a
-Permissions row, listing them grouped by tool (`InboxSavedPermissions`, labels in `lib/saved-permissions.ts`), each
+to list. While the open thread's project has any, the thread inspector has an **Allowed** row with how many; its
+**Review** opens a dialog listing them grouped by tool (`InboxSavedPermissions`, labels in `lib/saved-permissions.ts`), each
 with a button that removes it so OpenCode asks again, in every thread of the project. MDE reads them with
 `GET /api/permission/saved?location[directory]=<the thread's folder>` when a thread opens, when the window gains
 focus, and when a subscribed thread's request is answered "Always allow" (`permission.replied` with `reply:
@@ -2806,8 +2814,8 @@ Notifications → Toasts turns them off (on by default). There is no history: a 
   calling thread's title) and a terminal pane an agent opened (`openForAgent` in `store/inbox-terminal.ts`), which
   says when its command waits for approval. `list_projects` changes nothing, so it shows none, and `show_view` is drawn
   in the chat itself.
-- **An action that failed** (`notifyActionError` in `lib/toasts.ts`): Regenerate title, Fork thread or Copy folder
-  path in the thread header's menu. These show even with toasts turned off, since the switch is about news from
+- **An action that failed** (`notifyActionError` in `lib/toasts.ts`): Regenerate title, Fork, Copy or a rename in the thread's
+  inspector. These show even with toasts turned off, since the switch is about news from
   threads and the failure would otherwise go unseen. A title error goes when the thread's title changes after all.
 
 A click on a toast goes there: it opens the thread (and reads it), or for a terminal brings the Inbox terminal into
@@ -2951,7 +2959,7 @@ window on that key before the page sees it, so the viewer tells the main process
 (`src/main/file-viewer-key.ts`); with no viewer open, Ctrl+W still closes the window.
 In the Inbox a file can also stand beside the conversation instead of over it. The viewer's header has
 **Open beside the chat** (and, once there, **Expand over the chat**); a middle-click on a file in the Files tree
-(docked or in the floating card) or on a file chip in a reply opens it beside the chat straight away, and the tree's
+or on a file chip in a reply opens it beside the chat straight away, and the tree's
 right-click menu on a file offers **Open** and **Open beside the chat**. Where the viewer stands is kept per Inbox
 root (`besideFiles` in the workspace store, beside `openFiles`): opening another file from the tree, a chip or
 Ctrl+P keeps it there, and closing it forgets it, so the next plain click opens over the conversation again. Beside

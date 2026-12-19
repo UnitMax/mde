@@ -1,5 +1,4 @@
 // @vitest-environment happy-dom
-import { useInboxRoom } from '../src/renderer/store/inbox-room'
 import { act, createElement, Fragment, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,12 +10,12 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
 import { focusInboxTerminalWhenShown } from '../src/renderer/components/inbox/InboxTerminal'
 import { useInboxFloatingTerminal } from '../src/renderer/store/inbox-floating-terminal'
 import { CHANGES_LIST_LIMIT, InboxChangesBadge, InboxChangeViewer, InboxSidebar } from '../src/renderer/components/inbox/InboxChanges'
+import { SandboxChip } from '../src/renderer/components/inbox/SandboxChip'
 import { useInboxChanges, inboxChangesKey } from '../src/renderer/store/inbox-changes'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useInboxMcp } from '../src/renderer/store/inbox-mcp'
-import { useInboxSavedPermissions } from '../src/renderer/store/inbox-saved-permissions'
 import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
 import { useToasts } from '../src/renderer/store/toasts'
 import { useInboxTerminal } from '../src/renderer/store/inbox-terminal'
@@ -61,6 +60,7 @@ beforeEach(() => {
   changeDiff.mockReset().mockResolvedValue(diff)
   useWorkspace.setState({ inboxThreads: [thread], selectedInboxThreadId: thread.id, inboxCues: {}, activeWorkspaceView: 'inbox', fileTreeCollapsed: false, openFiles: {} })
   useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files' })
+  useInboxView.setState({ pinned: ['changes', 'tools'], peek: null })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -433,14 +433,14 @@ it('accepts slow poll results instead of discarding them each time a timer fires
   }
 })
 
-const tab = (name: 'browser' | 'files' | 'changes' | 'tools' | 'permissions' | 'terminal'): HTMLButtonElement | null => container.querySelector(`[data-testid="inbox-sidebar-tab-${name}"]`)
+const tab = (name: 'browser' | 'files' | 'changes' | 'tools' | 'terminal'): HTMLButtonElement | null => container.querySelector(`[data-testid="inbox-sidebar-tab-${name}"]`)
 const tabNames = (scope: ParentNode = container): string[] => Array.from(scope.querySelectorAll<HTMLElement>('[role="tab"]')).map((item) => item.dataset.tab ?? '')
 const changesPanel = (): HTMLElement | null => container.querySelector('[data-testid="inbox-changes-panel"]')
 const sidebar = (): Promise<void> => render(createElement(InboxSidebar, { session, threadId: thread.id }), viewerFor(thread.id))
 
-it('offers Files, Changes, Tools and Terminal in the activity bar for an open thread, starting on Files', async () => {
+it('offers Files and Terminal, then the pinned Changes and Tools, in the activity bar for an open thread, starting on Files', async () => {
   await sidebar()
-  expect(tabNames()).toEqual(['files', 'changes', 'tools', 'terminal'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'changes', 'tools'])
   expect(tab('files')?.getAttribute('aria-label')).toBe('Files')
   // The bar is the last thing on the right, beside the resizable panel.
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
@@ -518,21 +518,21 @@ it('moves between the views with the arrow keys, Home and End', async () => {
   const key = (name: string): Promise<void> => act(async () => { container.querySelector('[role="tablist"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) })
   expect(container.querySelector('[role="tablist"]')?.getAttribute('aria-orientation')).toBe('vertical')
   await key('ArrowDown')
-  expect(tab('changes')?.getAttribute('aria-selected')).toBe('true')
-  expect(document.activeElement).toBe(tab('changes'))
+  expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement).toBe(tab('terminal'))
+  await key('ArrowDown')
+  expect(useInboxChanges.getState().tab).toBe('changes')
   await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('tools')
-  await key('ArrowDown')
-  expect(useInboxChanges.getState().tab).toBe('terminal')
   expect(tab('browser')).toBeNull()
   // The ends are joined, as in any set of tabs.
   await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('files')
   await key('ArrowUp')
-  expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
-  expect(document.activeElement).toBe(tab('terminal'))
+  expect(tab('tools')?.getAttribute('aria-selected')).toBe('true')
+  expect(document.activeElement).toBe(tab('tools'))
   await key('End')
-  expect(useInboxChanges.getState().tab).toBe('terminal')
+  expect(useInboxChanges.getState().tab).toBe('tools')
   await key('Home')
   expect(useInboxChanges.getState().tab).toBe('files')
   // Moving only switches views; it never hides the sidebar.
@@ -546,18 +546,14 @@ it('hides the sidebar when the view already shown is chosen again, and opens it 
   expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
   expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
   // Hidden, the bar stays, and no view is marked as shown.
-  expect(tabNames()).toEqual(['files', 'changes', 'tools', 'terminal'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'changes', 'tools'])
   expect(container.querySelector('[role="tab"][aria-selected="true"]')).toBeNull()
   await act(async () => tab('changes')!.click())
   expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
   expect(tab('changes')?.getAttribute('aria-selected')).toBe('true')
   expect(changesPanel()).not.toBeNull()
-  // The button at the bottom of the bar does the same.
-  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-toggle"]')!.click())
-  expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
-  expect(container.querySelector('[aria-label="Show sidebar"]')).not.toBeNull()
-  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-toggle"]')!.click())
-  expect(changesPanel()).not.toBeNull()
+  // Showing and hiding it is the title bar's button, not the bar's.
+  expect(container.querySelector('[data-testid="inbox-sidebar-toggle"]')).toBeNull()
 })
 
 it('refreshes the Changes tab by hand, and keeps the list while it does', async () => {
@@ -608,7 +604,8 @@ it('shows the terminal on the Terminal tab under its title, and keeps the file t
   await act(async () => tab('terminal')!.click())
   expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
-  expect(terminalPanel()?.querySelector('h2')?.textContent).toBe('Terminal')
+  // Its title row is the terminal's own header, as in the bottom panel and the floating window.
+  expect(terminalPanel()?.querySelector('[data-testid="terminal-header"]')?.textContent).toContain('Terminal')
   expect(container.querySelector('[data-testid="file-tree-panel"]')).toBe(tree)
   expect(tree?.closest('[data-testid="inbox-files-panel"]')?.className).toContain('hidden')
   expect(changesPanel()).toBeNull()
@@ -624,21 +621,35 @@ it('shows the terminal for a new thread too: it belongs to no thread', async () 
   expect(changes).not.toHaveBeenCalled()
 })
 
-it('offers to float the terminal, and shows a notice in its place while it floats', async () => {
+it('keeps the Terminal icon while the terminal is elsewhere: marked with where, it shows and hides it there', async () => {
   const floating = useInboxFloatingTerminal
-  floating.setState({ placement: 'sidebar', floating: false, visible: false })
+  floating.setState({ placement: 'sidebar', floating: false, visible: false, filledFrom: null })
   await sidebar()
   await act(async () => tab('terminal')!.click())
-  expect(terminalPanel()?.querySelector('[data-testid="floating-terminal-break-out"]')).not.toBeNull()
-  await act(async () => floating.getState().breakOut())
-  expect(floating.getState().floating).toBe(true)
-  // Floating moved the sidebar off the terminal tab; choosing it again shows where the terminal went.
+  expect(terminalPanel()?.querySelector('[data-testid="terminal-place-sidebar"]')?.getAttribute('aria-checked')).toBe('true')
+  await act(async () => terminalPanel()!.querySelector<HTMLElement>('[data-testid="terminal-place-bottom"]')!.click())
+  expect(floating.getState()).toMatchObject({ placement: 'bottom', visible: true })
+  // No placeholder: the sidebar is back on its files, and the icon says where the terminal went.
+  expect(terminalPanel()).toBeNull()
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-where"]')?.getAttribute('data-where')).toBe('bottom')
+  expect(tab('terminal')?.getAttribute('aria-selected')).toBe('false')
+  expect(tab('terminal')?.getAttribute('aria-label')).toBe('Terminal, in the bottom panel, shown')
   await act(async () => tab('terminal')!.click())
-  expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).toBeNull()
-  expect(terminalPanel()?.querySelector('[data-testid="floating-terminal-break-out"]')).toBeNull()
-  expect(terminalPanel()?.querySelector('[data-testid="floating-terminal-notice"]')?.textContent).toContain('F11')
+  expect(floating.getState().visible).toBe(false)
+  expect(terminalPanel()).toBeNull()
+  expect(tab('terminal')?.title).toBe('Show the terminal, in the bottom panel (F11)')
+  await act(async () => tab('terminal')!.click())
+  expect(floating.getState().visible).toBe(true)
+  // An agent's terminal that arrives while it is hidden puts a dot on the icon until it is shown.
+  await act(async () => floating.getState().hide())
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).toBeNull()
+  await act(async () => useInboxTerminal.setState({ agentArrivals: useInboxTerminal.getState().agentArrivals + 1 }))
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).not.toBeNull()
+  await act(async () => tab('terminal')!.click())
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).toBeNull()
   await act(async () => floating.getState().dock())
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-where"]')).toBeNull()
   floating.setState({ placement: 'sidebar', floating: false, visible: false })
 })
 
@@ -652,7 +663,7 @@ it('takes the keyboard to the terminal when the tab is clicked, but not when it 
   expect(focusInboxTerminalWhenShown).toHaveBeenCalledTimes(1)
 })
 
-it('titles every view, keeps only its own buttons in a footer, and puts Float and Hide at the foot of the bar', async () => {
+it('titles every view, keeps only its own buttons in a footer, and leaves only views in the bar', async () => {
   useInboxChat.setState({ threads: {} })
   await sidebar()
   for (const [name, title] of [['changes', 'Changes'], ['tools', 'Tools'], ['terminal', 'Terminal'], ['files', 'Files']] as const) {
@@ -661,16 +672,14 @@ it('titles every view, keeps only its own buttons in a footer, and puts Float an
     const visible = Array.from(frame.querySelectorAll<HTMLElement>('aside')).filter((item) => item.closest('.hidden') === null)
     expect(visible).toHaveLength(1)
     expect(visible[0]!.textContent).toContain(title)
-    expect(frame.querySelector('[aria-label="Float as a menu"]')).toBeNull()
     expect(frame.querySelector('[aria-label^="Collapse"]')).toBeNull()
     const footers = Array.from(frame.querySelectorAll<HTMLElement>('[data-testid="sidebar-footer"]')).filter((item) => item.closest('.hidden') === null)
-    // Tools has no buttons of its own, so no footer.
-    expect(footers).toHaveLength(name === 'tools' ? 0 : 1)
+    // Only Changes has a footer: Tools has no buttons, Files keeps Refresh by its title and Terminal its own header.
+    expect(footers).toHaveLength(name === 'changes' ? 1 : 0)
   }
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
-  const buttons = Array.from(bar.querySelectorAll('button'))
-  expect(buttons.at(-2)?.getAttribute('aria-label')).toBe('Float as a menu')
-  expect(buttons.at(-1)?.getAttribute('aria-label')).toBe('Hide sidebar')
+  expect(Array.from(bar.querySelectorAll('button')).every((item) => item.getAttribute('role') === 'tab')).toBe(true)
+  expect(bar.querySelector('[data-testid="inbox-sidebar-float"]')).toBeNull()
 })
 
 it('puts every panel in the resizable frame, and leaves only the bar when hidden', async () => {
@@ -847,132 +856,8 @@ describe('Tools tab', () => {
   })
 })
 
-describe('Floating menu', () => {
-  const menu = (): HTMLElement | null => container.querySelector('[data-testid="inbox-sidebar-menu"]')
-  const click = (selector: string): Promise<void> => act(async () => { container.querySelector<HTMLElement>(selector)!.click() })
-  beforeEach(() => {
-    localStorage.clear()
-    useInboxView.setState({ sidebarFloating: false, floatingSection: null })
-    useInboxChat.setState({ threads: { [thread.id]: { messages: [
-      { kind: 'user', id: 'msg_1', time: 1, text: 'Go' },
-      { kind: 'assistant', id: 'msg_2', time: 2, agent: 'build', model: { id: 'm', providerId: 'p' }, completed: true, parts: [
-        { kind: 'tool', id: 't1', name: 'read', status: 'completed', input: '{}' },
-        { kind: 'tool', id: 't2', name: 'bash', status: 'completed', input: '{"command":"false"}', exitCode: 1 },
-      ] },
-    ], older: null, running: false, loading: false, loadingOlder: false, error: null, requests: { permissions: [], forms: [] }, live: [], usage: null, revert: null, notice: null, pending: [], compactionHeld: false, goal: null } } })
-  })
-  afterEach(() => {
-    useInboxView.setState({ sidebarFloating: false, floatingSection: null })
-    useInboxChat.setState({ threads: {} })
-    useInboxChanges.setState({ graphThreadId: null })
-  })
-
-  it('floats the docked sidebar as a menu card, kept between runs, and docks it again', async () => {
-    await sidebar()
-    expect(menu()).toBeNull()
-    await click('[data-testid="inbox-sidebar-float"]')
-    expect(useInboxView.getState().sidebarFloating).toBe(true)
-    expect(localStorage.getItem('mde.inbox-sidebar-floating')).toBe('on')
-    expect(menu()).not.toBeNull()
-    expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
-    expect(container.querySelector('[role="tablist"]')).toBeNull()
-    await click('[data-testid="inbox-menu-dock"]')
-    expect(useInboxView.getState().sidebarFloating).toBe(false)
-    expect(menu()).toBeNull()
-    expect(container.querySelector('[role="tablist"]')).not.toBeNull()
-  })
-
-  it('sums up the changes and tool calls, and opens one section at a time below its row, inside the card', async () => {
-    useInboxView.setState({ sidebarFloating: true })
-    await sidebar()
-    await vi.waitFor(() => expect(container.querySelector('[data-testid="inbox-menu-changes"]')?.textContent).toContain('+2'))
-    expect(container.querySelector('[data-testid="inbox-menu-changes"]')?.textContent).toContain('−1')
-    expect(container.querySelector('[data-testid="inbox-menu-graph"]')?.textContent).toContain('main')
-    expect(container.querySelector('[data-testid="inbox-menu-tools"]')?.textContent).toContain('1 action')
-    expect(container.querySelector('[data-testid="inbox-menu-tools"]')?.textContent).toContain('1 failed')
-    await click('[data-testid="inbox-menu-changes"]')
-    expect(menu()?.querySelector('[data-testid="inbox-menu-changes-panel"] [data-testid="inbox-changes-file"]')?.textContent).toContain('a.ts')
-    expect(container.querySelector('[data-testid="inbox-menu-changes"]')?.getAttribute('aria-expanded')).toBe('true')
-    // A changed file opens its diff over the conversation, as from the docked sidebar.
-    await click('[data-testid="inbox-menu-changes-panel"] [data-testid="inbox-changes-file"]')
-    expect(useInboxChanges.getState().selectedPath).toEqual({ threadId: thread.id, path: 'src/a.ts' })
-    await click('[data-testid="inbox-menu-tools"]')
-    expect(container.querySelector('[data-testid="inbox-menu-changes-panel"]')).toBeNull()
-    expect(menu()?.querySelector('[data-testid="inbox-menu-tools-section"] [data-testid="inbox-tool-t2"]')).not.toBeNull()
-    await click('[data-testid="inbox-menu-files"]')
-    expect(menu()?.querySelector('[data-testid="inbox-menu-files-section"] [role="tree"]')).not.toBeNull()
-    await click('[data-testid="inbox-menu-files"]')
-    expect(container.querySelector('[data-testid="inbox-menu-files-section"]')).toBeNull()
-    expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
-  })
-
-  it('steps aside while the Git graph is open, and hides to a button and back', async () => {
-    useInboxView.setState({ sidebarFloating: true })
-    await sidebar()
-    await vi.waitFor(() => expect(container.querySelector('[data-testid="inbox-menu-graph"]')).not.toBeNull())
-    await click('[data-testid="inbox-menu-graph"]')
-    expect(useInboxChanges.getState().graphThreadId).toBe(thread.id)
-    expect(menu()).toBeNull()
-    await act(async () => useInboxChanges.getState().closeGraph())
-    expect(menu()).not.toBeNull()
-    await click('[aria-label="Hide menu"]')
-    expect(menu()).toBeNull()
-    await click('[data-testid="inbox-sidebar-menu-show"]')
-    expect(menu()).not.toBeNull()
-  })
-
-  it('reveals a docked terminal even when the sidebar was squeezed out', async () => {
-    useInboxRoom.getState().measure(500, true)
-    try {
-      useInboxView.setState({ sidebarFloating: true })
-      await sidebar()
-      await click('[data-testid="inbox-menu-terminal"]')
-      expect(container.querySelector('[data-testid="inbox-terminal-panel"]')).not.toBeNull()
-    } finally {
-      await act(async () => useInboxRoom.getState().measure(Infinity, true))
-    }
-  })
-
-  it('docks the sidebar on its Terminal tab, unless the terminal floats, which it shows instead', async () => {
-    useInboxView.setState({ sidebarFloating: true })
-    await sidebar()
-    await click('[data-testid="inbox-menu-terminal"]')
-    expect(useInboxView.getState().sidebarFloating).toBe(false)
-    expect(container.querySelector('[data-testid="inbox-terminal-panel"]')).not.toBeNull()
-    useInboxView.setState({ sidebarFloating: true })
-    useInboxFloatingTerminal.setState({ placement: 'floating', floating: true, visible: false })
-    await sidebar()
-    await click('[data-testid="inbox-menu-terminal"]')
-    expect(useInboxFloatingTerminal.getState().visible).toBe(true)
-    expect(useInboxView.getState().sidebarFloating).toBe(true)
-    useInboxFloatingTerminal.setState({ placement: 'sidebar', floating: false, visible: false })
-  })
-
-  it('opens the fork lineage as a tree and opens the thread chosen there', async () => {
-    useInboxView.setState({ sidebarFloating: true })
-    await sidebar()
-    // A thread with no forks has no lineage row.
-    expect(container.querySelector('[data-testid="inbox-menu-lineage"]')).toBeNull()
-    const fork: InboxThread = { ...thread, id: 'ses_fork', title: 'Try another way', createdAt: 2, forkedFrom: thread.id }
-    const deeper: InboxThread = { ...thread, id: 'ses_deeper', title: 'And again', createdAt: 3, forkedFrom: fork.id, archived: true }
-    await act(async () => useWorkspace.setState({ inboxThreads: [thread, fork, deeper] }))
-    expect(container.querySelector('[data-testid="inbox-menu-lineage"]')?.textContent).toContain('3 threads')
-    await click('[data-testid="inbox-menu-lineage"]')
-    const dialog = document.body.querySelector('[data-testid="fork-lineage-dialog"]')!
-    const items = Array.from(dialog.querySelectorAll('[role="treeitem"]'))
-    expect(items.map((item) => item.getAttribute('aria-level'))).toEqual(['1', '2', '3'])
-    expect(items[0]?.getAttribute('aria-current')).toBe('true')
-    expect(items[0]?.textContent).toContain('This thread')
-    expect(items[2]?.textContent).toContain('Archived')
-    expect(document.activeElement).toBe(items[0])
-    await act(async () => { items[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })) })
-    expect(document.activeElement).toBe(items[1])
-    await act(async () => (items[1] as HTMLElement).click())
-    expect(useWorkspace.getState().selectedInboxThreadId).toBe(fork.id)
-    expect(document.body.querySelector('[data-testid="fork-lineage-dialog"]')).toBeNull()
-  })
-
-  it('shows a sandbox thread\'s sandbox as one row that opens the sandbox menu', async () => {
+describe('Sandbox menu', () => {
+  it('opens the sandbox menu from the message box chip', async () => {
     const sandboxed: InboxThread = { ...thread, directory: '/workspace', target: { kind: 'sandbox', sandbox: 'sbx_ce90' }, sandbox: { stack: 'python', branch: 'mde/sandbox-ce90a25f', base: 'mybranch' } }
     const exportChanges = vi.fn(async () => ({ status: 'done' as const, branch: 'mde/sandbox-ce90a25f', commit: 'f122088aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' }))
     const api = (window as unknown as { api: object }).api
@@ -984,12 +869,10 @@ describe('Floating menu', () => {
     } })
     useInboxChat.setState({ folders: [{ id: 'fld_app', name: 'app', directory: '/home/me/app', target: { kind: 'native' }, createdAt: 1, lastUsedAt: 1 }] })
     useWorkspace.setState({ inboxThreads: [sandboxed] })
-    useInboxView.setState({ sidebarFloating: true })
-    await sidebar()
-    const row = (): HTMLElement | null => container.querySelector('[data-testid="inbox-menu-sandbox"]')
-    await vi.waitFor(() => expect(row()?.querySelector('[data-testid="inbox-menu-sandbox-status"]')?.textContent).toBe('Running'))
-    expect(row()?.querySelector('[data-testid="inbox-menu-sandbox-name"]')?.textContent).toBe('ce90a25f')
-    // The row opens the same menu as the message box's chip, which says where the sandbox came from.
+    await render(createElement(SandboxChip, { thread: sandboxed }))
+    const row = (): HTMLElement | null => container.querySelector('[data-testid="sandbox-chip"]')
+    await vi.waitFor(() => expect(row()?.getAttribute('data-status')).toBe('running'))
+    // The menu says where the sandbox came from.
     const open = async (): Promise<HTMLElement> => {
       await act(async () => {
         row()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
@@ -1037,10 +920,9 @@ describe('Floating menu', () => {
     const realOpenSandbox = useInboxTerminal.getState().openSandbox
     useInboxTerminal.setState({ openSandbox: (sandboxId: string) => { order.push(`open ${sandboxId}`) } })
     useWorkspace.setState({ inboxThreads: [sandboxed] })
-    useInboxView.setState({ sidebarFloating: true })
-    await sidebar()
-    const row = (): HTMLElement | null => container.querySelector('[data-testid="inbox-menu-sandbox"]')
-    await vi.waitFor(() => expect(row()?.querySelector('[data-testid="inbox-menu-sandbox-status"]')?.textContent).toBe('Stopped'))
+    await render(createElement(SandboxChip, { thread: sandboxed }))
+    const row = (): HTMLElement | null => container.querySelector('[data-testid="sandbox-chip"]')
+    await vi.waitFor(() => expect(row()?.getAttribute('data-status')).toBe('stopped'))
     await act(async () => { row()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
     const item = await vi.waitFor(() => {
       const found = document.body.querySelector<HTMLElement>('[data-testid="sandbox-open-terminal"]')
@@ -1052,86 +934,44 @@ describe('Floating menu', () => {
     useInboxTerminal.setState({ openSandbox: realOpenSandbox })
   })
 
-  it('has no sandbox row for a thread outside a sandbox', async () => {
-    useInboxView.setState({ sidebarFloating: true })
-    await sidebar()
-    expect(container.querySelector('[data-testid="inbox-sidebar-menu"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="inbox-menu-sandbox"]')).toBeNull()
-  })
-
-  it('offers Files and Terminal, but not changes or tools, on the new-thread page', async () => {
-    useInboxView.setState({ sidebarFloating: true })
-    await render(createElement(InboxSidebar, { session }))
-    expect(container.querySelector('[data-testid="inbox-menu-files"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="inbox-menu-terminal"]')).not.toBeNull()
-    expect(container.querySelector('[data-testid="inbox-menu-changes"]')).toBeNull()
-    expect(container.querySelector('[data-testid="inbox-menu-tools"]')).toBeNull()
-  })
 })
 
-describe('Permissions', () => {
-  const approvals = [
-    { id: 'psv_1', action: 'shell', resource: 'git status *', created: 10 },
-    { id: 'psv_2', action: 'edit', resource: '*', created: 20 },
-  ]
-  const savedPermissions = vi.fn()
-  const removeSavedPermission = vi.fn(async () => {})
-  const panel = (): HTMLElement | null => container.querySelector('[data-testid="inbox-permissions-panel"]')
-  beforeEach(() => {
-    savedPermissions.mockReset().mockResolvedValue({ supported: true, permissions: approvals })
-    removeSavedPermission.mockClear()
-    vi.stubGlobal('api', { ...(window as unknown as { api: object }).api, chat: { savedPermissions, removeSavedPermission } })
-    useInboxSavedPermissions.setState({ entries: {} })
-  })
-  afterEach(() => {
-    useInboxSavedPermissions.setState({ entries: {} })
-    useInboxView.setState({ sidebarFloating: false, floatingSection: null })
+describe('Pinned views', () => {
+  it('offers only Files and Terminal until Changes or Tools is pinned', async () => {
+    useInboxView.setState({ pinned: [] })
+    useInboxChanges.setState({ tab: 'changes' })
+    await sidebar()
+    expect(tabNames()).toEqual(['files', 'terminal'])
+    // A view that is not offered shows Files in its place.
+    expect(tab('files')?.getAttribute('aria-selected')).toBe('true')
+    expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="separator"]')).toBeNull()
   })
 
-  it('has no tab while the project has nothing allowed always', async () => {
-    savedPermissions.mockResolvedValue({ supported: true, permissions: [] })
+  it('lists pinned views after a line, marked as pinned, in the order pinned', async () => {
+    useInboxView.setState({ pinned: ['tools', 'changes'] })
     await sidebar()
-    expect(savedPermissions).toHaveBeenCalledWith({ threadId: thread.id })
-    expect(tab('files')).not.toBeNull()
-    expect(tab('permissions')).toBeNull()
+    expect(tabNames()).toEqual(['files', 'terminal', 'tools', 'changes'])
+    expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="separator"]')?.nextElementSibling?.getAttribute('data-tab')).toBe('tools')
+    expect(container.querySelector('[data-testid="inbox-sidebar-pinned-changes"]')).not.toBeNull()
   })
 
-  it('lists the saved approvals by tool and forgets one when asked', async () => {
+  it('unpins a view back to being a peek, kept between runs', async () => {
+    useInboxView.setState({ pinned: [] })
+    useInboxView.getState().setPinned('changes', true)
+    useInboxView.getState().setPinned('tools', true)
+    expect(localStorage.getItem('mde.inbox-pinned-views')).toBe('changes,tools')
+    useInboxChanges.setState({ tab: 'changes' })
     await sidebar()
-    expect(tab('permissions')?.getAttribute('aria-label')).toBe('Permissions, 2 always allowed')
-    await act(async () => tab('permissions')!.click())
-    expect(panel()?.querySelector('[data-testid="inbox-saved-group-shell"]')?.textContent).toContain('git status *')
-    // A lone star reads as what it allows.
-    expect(panel()?.querySelector('[data-testid="inbox-saved-group-edit"]')?.textContent).toContain('Anything')
-    const groups = Array.from(panel()!.querySelectorAll('[data-testid^="inbox-saved-group-"]')).map((item) => item.getAttribute('data-testid'))
-    expect(groups).toEqual(['inbox-saved-group-shell', 'inbox-saved-group-edit'])
-    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-saved-permission-remove-psv_1"]')!.click())
-    expect(removeSavedPermission).toHaveBeenCalledWith({ threadId: thread.id, id: 'psv_1' })
-    expect(panel()?.querySelector('[data-testid="inbox-saved-permission-psv_1"]')).toBeNull()
-    expect(tab('permissions')?.getAttribute('aria-label')).toBe('Permissions, 1 always allowed')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-unpin-changes"]')!.click())
+    expect(useInboxView.getState().pinned).toEqual(['tools'])
+    expect(useInboxView.getState().peek).toBe('changes')
+    expect(localStorage.getItem('mde.inbox-pinned-views')).toBe('tools')
+    expect(tabNames()).toEqual(['files', 'terminal', 'tools'])
+    expect(tab('files')?.getAttribute('aria-selected')).toBe('true')
   })
 
-  it('drops the tab when the last approval is removed', async () => {
-    savedPermissions.mockResolvedValue({ supported: true, permissions: [approvals[0]] })
-    useInboxChanges.setState({ tab: 'permissions' })
-    await sidebar()
-    expect(panel()).not.toBeNull()
-    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-saved-permission-remove-psv_1"]')!.click())
-    expect(panel()).toBeNull()
-    expect(tab('permissions')).toBeNull()
-    expect(container.querySelector('[data-testid="inbox-files-panel"]')?.className).toBe('contents')
-  })
-
-  it('shows a row in the floating card only while there are approvals, opening out onto the list', async () => {
-    useInboxView.setState({ sidebarFloating: true })
-    savedPermissions.mockResolvedValue({ supported: true, permissions: [] })
-    await sidebar()
-    expect(container.querySelector('[data-testid="inbox-menu-permissions"]')).toBeNull()
-    savedPermissions.mockResolvedValue({ supported: true, permissions: approvals })
-    await act(async () => { await useInboxSavedPermissions.getState().load(thread.id) })
-    const row = container.querySelector<HTMLButtonElement>('[data-testid="inbox-menu-permissions"]')!
-    expect(row.textContent).toContain('2 allowed')
-    await act(async () => row.click())
-    expect(container.querySelector('[data-testid="inbox-menu-permissions-section"]')?.textContent).toContain('git status *')
+  it('offers no changes or tools on the new-thread page, pinned or not', async () => {
+    await render(createElement(InboxSidebar, { session }))
+    expect(tabNames()).toEqual(['files', 'terminal'])
   })
 })

@@ -342,6 +342,16 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
             }
           />
         </SettingsGroup>
+        <SettingsGroup title="Inbox">
+          <SwitchRow
+            checked={inboxView.terminalTile}
+            label="Terminal tile"
+            description="A small picture of the terminal in the conversation’s bottom-left corner while shells run: click it to show or hide the terminal, right-click it to move it to the sidebar, the bottom or a floating window. F11 and the sidebar do the same without it."
+            keywords="terminal switcher corner indicator layers show hide"
+            testId="settings-terminal-tile"
+            onClick={() => inboxView.setTerminalTile(!inboxView.terminalTile)}
+          />
+        </SettingsGroup>
         {platform?.isWindows && <InboxTerminalSettings />}
       </SettingsPage>
     ),

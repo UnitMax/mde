@@ -4,8 +4,8 @@ import { create } from 'zustand'
 export interface InboxFindRequest {
   threadId: string
   query: string
-  /** The message the result is in; the search starts at its first match. */
-  messageId: string
+  /** The message the result is in; the search starts at its first match. None (the header's Find button) starts at the end. */
+  messageId?: string
 }
 
 interface InboxFindState {

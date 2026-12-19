@@ -204,6 +204,64 @@
     border-color: var(--color-line-strong);
   }
 
+  /* A peek from the thread header's counts lies over the conversation, so it stands further off it than a card. */
+  .soft-card.header-peek {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--color-shade) 3%, transparent),
+      0 24px 56px -18px color-mix(in srgb, var(--color-shade) 30%, transparent);
+  }
+
+  :root[data-mode='dark'] .soft-card.header-peek {
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklab, var(--color-fg) 5%, transparent),
+      0 28px 60px -20px color-mix(in srgb, var(--color-shade) 90%, transparent);
+  }
+
+  /*
+   * The open thread's header floats over the top of the conversation: the ground fades in behind it so that text
+   * scrolling up goes out of sight under the capsule instead of running into it.
+   */
+  /*
+   * One unbroken fade from the page color to clear, so content scrolling under the header is not cut by a band where
+   * two gradients meet.
+   */
+  .thread-header {
+    background: linear-gradient(
+      to bottom,
+      var(--color-bg) 0%,
+      var(--color-bg) 62%,
+      color-mix(in srgb, var(--color-bg) 70%, transparent) 78%,
+      color-mix(in srgb, var(--color-bg) 30%, transparent) 90%,
+      color-mix(in srgb, var(--color-bg) 0%, transparent) 100%
+    );
+  }
+
+  /*
+   * The ring around the capsule's project icon, in the colors of the status marks: the accent while working and where
+   * the person is wanted (a turning arc against a full ring), the danger color after a failure.
+   */
+  .thread-ring {
+    --ring: var(--color-accent);
+  }
+
+  .thread-ring[data-ring='error'] {
+    --ring: var(--color-danger);
+  }
+
+  .thread-ring-arc {
+    stroke: var(--ring);
+  }
+
+  /* Where the person is wanted the capsule's edge says so too; a failure is quieter, its edge only tinted. */
+  .thread-capsule[data-status='attention'] {
+    border-color: color-mix(in oklab, var(--color-accent) 50%, var(--color-line));
+    outline: 3px solid color-mix(in oklab, var(--color-accent) 14%, transparent);
+  }
+
+  .thread-capsule[data-status='error'] {
+    border-color: color-mix(in oklab, var(--color-danger) 45%, var(--color-line));
+  }
+
   /*
    * The conversation, spaced by what meets what (see FlowKind in chat-ui.tsx). Rows of steps stack with no gap, so a
    * run of them reads as one list; the agent's words keep a little room from the rows around them, and a paragraph's
@@ -1125,21 +1183,7 @@
   }
 }
 
-/* The reminder that the floating terminal is hidden (HiddenTerminalIndicator) settles in the same way. */
-.hidden-terminal-indicator {
-  animation: mde-pending-in 180ms ease-out;
-}
-
-/* An agent opened a terminal while it was hidden: the reminder glows, a small terminal drops into it, and its dot
-   pings (also while a command waits for approval). Without motion only the words change. */
-.hidden-terminal-arrival {
-  animation: mde-terminal-arrival 1800ms ease-out both;
-}
-
-.hidden-terminal-arrival-icon {
-  animation: mde-terminal-drop 650ms cubic-bezier(0.2, 1.5, 0.4, 1) both;
-}
-
+/* A dot that pings: news from an agent while the terminal is hidden, on the activity bar's Terminal icon. */
 .hidden-terminal-ping::after {
   content: '';
   position: absolute;
@@ -1149,37 +1193,7 @@
   animation: mde-status-ping 1.6s cubic-bezier(0, 0, 0.2, 1) 3;
 }
 
-@keyframes mde-terminal-arrival {
-  0% {
-    border-color: var(--color-accent);
-    background: color-mix(in srgb, var(--color-accent) 22%, transparent);
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-accent) 55%, transparent);
-  }
-  45% {
-    box-shadow: 0 0 0 6px transparent;
-  }
-  100% {
-    border-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
-    background: color-mix(in srgb, var(--color-accent) 8%, transparent);
-    box-shadow: 0 0 0 0 transparent;
-  }
-}
-
-@keyframes mde-terminal-drop {
-  0% {
-    opacity: 0;
-    transform: translateY(-12px) scale(0.6);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .hidden-terminal-indicator,
-  .hidden-terminal-arrival,
-  .hidden-terminal-arrival-icon,
   .hidden-terminal-ping::after {
     animation: none;
   }

@@ -318,9 +318,10 @@ describe('a thread an automation started', () => {
     api.automations.list.mockResolvedValue([automation()])
     useWorkspace.setState({ inboxThreads: [thread({ automationId: 'aut_one' })], selectedInboxThreadId: 'ses_one' })
     await render()
-    const mark = q('[data-testid="inbox-started-by-automation"]')!
+    expect(q('[data-testid="inbox-thread-origin-badge"]')?.getAttribute('title')).toBe('Started by an automation')
+    await act(async () => q<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+    const mark = q('[data-testid="inbox-started-by-automation"] button')!
     expect(mark.textContent).toBe('Started by an automation')
-    expect(mark.tagName).toBe('BUTTON')
     await act(async () => mark.click())
     expect(q('[data-testid="automation-editor"]')).not.toBeNull()
   })
@@ -328,6 +329,8 @@ describe('a thread an automation started', () => {
   it('only says so once the automation is gone', async () => {
     useWorkspace.setState({ inboxThreads: [thread({ automationId: 'aut_gone' })], selectedInboxThreadId: 'ses_one' })
     await render()
-    expect(q('[data-testid="inbox-started-by-automation"]')!.tagName).toBe('SPAN')
+    await act(async () => q<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+    expect(q('[data-testid="inbox-started-by-automation"] button')).toBeNull()
+    expect(q('[data-testid="inbox-started-by-automation"]')!.textContent).toBe('Started by an automation that was deleted')
   })
 })

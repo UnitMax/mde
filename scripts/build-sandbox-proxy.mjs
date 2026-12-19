@@ -59,12 +59,15 @@ if (has('go', ['version'])) {
   }
 } else if (has('docker', ['version'])) {
   mkdirSync(output, { recursive: true })
+  // Keep Go's content-addressed compiler cache across disposable containers.
+  const cache = join(root, 'node_modules', '.cache', 'sandbox-proxy-go')
+  mkdirSync(cache, { recursive: true })
   const user = typeof process.getuid === 'function' ? ['-u', `${process.getuid()}:${process.getgid()}`] : []
   const script = ARCHES.map((arch) => `mkdir -p /out/${arch} && GOARCH=${arch} go ${flags.map((flag) => `'${flag}'`).join(' ')} /out/${arch}/mde-sandbox-proxy .`).join(' && ')
   execFileSync('docker', [
     'run', '--rm', '--network', 'none', ...user,
     '-e', 'CGO_ENABLED=0', '-e', 'GOOS=linux', '-e', 'GOCACHE=/tmp/gocache', '-e', 'GOFLAGS=-mod=mod',
-    '-v', `${source}:/src:ro`, '-v', `${output}:/out`, '-w', '/src',
+    '-v', `${cache}:/tmp/gocache`, '-v', `${source}:/src:ro`, '-v', `${output}:/out`, '-w', '/src',
     GO_IMAGE, 'sh', '-c', script,
   ], { stdio: 'inherit' })
 } else {

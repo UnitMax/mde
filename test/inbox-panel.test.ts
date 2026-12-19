@@ -308,8 +308,10 @@ describe('Inbox', () => {
 
     const main = await render(createElement(InboxThreadView))
     expect(main.textContent).toContain('Fix login')
-    expect(main.querySelector('[data-testid="inbox-thread-folder"]')?.textContent).toBe('app')
-    expect(main.querySelector('[data-testid="inbox-thread-folder"]')?.getAttribute('title')).toBe('/home/me/app (Ubuntu)')
+    await act(async () => main.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+    expect(document.querySelector('[data-testid="inbox-thread-folder"]')?.textContent).toBe('app')
+    expect(document.querySelector('[data-testid="inbox-thread-folder"]')?.getAttribute('title')).toBe('/home/me/app (Ubuntu)')
+    await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     await vi.waitFor(() => expect(main.textContent).toContain('Please fix the login'))
     expect(main.querySelector('[data-testid="chat-composer"]')).not.toBeNull()
   })
@@ -685,22 +687,26 @@ describe('Inbox fork marker', () => {
   it('says in the header which thread this one was forked from, and opens that thread from there', async () => {
     useWorkspace.setState({ inboxThreads: [original(), fork()], selectedInboxThreadId: 'ses_fork' })
     const view = await render(createElement(InboxThreadView))
-    const line = view.querySelector('[data-testid="inbox-forked-from"]')!
-    expect(line.textContent).toBe('Forked from Fix login')
+    expect(view.querySelector('[data-testid="inbox-thread-origin-badge"]')?.getAttribute('title')).toBe('Forked from another thread')
+    await act(async () => view.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+    const line = document.querySelector('[data-testid="inbox-forked-from"]')!
+    expect(line.textContent).toBe('Forked fromFix login')
     expect(line.getAttribute('title')).toContain('same folder')
-    await act(async () => (line as HTMLButtonElement).click())
+    await act(async () => line.querySelector('button')!.click())
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
-    // The original is not a fork, so its header has no such line.
-    await act(async () => { /* the view follows the selection */ })
-    expect(view.querySelector('[data-testid="inbox-forked-from"]')).toBeNull()
+    // The original is not a fork, so it has no such line or mark.
+    await act(async () => view.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+    expect(document.querySelector('[data-testid="inbox-forked-from"]')).toBeNull()
+    expect(view.querySelector('[data-testid="inbox-thread-origin-badge"]')).toBeNull()
   })
 
   it('does not offer a link when the thread it came from is no longer in the Inbox', async () => {
     useWorkspace.setState({ inboxThreads: [fork()], selectedInboxThreadId: 'ses_fork' })
     const view = await render(createElement(InboxThreadView))
-    const line = view.querySelector('[data-testid="inbox-forked-from"]')!
-    expect(line.textContent).toContain('Forked from a thread that is no longer in the Inbox')
-    expect(line.tagName).not.toBe('BUTTON')
+    await act(async () => view.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+    const line = document.querySelector('[data-testid="inbox-forked-from"]')!
+    expect(line.textContent).toBe('Forked froma thread that is no longer in the Inbox')
+    expect(line.querySelector('button')).toBeNull()
   })
 })
 
@@ -822,15 +828,15 @@ describe('Inbox thread deletion and worktrees', () => {
     expect(row.textContent).toContain('mde/1a2b3c4d')
   })
 
-  it('marks a worktree thread in its header by its folder and branch, and keeps the details in the tooltip', async () => {
+  it('names a worktree thread in its inspector by its project and branch, with the details in the tooltip', async () => {
     useWorkspace.setState({ inboxThreads: [inWorktree()], selectedInboxThreadId: 'ses_one' })
     const view = await render(createElement(InboxThreadView))
     const header = view.querySelector('header')!
-    expect(header.querySelector('[data-testid="inbox-thread-folder"]')?.textContent).toBe('app')
-    expect(header.querySelector('[data-testid="inbox-thread-folder"]')?.getAttribute('title')).toContain(worktree.root)
-    expect(header.textContent).not.toContain('/home/me/app')
     expect(header.textContent).not.toContain('.mde/worktrees')
-    const marker = header.querySelector('[data-testid="inbox-thread-worktree"]')
+    await act(async () => view.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+    expect(document.querySelector('[data-testid="inbox-thread-folder"]')?.textContent).toBe('app')
+    expect(document.querySelector('[data-testid="inbox-thread-folder"]')?.getAttribute('title')).toContain(worktree.root)
+    const marker = document.querySelector('[data-testid="inbox-thread-worktree"]')
     expect(marker?.textContent).toContain('mde/1a2b3c4d')
     expect(marker?.getAttribute('title')).toContain('started from main')
     expect(marker?.getAttribute('title')).toContain(worktree.root)
@@ -839,8 +845,13 @@ describe('Inbox thread deletion and worktrees', () => {
   it('keeps a thread whose worktree was deleted to read, with nothing to send, fork or open', async () => {
     useWorkspace.setState({ inboxThreads: [inWorktree({ worktreeRemovedAt: Date.UTC(2026, 10, 14), archived: true })], selectedInboxThreadId: 'ses_one' })
     const view = await render(createElement(InboxThreadView))
-    const marker = view.querySelector('[data-testid="inbox-thread-worktree"]')
+    expect(view.querySelector('[data-testid="inbox-thread-origin-badge"]')?.getAttribute('title')).toBe('Its worktree was deleted')
+    expect(view.querySelector('[data-testid="open-folder-menu"]')).toBeNull()
+    await act(async () => view.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+    const marker = document.querySelector('[data-testid="inbox-thread-worktree"]')
     expect(marker?.hasAttribute('data-removed')).toBe(true)
+    expect(document.querySelector<HTMLButtonElement>('[data-testid="inbox-inspector-fork"]')?.disabled).toBe(true)
+    await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     expect(marker?.getAttribute('title')).toContain('was deleted')
     expect(view.querySelector('[data-testid="inbox-thread-read-only"]')?.textContent).toContain('mde/1a2b3c4d')
     expect(view.querySelector('[data-testid="chat-composer"]')).toBeNull()

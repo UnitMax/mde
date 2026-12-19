@@ -139,7 +139,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   useEffect(() => {
     if (!findRequest || findRequest.threadId !== thread.id) return
     clearFindRequest()
-    setFind((current) => ({ query: findRequest.query, signal: (current?.signal ?? 0) + 1, target: findRequest.messageId }))
+    setFind((current) => ({ query: findRequest.query, signal: (current?.signal ?? 0) + 1, ...(findRequest.messageId ? { target: findRequest.messageId } : {}) }))
   }, [findRequest, clearFindRequest, thread.id])
   // Text selected in the conversation goes into the message box as a quote, from the button by the selection or the right-click menu.
   const quote = useCallback((text: string) => composer.current?.quote(text), [])
@@ -159,6 +159,12 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     element.scrollTop = element.scrollHeight
     atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
   }, [])
+  // Where the view was last scrolled to, and where it was when it was hidden (a subagent opened from the thread shows in
+  // its place, with the thread kept drawn underneath but hidden). A hidden view has no size, which the observers below
+  // would take for being at the end; and the browser forgets a hidden view's scroll place. So the place is kept while
+  // hidden and put back when the view shows again: going back from a subagent lands where it was opened from.
+  const lastTop = useRef(0)
+  const parked = useRef<{ top: number; stick: boolean } | null>(null)
   // Whether the view is scrolled up from the newest message, which is when the way back is offered.
   const [away, setAway] = useState(false)
   const [agent, setAgent] = useState<string | null>(null)
@@ -298,7 +304,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
 
   const onScroll = useCallback(() => {
     const element = scrollRef.current
-    if (!element) return
+    if (!element || parked.current || element.clientHeight === 0) return
+    lastTop.current = element.scrollTop
     const near = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX
     if (near) atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
     // A reply's text is drawn a moment after it arrives, so the conversation can grow between the view being put at
@@ -403,6 +410,20 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     const observer = new ResizeObserver(() => {
       if (element.clientHeight === height) return
       height = element.clientHeight
+      if (height === 0) {
+        parked.current ??= { top: lastTop.current, stick: stickRef.current }
+        return
+      }
+      const place = parked.current
+      if (place) {
+        parked.current = null
+        stickRef.current = place.stick
+        if (!place.stick) {
+          element.scrollTop = place.top
+          lastTop.current = element.scrollTop
+          return
+        }
+      }
       follow()
     })
     observer.observe(element)
@@ -414,6 +435,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     const content = contentRef.current
     const contentObserver = content
       ? new ResizeObserver(() => {
+          // Hidden, or just shown and not yet put back in its place: nothing here is the person's doing.
+          if (parked.current || element.clientHeight === 0) return
           if (stickRef.current) {
             if (performance.now() - pressedAt.current < OWN_CHANGE_MS) atEnd.current = { ...atEnd.current, height: element.scrollHeight }
             else follow()
@@ -593,7 +616,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
         data-testid="chat-transcript"
         data-chat-scroller=""
       >
-        <div ref={contentRef} className={cn('chat-flow mx-auto w-full max-w-3xl px-6 py-5', railGutter)}>
+        <div ref={contentRef} className={cn('chat-flow mx-auto w-full max-w-3xl px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]', railGutter)}>
           {(first > 0 || state?.older) && (
             <button
               type="button"

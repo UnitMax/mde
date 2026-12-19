@@ -8,6 +8,7 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
 }))
 import { commitBodyParagraphs, fitRefChips, GitGraphView, refChipWidth, refChips } from '../src/renderer/components/inbox/GitGraphView'
 import { InboxSidebar } from '../src/renderer/components/inbox/InboxChanges'
+import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import type { DirectoryContext, InboxChangesResponse, InboxGitCommitDetails, InboxGitGraph, InboxThread } from '../src/shared/types'
@@ -70,6 +71,7 @@ beforeEach(() => {
   try { localStorage.clear() } catch { /* not needed */ }
   useWorkspace.setState({ inboxThreads: [thread], selectedInboxThreadId: thread.id, activeWorkspaceView: 'inbox', fileTreeCollapsed: false, openFiles: {} })
   useInboxChanges.setState({ entries: {}, selectedPath: null, graphThreadId: null, graphReturn: null, tab: 'changes' })
+  useInboxView.setState({ pinned: ['changes'] })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)

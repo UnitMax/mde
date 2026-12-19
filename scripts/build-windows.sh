@@ -89,10 +89,12 @@ if [[ "${MDE_SKIP_SANDBOX_PROXY:-}" != '1' ]]; then
   node "$REPO_ROOT/scripts/build-sandbox-proxy.mjs"
 fi
 
-rsync -a --delete \
+# Compare contents even for same-size edits within one second. Keep Windows tsc caches local.
+rsync -a --checksum --delete \
   --exclude='/.mde-build-root' \
   --exclude='.git/' \
   --exclude='node_modules/' \
+  --exclude='/*.tsbuildinfo' \
   --exclude='/resources/voice/' \
   --exclude='dist*/' \
   --exclude='out/' \

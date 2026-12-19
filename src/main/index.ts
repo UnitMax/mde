@@ -86,7 +86,7 @@ const titleBar = new TitleBarController({
   }
 })
 
-/** Whether F11 belongs to the Inbox's floating terminal; the renderer says so while it has one. */
+/** Whether F11 belongs to the Inbox's terminal; the renderer says so while the Inbox is open. */
 const floatingTerminalKey = new FloatingTerminalKey()
 const composerKey = new ComposerKey()
 /** Whether F6, F7 and F8 open the title bar's sections; the renderer says so while the full window shows them. */

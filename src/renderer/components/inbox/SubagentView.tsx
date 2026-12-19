@@ -1,11 +1,15 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { AlertTriangle, ArrowLeft, ChevronRight, LoaderCircle, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ChevronRight, LoaderCircle, Lock, RefreshCw, Search, Split } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { ChatMessageView } from '@/components/inbox/ChatMessageView'
 import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
 import { CompactChatContext } from '@/components/inbox/chat-ui'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
+import { CompactChatToggle } from '@/components/inbox/CompactChatToggle'
+import { HistoryButtons, OpenButton, THREAD_HEADER_SPACE } from '@/components/inbox/ThreadHeader'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { useSubagentConversation } from '@/components/inbox/use-subagent-conversation'
 import { attachSubagentReports, turnStats } from '@/lib/chat'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
@@ -26,64 +30,89 @@ function escapeTakenElsewhere(event: KeyboardEvent): boolean {
 }
 
 /**
- * The way back up: the thread, then each subagent opened on the way to this one. Every level but the last is a link
- * back to it.
+ * The subagent view's header, laid out as a thread's (see ThreadHeader) and floating over the conversation the same
+ * way, at the same height: the thread list's button with Back and Forward on the left (Back goes up the trail), the
+ * capsule in the middle with the way back up (the thread, then each subagent opened on the way here, every level
+ * but the last a link back to it) and that it is read only, and on the right the same cluster of tools, with only
+ * what applies to a subagent: Find (which searches the thread, so it is off here), the layout menu and Open.
  */
-function SubagentTrail({ thread, trail }: { thread: InboxThread; trail: readonly SubagentCrumb[] }): JSX.Element {
+function SubagentHeader({ thread, trail, running }: { thread: InboxThread; trail: readonly SubagentCrumb[]; running: boolean }): JSX.Element {
   const goTo = useSubagentNav((state) => state.goTo)
-  const back = useSubagentNav((state) => state.back)
   const threadTitle = thread.customTitle ?? thread.title
   const parent = trail.length > 1 ? trail[trail.length - 2]!.label : threadTitle
+  const removed = thread.worktreeRemovedAt !== undefined
   return (
-    <header className="shrink-0 border-b border-line pl-3 pr-5" data-testid="subagent-view-header">
-      <div className="flex h-11 min-w-0 items-center gap-2">
+    <header
+      className="thread-header @container/thread pointer-events-none absolute inset-x-0 top-0 z-30 grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 pl-3 pr-3"
+      style={{ height: THREAD_HEADER_SPACE }}
+      data-testid="subagent-view-header"
+    >
+      <div className="pointer-events-auto flex min-w-0 items-center gap-0.5 justify-self-start">
         <ThreadListToggle className="-mr-0.5" />
+        <HistoryButtons backTitle={`Back to ${parent}`} />
+      </div>
+
+      <nav
+        aria-label="Subagent trail"
+        className="thread-capsule soft-card pointer-events-auto flex h-9 min-w-0 max-w-[min(44rem,100%)] items-center gap-1 justify-self-center rounded-full border bg-elevated py-0 pl-1.5 pr-3 text-[13px]"
+      >
+        <span
+          aria-hidden
+          className={cn('mr-1 flex h-[1.625rem] w-[1.625rem] shrink-0 items-center justify-center rounded-full bg-hover', running ? 'text-accent' : 'text-fg-muted')}
+        >
+          <Split className="h-3.5 w-3.5" />
+        </span>
         <button
           type="button"
-          onClick={() => back(thread.id)}
-          title={`Back to ${parent} (Esc)`}
-          aria-label={`Back to ${parent}`}
-          data-testid="subagent-view-back"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+          onClick={() => goTo(thread.id, 0)}
+          title={`Back to ${threadTitle}`}
+          className="min-w-0 max-w-[12rem] shrink truncate rounded px-0.5 text-fg-muted transition-colors hover:text-fg @max-[40rem]/thread:hidden"
+          data-testid="subagent-trail-thread"
         >
-          <ArrowLeft aria-hidden className="h-4 w-4" />
+          {threadTitle}
         </button>
-        <nav aria-label="Subagent trail" className="flex min-w-0 flex-1 items-center gap-1 text-sm">
-          <button
-            type="button"
-            onClick={() => goTo(thread.id, 0)}
-            className="min-w-0 max-w-[16rem] shrink truncate rounded px-1 text-fg-muted transition-colors hover:text-fg"
-            data-testid="subagent-trail-thread"
-          >
-            {threadTitle}
-          </button>
-          {trail.map((crumb, index) => {
-            const last = index === trail.length - 1
-            const text = crumb.title ? `${crumb.label}: ${crumb.title}` : crumb.label
-            return (
-              <Fragment key={crumb.sessionId}>
-                <ChevronRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
-                {last ? (
-                  <span aria-current="page" title={text} className="min-w-0 truncate px-1 font-semibold text-fg" data-testid="subagent-trail-current">
-                    {text}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => goTo(thread.id, index + 1)}
-                    title={text}
-                    className="min-w-0 max-w-[12rem] shrink truncate rounded px-1 text-fg-muted transition-colors hover:text-fg"
-                  >
-                    {crumb.label}
-                  </button>
-                )}
-              </Fragment>
-            )
-          })}
-        </nav>
-        <span className="shrink-0 text-xs text-fg-subtle" title="A subagent works for its thread's agent; its conversation is shown as it is and cannot be written to.">
-          Read only
+        {trail.map((crumb, index) => {
+          const last = index === trail.length - 1
+          const text = crumb.title ? `${crumb.label}: ${crumb.title}` : crumb.label
+          return (
+            <Fragment key={crumb.sessionId}>
+              <ChevronRight aria-hidden className={cn('h-3.5 w-3.5 shrink-0 text-fg-subtle', index === 0 && '@max-[40rem]/thread:hidden')} />
+              {last ? (
+                <span aria-current="page" title={text} className="min-w-0 truncate px-0.5 font-semibold text-fg" data-testid="subagent-trail-current">
+                  {text}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => goTo(thread.id, index + 1)}
+                  title={text}
+                  className="min-w-0 max-w-[10rem] shrink truncate rounded px-0.5 text-fg-muted transition-colors hover:text-fg"
+                >
+                  {crumb.label}
+                </button>
+              )}
+            </Fragment>
+          )
+        })}
+        {running && <span className="ml-1 shrink-0 text-[11.5px] text-fg-muted @max-[40rem]/thread:hidden">Working</span>}
+        <span
+          className="ml-1.5 flex shrink-0 items-center gap-1 text-[11.5px] text-fg-subtle"
+          title="A subagent works for its thread’s agent; its conversation is shown as it is and cannot be written to."
+          data-testid="subagent-read-only-badge"
+        >
+          <Lock aria-hidden className="h-3 w-3" />
+          <span className="@max-[44rem]/thread:hidden">Read only</span>
         </span>
+      </nav>
+
+      <div className="pointer-events-auto relative flex min-w-0 items-center gap-1.5 justify-self-end">
+        <div className="soft-card flex h-[2.125rem] shrink-0 items-center rounded-[10px] border bg-elevated px-[3px]" data-testid="subagent-view-tools">
+          <Button variant="ghost" size="icon" disabled aria-label="Find in the thread" title="Find searches the thread’s own conversation" className="text-fg-muted disabled:opacity-35">
+            <Search className="h-3.5 w-3.5" />
+          </Button>
+          <CompactChatToggle />
+          {!removed && thread.target.kind !== 'sandbox' && <OpenButton thread={thread} />}
+        </div>
       </div>
     </header>
   )
@@ -93,6 +122,10 @@ function SubagentTrail({ thread, trail }: { thread: InboxThread; trail: readonly
  * A subagent's whole conversation, in place of its thread's: the task it was given, every step it took and its
  * answer, drawn as a thread is, but only to be read. Its own subagents open the same way, deeper down the trail.
  */
+/** Where each subagent view was left when a subagent was opened from it, by thread and session, while MDE runs. */
+const SUBAGENT_PLACES = new Map<string, { top: number; stick: boolean }>()
+const placeKey = (threadId: string, sessionId: string): string => `${threadId}\n${sessionId}`
+
 export function SubagentView({ thread, trail }: { thread: InboxThread; trail: readonly SubagentCrumb[] }): JSX.Element {
   const crumb = trail[trail.length - 1]!
   const conversation = useSubagentConversation(thread.id, crumb.sessionId)
@@ -102,7 +135,13 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
   const models = options?.status === 'ready' ? options.value.models : undefined
   const open = useSubagentNav((state) => state.open)
   const back = useSubagentNav((state) => state.back)
-  const openSubagent = useCallback((next: SubagentCrumb) => open(thread.id, next), [open, thread.id])
+  const scrollRef = useRef<HTMLDivElement>(null)
+  // Opening a subagent from this one keeps this one's place, so going back lands where the row was clicked.
+  const openSubagent = useCallback((next: SubagentCrumb) => {
+    const element = scrollRef.current
+    if (element) SUBAGENT_PLACES.set(placeKey(thread.id, crumb.sessionId), { top: element.scrollTop, stick: stick.current })
+    open(thread.id, next)
+  }, [open, thread.id, crumb.sessionId])
   const parentName = trail.length > 1 ? trail[trail.length - 2]!.label : (thread.customTitle ?? thread.title)
 
   const removed = thread.worktreeRemovedAt !== undefined
@@ -139,13 +178,25 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
   const turns = useMemo(() => turnStats(messages, running), [messages, running])
   const folding = useTurnFolding(messages, plans, turns, compact && !showText, crumb.sessionId)
 
-  // Opens at the end, where the answer is, and stays there while the subagent works, unless scrolled up.
-  const scrollRef = useRef<HTMLDivElement>(null)
-  const stick = useRef(true)
-  useEffect(() => { stick.current = true }, [crumb.sessionId])
+  // Opens at the end, where the answer is, and stays there while the subagent works, unless scrolled up. Gone back to
+  // from a subagent opened in it, it opens where it was left instead, once its messages are drawn.
+  const restore = useRef(SUBAGENT_PLACES.get(placeKey(thread.id, crumb.sessionId)) ?? null)
+  const stick = useRef(restore.current?.stick ?? true)
+  useEffect(() => {
+    SUBAGENT_PLACES.delete(placeKey(thread.id, crumb.sessionId))
+  }, [thread.id, crumb.sessionId])
   useLayoutEffect(() => {
     const element = scrollRef.current
-    if (element && stick.current) element.scrollTop = element.scrollHeight
+    if (!element) return
+    const place = restore.current
+    if (place && messages.length > 0) {
+      restore.current = null
+      if (!place.stick) {
+        element.scrollTop = place.top
+        return
+      }
+    }
+    if (stick.current) element.scrollTop = element.scrollHeight
   }, [messages, running])
   const onScroll = useCallback(() => {
     const element = scrollRef.current
@@ -156,12 +207,12 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
     <ChatFileSourceContext.Provider value={fileSource}>
     <SubagentOpenContext.Provider value={openSubagent}>
     <div
-      className="@container flex min-h-0 flex-1 flex-col"
+      className="@container relative isolate flex min-h-0 flex-1 flex-col"
       data-testid="subagent-view"
       data-session={crumb.sessionId}
-      style={{ '--inbox-code-font': codeViewerFontFamily(codeFamily) } as CSSProperties}
+      style={{ '--inbox-code-font': codeViewerFontFamily(codeFamily), '--thread-header-space': THREAD_HEADER_SPACE } as CSSProperties}
     >
-      <SubagentTrail thread={thread} trail={trail} />
+      <SubagentHeader thread={thread} trail={trail} running={running} />
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -170,7 +221,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
         data-testid="subagent-transcript"
         data-chat-scroller=""
       >
-        <div className="chat-flow mx-auto w-full max-w-3xl px-6 py-5">
+        <div className="chat-flow mx-auto w-full max-w-3xl px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]">
           {conversation.older && (
             <button
               type="button"
@@ -221,8 +272,10 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
           )}
         </div>
       </div>
+      {/* In the message box's place, the same card, saying why there is none. */}
       <div className="mx-auto w-full max-w-3xl shrink-0 px-6 pb-5 pt-2">
-        <p className="flex items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2.5 text-xs text-fg-subtle" data-testid="subagent-read-only">
+        <p className="soft-card flex items-center justify-center gap-2 rounded-2xl border bg-elevated px-4 py-3 text-[12.5px] text-fg-muted" data-testid="subagent-read-only">
+          <Lock aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
           <span className="min-w-0 truncate">A subagent’s conversation can only be read.</span>
           <button type="button" onClick={() => back(thread.id)} className="min-w-0 truncate whitespace-nowrap text-accent hover:underline">
             Back to {parentName}

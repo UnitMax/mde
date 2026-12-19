@@ -66,8 +66,8 @@ export function getKeyboardShortcutGroups(
         {
           id: 'inbox-floating-terminal',
           keys: ['F11'],
-          description: 'Show or hide the Inbox terminal while it floats or sits in the bottom panel.',
-          note: 'While the terminal is in the sidebar, F11 puts the window in full screen.'
+          description: 'Show or hide the Inbox terminal wherever it is: the sidebar, the bottom panel or the floating window.',
+          note: 'Outside the Inbox, F11 puts the window in full screen.'
         },
         { id: 'zoom', keys: [`${primaryModifier}+Plus`, `${primaryModifier}+Minus`, `${primaryModifier}+0`], description: 'Zoom in, zoom out, reset zoom.' },
         { id: 'rename-session-or-tab', keys: ['F2'], description: 'Rename the focused session row or terminal tab.' }
@@ -81,7 +81,12 @@ export function getKeyboardShortcutGroups(
         { id: 'voice-dictation', keys: ['Ctrl+Shift+M', 'Ctrl+Shift+D'], description: 'Dictate in the Inbox message box. Enable Voice in Settings and choose one shortcut. Escape cancels.' },
         { id: 'inbox-new-thread', keys: ['Ctrl+N'], description: 'Start a new thread, setting aside any current draft.' },
         { id: 'inbox-focus-message-box', keys: ['F9'], description: 'Put the keyboard in the message box from anywhere in the Inbox, a terminal or a browser page included, closing a file, diff or Git graph that covers the conversation. From the message box, go to the terminal while it is on screen.' },
-        { id: 'inbox-sidebar-mode', keys: ['F10'], description: 'Switch the right-hand sidebar between docked at the side and floating as a menu card over the conversation. A hidden sidebar comes back in the other mode.' },
+        { id: 'inbox-sidebar', keys: ['F10'], description: 'Show or hide the right-hand sidebar (files, terminal, browser and what is pinned there).' },
+        {
+          id: 'inbox-history',
+          keys: platform === 'darwin' ? ['Cmd+[', 'Cmd+]'] : ['Alt+Left', 'Alt+Right'],
+          description: 'Go back to the thread opened before, and forward again, like a browser. The mouse\'s back and forward buttons do the same. Not in a terminal.'
+        },
         { id: 'inbox-subagent-back', keys: ['Esc'], description: 'In a subagent\'s conversation, opened from its row, go back up to the subagent or thread it was opened from.' },
         { id: 'inbox-find', keys: [`${primaryModifier}+F`], description: 'Find in the open thread. Enter and Shift+Enter step through the matches.' },
         { id: 'inbox-search-all', keys: [`${primaryModifier}+Shift+F`], description: 'Search the text of every thread.' },

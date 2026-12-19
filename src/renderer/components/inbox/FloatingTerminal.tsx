@@ -1,6 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { AppWindow, Maximize2, Minimize2, Minus, PanelBottom, PanelRight, Terminal } from 'lucide-react'
-import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
   clampFloatingRect,
@@ -13,7 +11,10 @@ import {
   type FloatingRect
 } from '@/lib/floating-window'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
+import { useInboxChanges } from '@/store/inbox-changes'
+import { useWorkspace } from '@/store/workspace'
 import { focusInboxTerminalWhenShown, InboxTerminal } from './InboxTerminal'
+import { TerminalHeader } from './TerminalHeader'
 
 const EDGE_STYLES: Record<FloatingEdge, string> = {
   n: 'inset-x-3 top-0 h-1.5 cursor-ns-resize',
@@ -33,77 +34,6 @@ interface Gesture {
   start: FloatingRect
   /** The edge being dragged; none when the whole window moves. */
   edge?: FloatingEdge
-}
-
-/** Puts the terminal back in the sidebar, and gives it the keyboard there. */
-export function dockTerminal(): void {
-  focusInboxTerminalWhenShown()
-  useInboxFloatingTerminal.getState().dock()
-}
-
-/** Moves the terminal into the panel below the conversation, and gives it the keyboard there. */
-export function moveTerminalToBottom(): void {
-  focusInboxTerminalWhenShown()
-  useInboxFloatingTerminal.getState().place('bottom')
-}
-
-/** The button that moves the terminal into the panel below the conversation. */
-export function BottomTerminalButton({ testId = 'bottom-terminal-move' }: { testId?: string }): JSX.Element {
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      className="shrink-0"
-      title="Move terminal to a panel below the conversation (then F11 shows and hides it)"
-      aria-label="Move terminal to the bottom"
-      data-testid={testId}
-      onClick={moveTerminalToBottom}
-    >
-      <PanelBottom className="h-3.5 w-3.5" />
-    </Button>
-  )
-}
-
-/** The button in the sidebar's Terminal tab that lifts the terminal out into a floating window. */
-export function FloatTerminalButton(): JSX.Element {
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      className="shrink-0"
-      title="Float terminal over the conversation (then F11 shows and hides it)"
-      aria-label="Float terminal"
-      data-testid="floating-terminal-break-out"
-      onClick={() => useInboxFloatingTerminal.getState().breakOut()}
-    >
-      <AppWindow className="h-3.5 w-3.5" />
-    </Button>
-  )
-}
-
-/** What the sidebar's Terminal tab shows while the terminal floats or is at the bottom, since it cannot be in two places. */
-export function FloatingTerminalNotice(): JSX.Element {
-  const visible = useInboxFloatingTerminal((state) => state.visible)
-  const bottom = useInboxFloatingTerminal((state) => state.placement === 'bottom')
-  return (
-    <div data-testid="floating-terminal-notice" role="status" className="flex flex-col items-start gap-3 p-4 text-[12px] leading-snug text-fg-muted">
-      <p>{bottom ? 'The terminal is in the panel below the conversation.' : 'The terminal is floating over the conversation.'} Press F11 to show or hide it.</p>
-      <div className="flex flex-wrap gap-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          data-testid="floating-terminal-notice-toggle"
-          onClick={() => useInboxFloatingTerminal.getState().toggle()}
-        >
-          {visible ? 'Hide terminal' : 'Show terminal'}
-        </Button>
-        <Button variant="secondary" size="sm" data-testid="floating-terminal-notice-dock" onClick={dockTerminal}>
-          <PanelRight className="h-3.5 w-3.5" />
-          Move back to the sidebar
-        </Button>
-      </div>
-    </div>
-  )
 }
 
 function FloatingTerminalWindow({ bounds }: { bounds: FloatingBounds }): JSX.Element {
@@ -182,53 +112,16 @@ function FloatingTerminalWindow({ bounds }: { bounds: FloatingBounds }): JSX.Ele
         ...(shift && { transform: `translate3d(${shift.x}px, ${shift.y}px, 0)`, willChange: 'transform' }),
       }}
     >
-      <div
+      <TerminalHeader
         data-testid="floating-terminal-titlebar"
-        className={cn(
-          'flex h-8 shrink-0 select-none items-center gap-1 border-b border-line bg-panel px-2',
-          maximized ? '' : 'cursor-grab data-[dragging]:cursor-grabbing'
-        )}
+        className={cn('h-8 border-b border-line bg-panel pl-2.5 pr-1.5', maximized ? '' : 'cursor-grab data-[dragging]:cursor-grabbing')}
         data-dragging={dragging || undefined}
         onPointerDown={(event) => begin(event)}
         onDoubleClick={(event) => {
           if (!(event.target as HTMLElement).closest('button')) toggleMaximized()
         }}
         {...gestureProps}
-      >
-        <Terminal className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-subtle">Terminal</span>
-        <BottomTerminalButton testId="floating-terminal-bottom" />
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title="Move back to the sidebar"
-          aria-label="Move terminal back to the sidebar"
-          data-testid="floating-terminal-dock"
-          onClick={dockTerminal}
-        >
-          <PanelRight className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title={maximized ? 'Restore size' : 'Fill the whole window'}
-          aria-label={maximized ? 'Restore terminal size' : 'Maximize terminal'}
-          data-testid="floating-terminal-maximize"
-          onClick={toggleMaximized}
-        >
-          {maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title="Hide (F11)"
-          aria-label="Hide terminal"
-          data-testid="floating-terminal-hide"
-          onClick={() => useInboxFloatingTerminal.getState().hide()}
-        >
-          <Minus className="h-3.5 w-3.5" />
-        </Button>
-      </div>
+      />
       <div className="flex min-h-0 flex-1 flex-col" data-testid="floating-terminal-body">
         <InboxTerminal focusOnMount />
       </div>
@@ -264,23 +157,27 @@ function FloatingTerminalWindow({ bounds }: { bounds: FloatingBounds }): JSX.Ele
  */
 export function FloatingTerminal(): JSX.Element | null {
   const floating = useInboxFloatingTerminal((state) => state.floating)
-  const outside = useInboxFloatingTerminal((state) => state.placement !== 'sidebar')
   const visible = useInboxFloatingTerminal((state) => state.visible)
   const layer = useRef<HTMLDivElement>(null)
   const [bounds, setBounds] = useState<FloatingBounds | null>(null)
 
-  // While the terminal floats or is at the bottom, the main process hands F11 to it (to show and hide it) rather than
-  // putting the window in full screen.
+  // In the Inbox, the main process hands F11 to the terminal (to show and hide it, wherever it is) rather than putting
+  // the window in full screen.
   useEffect(() => {
-    if (!outside) return
     const api = window.api.floatingTerminal
     void api.setActive(true)
-    const stop = api.onToggle(() => useInboxFloatingTerminal.getState().toggle())
+    const stop = api.onToggle(() => {
+      // Shown by the key, the terminal takes the keyboard (the bottom panel and the window take it as they open).
+      const { placement } = useInboxFloatingTerminal.getState()
+      const sidebarShown = !useWorkspace.getState().fileTreeCollapsed && useInboxChanges.getState().tab === 'terminal'
+      if (placement === 'sidebar' && !sidebarShown) focusInboxTerminalWhenShown()
+      useInboxFloatingTerminal.getState().toggle()
+    })
     return () => {
       stop()
       void api.setActive(false)
     }
-  }, [outside])
+  }, [])
 
   useLayoutEffect(() => {
     const element = layer.current

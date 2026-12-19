@@ -13,11 +13,8 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
   focusInboxTerminalWhenShown: terminal.focusWhenShown,
 }))
 
-import {
-  FloatTerminalButton,
-  FloatingTerminal,
-  FloatingTerminalNotice
-} from '../src/renderer/components/inbox/FloatingTerminal'
+import { FloatingTerminal } from '../src/renderer/components/inbox/FloatingTerminal'
+import { TerminalHeader } from '../src/renderer/components/inbox/TerminalHeader'
 import { INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT, INBOX_FLOATING_TERMINAL_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxFloatingTerminal } from '../src/renderer/store/inbox-floating-terminal'
@@ -29,7 +26,10 @@ let container: HTMLDivElement
 let toggleListener: (() => void) | null
 const api = () => (window as unknown as { api: { floatingTerminal: { setActive: ReturnType<typeof vi.fn>; onToggle: ReturnType<typeof vi.fn> } } }).api.floatingTerminal
 const query = <T extends HTMLElement = HTMLElement>(testId: string): T | null => container.querySelector<T>(`[data-testid="${testId}"]`)
-const click = (testId: string): Promise<void> => act(async () => query(testId)!.click())
+/** A button of the floating window's header, or of the sidebar's (the same header). */
+const inWindow = (testId: string): HTMLElement | null => query('floating-terminal')?.querySelector<HTMLElement>(`[data-testid="${testId}"]`) ?? null
+const press = (place: 'sidebar-header' | 'floating-terminal', testId: string): Promise<void> =>
+  act(async () => query(place)!.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click())
 const stored = () => JSON.parse(localStorage.getItem(INBOX_FLOATING_TERMINAL_STORAGE_KEY) ?? 'null')
 const pointer = (testId: string, type: string, x: number, y: number): Promise<void> =>
   act(async () => {
@@ -70,7 +70,7 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root.render(createElement(Fragment, null, createElement(FloatingTerminal), createElement(FloatTerminalButton), createElement(FloatingTerminalNotice))))
+  await act(async () => root.render(createElement(Fragment, null, createElement(FloatingTerminal), createElement('div', { 'data-testid': 'sidebar-header' }, createElement(TerminalHeader)))))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -80,13 +80,12 @@ afterEach(async () => {
 })
 
 describe('breaking the terminal out', () => {
-  it('draws nothing while the terminal is in the sidebar, and does not claim F11', () => {
+  it('draws nothing while the terminal is in the sidebar', () => {
     expect(query('floating-terminal')).toBeNull()
-    expect(api().setActive).not.toHaveBeenCalled()
   })
 
-  it('floats the terminal over the conversation from the sidebar button, and keeps that', async () => {
-    await click('floating-terminal-break-out')
+  it('floats the terminal over the conversation from the sidebar header\'s switch, and keeps that', async () => {
+    await press('sidebar-header', 'terminal-place-floating')
     expect(query('floating-terminal')).not.toBeNull()
     expect(query('floating-terminal')!.getAttribute('aria-label')).toBe('Floating terminal')
     expect(query('floating-terminal')!.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
@@ -94,14 +93,14 @@ describe('breaking the terminal out', () => {
   })
 
   it('opens at the default place and takes the keyboard', async () => {
-    await click('floating-terminal-break-out')
+    await press('sidebar-header', 'terminal-place-floating')
     expect(windowBox()).toEqual({ x: 384, y: 334, width: 600, height: 350 })
     expect(terminal.mounted).toHaveBeenCalledWith({ focusOnMount: true })
   })
 
   it('offers the files again when the sidebar was showing the terminal', async () => {
     useInboxChanges.setState({ tab: 'terminal' })
-    await click('floating-terminal-break-out')
+    await press('sidebar-header', 'terminal-place-floating')
     expect(useInboxChanges.getState().tab).toBe('files')
     // Another tab is left as it is.
     useInboxChanges.setState({ tab: 'changes' })
@@ -111,16 +110,19 @@ describe('breaking the terminal out', () => {
 })
 
 describe('F11', () => {
-  it('claims the key from the main process while the terminal floats, and gives it back when it does not', async () => {
-    await click('floating-terminal-break-out')
+  it('claims the key from the main process wherever the terminal is, and gives it back when the Inbox goes', async () => {
     expect(api().setActive).toHaveBeenLastCalledWith(true)
-    await click('floating-terminal-dock')
+    await press('sidebar-header', 'terminal-place-floating')
+    await press('floating-terminal', 'terminal-place-sidebar')
+    expect(api().setActive).not.toHaveBeenCalledWith(false)
+    await act(async () => root.unmount())
     expect(api().setActive).toHaveBeenLastCalledWith(false)
     expect(toggleListener).toBeNull()
+    root = createRoot(container)
   })
 
   it('shows and hides the window, keeping the terminal and its place', async () => {
-    await click('floating-terminal-break-out')
+    await press('sidebar-header', 'terminal-place-floating')
     await act(async () => toggleListener!())
     expect(query('floating-terminal')).toBeNull()
     expect(useInboxFloatingTerminal.getState().floating).toBe(true)
@@ -128,11 +130,15 @@ describe('F11', () => {
     expect(query('floating-terminal')).not.toBeNull()
   })
 
-  it('does nothing while the terminal is in the sidebar', async () => {
-    await act(async () => useInboxFloatingTerminal.getState().toggle())
+  it('opens and hides the sidebar on Terminal while the terminal is there, and draws no window', async () => {
+    useWorkspace.setState({ fileTreeCollapsed: true })
+    await act(async () => toggleListener!())
+    expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
+    expect(useInboxChanges.getState().tab).toBe('terminal')
     expect(useInboxFloatingTerminal.getState().visible).toBe(false)
-    await act(async () => useInboxFloatingTerminal.getState().show())
     expect(query('floating-terminal')).toBeNull()
+    await act(async () => toggleListener!())
+    expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
   })
 
   it('starts hidden after a restart even when the terminal was floating, so it does not cover the conversation', async () => {
@@ -143,15 +149,15 @@ describe('F11', () => {
   })
 
   it('hides from the window\'s own button', async () => {
-    await click('floating-terminal-break-out')
-    await click('floating-terminal-hide')
+    await press('sidebar-header', 'terminal-place-floating')
+    await press('floating-terminal', 'terminal-hide')
     expect(query('floating-terminal')).toBeNull()
     expect(useInboxFloatingTerminal.getState().floating).toBe(true)
   })
 })
 
 describe('moving and resizing', () => {
-  beforeEach(async () => { await click('floating-terminal-break-out') })
+  beforeEach(async () => { await press('sidebar-header', 'terminal-place-floating') })
 
   it('moves by dragging the title bar, stops at the edges of the view, and keeps the place', async () => {
     await drag('floating-terminal-titlebar', [500, 20], [400, -80])
@@ -166,7 +172,7 @@ describe('moving and resizing', () => {
     await act(async () => {
       const event = new MouseEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 5, clientY: 5, button: 0 })
       Object.assign(event, { pointerId: 1 })
-      query('floating-terminal-hide')!.dispatchEvent(event)
+      inWindow('terminal-hide')!.dispatchEvent(event)
     })
     await pointer('floating-terminal-titlebar', 'pointermove', 100, 100)
     expect(windowBox()).toEqual(before)
@@ -198,18 +204,18 @@ describe('moving and resizing', () => {
 })
 
 describe('maximizing', () => {
-  beforeEach(async () => { await click('floating-terminal-break-out') })
+  beforeEach(async () => { await press('sidebar-header', 'terminal-place-floating') })
 
   it('fills the conversation area, drops the resize handles, and restores the old size', async () => {
     await drag('floating-terminal-titlebar', [500, 20], [450, 20])
     const before = windowBox()
-    await click('floating-terminal-maximize')
+    await press('floating-terminal', 'terminal-fill')
     expect(windowBox()).toEqual({ x: 0, y: 0, ...VIEW })
     expect(query('floating-terminal')!.getAttribute('data-maximized')).toBe('true')
     expect(query('floating-terminal-resize-e')).toBeNull()
-    expect(query('floating-terminal-maximize')!.getAttribute('aria-label')).toBe('Restore terminal size')
+    expect(inWindow('terminal-fill')!.getAttribute('aria-label')).toBe('Restore terminal size')
     expect(stored().maximized).toBe(true)
-    await click('floating-terminal-maximize')
+    await press('floating-terminal', 'terminal-fill')
     expect(windowBox()).toEqual(before)
     expect(stored().maximized).toBe(false)
   })
@@ -217,14 +223,14 @@ describe('maximizing', () => {
   it('maximizes and restores with a double-click on the title bar, but not on a button', async () => {
     await act(async () => query('floating-terminal-titlebar')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
     expect(windowBox()).toEqual({ x: 0, y: 0, ...VIEW })
-    await act(async () => query('floating-terminal-maximize')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
+    await act(async () => inWindow('terminal-fill')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
     expect(windowBox()).toEqual({ x: 0, y: 0, ...VIEW })
     await act(async () => query('floating-terminal-titlebar')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })))
     expect(windowBox().width).toBe(600)
   })
 
   it('cannot be dragged while maximized', async () => {
-    await click('floating-terminal-maximize')
+    await press('floating-terminal', 'terminal-fill')
     await drag('floating-terminal-titlebar', [500, 20], [100, 100])
     expect(windowBox()).toEqual({ x: 0, y: 0, ...VIEW })
   })
@@ -233,8 +239,9 @@ describe('maximizing', () => {
 describe('docking back', () => {
   it('puts the terminal back in the sidebar, opens its tab, and gives it the keyboard', async () => {
     useWorkspace.setState({ fileTreeCollapsed: true })
-    await click('floating-terminal-break-out')
-    await click('floating-terminal-dock')
+    await press('sidebar-header', 'terminal-place-floating')
+    terminal.focusWhenShown.mockClear()
+    await press('floating-terminal', 'terminal-place-sidebar')
     expect(query('floating-terminal')).toBeNull()
     expect(useInboxFloatingTerminal.getState()).toMatchObject({ floating: false, visible: false })
     expect(useInboxChanges.getState().tab).toBe('terminal')
@@ -244,23 +251,8 @@ describe('docking back', () => {
   })
 })
 
-describe('the sidebar while the terminal floats', () => {
-  it('says where the terminal is, and shows or hides it, or docks it', async () => {
-    await click('floating-terminal-break-out')
-    expect(query('floating-terminal-notice')!.textContent).toContain('F11')
-    expect(query('floating-terminal-notice-toggle')!.textContent).toBe('Hide terminal')
-    await click('floating-terminal-notice-toggle')
-    expect(query('floating-terminal')).toBeNull()
-    expect(query('floating-terminal-notice-toggle')!.textContent).toBe('Show terminal')
-    await click('floating-terminal-notice-toggle')
-    expect(query('floating-terminal')).not.toBeNull()
-    await click('floating-terminal-notice-dock')
-    expect(useInboxFloatingTerminal.getState().floating).toBe(false)
-  })
-})
-
 describe('while the window is being dragged', () => {
-  beforeEach(async () => { await click('floating-terminal-break-out') })
+  beforeEach(async () => { await press('sidebar-header', 'terminal-place-floating') })
   const body = () => query('floating-terminal-body')!
 
   it('slides after the pointer with a transform and the terminal showing, and keeps the place only on release', async () => {

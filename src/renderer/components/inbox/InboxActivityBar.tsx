@@ -1,24 +1,35 @@
-import { FileDiff, Folder, Globe, PanelRightClose, PanelRightOpen, PictureInPicture2, ShieldCheck, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { Fragment } from 'react'
+import { AppWindow, FileDiff, Folder, Globe, PanelBottom, PanelRightClose, PanelRightOpen, Pin, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
+import { useHiddenTerminalNews } from './TerminalTile'
+import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxChat } from '@/store/inbox-chat'
-import { useInboxView } from '@/store/inbox-view'
+import type { InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
+import { TitleBarButton } from '@/components/TitleBar'
 import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
 
-export const SIDEBAR_TABS = ['files', 'changes', 'tools', 'permissions', 'terminal', 'browser'] as const
+export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'changes', 'tools'] as const
 export type SidebarTab = (typeof SIDEBAR_TABS)[number]
-export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', permissions: 'Permissions', terminal: 'Terminal', browser: 'Browser' }
-const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, permissions: ShieldCheck, terminal: SquareTerminal, browser: Globe }
+export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', terminal: 'Terminal', browser: 'Browser' }
+const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, terminal: SquareTerminal, browser: Globe }
 
 /**
- * A thread has changes and tool calls to show; the page for a new one has none yet, so it offers Files, Terminal and
- * Browser. Permissions is there only while the thread's project has "Always allow" approvals saved.
+ * The sidebar always offers Files and Terminal, and Browser while it is turned on: what is worked in. Changes and Tools,
+ * which are checked on, open as peeks from the thread header's counts; only one pinned there joins the sidebar, after
+ * the others and in the order pinned. A new thread has neither yet.
  */
-export const tabsFor = (threadId: string | undefined, saved: number, browserEnabled: boolean): readonly SidebarTab[] =>
-  SIDEBAR_TABS.filter((item) =>
-    (item !== 'browser' || browserEnabled) && (item !== 'changes' || threadId) && (item !== 'tools' || threadId) && (item !== 'permissions' || (threadId && saved > 0)))
+export const tabsFor = (threadId: string | undefined, pinned: readonly InboxPinnableView[], browserEnabled: boolean): readonly SidebarTab[] => [
+  'files',
+  'terminal',
+  ...(browserEnabled ? ['browser' as const] : []),
+  ...(threadId ? pinned : []),
+]
+
+/** Whether a view is one of those pinned in, after the line on the activity bar. */
+const isPinnable = (tab: SidebarTab): tab is InboxPinnableView => tab === 'changes' || tab === 'tools'
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
 
@@ -27,7 +38,7 @@ const plural = (count: number, one: string, many: string): string => `${count} $
  * beside it shows, and the one already shown hides the sidebar again. Being a column, it takes no more width however
  * many views are offered. Up and Down (or Home and End) move between the views.
  */
-export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
+export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   threadId?: string
   /** The views on offer, in order. */
   tabs: readonly SidebarTab[]
@@ -35,25 +46,35 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
   tab: SidebarTab
   /** The sidebar is hidden: only this bar is on screen, and no view is marked as shown. */
   collapsed: boolean
-  /** "Always allow" approvals saved for the thread's project, counted on Permissions. */
-  saved: number
 }): JSX.Element {
   const changed = useInboxChanges((s) => {
     const value = threadId ? s.entries[inboxChangesKey(threadId)]?.value : undefined
     return value?.available ? value.fileCount : 0
   })
   const calls = useInboxChat((s) => (threadId ? toolCallCount(s.threads[threadId]?.messages ?? []) : 0))
-  const counts: Partial<Record<SidebarTab, number>> = { changes: changed, tools: calls, permissions: saved }
+  const counts: Partial<Record<SidebarTab, number>> = { changes: changed, tools: calls }
   const spoken = (item: SidebarTab, count: number): string => {
     const label = SIDEBAR_TAB_LABELS[item]
     if (count === 0) return label
     if (item === 'changes') return `${label}, ${plural(count, 'file', 'files')} changed`
     if (item === 'tools') return `${label}, ${plural(count, 'call', 'calls')}`
-    if (item === 'permissions') return `${label}, ${count} always allowed`
     return label
   }
 
+  // Out of the sidebar, the terminal keeps its icon here: marked with where it is, it shows and hides it there.
+  const away = useInboxFloatingTerminal((s) => (s.placement === 'sidebar' ? null : s.placement))
+  const awayShown = useInboxFloatingTerminal((s) => s.placement !== 'sidebar' && s.visible)
+  const news = useHiddenTerminalNews()
+  const terminalNews = news.unseen || news.waiting > 0
+  // The views the keyboard moves between: a terminal that is elsewhere is no view of the sidebar.
+  const views = away ? tabs.filter((item) => item !== 'terminal') : tabs
+
   const choose = (next: SidebarTab, pointer: boolean): void => {
+    if (next === 'terminal' && away) {
+      if (!awayShown) focusInboxTerminalWhenShown()
+      useInboxFloatingTerminal.getState().toggle()
+      return
+    }
     const workspace = useWorkspace.getState()
     // As in VS Code, the view already shown hides the sidebar; any view opens it.
     if (next === tab && !collapsed) {
@@ -80,24 +101,32 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
         onKeyDown={(event) => {
           if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
           event.preventDefault()
-          const at = tabs.indexOf(tab)
-          const next = event.key === 'Home' ? tabs[0]
-            : event.key === 'End' ? tabs[tabs.length - 1]
-              : tabs[(at + (event.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length]
+          const at = views.indexOf(tab)
+          const next = event.key === 'Home' ? views[0]
+            : event.key === 'End' ? views[views.length - 1]
+              : views[(at + (event.key === 'ArrowDown' ? 1 : views.length - 1)) % views.length]
           if (!next || next === tab) return
           // The bar stays where it is, so the focus moves along it with the choice.
           event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus()
           useInboxChanges.getState().setTab(next)
         }}
       >
-        {tabs.map((item) => {
+        {tabs.map((item, index) => {
           const Icon = SIDEBAR_TAB_ICONS[item]
+          // A line sets the views pinned in apart from the sidebar's own.
+          const first = isPinnable(item) && !isPinnable(tabs[index - 1] ?? 'files')
           const shown = !collapsed && item === tab
           const count = counts[item] ?? 0
-          const name = spoken(item, count)
+          const elsewhere = item === 'terminal' && away !== null
+          const where = away === 'bottom' ? 'the bottom panel' : 'a floating window'
+          const name = elsewhere
+            ? `Terminal, in ${where}, ${awayShown ? 'shown' : 'hidden'}${terminalNews ? ', with news from an agent' : ''}`
+            : spoken(item, count)
+          const Where = away === 'bottom' ? PanelBottom : AppWindow
           return (
+            <Fragment key={item}>
+            {first && <span role="separator" aria-hidden className="my-1 h-px w-5 bg-line" />}
             <button
-              key={item}
               type="button"
               role="tab"
               data-tab={item}
@@ -106,16 +135,32 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
               aria-selected={shown}
               aria-controls={shown ? `inbox-${item}-panel` : undefined}
               aria-label={name}
-              title={shown ? `${name} (click to hide the sidebar)` : name}
+              title={elsewhere
+                ? `${awayShown ? 'Hide' : 'Show'} the terminal, in ${where} (F11)`
+                : shown ? `${name} (click to hide the sidebar)` : name}
               tabIndex={item === tab ? 0 : -1}
               onClick={(event) => choose(item, event.detail > 0)}
               className={cn(
                 'relative flex h-9 w-9 items-center justify-center rounded-md transition-colors',
                 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
-                shown ? 'bg-active text-fg' : 'text-fg-subtle hover:bg-hover hover:text-fg'
+                shown ? 'bg-active text-fg' : elsewhere && awayShown ? 'text-fg hover:bg-hover' : 'text-fg-subtle hover:bg-hover hover:text-fg'
               )}
             >
               <Icon aria-hidden className="h-[18px] w-[18px]" />
+              {elsewhere && (
+                <span
+                  aria-hidden
+                  data-testid="inbox-sidebar-terminal-where"
+                  data-where={away}
+                  className="absolute bottom-0.5 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-[4px] bg-elevated text-accent ring-1 ring-line-strong"
+                >
+                  <Where className="h-2.5 w-2.5" strokeWidth={2.25} />
+                </span>
+              )}
+              {item === 'terminal' && terminalNews && (
+                <span aria-hidden data-testid="inbox-sidebar-terminal-news" className="absolute right-1 top-1 h-[7px] w-[7px] rounded-full bg-accent ring-2 ring-panel hidden-terminal-ping" />
+              )}
+              {isPinnable(item) && <Pin aria-hidden data-testid={`inbox-sidebar-pinned-${item}`} className="absolute left-1 top-1 h-2 w-2 text-accent" strokeWidth={3} />}
               {count > 0 && (
                 <span
                   aria-hidden
@@ -126,42 +171,32 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
                 </span>
               )}
             </button>
+            </Fragment>
           )
         })}
-      </div>
-      <div className="mt-auto flex flex-col items-center gap-1">
-        <BarButton
-          label="Float as a menu"
-          title="Float as a menu over the conversation"
-          testId="inbox-sidebar-float"
-          icon={PictureInPicture2}
-          onClick={() => {
-            useInboxView.getState().setSidebarFloating(true)
-            if (collapsed) useWorkspace.getState().toggleFileTree()
-          }}
-        />
-        <BarButton
-          label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
-          testId="inbox-sidebar-toggle"
-          icon={collapsed ? PanelRightOpen : PanelRightClose}
-          onClick={() => useWorkspace.getState().toggleFileTree()}
-        />
       </div>
     </nav>
   )
 }
 
-function BarButton({ label, title = label, testId, icon: Icon, onClick }: { label: string; title?: string; testId: string; icon: LucideIcon; onClick: () => void }): JSX.Element {
+
+/**
+ * The right-hand sidebar's one show/hide button, in the title bar beside the window's own controls (F10 does the same).
+ * The activity bar's views open it too.
+ */
+export function InboxSidebarToggle(): JSX.Element {
+  const collapsed = useWorkspace((state) => state.fileTreeCollapsed)
+  const label = collapsed ? 'Show the sidebar' : 'Hide the sidebar'
+  const Icon = collapsed ? PanelRightOpen : PanelRightClose
   return (
-    <button
-      type="button"
+    <TitleBarButton
+      data-testid="inbox-sidebar-toggle"
+      onClick={() => useWorkspace.getState().toggleFileTree()}
+      title={`${label} (F10)`}
       aria-label={label}
-      title={title}
-      data-testid={testId}
-      onClick={onClick}
-      className="flex h-8 w-8 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      aria-pressed={!collapsed}
     >
-      <Icon aria-hidden className="h-4 w-4" />
-    </button>
+      <Icon className="h-3.5 w-3.5" />
+    </TitleBarButton>
   )
 }

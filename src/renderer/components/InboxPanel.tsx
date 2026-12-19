@@ -109,10 +109,13 @@ export function useInboxLock(): boolean {
 export function InboxStatusBadge({
   thread,
   elapsed = false,
-  hideDone = false
+  hideDone = false,
+  plain = false
 }: {
   thread: InboxThread
   elapsed?: boolean
+  /** Leaves out the glyph, for a place that shows the state another way (the thread header's ring). */
+  plain?: boolean
   /** Leaves out "Done", for a place where finished is what a thread normally is. */
   hideDone?: boolean
 }): JSX.Element | null {
@@ -126,7 +129,7 @@ export function InboxStatusBadge({
       // A new key replays the pop each time something new happens in the thread being read.
       key={cued ? cueAt : 'still'}
       tone={chip.tone}
-      glyph={thread.woke && chip.tone === 'accent' && thread.status !== 'attention' ? 'alarm' : statusGlyph(thread.status)}
+      glyph={plain ? 'none' : thread.woke && chip.tone === 'accent' && thread.status !== 'attention' ? 'alarm' : statusGlyph(thread.status)}
       data-testid="inbox-status-chip"
       data-cue={cued || undefined}
       className={cn(cued && 'inbox-cue-pop')}
