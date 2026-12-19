@@ -562,7 +562,11 @@ Dragging the thread list's right edge makes it wider or narrower (`components/in
 480 px. The edge is the same keyboard-operable separator as the right-hand sidebar's (`components/ui/resize-handle.tsx`:
 arrows by 16 px, 64 with Shift, Home and End for the limits, double-click back to 260 px). The width is kept in
 `localStorage` (`mde.inbox-thread-list-width`) and applies only in the Inbox; Sessions and To Do keep 260 px. While the
-list is hidden it has no handle, and peeks out at the width it was given.
+list is hidden it has no handle, and peeks out at the width it was given. On screen, both sidebars are laid out by
+CSS alone: the conversation has a 480 px `min-width` and the sidebars shrink, down to their minimums, when the
+window is too narrow for the widths they were given. Each sidebar measures the room it has only to stop a drag.
+When those measurements also capped the sidebars' widths, the two took turns growing into the room the other had
+just given up, and at some window widths the layout flipped between two states on every frame.
 
 While hidden, the list can be shown for a moment from the window's left edge, like a hidden Dock
 (`components/inbox/thread-list-peek.ts`): a 6 px strip along the left of the area under the title bar shows it after

@@ -187,8 +187,11 @@ describe('the sidebar frame beside the conversation', () => {
     await pointer('pointermove', 100)
     await pointer('pointerup', 100)
     expect(useInboxView.getState().sidebarWidth).toBe(room)
-    expect(frame().style.maxWidth).toBe(`min(70vw, ${room}px)`)
     expect(handle().getAttribute('aria-valuemax')).toBe(String(room))
+    // The measured room limits the drag but never the layout: fed back into it, the two sidebars took turns
+    // growing into the room the other gave up, flipping every frame.
+    expect(frame().style.maxWidth).toBe('70vw')
+    expect(frame().style.minWidth).toBe('260px')
   })
 
   it('sends End to that limit rather than the largest width', async () => {
@@ -199,7 +202,7 @@ describe('the sidebar frame beside the conversation', () => {
   it('shows a width set on a bigger window only as wide as this one allows, and keeps it', async () => {
     await act(async () => useInboxView.getState().setSidebarWidth(INBOX_SIDEBAR_MAX_WIDTH))
     expect(frame().style.width).toBe(`${INBOX_SIDEBAR_MAX_WIDTH}px`)
-    expect(frame().style.maxWidth).toBe(`min(70vw, ${room}px)`)
+    expect(frame().style.maxWidth).toBe('70vw')
     expect(handle().getAttribute('aria-valuenow')).toBe(String(room))
     expect(useInboxView.getState().sidebarWidth).toBe(INBOX_SIDEBAR_MAX_WIDTH)
   })

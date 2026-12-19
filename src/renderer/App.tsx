@@ -76,6 +76,7 @@ import { useInboxTerminal } from '@/store/inbox-terminal'
 import { useInboxChanges } from '@/store/inbox-changes'
 import { useSessionGitGraph } from '@/store/session-git-graph'
 import { focusInboxComposerWhenReady, requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
+import { INBOX_CONVERSATION_MIN_WIDTH } from '@/lib/inbox-settings'
 
 type RuntimeLayouts = Record<string, Record<string, SessionTerminalLayout>>
 
@@ -884,7 +885,12 @@ export function App(): JSX.Element {
           onNewSession={openNewSession}
         />
 
-        <main ref={mainRef} className={cn('relative h-full min-w-0 flex-1', activeWorkspaceView === 'inbox' && 'flex flex-col')}>
+        <main
+          ref={mainRef}
+          className={cn('relative h-full min-w-0 flex-1', activeWorkspaceView === 'inbox' && 'flex flex-col')}
+          // The Inbox's sidebars shrink before the conversation gets narrower than this.
+          style={activeWorkspaceView === 'inbox' ? { minWidth: INBOX_CONVERSATION_MIN_WIDTH } : undefined}
+        >
           {!ready ? null : activeWorkspaceView === 'inbox' ? (
             <>
               {/* What opens over the conversation covers only it, not the terminal's bottom panel below. */}

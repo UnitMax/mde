@@ -47,8 +47,9 @@ export function InboxSidebarFrame({ children }: { children: ReactNode }): JSX.El
     <div
       ref={frame}
       data-testid="inbox-sidebar-frame"
-      className="relative flex h-full min-h-0 shrink-0"
-      style={{ width, maxWidth: Number.isFinite(room) ? `min(70vw, ${limit}px)` : '70vw' }}
+      className="relative flex h-full min-h-0 shrink"
+      // Sized by CSS alone (see useThreadListResize): the measured room only limits a drag.
+      style={{ width, maxWidth: '70vw', minWidth: INBOX_SIDEBAR_MIN_WIDTH }}
     >
       <ResizeHandle
         edge="left"
