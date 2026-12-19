@@ -24,6 +24,8 @@ export interface AlertSettings {
   onlyWhenAway: boolean
   /** Small cards in the corner of the window: a thread is done or needs input, an agent did something through the MDE MCP. */
   toasts: boolean
+  /** On Windows, while MDE is not the window in use, the toasts go in the corner of the screen above other windows. */
+  desktopToasts: boolean
 }
 
 export const ALERT_SETTINGS_STORAGE_KEY = 'mde.alert-settings'
@@ -36,7 +38,8 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   flash: 'brief',
   badge: true,
   onlyWhenAway: false,
-  toasts: true
+  toasts: true,
+  desktopToasts: true
 }
 
 function isChoice(value: unknown): value is AlertSoundChoice {
@@ -66,7 +69,8 @@ export function normalizeAlertSettings(value: unknown): AlertSettings {
     flash: isFlash(stored.flash) ? stored.flash : DEFAULT_ALERT_SETTINGS.flash,
     badge: typeof stored.badge === 'boolean' ? stored.badge : DEFAULT_ALERT_SETTINGS.badge,
     onlyWhenAway: typeof stored.onlyWhenAway === 'boolean' ? stored.onlyWhenAway : DEFAULT_ALERT_SETTINGS.onlyWhenAway,
-    toasts: typeof stored.toasts === 'boolean' ? stored.toasts : DEFAULT_ALERT_SETTINGS.toasts
+    toasts: typeof stored.toasts === 'boolean' ? stored.toasts : DEFAULT_ALERT_SETTINGS.toasts,
+    desktopToasts: typeof stored.desktopToasts === 'boolean' ? stored.desktopToasts : DEFAULT_ALERT_SETTINGS.desktopToasts
   }
 }
 

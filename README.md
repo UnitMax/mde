@@ -24,7 +24,8 @@ in the chat (`tools.mde.show_view`, drawn by MDE from data, never code). See
 
 Settings → Notifications plays a sound and flashes the taskbar button when an Inbox thread is done, needs
 input or fails; on Windows the button is also coloured red, yellow or green with a count until you return, and on macOS the
-Dock icon shows the count.
+Dock icon shows the count. Toasts tell of the same news in the corner of MDE; on Windows, while MDE is in the
+background, they show in the corner of the screen above other windows.
 It needs nothing installed.
 
 Enable the MDE browser in Settings → Browser to add the Browser tab to the Inbox sidebar. It opens the web app

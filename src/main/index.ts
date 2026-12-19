@@ -1,13 +1,15 @@
 import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell } from 'electron'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { IpcEvents } from '@shared/ipc'
 import { registerIpcHandlers } from './ipc'
 import { rendererEntryUrl } from './ipc-security'
 import { TitleBarController } from './window-chrome'
 import { TaskbarAttention } from './taskbar-attention'
+import { DesktopToasts } from './desktop-toasts'
+import { registerToastWindowIpc, toastPageUrl, toastWindowFactory } from './toast-window'
 import { FloatingTerminalKey } from './floating-terminal-key'
 import { ComposerKey } from './composer-key'
 import { WorkspaceViewKey } from './workspace-view-key'
@@ -105,6 +107,31 @@ async function prepareQuit(): Promise<void> {
 /** The Inbox (and with it the MDE MCP) runs OpenCode natively on macOS and inside WSL on Windows. */
 const inboxEnabled = (): boolean => process.platform === 'darwin' || process.platform === 'win32'
 const rendererUrl = rendererEntryUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
+
+// Toasts in a window of their own, above every other window, while MDE is in the background. Windows only: a zipped
+// MDE has no Start menu entry, which the system's own notifications need. The screen and power modules are only
+// touched once a toast arrives, which is always after `ready`.
+const toastPage = toastPageUrl(rendererUrl)
+const toastWindows = toastWindowFactory(toastPage, join(__dirname, '../preload/toasts.js'))
+const desktopToasts = process.platform !== 'win32' ? null : new DesktopToasts({
+  createWindow: () => toastWindows.create(),
+  workArea: () => screen.getPrimaryDisplay().workArea,
+  owner: () => mainWindow,
+  opened: (id) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.desktopToastOpened, { id })
+  },
+  dismissed: (id) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.desktopToastDismissed, { id })
+  },
+  away: () => {
+    const state = powerMonitor.getSystemIdleState(60)
+    return state === 'idle' || state === 'locked'
+  },
+  setTimeout: (callback, ms) => setTimeout(callback, ms),
+  clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+  setInterval: (callback, ms) => setInterval(callback, ms),
+  clearInterval: (handle) => clearInterval(handle as NodeJS.Timeout),
+})
 
 const titleBar = new TitleBarController({
   platform: process.platform,
@@ -215,11 +242,19 @@ function createWindow(): void {
   mainWindow.on('focus', () => taskbarAttention.windowFocused())
   // Leaving the window is one of the quiet moments at which unsent Inbox drafts are written to disk.
   mainWindow.on('blur', () => { void inboxDrafts?.save() })
+  // Toasts go on the desktop while the window is not the one in use, and come back into it when it is again.
+  const sendFocus = (focused: boolean): void => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.windowFocusChanged, focused)
+  }
+  mainWindow.on('focus', () => sendFocus(true))
+  mainWindow.on('blur', () => sendFocus(false))
   mainWindow.on('close', requestQuit)
   mainWindow.on('closed', () => {
     taskbarAttention.dispose()
     wslResources.dispose()
     browser?.dispose()
+    // Its toasts belong to this window; a hidden toast window left over would also keep MDE from quitting.
+    desktopToasts?.dispose()
     mainWindow = null
   })
 
@@ -503,8 +538,13 @@ if (bridgeLaunch) {
       fileViewerKey,
       browser,
       composerKey,
-      workspaceViewKey
+      workspaceViewKey,
+      desktopToasts ? {
+        focused: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()),
+        update: (toasts) => desktopToasts.update(toasts),
+      } : undefined
     )
+    if (desktopToasts) registerToastWindowIpc(() => toastWindows.webContents(), toastPage, desktopToasts)
     createWindow()
 
     app.on('activate', () => {

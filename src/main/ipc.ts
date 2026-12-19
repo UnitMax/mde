@@ -53,6 +53,8 @@ import {
   type ResizePtyRequest,
   type ResolvePathRequest,
   type WindowChromeColors,
+  type DesktopToastsAvailability,
+  type DesktopToastsUpdate,
   type TerminalPalette,
   type PtyDropResult,
   type PtyDropRejection,
@@ -175,6 +177,7 @@ import type { WorkspaceViewKey } from './workspace-view-key'
 import type { FileViewerKey } from './file-viewer-key'
 import type { WslResourceMonitor } from './wsl/resources'
 import type { TaskbarAttentionRequest } from '@shared/taskbar-attention'
+import type { DesktopToast } from '@shared/desktop-toasts'
 import type { InboxChatService } from './inbox/chat'
 import type { OpenCodeConfigService } from './opencode/config'
 import type { TitleBarController } from './window-chrome'
@@ -442,7 +445,9 @@ export function registerIpcHandlers(
   fileViewerKey?: FileViewerKey,
   browser?: MdeBrowser,
   composerKey?: ComposerKey,
-  workspaceViewKey?: WorkspaceViewKey
+  workspaceViewKey?: WorkspaceViewKey,
+  /** Absent where toasts stay inside the window (anywhere but Windows). */
+  desktopToasts?: { focused(): boolean; update(toasts: DesktopToast[]): void }
 ): void {
   const inboxRecorder = inbox.recorder
   const chat = inbox.chat
@@ -923,6 +928,11 @@ export function registerIpcHandlers(
 
   handle<TaskbarAttentionRequest, void>(IpcChannels.attentionUpdate, (req) => taskbar?.update(req))
   handle<void, void>(IpcChannels.attentionBeep, () => shell.beep())
+  handle<void, DesktopToastsAvailability>(IpcChannels.desktopToastsState, () => ({
+    available: Boolean(desktopToasts),
+    focused: desktopToasts?.focused() ?? true,
+  }))
+  handle<DesktopToastsUpdate, void>(IpcChannels.desktopToastsUpdate, (req) => desktopToasts?.update(req.toasts))
   handle<{ active: boolean }, void>(IpcChannels.floatingTerminalActive, ({ active }) => floatingTerminalKey?.setActive(active))
   handle<{ open: boolean }, void>(IpcChannels.fileViewerOpen, ({ open }) => fileViewerKey?.setOpen(open))
   handle<{ active: boolean }, void>(IpcChannels.inboxComposerKeyActive, ({ active }) => composerKey?.setActive(active))

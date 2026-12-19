@@ -39,6 +39,7 @@ import { InboxSearchDialog } from '@/components/inbox/InboxSearchDialog'
 import { isTodoNewTaskShortcut, isTodoSearchShortcut } from '@/lib/todo-search'
 import { startAlerts } from '@/lib/alert-controller'
 import { startToasts } from '@/lib/toast-controller'
+import { startDesktopToasts } from '@/lib/desktop-toasts'
 import { Toaster } from '@/components/Toaster'
 import { SandboxBringBackDialog } from '@/components/inbox/SandboxBringBack'
 import { useInboxBrowser } from '@/store/inbox-browser'
@@ -156,6 +157,7 @@ export function App(): JSX.Element {
   useEffect(() => useInboxTerminal.getState().init(), [])
   useEffect(() => startAlerts(), [])
   useEffect(() => startToasts(), [])
+  useEffect(() => startDesktopToasts(), [])
 
   useEffect(() => {
     void init()

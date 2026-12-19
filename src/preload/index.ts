@@ -262,6 +262,13 @@ const api: RendererApi = {
   windowChrome: {
     set: (req) => ipcRenderer.invoke(IpcChannels.windowChromeSet, req)
   },
+  desktopToasts: {
+    state: () => ipcRenderer.invoke(IpcChannels.desktopToastsState),
+    update: (req) => ipcRenderer.invoke(IpcChannels.desktopToastsUpdate, req),
+    onWindowFocus: (listener) => subscribe<boolean>(IpcEvents.windowFocusChanged, listener),
+    onOpened: (listener) => subscribe<{ id: string }>(IpcEvents.desktopToastOpened, listener),
+    onDismissed: (listener) => subscribe<{ id: string }>(IpcEvents.desktopToastDismissed, listener),
+  },
   attention: {
     update: (req) => ipcRenderer.invoke(IpcChannels.attentionUpdate, req),
     beep: () => ipcRenderer.invoke(IpcChannels.attentionBeep)

@@ -13,6 +13,7 @@ import { isAutomationId, isAutomationSchedule } from '@shared/automations'
 import { PROMPT_CONTROL_CHARACTERS, PROMPT_TEXT_LIMIT } from '@shared/prompt-text'
 import { worktreeBranchProblem } from '@shared/worktree-branch'
 import { ATTENTION_COUNT_LIMIT } from '@shared/taskbar-attention'
+import { DESKTOP_TOAST_DURATION_LIMIT, DESKTOP_TOAST_LIST_LIMIT, DESKTOP_TOAST_TEXT_LIMIT, TOAST_ICONS, TOAST_TONES } from '@shared/desktop-toasts'
 import { isTerminalRef, TERMINAL_READ_CHAR_LIMIT } from '@shared/terminal-references'
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
@@ -89,6 +90,19 @@ function array(validate: Validator, max: number): Validator {
 const positiveInteger: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100_000_000
 const attentionCount: Validator = (value) =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= ATTENTION_COUNT_LIMIT
+/** A toast's words reach only the desktop window's text, never a native API, so line breaks (a command) are fine. */
+const toastText = string(DESKTOP_TOAST_TEXT_LIMIT, true, true)
+const desktopToast = object({
+  id,
+  tone: oneOf(...TOAST_TONES),
+  icon: oneOf(...TOAST_ICONS),
+  label: toastText,
+  title: toastText,
+  detail: optional(toastText),
+  duration: (value) => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= DESKTOP_TOAST_DURATION_LIMIT,
+  leaving: optional(boolean),
+  openable: boolean,
+})
 const distro: Validator = (value) => typeof value === 'string' && value.length <= 128 && !controls.test(value) &&
   /^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$/.test(value.trim())
 const kind = oneOf('native', 'wsl')
@@ -499,6 +513,8 @@ export const ipcPayloadValidators = {
     flash: optional(oneOf('none', 'brief', 'continuous')),
   }),
   [IpcChannels.attentionBeep]: noPayload,
+  [IpcChannels.desktopToastsState]: noPayload,
+  [IpcChannels.desktopToastsUpdate]: object({ toasts: array(desktopToast, DESKTOP_TOAST_LIST_LIMIT) }),
   [IpcChannels.floatingTerminalActive]: object({ active: boolean }),
   [IpcChannels.inboxComposerKeyActive]: object({ active: boolean }),
   [IpcChannels.workspaceViewKeyActive]: object({ active: boolean }),

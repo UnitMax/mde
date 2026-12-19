@@ -1471,6 +1471,21 @@
   animation-play-state: paused;
 }
 
+/*
+ * The desktop toasts' window is see-through: only the cards are drawn. Its color scheme stays normal, since a dark
+ * one would have Chromium paint the empty page dark.
+ */
+html.mde-toast-window,
+html.mde-toast-window body {
+  color-scheme: normal !important;
+  background: transparent !important;
+}
+
+/* Among other windows the card needs a firmer edge and shadow than inside MDE. */
+.mde-toasts[data-surface='desktop'] .mde-toast-slot {
+  filter: drop-shadow(0 8px 12px color-mix(in srgb, black 32%, transparent));
+}
+
 @keyframes mde-toast-in {
   from {
     opacity: 0;

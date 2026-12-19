@@ -128,6 +128,25 @@ describe('Settings', () => {
     await act(async () => useInboxView.getState().setTerminalTile(true))
   })
 
+  it('finds the desktop toasts switch on Windows only, by words only its keywords have', async () => {
+    await show()
+    await type('always on top')
+    expect(q('[data-testid="alert-desktop-toasts"]')).toBeNull()
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    useWorkspace.setState({ platform: { platform: 'win32', isWindows: true } })
+    await show()
+    await type('always on top')
+    const row = q('[data-testid="alert-desktop-toasts"]')!
+    expect(row).not.toBeNull()
+    expect(q('[data-testid="alert-toasts"]')).toBeNull()
+    expect(row.getAttribute('aria-checked')).toBe('true')
+    await act(async () => row.click())
+    expect(row.getAttribute('aria-checked')).toBe('false')
+    await type('toasts outside')
+    expect(q('[data-testid="alert-desktop-toasts"]')).not.toBeNull()
+  })
+
   it('finds keyboard shortcuts by what they do', async () => {
     await show()
     await type('another thread')

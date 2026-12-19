@@ -2,6 +2,7 @@ import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExp
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
+import type { DesktopToast } from './desktop-toasts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
@@ -299,6 +300,10 @@ export const IpcChannels = {
   windowChromeSet: 'window-chrome:set',
   attentionUpdate: 'attention:update',
   attentionBeep: 'attention:beep',
+  /** Whether toasts can go on the desktop here, and whether the window is the one in use now. */
+  desktopToastsState: 'desktop-toasts:state',
+  /** The toasts to show on the desktop now, all of them; an empty list takes them away. */
+  desktopToastsUpdate: 'desktop-toasts:update',
   floatingTerminalActive: 'floating-terminal:active',
   /** The Inbox is on screen (or no longer is), so F9 should put the keyboard in its message box. */
   inboxComposerKeyActive: 'inbox-composer-key:active',
@@ -347,6 +352,12 @@ export const IpcEvents = {
   /** The automations changed: one was saved, removed, paused, or ran. Carries all of them. */
   automationsChanged: 'automations:changed',
   floatingTerminalToggle: 'floating-terminal:toggle',
+  /** The window became the one in use, or stopped being it (another window, minimized). Carries which. */
+  windowFocusChanged: 'window:focus-changed',
+  /** A toast on the desktop was clicked: go where it leads. Carries its id. */
+  desktopToastOpened: 'desktop-toast:opened',
+  /** A toast on the desktop was dismissed or ran out of time. Carries its id. */
+  desktopToastDismissed: 'desktop-toast:dismissed',
   /** F9 was pressed while the Inbox is on screen: put the keyboard in the message box. */
   inboxComposerFocus: 'inbox-composer:focus',
   inboxSidebarToggle: 'inbox-sidebar:toggle',
@@ -363,6 +374,17 @@ export const IpcEvents = {
   /** The MDE browser changed: a tab opened, loaded, was refused a host, or closed. Carries all of it. */
   browserChanged: 'browser:changed',
 } as const
+
+export interface DesktopToastsAvailability {
+  /** Toasts can go on the desktop on this platform (Windows). */
+  available: boolean
+  /** The MDE window is the one in use. */
+  focused: boolean
+}
+
+export interface DesktopToastsUpdate {
+  toasts: DesktopToast[]
+}
 
 export interface PlatformInfo {
   platform: HostPlatform
@@ -900,6 +922,13 @@ export interface RendererApi {
   }
   windowChrome: {
     set(req: WindowChromeColors): Promise<void>
+  }
+  desktopToasts: {
+    state(): Promise<DesktopToastsAvailability>
+    update(req: DesktopToastsUpdate): Promise<void>
+    onWindowFocus(listener: (focused: boolean) => void): () => void
+    onOpened(listener: (req: { id: string }) => void): () => void
+    onDismissed(listener: (req: { id: string }) => void): () => void
   }
   attention: {
     /** Flashes, colours and badges the taskbar button; see `TaskbarAttentionRequest`. */

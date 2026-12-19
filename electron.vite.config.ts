@@ -28,7 +28,13 @@ export default defineConfig(({ command }) => ({
     plugins: [externalizeDepsPlugin()],
     resolve: { alias: { '@shared': shared } },
     build: {
-      rollupOptions: { input: { index: resolve(__dirname, 'src/preload/index.ts') } }
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/preload/index.ts'),
+          // The desktop toasts' window has a preload of its own, with nothing of the main window's API.
+          toasts: resolve(__dirname, 'src/preload/toasts.ts')
+        }
+      }
     }
   },
   renderer: {
@@ -45,7 +51,12 @@ export default defineConfig(({ command }) => ({
       }
     },
     build: {
-      rollupOptions: { input: { index: resolve(__dirname, 'src/renderer/index.html') } }
+      rollupOptions: {
+        input: {
+          index: resolve(__dirname, 'src/renderer/index.html'),
+          toasts: resolve(__dirname, 'src/renderer/toasts.html')
+        }
+      }
     }
   }
 }))

@@ -2847,8 +2847,11 @@ are read or answered. Only the flash is for when MDE is not in use, and the focu
   it and it is always red, so the three colours are not shown there. Not checked on a real Mac.
 
 None of this needs anything installed: these are window states Windows draws itself, which is why the ZIP
-release is enough. Windows toast notifications are left out on purpose, because they need a Start Menu
-shortcut with an AppUserModelID.
+release is enough. Windows' own toast notifications are left out on purpose. An unpackaged app gets them only with a
+registered AppUserModelID: a Start Menu shortcut, or a per-user registry key (`HKCU\Software\Classes\AppUserModelId\<id>`
+with a display name and icon path), plus a COM activator for clicks after the app has quit. A zipped MDE would have
+to write those itself, they go stale when the folder moves, and Focus Assist hides the toasts. MDE draws its own
+instead (see **Toasts outside MDE**).
 
 #### Toasts
 
@@ -2878,8 +2881,41 @@ newer news takes the place of its older toast; at most four are on screen and th
 (a CSS animation whose `animationend` dismisses it); it stops while the pointer or keyboard is on the toasts and while
 MDE is not the focused window, so news is not missed by looking away. Esc or the X dismisses one.
 The pure rules are in `lib/toasts.ts`, the list in
-`store/toasts.ts` and the cards in `components/Toaster.tsx` (mounted in `App`); the setting is the `toasts` field of
-`mde.alert-settings`.
+`store/toasts.ts`, one card in `components/ToastCard.tsx` and the window's corner in `components/Toaster.tsx` (mounted
+in `App`); the setting is the `toasts` field of `mde.alert-settings`.
+
+#### Toasts outside MDE
+
+On Windows, a toast that comes while MDE is not the window in use (another window is, or MDE is minimized) is drawn
+in the bottom-right corner of the primary display's work area, above every other window, where Windows puts its own
+notifications. Settings → Notifications → **Toasts outside MDE** turns this off (on by default; the `desktopToasts`
+field of `mde.alert-settings`). Nothing is installed or registered for it, so it works from the unzipped folder.
+
+- **One store, two places.** Each toast gets a `surface` when it is shown (`setToastSurface` in `store/toasts.ts`,
+  chosen by `lib/desktop-toasts.ts`): `desktop` while the main window is not focused, by the main process's
+  `focus`/`blur` (`window:focus-changed`), not `document.hasFocus()`, which a page of the MDE browser also takes.
+  The window's `Toaster` draws only the `app` ones. When MDE is the window in use again, the ones still on the
+  desktop come into it and start their time again (`bringIntoApp`); one already playing its way out finishes there.
+  A toast that came while MDE was in use stays in it.
+- **The window** (`src/main/desktop-toasts.ts` for the rules, `toast-window.ts` for Electron): frameless,
+  transparent, `focusable: false` (on Windows `WS_EX_NOACTIVATE`, so it never takes the keyboard from what the
+  person types in), `skipTaskbar`, always on top at the `screen-saver` level, and a fixed 372 × 480 so cards slide in
+  and out without the window resizing under them. It is made for the first toast, shown with `showInactive`, hidden
+  260 ms after the last card has gone, kept for the next ones, and destroyed with the main window (a hidden window
+  left over would keep MDE from quitting). It lets clicks through (`setIgnoreMouseEvents(true, { forward: true })`)
+  except while the pointer is on a card, which its page reports from forwarded mouse moves.
+- **The page** (`toasts.html`, `toasts.tsx`, `components/DesktopToaster.tsx`) draws the same `ToastCard` with
+  **MDE ·** before the label and a firmer shadow. It reads the theme from the storage it shares with the main window
+  and follows a change through the `storage` event. The main window's page sends the desktop toasts without their
+  actions (`desktop-toasts:update`); a click goes back through the main process, which first tells the page
+  (`desktop-toast:opened`, which runs the toast's action and dismisses it) and then restores, shows and focuses
+  the MDE window. A click on the window counts as the person's input, so Windows lets MDE come to the front.
+- **Time.** A desktop toast's time runs while MDE is in the background (unlike in the window, where that is when it
+  stops), stops while the pointer is on the toasts, and stops while the person is away: every 2 s while toasts are
+  up, `powerMonitor.getSystemIdleState(60)` says `idle` or `locked`.
+
+Not on macOS or Linux: macOS has notifications of its own for an app bundle, and click-through with forwarded mouse
+moves is not available on Linux.
 
 ### To Do projects
 

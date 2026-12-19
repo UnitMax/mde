@@ -66,6 +66,17 @@ export function NotificationSettings(): JSX.Element {
           testId="alert-toasts"
           onClick={() => update({ toasts: !settings.toasts })}
         />
+        {windows && (
+          <SwitchRow
+            checked={settings.desktopToasts}
+            label="Toasts outside MDE"
+            description="While MDE is in the background or minimized, show its toasts in the corner of the screen, above other windows. They never take the keyboard; click one to bring MDE forward and go there."
+            keywords="desktop windows notifications always on top screen corner background minimized popup"
+            testId="alert-desktop-toasts"
+            disabled={!settings.toasts}
+            onClick={() => update({ desktopToasts: !settings.desktopToasts })}
+          />
+        )}
       </SettingsGroup>
 
       <SettingsGroup title="Sounds">

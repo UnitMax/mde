@@ -191,6 +191,8 @@ const validPayloads = {
   [IpcChannels.windowChromeSet]: { color: '#10141b', symbolColor: '#7b8698' },
   [IpcChannels.attentionUpdate]: { indicator: { tone: 'failed', count: 2 }, flash: 'brief' },
   [IpcChannels.attentionBeep]: undefined,
+  [IpcChannels.desktopToastsState]: undefined,
+  [IpcChannels.desktopToastsUpdate]: { toasts: [{ id: 'toast-3', tone: 'accent', icon: 'approval', label: 'Command waits for approval', title: 'npm test\n  --watch', detail: 'Dev server', duration: 10_000, openable: true }, { id: 'toast-4', tone: 'ok', icon: 'done', label: 'Done', title: 'Fix the build', duration: 6000, leaving: true, openable: false }] },
   [IpcChannels.floatingTerminalActive]: { active: true },
   [IpcChannels.inboxComposerKeyActive]: { active: true },
   [IpcChannels.workspaceViewKeyActive]: { active: true },
