@@ -211,7 +211,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
       data-beside={beside || undefined}
       className="absolute inset-0 z-30 flex min-h-0 flex-col bg-bg outline-none"
     >
-      <div className="flex h-[45px] shrink-0 items-center gap-2 border-b border-line bg-panel pl-3 pr-1.5">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-panel pl-3 pr-1.5">
         <FileText className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />
         <div className="flex min-w-0 flex-1 items-center gap-1 text-[12px]" title={path}>
           {segments.map((segment, index) => (
@@ -258,6 +258,24 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
             </Button>
           </div>
         )}
+        {/* Source, not the Markdown preview: only text shown as code has lines to wrap. */}
+        {state.status === 'ready' && !state.file.tooLarge && !state.file.binary && state.file.content !== null && !(markdown && !showSource) && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={cn('shrink-0', wrap && 'bg-active text-fg')}
+            aria-pressed={wrap}
+            onClick={() => {
+              setWrap(!wrap)
+              saveCodeWrap(!wrap)
+            }}
+            title={wrap ? 'Long lines wrap: click to scroll sideways instead' : 'Wrap long lines'}
+            aria-label="Wrap long lines"
+            data-testid="file-viewer-wrap"
+          >
+            <WrapText className="h-3.5 w-3.5" />
+          </Button>
+        )}
         {markdown && (
           <div className="flex shrink-0 items-center rounded border border-line p-0.5" role="group" aria-label="Markdown view">
             <Button
@@ -281,24 +299,6 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
               Source
             </Button>
           </div>
-        )}
-        {/* Source, not the Markdown preview: only text shown as code has lines to wrap. */}
-        {state.status === 'ready' && !state.file.tooLarge && !state.file.binary && state.file.content !== null && !(markdown && !showSource) && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className={cn('shrink-0', wrap && 'bg-active text-fg')}
-            aria-pressed={wrap}
-            onClick={() => {
-              setWrap(!wrap)
-              saveCodeWrap(!wrap)
-            }}
-            title={wrap ? 'Long lines wrap: click to scroll sideways instead' : 'Wrap long lines'}
-            aria-label="Wrap long lines"
-            data-testid="file-viewer-wrap"
-          >
-            <WrapText className="h-3.5 w-3.5" />
-          </Button>
         )}
         {onPlace && (
           <Button

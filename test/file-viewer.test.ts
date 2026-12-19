@@ -504,6 +504,10 @@ describe('FileViewer', () => {
     read.mockResolvedValue(file({ path: 'b.md', content: '# Title', size: 7 }))
     const markdown = await renderViewer('b.md')
     expect(markdown.querySelector('[data-testid="file-viewer-wrap"]')).toBeNull()
+    const modes = markdown.querySelector('[aria-label="Markdown view"]')!
+    await act(async () => modes.querySelectorAll('button')[1]!.click())
+    expect(modes.previousElementSibling?.getAttribute('aria-label')).toBe('Wrap long lines')
+    expect(modes.parentElement?.classList.contains('h-9')).toBe(true)
     localStorage.clear()
   })
 
