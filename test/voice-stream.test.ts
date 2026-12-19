@@ -7,10 +7,18 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const root = mkdtempSync(join(tmpdir(), 'voice-stream-'))
 
+const { permission, destroyTray } = vi.hoisted(() => ({
+  permission: vi.fn(async () => true),
+  destroyTray: vi.fn(),
+}))
+vi.mock('../src/main/voice-tray', () => ({
+  recordingTray: () => ({ destroy: destroyTray }),
+}))
 vi.mock('electron', () => ({
   app: { isPackaged: false, getAppPath: () => root, getPath: () => root },
   dialog: {},
-  systemPreferences: {},
+  systemPreferences: { askForMediaAccess: permission },
+  powerMonitor: Object.assign(new EventEmitter(), { getSystemIdleState: vi.fn(() => 'active') }),
 }))
 
 // The fake worker answers the helper's protocol: two load lines, then
@@ -84,7 +92,10 @@ vi.mock('node:child_process', async (original) => ({
 
 const { voice } = await import('../src/main/voice')
 
-const owner = { isFocused: () => true, once: vi.fn(), removeListener: vi.fn() } as never
+const contents = Object.assign(new EventEmitter(), {
+  isFocused: () => true, isDestroyed: () => false, send: vi.fn(),
+})
+const owner = contents as unknown as Electron.WebContents
 const options = { device: '', backend: 'cpu', language: '', idle: '5' } as const
 const audio = (seconds: number) => Buffer.alloc(Math.round(seconds * 16000) * 4)
 const until = async (check: () => boolean) => {
@@ -101,7 +112,11 @@ beforeEach(() => {
   streams = true
 })
 
-afterEach(() => voice.cancel())
+afterEach(() => {
+  voice.cancel()
+  vi.useRealTimers()
+  vi.clearAllMocks()
+})
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 it('streams audio to a streaming model while recording and finishes the stream on stop', async () => {
@@ -135,4 +150,66 @@ it('keeps a model that cannot stream to one run after recording', async () => {
   expect(voice.level()).toMatchObject({ committed: '', tentative: '' })
   await expect(voice.stop()).resolves.toEqual({ text: 'offline 16000', backend: 'CPU' })
   expect(requests).toEqual(['R'])
+})
+
+it('stops capturing immediately if the renderer crashes and accepts a new recording', async () => {
+  await voice.start(options, owner)
+  contents.emit('render-process-gone')
+  expect(capture.killed).toBe(true)
+  expect(destroyTray).toHaveBeenCalledOnce()
+  expect(contents.listenerCount('did-start-loading')).toBe(0)
+  expect(contents.send).not.toHaveBeenCalled()
+  await voice.start(options, owner)
+  expect(capture.killed).toBe(false)
+})
+
+it('cleans up at the deadline even without a renderer polling or stopping', async () => {
+  vi.useFakeTimers()
+  await voice.start(options, owner)
+  vi.advanceTimersByTime(300_000)
+  expect(capture.killed).toBe(true)
+  expect(destroyTray).toHaveBeenCalledOnce()
+  expect(contents.send).toHaveBeenCalledWith('voice:interrupted', expect.stringContaining('limit'))
+  await voice.start(options, owner)
+  expect(capture.killed).toBe(false)
+})
+
+it.each(['lock-screen', 'suspend'])('discards the recording on %s', async (event) => {
+  const { powerMonitor } = await import('electron')
+  await voice.start(options, owner)
+  capture.stdout.write(audio(0.5))
+  powerMonitor.emit(event)
+  expect(capture.killed).toBe(true)
+  expect(destroyTray).toHaveBeenCalledOnce()
+  expect(contents.send).toHaveBeenCalledOnce()
+  expect(powerMonitor.listenerCount('lock-screen')).toBe(0)
+  expect(powerMonitor.listenerCount('suspend')).toBe(0)
+  await expect(voice.stop()).rejects.toThrow('No active recording')
+})
+
+it.runIf(process.platform === 'linux')('discards audio when the desktop reports a locked session', async () => {
+  const { powerMonitor } = await import('electron')
+  vi.useFakeTimers()
+  vi.mocked(powerMonitor.getSystemIdleState).mockReturnValueOnce('locked')
+  await voice.start(options, owner)
+  vi.advanceTimersByTime(1000)
+  expect(capture.killed).toBe(true)
+  expect(destroyTray).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('respects macOS microphone permission and allows retry after denial', async () => {
+  const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  try {
+    writeFileSync(join(root, 'resources', 'voice', 'cpu', 'voice'), '')
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    permission.mockResolvedValueOnce(false)
+    await expect(voice.start(options, owner)).rejects.toThrow('microphone permissions')
+    expect(permission).toHaveBeenCalledWith('microphone')
+    expect(contents.listenerCount('render-process-gone')).toBe(0)
+    await voice.start(options, owner)
+    expect(capture.killed).toBe(false)
+  } finally {
+    Object.defineProperty(process, 'platform', platform)
+  }
 })

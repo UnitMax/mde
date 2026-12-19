@@ -1145,7 +1145,11 @@ The normal sender and payload checks apply to voice IPC. Only the main process o
 model picker. IPC accepts no path or executable from the renderer. The microphone uses a native
 helper with a five-minute recording limit. Chromium permissions remain denied, including for browser
 pages. The trusted application renderer can start recording only while focused; a recording then continues
-in the background until stopped, cancelled or five minutes pass. The renderer receives peak levels
+in the background until stopped, cancelled or five minutes pass. The main process owns the
+recording indicator and deadline. It cancels recording and kills inference on renderer loss,
+suspend, or a reported screen lock. Linux uses the desktop's idle lock state where available.
+Terminal confirmation uses the same hidden-character warnings as clipboard paste.
+The renderer receives peak levels
 and text. The helper is a separate process running with the user's permissions, without a sandbox.
 Import only trusted weights. Import checks the format and loads the file in the CPU worker.
 For the suggested Parakeet Unified English and Qwen3 ASR Q8_0, Whisper Small and Large v3 Turbo filenames, it

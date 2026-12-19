@@ -22,6 +22,7 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 
 const api: RendererApi = {
   voice: {
+    onInterrupted: (listener) => subscribe(IpcEvents.voiceInterrupted, listener),
     model: (action) => ipcRenderer.invoke(IpcChannels.voiceModel, action),
     gpuStatus: () => ipcRenderer.invoke(IpcChannels.voiceGpuStatus),
     devices: () => ipcRenderer.invoke(IpcChannels.voiceDevices),

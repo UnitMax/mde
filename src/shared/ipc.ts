@@ -337,6 +337,7 @@ export const IpcChannels = {
 
 /** Main -> renderer pushes. */
 export const IpcEvents = {
+  voiceInterrupted: 'voice:interrupted',
   ptyData: 'pty:data',
   ptyExit: 'pty:exit',
   ptyDirectory: 'pty:directory',

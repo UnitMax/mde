@@ -16,6 +16,7 @@
     "src/renderer/components/HighlightedText.tsx",
     "src/renderer/components/SessionSwitcher.tsx",
     "src/renderer/components/TerminalView.tsx",
+    "src/renderer/components/PastePreview.tsx",
     "src/renderer/components/terminal-selection-actions.ts",
     "src/renderer/components/AboutSettingsPanel.tsx",
     "src/renderer/components/TerminalFullscreenIndicator.tsx",

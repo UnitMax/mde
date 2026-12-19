@@ -81,3 +81,24 @@ it('transcribes a hold-to-record dictation when focus leaves before the key-up',
   preferences.setState({ hold: false })
   remove()
 })
+
+it('marks hidden characters in the confirmation before terminal paste', async () => {
+  const { createElement, act } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { VoiceIndicator } = await import('../src/renderer/voice/VoiceIndicator')
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+  const root = createRoot(document.createElement('div'))
+  const remove = registerDestination({ element, terminal: true, insert: paste })
+  try {
+    voice.stop.mockResolvedValueOnce({ text: 'git sta\u200btus', backend: 'CPU' })
+    await toggle(element)
+    await stop()
+    await act(async () => root.render(createElement(VoiceIndicator)))
+    expect(document.querySelector('[data-testid="terminal-paste-preview"] mark')?.textContent).toBe('<U+200B>')
+    expect(document.body.textContent).toContain('invisible')
+    expect(paste).not.toHaveBeenCalled()
+  } finally {
+    await act(async () => root.unmount())
+    remove()
+  }
+})

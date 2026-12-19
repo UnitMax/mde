@@ -7,7 +7,12 @@ see the [README](../README.md).
 
 `src/renderer/voice` binds a recording to the original composer or xterm instance. Unmounting
 the target invalidates pending results. Terminal text goes through a review dialog, with control
-characters removed. While it records into the Inbox message box, the microphone button becomes a stop
+characters removed. The confirmation shares the terminal paste review and marks invisible
+characters. During capture the main process owns a tray icon, with actions to reveal MDE or
+discard audio. The renderer normally stops just before five minutes. Independently, the main
+process discards unfinished capture at five minutes, on renderer loss, suspend or detected lock.
+It sends `voice:interrupted` to clear the live preview when it interrupts a running renderer.
+While it records into the Inbox message box, the microphone button becomes a stop
 button with the last few levels and the time (`VoiceStopPill` in `voice/VoiceUi.tsx`). A model that
 streams puts its words in the box as a CodeMirror widget at the caret, where the text will be
 inserted (`DictationWidget` in `ChatInput.tsx`). The widget is muted, the tentative end fainter, and

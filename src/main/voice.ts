@@ -1,4 +1,6 @@
-import { app, dialog, systemPreferences, type WebContents } from 'electron'
+import { recordingTray } from './voice-tray'
+import { IpcEvents } from '@shared/ipc'
+import { app, dialog, powerMonitor, systemPreferences, type WebContents } from 'electron'
 import { execFile, spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { createHash } from 'node:crypto'
@@ -159,6 +161,9 @@ class Recording {
   stopping = false
   child?: ReturnType<typeof launch>
   timeout?: NodeJS.Timeout
+  lockCheck?: NodeJS.Timeout
+  tray?: ReturnType<typeof recordingTray>
+  readonly locked = () => interrupt(this, 'Recording discarded when the computer locked or went to sleep.')
   path = ''
   // Live preview: audio not yet sent to a streaming model, and its latest text.
   unsent: Buffer[] = []
@@ -176,7 +181,7 @@ class Recording {
   append(chunk: Buffer): void {
     this.bytes += chunk.length
     if (this.bytes > maxBytes) {
-      this.child?.kill()
+      interrupt(this, 'Recording reached the five-minute limit.')
       return
     }
     this.chunks.push(chunk)
@@ -201,13 +206,33 @@ class Recording {
 let active: Recording | undefined
 let engine: Inference | undefined
 
+function detach(job: Recording): void {
+  active = undefined
+  clearTimeout(job.timeout)
+  clearInterval(job.lockCheck)
+  job.tray?.destroy()
+  job.tray = undefined
+  job.owner.removeListener('destroyed', cancel)
+  job.owner.removeListener('did-start-loading', cancel)
+  job.owner.removeListener('render-process-gone', cancel)
+  powerMonitor.removeListener('lock-screen', job.locked)
+  powerMonitor.removeListener('suspend', job.locked)
+  job.chunks.length = 0
+  job.unsent.length = 0
+  job.preview = { committed: '', tentative: '' }
+}
+
+function interrupt(job: Recording, reason: string): void {
+  if (active !== job) return
+  cancel()
+  if (!job.owner.isDestroyed()) job.owner.send(IpcEvents.voiceInterrupted, reason)
+}
+
 function cancel(): void {
   if (active) {
-    clearTimeout(active.timeout)
-    active.child?.kill()
-    active.owner.removeListener('destroyed', cancel)
-    active.owner.removeListener('did-start-loading', cancel)
-    active = undefined
+    const job = active
+    detach(job)
+    job.child?.kill()
   }
   engine?.close()
   engine = undefined
@@ -324,16 +349,34 @@ export const voice = {
     active = job
     owner.once('destroyed', cancel)
     owner.once('did-start-loading', cancel)
+    owner.once('render-process-gone', cancel)
+    powerMonitor.once('lock-screen', job.locked)
+    powerMonitor.once('suspend', job.locked)
+    // Electron emits lock-screen on Windows and macOS. Some Linux desktops
+    // instead expose the lock through Chromium's idle-state API.
+    if (process.platform === 'linux') {
+      job.lockCheck = setInterval(() => {
+        if (powerMonitor.getSystemIdleState(1) === 'locked') job.locked()
+      }, 1000)
+    }
     try {
       job.path = await selected()
       if (!job.path) throw new Error('Import a model in Settings → Voice first.')
       await checkVoiceModel(job.path).catch(() => { throw new Error(modelError) })
+      if (active !== job) throw new Error('Recording cancelled.')
       if (process.platform === 'darwin' && !await systemPreferences.askForMediaAccess('microphone')) throw new Error(micError)
       if (active !== job) throw new Error('Recording cancelled.')
+      job.tray = recordingTray(owner, () => interrupt(job, 'Recording discarded.'))
       const child = job.child = launch('capture')
       child.stdin.write(options.device + '\n')
-      child.stdout.on('data', (chunk: Buffer) => job.append(chunk))
-      job.timeout = setTimeout(() => child.kill(), maxRecordingSeconds * 1000)
+      child.stdout.on('data', (chunk: Buffer) => {
+        if (active === job) job.append(chunk)
+      })
+      child.once('close', () => {
+        if (!job.stopping) interrupt(job, micError)
+      })
+      // Independent of the renderer's normal stop timer, including when its event loop stalls.
+      job.timeout = setTimeout(() => interrupt(job, 'Recording reached the five-minute limit.'), maxRecordingSeconds * 1000)
       job.streaming = preview(job).catch(() => { job.stream = undefined })
     } catch (error) {
       if (active === job) cancel()
@@ -368,6 +411,8 @@ export const voice = {
         })
       }
       if (active !== job || recorder.exitCode !== 0) throw new Error(micError)
+      job.tray?.destroy()
+      job.tray = undefined
       if (job.bytes < 6400 || job.bytes > maxBytes) throw new Error(`Record between 0.1 and ${maxRecordingSeconds} seconds of audio.`)
       const streamed = await finishStream(job)
       if (active !== job) throw new Error('Cancelled.')
@@ -390,12 +435,12 @@ export const voice = {
         }
       }
       throw new Error(modelError)
+    } catch (error) {
+      // A failed stop must not leave a partial stream in a warm worker.
+      if (active === job) cancel()
+      throw error
     } finally {
-      if (active === job) {
-        active = undefined
-        job.owner.removeListener('destroyed', cancel)
-        job.owner.removeListener('did-start-loading', cancel)
-      }
+      if (active === job) detach(job)
     }
   },
 }

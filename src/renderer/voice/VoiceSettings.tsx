@@ -85,7 +85,7 @@ export function VoiceSettings({ searching }: { searching: boolean }) {
   return <SettingsPage title="Voice" searching={searching} icon={<Mic className="size-4" />} description="Dictate into an Inbox message or review text before pasting into a terminal.">
     <SettingsGroup title="Local dictation">
       <SwitchRow label="Voice dictation" testId="voice-enabled" checked={options.enabled} keywords="speech to text microphone"
-        description="Audio stays in memory on this computer. Escape cancels a recording."
+        description="Recording continues in the background, even when minimized, for up to five minutes. Audio stays in memory. Press Escape in MDE to discard."
         onClick={() => {
           if (options.enabled) cancel()
           update({ enabled: !options.enabled })

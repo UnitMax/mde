@@ -22,6 +22,7 @@ export interface VoiceLevel {
 }
 
 export interface VoiceApi {
+  onInterrupted(listener: (reason: string) => void): () => void
   gpuStatus(): Promise<VoiceGpuStatus>
   model(action: 'current' | 'import' | 'forget'): Promise<string>
   devices(): Promise<string[]>

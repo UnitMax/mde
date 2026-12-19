@@ -1,4 +1,4 @@
-import { installVoiceKeys } from './voice/dictation'
+import { installVoiceKeys, resetDictation } from './voice/dictation'
 import { VoiceIndicator } from './voice/VoiceIndicator'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
@@ -13,6 +13,7 @@ import { applyApplicationTheme } from './theme/themes'
 import { syncWindowChrome } from './lib/window-chrome'
 
 // Registered before the first render so no PTY output can arrive unclaimed.
+window.api.voice.onInterrupted(resetDictation)
 installVoiceKeys()
 initTerminalBridge()
 const initialTheme = getTerminalSettings().theme

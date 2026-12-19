@@ -58,7 +58,10 @@ file alone. No account, model download service or CUDA installation is required.
 
 Click the microphone in an Inbox message box or press **Ctrl+Shift+M** in a message box or terminal.
 Repeat to stop, or press Escape to discard. Recording continues while MDE is minimized or another
-application is in front; in hold-to-record mode, switching away stops and transcribes it.
+application is in front. In hold-to-record mode, switching away stops and transcribes it.
+The recording icon in the system tray or menu bar lets you show MDE or discard the recording.
+Suspending or locking the computer discards it when the OS reports the event. On Linux, lock
+detection and tray visibility depend on the desktop.
 With a GPU, models that stream (such as Parakeet Unified English) show the words while you speak.
 Recordings stop automatically just before five minutes. Review terminal text before clicking Paste.
 Settings offers a second shortcut, hold-to-record mode, input selection and hardware preferences.

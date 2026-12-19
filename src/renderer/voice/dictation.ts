@@ -52,10 +52,14 @@ export const state = create<Status>(() => ({ phase: 'idle', message: '', backend
 let generation = 0
 let poller: ReturnType<typeof setInterval> | undefined
 
-export function cancel(message = ''): void {
+export function resetDictation(message = ''): void {
   generation++
   clearInterval(poller)
   state.setState({ phase: message ? 'error' : 'idle', target: undefined, message, ...quiet() })
+}
+
+export function cancel(message = ''): void {
+  resetDictation(message)
   void window.api.voice.cancel().catch(() => undefined)
 }
 

@@ -1,4 +1,6 @@
 import { TriangleAlert, X } from 'lucide-react'
+import { PastePreview } from '@/components/PastePreview'
+import { pasteReview } from '@/terminal/paste-review'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cancel, insert, state } from './dictation'
@@ -11,12 +13,17 @@ import { VoiceCapsule } from './VoiceUi'
 export function VoiceIndicator() {
   const { phase, message, backend, target, streams } = state()
 
+  // Dictation strips line breaks. Review the exact remaining text with the
+  // terminal's stricter unbracketed policy before allowing any paste.
+  const review = phase === 'review' ? pasteReview(message, false) : null
   if (phase === 'review') return (
     <Dialog open onOpenChange={() => cancel()}>
       <DialogContent>
         <DialogTitle>Paste into terminal?</DialogTitle>
         <DialogDescription>Review the transcription from {backend}. MDE won’t press Enter.</DialogDescription>
-        <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-elevated p-3 font-mono text-sm">{message}</p>
+        {review ? <PastePreview review={review} /> : (
+          <p className="max-h-60 overflow-auto whitespace-pre-wrap break-words rounded bg-elevated p-3 font-mono text-sm">{message}</p>
+        )}
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={() => cancel()}>Cancel</Button>
           <Button onClick={() => insert(message)}>Paste</Button>
