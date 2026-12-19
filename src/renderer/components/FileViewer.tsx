@@ -211,9 +211,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
       data-beside={beside || undefined}
       className="absolute inset-0 z-30 flex min-h-0 flex-col bg-bg outline-none"
     >
-      {/* Beside the conversation, as tall as the thread's header (a 44 px row above its 1 px border), so the two
-          read as one bar. */}
-      <div className={cn('flex shrink-0 items-center gap-2 border-b border-line bg-panel pl-3 pr-1.5', beside ? 'h-[45px]' : 'h-9')}>
+      <div className="flex h-[45px] shrink-0 items-center gap-2 border-b border-line bg-panel pl-3 pr-1.5">
         <FileText className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />
         <div className="flex min-w-0 flex-1 items-center gap-1 text-[12px]" title={path}>
           {segments.map((segment, index) => (

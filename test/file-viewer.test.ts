@@ -521,6 +521,8 @@ describe('FileViewer', () => {
 
     const beside = await renderViewer('a.txt', { onPlace, beside: true })
     expect(beside.querySelector('[data-testid="file-viewer"]')?.hasAttribute('data-beside')).toBe(true)
+    const header = (container: HTMLElement) => container.querySelector('[data-testid="file-viewer"]')!.firstElementChild!
+    expect(header(over).className).toBe(header(beside).className)
     const toOver = beside.querySelector<HTMLButtonElement>('[data-testid="file-viewer-place"]')!
     expect(toOver.getAttribute('aria-label')).toBe('Expand over the chat')
     await act(async () => toOver.click())
