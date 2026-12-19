@@ -31,7 +31,7 @@ afterEach(async () => {
   document.body.innerHTML = ''
 })
 
-async function setup() {
+async function setup(onSend: ChatComposerProps['onSend'] = async () => {}) {
   draft = { text: 'Check the', revision: 0, attachments: [] }
   const request = vi.fn(async (input: ChatDraftRequest) => {
     if (input.action === 'text') draft = { ...draft, text: input.text, revision: draft.revision + 1 }
@@ -45,7 +45,7 @@ async function setup() {
   const props: ChatComposerProps = {
     draftKey: 'thread:ses_one', agent: 'build', model: { id: 'm', providerId: 'p' },
     options: { status: 'ready', value: { agents: [], models: [], defaultModel: null, defaultAgent: null, skills: [] } },
-    onAgentChange: () => {}, onModelChange: () => {}, onSend: async () => {},
+    onAgentChange: () => {}, onModelChange: () => {}, onSend,
   }
   await act(async () => root.render(createElement(ChatComposer, props)))
   const find = (id: string) => container.querySelector(`[data-testid="${id}"]`)
@@ -109,4 +109,31 @@ it('replaces the waveform with a single progress indicator while transcribing', 
   expect(find('voice-waveform')).toBeNull()
   expect(capsule.querySelector('svg')?.nextElementSibling?.textContent).toBe('Transcribing…')
   expect(capsule.querySelector('button[aria-label="Discard dictation"]')).not.toBeNull()
+})
+
+it('sends with the send button while recording: stops, inserts the words and sends them in one click', async () => {
+  level = { level: 0.4, streams: true, committed: 'hello', tentative: '' }
+  const onSend = vi.fn(async () => {})
+  const { find } = await setup(onSend)
+  await vi.waitFor(() => expect(find('chat-dictation')).not.toBeNull())
+  const send = find('chat-send') as HTMLButtonElement
+  expect(send.disabled).toBe(false)
+  await act(async () => send.click())
+  await vi.waitFor(() => expect(onSend).toHaveBeenCalledTimes(1))
+  expect(voice.stop).toHaveBeenCalledTimes(1)
+  expect((onSend.mock.calls[0] as unknown[])[0]).toBe('Check the hello world ')
+  expect(find('voice-stop')).toBeNull()
+})
+
+it('sends nothing when the recording it stops held no speech', async () => {
+  level = { level: 0.1, streams: false, committed: '', tentative: '' }
+  voice.stop.mockResolvedValueOnce({ text: '  ', backend: 'Vulkan' })
+  const onSend = vi.fn(async () => {})
+  const { find } = await setup(onSend)
+  await vi.waitFor(() => expect(find('voice-capsule')).not.toBeNull())
+  await act(async () => (find('chat-send') as HTMLButtonElement).click())
+  await vi.waitFor(() => expect(voice.stop).toHaveBeenCalled())
+  await act(async () => {})
+  expect(onSend).not.toHaveBeenCalled()
+  expect(find('voice-stop')).toBeNull()
 })

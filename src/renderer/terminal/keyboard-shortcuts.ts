@@ -77,7 +77,7 @@ export function getKeyboardShortcutGroups(
       label: 'Inbox',
       where: 'Works in the Inbox view.',
       shortcuts: [
-        { id: 'voice-dictation', keys: ['Ctrl+Shift+M', 'Ctrl+Shift+D'], description: 'Dictate in the Inbox message box. Enable Voice in Settings and choose one shortcut. Escape cancels.' },
+        { id: 'voice-dictation', keys: ['Ctrl+Shift+M', 'Ctrl+Shift+D'], description: 'Dictate in the Inbox message box. Enable Voice in Settings and choose one shortcut. Escape cancels; Enter (or the send button) stops and sends the message at once.' },
         { id: 'inbox-new-thread', keys: ['Ctrl+N'], description: 'Start a new thread, setting aside any current draft.' },
         { id: 'inbox-focus-message-box', keys: ['F9'], description: 'Put the keyboard in the message box from anywhere in the Inbox, a terminal or a browser page included, closing a file, diff or Git graph that covers the conversation. From the message box, go to the terminal while it is on screen.' },
         { id: 'inbox-sidebar', keys: ['F10'], description: 'Show or hide the right-hand sidebar (files, terminal, browser and what is pinned there).' },

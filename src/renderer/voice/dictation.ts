@@ -98,31 +98,44 @@ function plainText(text: string): string {
   return text.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ')
 }
 
-export async function stop(): Promise<void> {
+/** Ends the recording and puts the words in the box; true once they are there. */
+export async function stop(): Promise<boolean> {
   const { phase, target } = state.getState()
-  if (phase === 'opening') return cancel()
-  if (phase !== 'recording' || !target) return
+  if (phase === 'opening') {
+    cancel()
+    return false
+  }
+  if (phase !== 'recording' || !target) return false
   const token = generation
   clearInterval(poller)
   state.setState({ phase: 'transcribing' })
   try {
     const { text, backend } = await window.api.voice.stop()
-    if (token !== generation) return
+    if (token !== generation) return false
     const message = plainText(text).trim()
-    if (!message) return cancel('No speech detected.')
+    if (!message) {
+      cancel('No speech detected.')
+      return false
+    }
     if (!target.element.isConnected || !target.element.getClientRects().length || !target.insert(message)) {
-      return cancel('The original message box is no longer available.')
+      cancel('The original message box is no longer available.')
+      return false
     }
     state.setState({ phase: 'idle', backend, target: undefined, ...quiet() })
+    return true
   } catch (error) {
     if (token === generation) fail(error)
+    return false
   }
 }
 
 export async function toggle(element: HTMLElement | null): Promise<void> {
   const { enabled, device, backend, language, idle } = preferences.getState()
   if (!enabled) return
-  if (state.getState().phase === 'recording') return stop()
+  if (state.getState().phase === 'recording') {
+    await stop()
+    return
+  }
   if (state.getState().target) return
   const target = element && composers.get(element)
   if (!target) return

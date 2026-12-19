@@ -23,7 +23,7 @@ import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
 import { onInboxComposerFocusRequest } from '@/lib/inbox-composer-focus'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
-import { preferences, registerComposer, state as dictation, toggle } from '@/voice/dictation'
+import { preferences, registerComposer, state as dictation, stop as stopDictation, toggle } from '@/voice/dictation'
 import { VoiceCapsule, VoiceStopPill } from '@/voice/VoiceUi'
 import { ChatSendButton } from '@/components/inbox/ChatSendButton'
 import { ChipPlaceContext, ComposerSizeContext, toolbarChip, useComposerSize, useMeasuredComposerSize } from '@/components/inbox/composer-toolbar'
@@ -451,6 +451,9 @@ export const ChatComposer = forwardRef(function ChatComposer({
     (voicePhase === 'opening' || voicePhase === 'recording' || voicePhase === 'transcribing')
   const voiceInline = voiceActive && voiceStreams === true
   const voiceCapsule = voiceActive && voiceStreams === false && voicePhase !== 'opening'
+  // Send while dictating: the recording stops, its words go in the box, and the message goes out with them.
+  // 'stopping' while the words are worked out; then the next render, which has them in `text`, sends.
+  const [voiceSend, setVoiceSend] = useState<{ step: 'stopping' | 'ready'; background: boolean } | null>(null)
   // The agent reads a terminal through the MDE MCP; without it the reference is only words. Asked on each drop,
   // since the person may install it in between, and shown until no terminal is left in the message.
   const [mcpNotice, setMcpNotice] = useState<'missing' | 'outdated' | null>(null)
@@ -517,6 +520,9 @@ export const ChatComposer = forwardRef(function ChatComposer({
   const ready = options?.status === 'ready'
   const canSend = ready && !disabled && !sendBlocked && !sending && !adding && loaded && (text.trim().length > 0 || draft.attachments.length > 0 || quotes.length > 0) && Boolean(agent) && Boolean(model)
   // Saving as a draft needs no agent or model, since nothing is started: only something to keep.
+  // While recording, the words still to come count as something to send.
+  const canSendDictation = ready && !disabled && !sendBlocked && !sending && !adding && loaded && Boolean(agent) && Boolean(model) &&
+    voiceActive && voicePhase === 'recording' && !voiceSend
   const canSave = Boolean(onSaveDraft) && !disabled && !sending && !adding && loaded && (text.trim().length > 0 || draft.attachments.length > 0 || quotes.length > 0)
 
   // Completion: a `/word` at the very start of the message offers the commands that fit it, and a `$word`
@@ -902,6 +908,20 @@ export const ChatComposer = forwardRef(function ChatComposer({
     }
   }
 
+  const sendDictation = async (background = false): Promise<void> => {
+    if (!canSendDictation) return
+    setVoiceSend({ step: 'stopping', background })
+    const inserted = await stopDictation()
+    setVoiceSend(inserted ? { step: 'ready', background } : null)
+  }
+  useEffect(() => {
+    if (voiceSend?.step !== 'ready') return
+    setVoiceSend(null)
+    if (invocation && !voiceSend.background) void runCommand(invocation)
+    else void send(voiceSend.background)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [voiceSend])
+
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.isComposing) return
     if (event.key === 'Tab' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !disabled && options?.status === 'ready') {
@@ -920,7 +940,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     }
     if (allowBackgroundSend && event.key === 'Enter' && (event.ctrlKey || (mac && event.metaKey)) && !event.shiftKey && !event.altKey) {
       event.preventDefault()
-      void send(true)
+      void (voiceActive ? sendDictation(true) : send(true))
       return
     }
     // Plain Enter chooses from the open list instead of sending half a message.
@@ -980,7 +1000,8 @@ export const ChatComposer = forwardRef(function ChatComposer({
     }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      if (invocation) void runCommand(invocation)
+      if (voiceActive) void sendDictation()
+      else if (invocation) void runCommand(invocation)
       else void send()
     }
   }
@@ -1178,7 +1199,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
                 </button>
               )}
               <span className="w-1.5" aria-hidden="true" />
-              {running && onStop && !text.trim() && draft.attachments.length === 0 && quotes.length === 0 ? (
+              {running && onStop && !voiceActive && !voiceSend && !text.trim() && draft.attachments.length === 0 && quotes.length === 0 ? (
                 <button
                   type="button"
                   aria-label="Stop"
@@ -1193,12 +1214,12 @@ export const ChatComposer = forwardRef(function ChatComposer({
                   running={running}
                   delivery={delivery}
                   onDeliveryChange={setDelivery}
-                  disabled={invocation ? !canRun || missingArgument || strayArgument : !canSend}
-                  sending={sending}
+                  disabled={voiceActive ? !canSendDictation : invocation ? !canRun || missingArgument || strayArgument : !canSend}
+                  sending={sending || !!voiceSend}
                   backgroundShortcut={allowBackgroundSend ? `${mac ? 'Cmd' : 'Ctrl'}+Enter` : undefined}
                   scheduled={invocation ? undefined : scheduled}
                   command={invocation ? { name: invocation.command.name, icon: <SlashCommandIcon name={invocation.command.name} className="h-4 w-4" /> } : undefined}
-                  onSend={() => void (invocation ? runCommand(invocation) : send())}
+                  onSend={() => void (voiceActive ? sendDictation() : invocation ? runCommand(invocation) : send())}
                   onMenuClosed={() => messageRef.current?.focus()}
                 />
               )}
