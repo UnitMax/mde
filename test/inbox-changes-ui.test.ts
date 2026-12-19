@@ -16,6 +16,7 @@ import { useInboxChanges, inboxChangesKey } from '../src/renderer/store/inbox-ch
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useSubagentNav } from '../src/renderer/store/subagent-nav'
+import { useSubagentUnreported } from '../src/renderer/store/subagent-unreported'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useInboxMcp } from '../src/renderer/store/inbox-mcp'
 import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
@@ -904,6 +905,19 @@ describe('Subagents tab', () => {
     expect(useSubagentNav.getState().stacks[thread.id]?.map((crumb) => crumb.sessionId)).toEqual(['ses_s1'])
     // The open one is marked in the list.
     expect(row.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('says No answer for a background subagent the conversation found ended without one', async () => {
+    useInboxView.setState({ pinned: ['subagents'] })
+    useInboxChanges.setState({ tab: 'subagents' })
+    seed([{ kind: 'tool', id: 'bg', name: 'subagent', status: 'completed', background: true, startedAt: 1, input: JSON.stringify({ agent: 'general', description: 'Write a haiku' }), output: 'Started.', subagent: { sessionId: 'ses_bg' } }])
+    await sidebar()
+    const row = (): Element => container.querySelector('[data-testid="inbox-subagent-bg"]')!
+    expect(row().getAttribute('data-state')).toBe('running')
+    await act(async () => useSubagentUnreported.getState().set(thread.id, new Set(['ses_bg'])))
+    expect(row().getAttribute('data-state')).toBe('unreported')
+    expect(row().textContent).toContain('No answer')
+    useSubagentUnreported.setState({ byThread: {} })
   })
 
   it('says when there are none yet', async () => {

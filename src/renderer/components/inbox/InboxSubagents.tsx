@@ -9,6 +9,7 @@ import { subagentEntries, type SubagentEntry } from '@/lib/subagent-list'
 import { cn } from '@/lib/utils'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useSubagentNav } from '@/store/subagent-nav'
+import { useUnreportedSubagents } from '@/store/subagent-unreported'
 
 const NO_MODELS: readonly ChatModel[] = []
 
@@ -160,9 +161,10 @@ export function InboxSubagents({ thread, onOpened }: {
   const options = useInboxChat((store) => store.options[optionsKey({ threadId: thread.id })])
   const models = options?.status === 'ready' ? options.value.models : NO_MODELS
   const open = useSubagentNav((store) => store.stacks[thread.id]?.[0]?.sessionId ?? null)
+  const unreported = useUnreportedSubagents(thread.id)
   const entries = useMemo(
-    () => subagentEntries(mergeLive(hideReverted(state?.messages ?? [], state?.revert ?? null), state?.live ?? [])),
-    [state?.messages, state?.revert, state?.live],
+    () => subagentEntries(mergeLive(hideReverted(state?.messages ?? [], state?.revert ?? null), state?.live ?? []), unreported),
+    [state?.messages, state?.revert, state?.live, unreported],
   )
   const working = entries.filter((entry) => entry.active)
   const ended = entries.filter((entry) => !entry.active)

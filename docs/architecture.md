@@ -736,7 +736,7 @@ thread and applies the OpenCode service events of the threads it holds:
   ends a turn while subagents or shells it started in the background still run, and starts a new
   turn when one reports back, so taken as they come a thread would go done and unread, working,
   done and unread again. When a working thread's turn succeeds, the main process first reads its
-  running jobs (the same list as the background tasks chip, subagents' jobs included). With none the
+  running jobs (the list the background tasks chip shows, subagents' jobs included, which the chip leaves out). With none the
   thread finishes at once; with some it stays working, and its status reads "Working · N in
   background" (`backgroundTasks`, never kept across a restart). The list is read again on each
   `experimental.job.updated` event for the thread and every 5 seconds. Once it is empty, the thread
@@ -821,7 +821,9 @@ long it has worked or worked, the kind of subagent, the provider's mark and the 
 as usual (Starting, Failed, Stopped, No answer), and two lines of plain text: the answer, the task while it works
 (without the words of its title again), or what went wrong. A click opens the subagent's conversation as its row in the
 conversation does (from the thread, whatever subagent is open), closes the peek, and marks that row while it is open.
-Up, Down, Home and End move between the rows. A subagent OpenCode has not started yet cannot be opened. Its caret points at the count it came from; another count
+Up, Down, Home and End move between the rows. A subagent OpenCode has not started yet cannot be opened. A background
+subagent the conversation found ended without an answer (see the subagent rows) says No answer here too: the thread
+view publishes those per thread (`store/subagent-unreported.ts`) for the list and the header count. Its caret points at the count it came from; another count
 swaps it, the same count closes it, and so do Escape (from the card, its count or nothing focused, so the message
 box and the terminal keep their Escape) and a press anywhere else but a menu opened from it. Opened, it takes the
 keyboard, and Escape gives it back to the count. It takes the height its list needs, up to 560 px and
@@ -2658,7 +2660,9 @@ which the network log marks as "tool reviewer" and the sandbox menu sums in a ro
 model requests to the same host. A refusal makes the review unavailable with that reason.
 
 **Background tasks.** `ChatBackgroundTasks` is the first chip of the status line under the thread's message box:
-a dot and how many tasks are running ("2 running", their titles in the tooltip). It opens a card above it that lists
+a dot and how many tasks are running ("2 running", their titles in the tooltip). Subagents are left out: they
+have their own count in the thread header, their list and their rows (the thread view still reads them from the same
+list, to tell a subagent that ended without an answer). It opens a card above it that lists
 each with its command and how long it has been going, and closes on a press outside it or Escape. There is no tray
 above the box any more; the favorite models that once sat there as a quick switch are only the top group of the
 model menu. The main process calls OpenCode's experimental

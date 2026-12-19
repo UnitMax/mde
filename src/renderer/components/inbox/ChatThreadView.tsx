@@ -47,6 +47,7 @@ import { useInboxMcp, type McpPlace } from '@/store/inbox-mcp'
 import { shownSuggestion, useInboxSuggestion } from '@/store/inbox-suggestion'
 import { useInboxView } from '@/store/inbox-view'
 import { SubagentOpenContext, useSubagentNav, type SubagentCrumb } from '@/store/subagent-nav'
+import { useSubagentUnreported } from '@/store/subagent-unreported'
 import { useWorkspace } from '@/store/workspace'
 import { codeViewerFontFamily, getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
 
@@ -247,6 +248,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     () => (unreported.size > 0 ? attachSubagentReports(reported, unreported) : reported),
     [reported, unreported],
   )
+  // The Subagents list and counts, outside the conversation, say "No answer" for the same subagents.
+  useEffect(() => useSubagentUnreported.getState().set(thread.id, unreported), [thread.id, unreported])
 
   // A revert can reach back past the newest pages. Load back to the first message it leaves in view,
   // which also makes the count of hidden messages complete. A failed page stops the loading.

@@ -199,6 +199,7 @@
     "src/renderer/store/inbox-view.ts",
     "src/renderer/store/inbox-room.ts",
     "src/renderer/store/subagent-nav.ts",
+    "src/renderer/store/subagent-unreported.ts",
     "src/renderer/store/inbox-terminal.ts",
     "src/renderer/store/inbox-floating-terminal.ts",
     "src/renderer/store/opencode-config.ts",

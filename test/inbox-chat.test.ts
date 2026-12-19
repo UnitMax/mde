@@ -11,6 +11,7 @@ import type { ChatCreateRequest, ChatDraft, ChatDraftRequest, ChatForkRequest, C
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
 import { cancelScheduledRefreshes, useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useSubagentNav } from '../src/renderer/store/subagent-nav'
+import { useSubagentUnreported } from '../src/renderer/store/subagent-unreported'
 import { PERMISSION_CHANGE_HOLD_MS } from '../src/renderer/components/inbox/ChatRequestCards'
 import { useToasts } from '../src/renderer/store/toasts'
 import { useWorkspace } from '../src/renderer/store/workspace'
@@ -1107,6 +1108,8 @@ describe('Inbox conversation', () => {
       const row = view.querySelector<HTMLElement>('[data-testid="chat-subagent-call_bg"]')!
       expect(row.textContent).toContain('No answer')
       expect(row.querySelector('[role="timer"]')).toBeNull()
+      // Published for the Subagents list and counts outside the conversation.
+      expect([...(useSubagentUnreported.getState().byThread.ses_one ?? [])]).toEqual(['ses_bg'])
     } finally {
       clock.mockRestore()
       delete chat.backgroundTasks

@@ -102,12 +102,12 @@ export function subagentEntries(messages: readonly ChatMessage[], unreported?: R
   return [...working, ...ended]
 }
 
-/** The counts the thread header and the activity bar show for a thread's subagents. */
-export function subagentTally(messages: readonly ChatMessage[]): SubagentTally {
+/** The counts the thread header and the activity bar show for a thread's subagents; `unreported` as for the list. */
+export function subagentTally(messages: readonly ChatMessage[], unreported?: ReadonlySet<string>): SubagentTally {
   const tally: SubagentTally = { all: 0, active: 0, failed: 0 }
   // Only a thread that has subagents pays for folding the reports in.
   if (!messages.some((message) => message.kind === 'assistant' && message.parts.some(isSubagentCall))) return tally
-  for (const entry of subagentEntries(messages)) {
+  for (const entry of subagentEntries(messages, unreported)) {
     tally.all += 1
     if (entry.active) tally.active += 1
     if (entry.info.state === 'failed') tally.failed += 1

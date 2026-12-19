@@ -70,6 +70,7 @@ import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxFind } from '@/store/inbox-find'
 import { useInboxHistory, useInboxHistoryAvailable } from '@/store/inbox-history'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
+import { useUnreportedSubagents } from '@/store/subagent-unreported'
 import { useWorkspace } from '@/store/workspace'
 
 /** How much room the floating header takes at the top of the conversation; the transcript starts below it. */
@@ -239,7 +240,8 @@ function ToolsButton({ threadId }: { threadId: string }): JSX.Element | null {
  */
 function SubagentsButton({ threadId }: { threadId: string }): JSX.Element | null {
   const messages = useInboxChat((state) => state.threads[threadId]?.messages)
-  const tally = useMemo(() => subagentTally(messages ?? []), [messages])
+  const unreported = useUnreportedSubagents(threadId)
+  const tally = useMemo(() => subagentTally(messages ?? [], unreported), [messages, unreported])
   const { shown, toggle } = useCountTarget('subagents')
   if (tally.all === 0) return null
   const count = `${tally.all} ${tally.all === 1 ? 'subagent' : 'subagents'}`
