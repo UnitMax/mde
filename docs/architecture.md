@@ -796,9 +796,12 @@ again on that view. The bar is a vertical `tablist`: Up, Down, Home and End swit
 sidebar's one Hide/Show button (`InboxSidebarToggle`) is in the title bar, the last button before the window's own
 controls, shown only in the Inbox.
 
-Each view has its name as a title at the top, and its own buttons, when it has any, in a footer of the same height
+Each view has its name in the same title row at the top (`SIDEBAR_TITLE_ROW` in `components/ui/sidebar-title.ts`: 36 px
+with a line under it, the buttons at the same right edge), so switching views never moves the line; and its own
+buttons, when it has any, in a footer of the same height
 (`SidebarFooter`, 36 px): Git graph and Refresh for Changes. Files has only Refresh, a quiet icon beside its title, so
-it needs no footer; Terminal's title row is the terminal's own header (see **Where the terminal is**); Tools and
+it needs no footer; Terminal's title row is the terminal's own header in that row's shape, without its icon (see
+**Where the terminal is**); Tools and
 Browser have none. A pinned view's title has **Unpin**, which sends it back to being a peek and
 opens that peek, so it is plain where it went.
 

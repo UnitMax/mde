@@ -7,6 +7,7 @@ import { SidebarFooter } from '@/components/ui/sidebar-footer'
 import { FileTreePanel } from '@/components/FileTreePanel'
 import { DiffBody } from './ChatFileChange'
 import { TerminalHeader } from './TerminalHeader'
+import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
 import { focusInboxTerminalWhenShown, InboxTerminal } from './InboxTerminal'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useInboxTerminal } from '@/store/inbox-terminal'
@@ -464,8 +465,8 @@ function SidebarPanel({ tab, testId, header, footer, onKeyDown, bodyClassName, c
   return (
     <aside data-testid={testId} className="flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel">
       {header ?? (
-        <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
-          <h2 className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted">{SIDEBAR_TAB_LABELS[tab]}</h2>
+        <div className={SIDEBAR_TITLE_ROW}>
+          <h2 className={SIDEBAR_TITLE_TEXT}>{SIDEBAR_TAB_LABELS[tab]}</h2>
           {(tab === 'changes' || tab === 'tools') && <UnpinButton view={tab} />}
         </div>
       )}
@@ -473,7 +474,7 @@ function SidebarPanel({ tab, testId, header, footer, onKeyDown, bodyClassName, c
         role="tabpanel"
         id={`inbox-${tab}-panel`}
         aria-labelledby={`inbox-${tab}-tab`}
-        className={cn('flex min-h-0 flex-1 flex-col border-t border-line', bodyClassName)}
+        className={cn('flex min-h-0 flex-1 flex-col', bodyClassName)}
         onKeyDown={onKeyDown}
       >
         {children}
@@ -673,7 +674,7 @@ function TerminalAside(): JSX.Element {
     <SidebarPanel
       tab="terminal"
       testId="inbox-terminal-panel"
-      header={<TerminalHeader className="h-[38px] pl-3 pr-1.5 pt-1" />}
+      header={<TerminalHeader inSidebar className={SIDEBAR_TITLE_ROW} />}
     >
       <InboxTerminal />
     </SidebarPanel>

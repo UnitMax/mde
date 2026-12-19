@@ -21,6 +21,7 @@ import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator,
 import { OpenFolderButtons, type OpenFolderTarget } from '@/components/OpenFolderButtons'
 import { useWorkspace } from '@/store/workspace'
 import { cn } from '@/lib/utils'
+import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import {
   parentPath,
@@ -343,16 +344,16 @@ function FileTree({
         !bare && (fill ? 'w-full min-w-0' : 'w-[260px] shrink-0')
       )}
     >
-      {!bare && <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
-        <span className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted" title={directory}>
+      {/* In the Inbox, the title row every view of its sidebar has (see sidebar-title.ts). */}
+      {!bare && <div className={browseOnly ? SIDEBAR_TITLE_ROW : 'flex shrink-0 items-center gap-1 px-3 pb-2 pt-3'}>
+        <span className={SIDEBAR_TITLE_TEXT} title={directory}>
           Files
         </span>
         {folderTarget && !browseOnly && <OpenFolderButtons target={folderTarget} kind={session.kind} distro={session.distro} />}
-        {/* In the Inbox, a quiet button that keeps the title row the height of the other views' titles. */}
         <Button
           variant="ghost"
           size="icon-sm"
-          className={cn('shrink-0', browseOnly && '-my-1 h-6 w-6 text-fg-subtle hover:text-fg')}
+          className={cn('shrink-0', browseOnly && 'text-fg-subtle hover:text-fg')}
           onClick={refresh}
           disabled={!root}
           title="Refresh files"

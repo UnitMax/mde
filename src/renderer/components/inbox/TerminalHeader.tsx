@@ -24,15 +24,18 @@ export function placeTerminal(placement: InboxTerminalPlacement): void {
  * floating window): its name and pane count, then a new pane, where it goes (a switch of three, the current place
  * pressed), Fill the window and Hide. The floating window passes its drag handlers, as the header is what moves it.
  */
-export function TerminalHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>): JSX.Element {
+export function TerminalHeader({ className, inSidebar = false, ...props }: HTMLAttributes<HTMLDivElement> & {
+  /** As the sidebar's Terminal view's title row: no icon, the name as the other views have theirs. */
+  inSidebar?: boolean
+}): JSX.Element {
   const placement = useInboxFloatingTerminal((state) => state.filledFrom ?? state.placement)
   const filled = useInboxFloatingTerminal((state) => state.placement === 'floating' && state.maximized)
   const panes = useInboxTerminal((state) => state.layout.panes.length)
   return (
     // In the narrowest sidebar, the name gives way to the buttons; the icon still says what this is.
     <div data-testid="terminal-header" className={cn('@container/terminal-header flex shrink-0 select-none items-center gap-1', className)} {...props}>
-      <Terminal className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-      <span className="ml-1 min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted">
+      {!inSidebar && <Terminal className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />}
+      <span className={cn('min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted', !inSidebar && 'ml-1')}>
         <span className="@max-[20rem]/terminal-header:sr-only">Terminal</span>
         {panes > 1 && <span className="ml-2 font-normal normal-case tracking-normal text-fg-subtle @max-[24rem]/terminal-header:hidden" data-testid="terminal-pane-count">{panes} panes</span>}
       </span>
