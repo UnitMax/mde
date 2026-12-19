@@ -552,12 +552,8 @@ it('hides the sidebar when the view already shown is chosen again, and opens it 
   expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
   expect(tab('changes')?.getAttribute('aria-selected')).toBe('true')
   expect(changesPanel()).not.toBeNull()
-  // The button at the bottom of the bar does the same.
-  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-toggle"]')!.click())
-  expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
-  expect(container.querySelector('[aria-label="Show sidebar"]')).not.toBeNull()
-  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-toggle"]')!.click())
-  expect(changesPanel()).not.toBeNull()
+  // Showing and hiding it is the title bar's button, not the bar's.
+  expect(container.querySelector('[data-testid="inbox-sidebar-toggle"]')).toBeNull()
 })
 
 it('refreshes the Changes tab by hand, and keeps the list while it does', async () => {
@@ -652,7 +648,7 @@ it('takes the keyboard to the terminal when the tab is clicked, but not when it 
   expect(focusInboxTerminalWhenShown).toHaveBeenCalledTimes(1)
 })
 
-it('titles every view, keeps only its own buttons in a footer, and puts Hide at the foot of the bar', async () => {
+it('titles every view, keeps only its own buttons in a footer, and leaves only views in the bar', async () => {
   useInboxChat.setState({ threads: {} })
   await sidebar()
   for (const [name, title] of [['changes', 'Changes'], ['tools', 'Tools'], ['terminal', 'Terminal'], ['files', 'Files']] as const) {
@@ -667,8 +663,7 @@ it('titles every view, keeps only its own buttons in a footer, and puts Hide at 
     expect(footers).toHaveLength(name === 'tools' ? 0 : 1)
   }
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
-  const buttons = Array.from(bar.querySelectorAll('button'))
-  expect(buttons.at(-1)?.getAttribute('aria-label')).toBe('Hide sidebar')
+  expect(Array.from(bar.querySelectorAll('button')).every((item) => item.getAttribute('role') === 'tab')).toBe(true)
   expect(bar.querySelector('[data-testid="inbox-sidebar-float"]')).toBeNull()
 })
 

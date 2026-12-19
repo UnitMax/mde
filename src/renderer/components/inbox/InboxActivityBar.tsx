@@ -5,6 +5,7 @@ import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxChat } from '@/store/inbox-chat'
 import type { InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
+import { TitleBarButton } from '@/components/TitleBar'
 import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
 
@@ -139,29 +140,28 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
           )
         })}
       </div>
-      <div className="mt-auto flex flex-col items-center gap-1">
-        <BarButton
-          label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
-          testId="inbox-sidebar-toggle"
-          icon={collapsed ? PanelRightOpen : PanelRightClose}
-          onClick={() => useWorkspace.getState().toggleFileTree()}
-        />
-      </div>
     </nav>
   )
 }
 
-function BarButton({ label, title = label, testId, icon: Icon, onClick }: { label: string; title?: string; testId: string; icon: LucideIcon; onClick: () => void }): JSX.Element {
+
+/**
+ * The right-hand sidebar's one show/hide button, in the title bar beside the window's own controls (F10 does the same).
+ * The activity bar's views open it too.
+ */
+export function InboxSidebarToggle(): JSX.Element {
+  const collapsed = useWorkspace((state) => state.fileTreeCollapsed)
+  const label = collapsed ? 'Show the sidebar' : 'Hide the sidebar'
+  const Icon = collapsed ? PanelRightOpen : PanelRightClose
   return (
-    <button
-      type="button"
+    <TitleBarButton
+      data-testid="inbox-sidebar-toggle"
+      onClick={() => useWorkspace.getState().toggleFileTree()}
+      title={`${label} (F10)`}
       aria-label={label}
-      title={title}
-      data-testid={testId}
-      onClick={onClick}
-      className="flex h-8 w-8 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      aria-pressed={!collapsed}
     >
-      <Icon aria-hidden className="h-4 w-4" />
-    </button>
+      <Icon className="h-3.5 w-3.5" />
+    </TitleBarButton>
   )
 }

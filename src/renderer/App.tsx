@@ -21,6 +21,7 @@ import { inTerminal, isFilePickerShortcut } from '@/lib/inbox-file-picker'
 import { TerminalView } from '@/components/TerminalView'
 import { TitleBar, TitleBarButton } from '@/components/TitleBar'
 import { WslResourceMeter } from '@/components/WslResourceMeter'
+import { InboxSidebarToggle } from '@/components/inbox/InboxActivityBar'
 import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
 import { WorkspaceNavigation } from '@/components/WorkspaceNavigation'
 import { TodoProjectView } from '@/components/TodoProjectView'
@@ -901,6 +902,7 @@ export function App(): JSX.Element {
         >
           <Settings2 className="h-3.5 w-3.5" />
         </TitleBarButton>
+        {activeWorkspaceView === 'inbox' && <InboxSidebarToggle />}
       </TitleBar>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar

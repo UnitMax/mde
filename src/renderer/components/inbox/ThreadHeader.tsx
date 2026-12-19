@@ -22,8 +22,6 @@ import {
   Inbox,
   LoaderCircle,
   MonitorSmartphone,
-  PanelRightClose,
-  PanelRightOpen,
   PenLine,
   Pin,
   PinOff,
@@ -285,27 +283,6 @@ function OpenButton({ thread }: { thread: InboxThread }): JSX.Element {
   )
 }
 
-/** Shows or hides the right-hand sidebar, mirroring the thread list's button on the left. */
-function SidebarToggle(): JSX.Element {
-  const collapsed = useWorkspace((state) => state.fileTreeCollapsed)
-  const label = collapsed ? 'Show the sidebar' : 'Hide the sidebar'
-  const Icon = collapsed ? PanelRightOpen : PanelRightClose
-  return (
-    <Button
-      variant="ghost"
-      size="icon-sm"
-      title={label}
-      aria-label={label}
-      aria-pressed={!collapsed}
-      data-testid="inbox-sidebar-toggle"
-      className="shrink-0 text-fg-subtle hover:text-fg"
-      onClick={() => useWorkspace.getState().toggleFileTree()}
-    >
-      <Icon className="h-4 w-4" />
-    </Button>
-  )
-}
-
 /**
  * The open thread's header, drawn over the top of the conversation, which fades out beneath it. Left: the thread
  * list's button and Back/Forward. Middle: the capsule, the project icon ringed with the thread's state, its title and
@@ -412,7 +389,6 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
           <CompactChatToggle />
           {!removed && thread.target.kind !== 'sandbox' && <OpenButton thread={thread} />}
         </div>
-        <SidebarToggle />
         <HeaderPeek thread={thread} />
       </div>
 
