@@ -153,6 +153,10 @@ files on disk. MDE no longer reads or writes them; removal is manual (see the up
 Apart from explicitly added Inbox draft attachments described below, MDE does not copy file contents or terminal output into these stores. Terminal scrollback is held
 in memory only.
 
+The Files sidebar can list the active terminal directory or Inbox folder before you open it.
+Preloading reads only that directory's immediate entries. MDE keeps directory listings and tree
+positions for up to 12 recent roots in renderer memory. The sidebar filter uses those loaded names locally.
+
 The Inbox chat view talks to OpenCode's local background service directly. To find it, MDE runs
 `opencode service start` (which does nothing when the service is already running) and reads
 OpenCode's `service.json` state file from the command's standard output, on the Mac or in the

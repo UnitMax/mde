@@ -695,7 +695,7 @@ it('titles every view, keeps only its own buttons in a footer, and keeps the tog
     const visible = Array.from(frame.querySelectorAll<HTMLElement>('aside')).filter((item) => item.closest('.hidden') === null)
     expect(visible).toHaveLength(1)
     expect(visible[0]!.textContent).toContain(title)
-    expect(frame.querySelector('[aria-label^="Collapse"]')).toBeNull()
+    expect(frame.querySelector('[aria-label="Collapse files"]')).toBeNull()
     const footers = Array.from(frame.querySelectorAll<HTMLElement>('[data-testid="sidebar-footer"]')).filter((item) => item.closest('.hidden') === null)
     // Only Changes has a footer: Tools has no buttons, Files keeps Refresh by its title and Terminal its own header.
     expect(footers).toHaveLength(name === 'changes' ? 1 : 0)

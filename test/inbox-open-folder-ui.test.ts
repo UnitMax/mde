@@ -114,7 +114,7 @@ describe('Inbox Files sidebar', () => {
       expect(button(FOLDER)).toBeNull()
       expect(button(VS_CODE)).toBeNull()
       expect(header.textContent).toBe('Files')
-      expect(Array.from(header.querySelectorAll('button')).map((item) => item.getAttribute('aria-label'))).toEqual(['Refresh files'])
+      expect(Array.from(header.querySelectorAll('button')).map((item) => item.getAttribute('aria-label'))).toEqual(['Filter files', 'Refresh files', 'Collapse all folders', 'More file actions'])
       expect(panel.querySelector('[data-testid="sidebar-footer"]')).toBeNull()
       // The activity bar owns the toggle, outside the Files panel.
       expect(panel.querySelector('[data-testid="inbox-sidebar-toggle"]')).toBeNull()

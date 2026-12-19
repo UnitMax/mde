@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useSyncExternalStore, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import {
   ChevronRight,
+  ChevronsDownUp,
+  Ellipsis,
+  FileCode2,
+  FileImage,
+  FileJson,
+  FileText,
+  LocateFixed,
+  Search,
+  ArrowUpToLine,
   Columns2,
   File,
   FileSymlink,
@@ -16,6 +25,8 @@ import { FILE_TREE_DROP_TYPE } from '@/terminal/drop'
 import type { Session } from '@shared/types'
 import type { FileRoot, FilesListRequest } from '@shared/ipc'
 import { fileRootKey } from '@/lib/file-root'
+import { explorerCache } from '@/lib/file-tree-cache'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { OpenFolderButtons, type OpenFolderTarget } from '@/components/OpenFolderButtons'
@@ -26,12 +37,12 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import {
   parentPath,
   visibleFileTreeRows,
-  type FileTreeDirectoryState,
+  filterFileTree,
   type FileTreeEntryRow,
   type FileTreeRow
 } from '@/lib/file-tree'
 
-const INDENT_PX = 12
+const INDENT_PX = 16
 const BASE_PADDING_PX = 8
 
 type FileTreeContext = Session & { path?: string }
@@ -43,12 +54,16 @@ function rowPadding(depth: number): number {
 function EntryIcon({ row }: { row: FileTreeEntryRow }): JSX.Element {
   if (row.kind === 'directory') {
     const Icon = row.expanded ? FolderOpen : Folder
-    return <Icon className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden="true" />
+    return <Icon className="size-4 shrink-0 fill-accent/15 text-accent" aria-hidden />
   }
-  if (row.kind === 'symlink') {
-    return <FileSymlink className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />
-  }
-  return <File className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />
+  const extension = row.name.split('.').pop()?.toLowerCase()
+  const Icon = row.kind === 'symlink' ? FileSymlink
+    : /^(ts|tsx|js|jsx|py|rs|go|css|html|sh)$/.test(extension ?? '') ? FileCode2
+    : /^(json|yaml|yml|toml)$/.test(extension ?? '') ? FileJson
+    : /^(png|jpg|jpeg|gif|webp|svg)$/.test(extension ?? '') ? FileImage
+    : /^(md|txt|mdx)$/.test(extension ?? '') ? FileText : File
+  return <Icon aria-hidden className={cn('size-4 shrink-0 text-fg-subtle',
+    Icon === FileCode2 && 'text-accent', Icon === FileJson && 'text-warn', Icon === FileImage && 'text-ok')} />
 }
 
 function statusText(row: Exclude<FileTreeRow, FileTreeEntryRow>): string {
@@ -66,6 +81,7 @@ function FileTree({
   actions,
   fill,
   bare,
+  active,
   openInTerminal
 }: {
   session: FileTreeContext
@@ -73,21 +89,23 @@ function FileTree({
   onCollapse: () => void
   browseOnly: boolean
   actions?: ReactNode
+  active: boolean
   bare: boolean
   fill: boolean
   openInTerminal?: (folder: FilesListRequest) => Promise<void>
 }): JSX.Element {
-  const [cache, setCache] = useState<Map<string, FileTreeDirectoryState>>(() => new Map())
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
-  const [focusedPath, setFocusedPath] = useState<string | null>(null)
+  const model = useMemo(() => explorerCache(session, root), [root, session.kind, session.distro, session.path])
+  const cache = useSyncExternalStore(model.subscribe, model.snapshot)
+  const [expanded, setExpanded] = useState(model.expanded)
+  const [focusedPath, setFocusedPath] = useState(model.focused)
+  const [filter, setFilter] = useState<string | null>(null)
+  const query = filter?.trim() ?? ''
+  const revealPath = useRef<string | null>(null)
   const [draggedPath, setDraggedPath] = useState<string | null>(null)
   // What a right-click points at: a folder row, a file row (its folder, and the file itself), or empty space (the root, '').
   const [menuTarget, setMenuTarget] = useState<{ path: string; containing: boolean; file?: string }>({ path: '', containing: false })
   const [menuError, setMenuError] = useState<string | null>(null)
   const dragPreviewRef = useRef<HTMLElement | null>(null)
-  const generation = useRef(0)
-  const expandedRef = useRef(expanded)
-  expandedRef.current = expanded
   const treeRef = useRef<HTMLDivElement>(null)
   const terminalReady = useWorkspace((state) => !root?.terminalId || (state.statuses[root.terminalId] ?? 'none') !== 'none')
   // A sandbox thread's files are inside its container: nothing on this computer to show in File Explorer or a terminal.
@@ -103,37 +121,42 @@ function FileTree({
     ? { terminalId: root.terminalId }
     : root && browseOnly ? { inboxId: session.id } : null
 
-  const load = useCallback(
-    async (path: string): Promise<void> => {
-      const requestGeneration = generation.current
-      setCache((current) => new Map(current).set(path, { status: 'loading' }))
-      if (!root || !terminalReady) return
-      let next: FileTreeDirectoryState
-      try {
-        const response = await window.api.files.list({ ...root, path })
-        next = { status: 'ready', entries: response.entries, truncated: response.truncated }
-      } catch (error) {
-        next = { status: 'error', error: ipcErrorMessage(error, 'Could not list folder.') }
-      }
-      if (generation.current !== requestGeneration) return
-      setCache((current) => new Map(current).set(path, next))
-    },
-    [root, terminalReady]
-  )
-
-  const refresh = useCallback((): void => {
-    generation.current += 1
-    setCache(new Map())
-    void load('')
-    for (const path of expandedRef.current) void load(path)
-  }, [load])
+  const refresh = (force = true): void => {
+    if (!terminalReady) return
+    void model.load('', force)
+    for (const row of visibleFileTreeRows(model.snapshot(), model.expanded)) {
+      if (row.type === 'entry' && row.expanded) void model.load(row.path, force)
+    }
+  }
 
   useEffect(() => {
-    void load('')
-    return () => {
-      generation.current += 1
+    if (!active) {
+      if (terminalReady) void model.load('')
+      return
     }
-  }, [load])
+    refresh(false)
+    const onFocus = () => refresh(false)
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [model, terminalReady, active])
+
+  useLayoutEffect(() => {
+    model.expanded = expanded
+    model.focused = focusedPath
+  }, [model, expanded, focusedPath])
+
+  useLayoutEffect(() => {
+    if (treeRef.current && active) treeRef.current.scrollTop = query ? 0 : model.scrollTop
+  }, [model, active, query])
+
+  const reveal = (path: string): void => {
+    setFilter(null)
+    revealPath.current = path
+    const next = new Set(model.expanded)
+    for (let folder = parentPath(path); folder; folder = parentPath(folder)) next.add(folder)
+    setExpanded(next)
+    setFocusedPath(path)
+  }
 
   const endDrag = (): void => {
     dragPreviewRef.current?.remove()
@@ -145,21 +168,48 @@ function FileTree({
     return () => { dragPreviewRef.current?.remove() }
   }, [])
 
-  const rows = useMemo(() => visibleFileTreeRows(cache, expanded), [cache, expanded])
+  const rows = useMemo(() => query ? filterFileTree(cache, query) : visibleFileTreeRows(cache, expanded), [cache, expanded, query])
   const entryRows = useMemo(
     () => rows.filter((row): row is FileTreeEntryRow => row.type === 'entry'),
     [rows]
   )
+  useLayoutEffect(() => {
+    if (!active || !terminalReady || query) return
+    for (const row of rows) {
+      if (row.type === 'loading' && row.path) void model.load(row.path)
+    }
+    const path = revealPath.current
+    if (!path) return
+    const item = treeRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
+    if (item) item.scrollIntoView({ block: 'nearest' })
+    if (item || !rows.some(row => row.type === 'loading')) revealPath.current = null
+  }, [rows, active, terminalReady, model, query])
+
+  useLayoutEffect(() => {
+    if (!active || !terminalReady || model.lastFile === openFilePath) return
+    model.lastFile = openFilePath
+    if (openFilePath) reveal(openFilePath)
+  }, [model, openFilePath, active, terminalReady])
+
   const tabStopPath =
     entryRows.find((row) => row.path === focusedPath)?.path ?? entryRows[0]?.path ?? null
 
   const setDirectoryExpanded = (path: string, open: boolean): void => {
+    if (query) {
+      reveal(path)
+      setExpanded(current => {
+        const next = new Set(current)
+        if (open) next.add(path)
+        else next.delete(path)
+        return next
+      })
+      return
+    }
     if (open === expanded.has(path)) return
     const next = new Set(expanded)
     if (open) {
       next.add(path)
-      const state = cache.get(path)
-      if (!state || state.status === 'error') void load(path)
+      void model.load(path)
     } else {
       next.delete(path)
     }
@@ -179,7 +229,10 @@ function FileTree({
     const isDirectory = row.kind === 'directory'
     let handled = true
 
-    if (event.key === 'ArrowDown') {
+    if (event.key === 'Home') focusRow(entryRows[0]!.path)
+    else if (event.key === 'End') focusRow(entryRows[entryRows.length - 1]!.path)
+    else if (event.key === 'Escape' && filter !== null) setFilter(null)
+    else if (event.key === 'ArrowDown') {
       const next = entryRows[index + 1]
       if (next) focusRow(next.path)
     } else if (event.key === 'ArrowUp') {
@@ -242,8 +295,12 @@ function FileTree({
       role="tree"
       aria-label={directory ? `Files in ${directory}` : 'Files'}
       aria-busy={!root || !terminalReady}
-      className="min-h-0 flex-1 overflow-y-auto px-1 pb-2 text-[12px]"
+      onScroll={event => {
+        if (active && !query) model.scrollTop = event.currentTarget.scrollTop
+      }}
+      className="min-h-0 flex-1 overflow-y-auto px-1.5 py-1 text-[13px]"
     >
+      {query && !rows.length && <div role="status" className="p-2 text-xs text-fg-muted">No matches in loaded folders</div>}
       {rows.map((row) => {
         if (row.type !== 'entry') {
           return (
@@ -275,8 +332,9 @@ function FileTree({
             aria-selected={isDirectory ? undefined : isOpen}
             tabIndex={row.path === tabStopPath ? 0 : -1}
             className={cn(
-              'flex cursor-default items-center gap-1 rounded py-[3px] pr-2 text-fg-muted hover:bg-hover hover:text-fg focus:bg-active focus:text-fg focus:outline-none',
-              isOpen && 'bg-active text-fg',
+              'relative flex h-[26px] cursor-pointer select-none items-center gap-1.5 rounded-md pr-2 text-fg-muted hover:bg-hover hover:text-fg focus-visible:outline focus-visible:-outline-offset-1 focus-visible:outline-accent',
+              isDirectory && 'font-medium text-fg',
+              isOpen && 'bg-accent/15 font-medium text-fg shadow-[inset_2px_0_var(--color-accent)] hover:bg-accent/20',
               draggedPath === row.path && 'opacity-40'
             )}
             style={{ paddingLeft: rowPadding(row.depth) }}
@@ -320,6 +378,8 @@ function FileTree({
             }}
             onKeyDown={(event) => onRowKeyDown(event, row)}
           >
+            {row.depth > 0 && <span aria-hidden className="pointer-events-none absolute inset-y-0 left-[14px]"
+              style={{ width: row.depth * INDENT_PX, background: 'repeating-linear-gradient(to right, var(--color-line) 0 1px, transparent 1px 16px)' }} />}
             <ChevronRight
               className={cn(
                 'h-3 w-3 shrink-0 text-fg-subtle transition-transform',
@@ -344,42 +404,65 @@ function FileTree({
         !bare && (fill ? 'w-full min-w-0' : 'w-[260px] shrink-0')
       )}
     >
-      {/* In the Inbox, the title row every view of its sidebar has (see sidebar-title.ts). */}
-      {!bare && <div className={browseOnly ? SIDEBAR_TITLE_ROW : 'flex shrink-0 items-center gap-1 px-3 pb-2 pt-3'}>
-        <span className={SIDEBAR_TITLE_TEXT} title={directory}>
-          Files
-        </span>
-        {folderTarget && !browseOnly && <OpenFolderButtons target={folderTarget} kind={session.kind} distro={session.distro} />}
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          className={cn('shrink-0', browseOnly && 'text-fg-subtle hover:text-fg')}
-          onClick={refresh}
-          disabled={!root}
-          title="Refresh files"
-          aria-label="Refresh files"
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </Button>
-        {actions !== undefined ? actions : (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0"
-            onClick={onCollapse}
-            title="Collapse files"
-            aria-label="Collapse files"
-          >
-            <PanelRightClose className="h-3.5 w-3.5" />
+      {!bare && <>
+        <div className={SIDEBAR_TITLE_ROW}>
+          <span className={SIDEBAR_TITLE_TEXT}>Files</span>
+          <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Filter files" title="Filter loaded files"
+            aria-pressed={filter !== null} onClick={() => setFilter(filter === null ? '' : null)}>
+            <Search className="size-3.5" />
           </Button>
-        )}
-      </div>}
-
-      {root?.directory && (
-        <div data-testid="terminal-file-root" className="truncate px-3 pb-2 font-mono text-[10px] text-fg-subtle" title={root.directory}>
-          {root.directory}
+          <Button variant="ghost" size="icon-sm" className="cursor-pointer" disabled={!root || !terminalReady}
+            title="Refresh files" aria-label="Refresh files" onClick={() => refresh()}>
+            <RefreshCw className="size-3.5" />
+          </Button>
+          <Button variant="ghost" size="icon-sm" className="cursor-pointer" title="Collapse all folders"
+            aria-label="Collapse all folders" onClick={() => { setFilter(null); setExpanded(new Set()) }}>
+            <ChevronsDownUp className="size-4" />
+          </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="More file actions" title="More file actions">
+                <Ellipsis className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem disabled={!openFilePath} onSelect={() => openFilePath && reveal(openFilePath)}>
+                <LocateFixed className="size-4" /> Reveal active file
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { if (treeRef.current) treeRef.current.scrollTop = 0 }}>
+                <ArrowUpToLine className="size-4" /> Scroll to top
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          {actions !== undefined ? actions : (
+            <Button variant="ghost" size="icon-sm" className="cursor-pointer" onClick={onCollapse} title="Collapse files" aria-label="Collapse files">
+              <PanelRightClose className="size-3.5" />
+            </Button>
+          )}
         </div>
-      )}
+        <div className="flex h-8 shrink-0 items-center gap-1 pl-3 pr-1.5">
+          <span data-testid={root?.directory ? 'terminal-file-root' : undefined} title={directory} className="min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">
+            {directory?.split(/[\/]/).filter(Boolean).pop() || directory || session.name}
+          </span>
+          {folderTarget && !browseOnly && <OpenFolderButtons className="shrink-0 cursor-pointer" target={folderTarget} kind={session.kind} distro={session.distro} />}
+        </div>
+        {filter !== null && <div className="mx-2 mb-1 flex items-center rounded-md border border-line bg-elevated px-1 focus-within:border-accent">
+          <input autoFocus aria-label="Filter loaded files" placeholder="Filter loaded files" value={filter}
+            className="h-7 min-w-0 flex-1 bg-transparent px-1 text-xs outline-none"
+            onChange={event => setFilter(event.target.value)}
+            onKeyDown={event => {
+              if (event.key === 'Escape') setFilter(null)
+              else if (event.key === 'ArrowDown' && entryRows.length) focusRow(entryRows[0]!.path)
+              else return
+              event.stopPropagation()
+              event.preventDefault()
+            }} />
+          <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Close filter" onClick={() => setFilter(null)}><X className="size-3.5" /></Button>
+        </div>}
+      </>}
+      {model.failures.size > 0 && <div role="status" className="px-3 py-1 text-xs text-warn" title={model.failures.values().next().value}>
+        Refresh failed. Showing saved entries.
+      </div>}
       {root && folderTarget ? (
         <ContextMenu>
           <ContextMenuTrigger asChild onContextMenuCapture={pickMenuTarget}>
@@ -426,11 +509,7 @@ function FileTree({
   )
 }
 
-/**
- * Files of a live terminal root or an Inbox folder. `browseOnly` is for Inbox folders: the folder opens in
- * VS Code or the file manager by its Inbox ID. Those buttons and Refresh sit in a footer there, as every Inbox sidebar
- * view keeps its own buttons in one.
- */
+/** Sessions follows the selected terminal. Inbox passes a project or thread ID. */
 export function FileTreePanel({
   session,
   root: requestedRoot,
@@ -438,6 +517,7 @@ export function FileTreePanel({
   actions,
   fill = false,
   bare = false,
+  active = true,
   openInTerminal
 }: {
   session: FileTreeContext
@@ -448,6 +528,7 @@ export function FileTreePanel({
   actions?: ReactNode
   /** Only the tree, without header, footer or panel chrome, for a host that frames it itself (the floating card). */
   bare?: boolean
+  active?: boolean
   /** Takes the width of its container instead of its own 260px, for a host whose sidebar can be resized. */
   fill?: boolean
   /** Offers "Open in Terminal" in the tree's right-click menu: a new terminal whose shell starts in that folder. */
@@ -465,15 +546,20 @@ export function FileTreePanel({
   const collapsed = useWorkspace((state) => state.fileTreeCollapsed)
   const toggleFileTree = useWorkspace((state) => state.toggleFileTree)
 
+  const ready = useWorkspace(state => !root?.terminalId || (state.statuses[root.terminalId] ?? 'none') !== 'none')
+  useEffect(() => {
+    if (collapsed && root && ready) void explorerCache(session, root).load('')
+  }, [collapsed, root, ready, session.id, session.kind, session.path, session.distro])
+
   if (collapsed) {
     return (
       <aside data-testid="file-tree-rail" className="fancy-glass flex h-full min-h-0 w-11 shrink-0 flex-col items-center border-l border-line bg-panel py-2">
-        <Button variant="ghost" size="icon" onClick={toggleFileTree} title="Expand files" aria-label="Expand files">
+        <Button variant="ghost" size="icon" className="cursor-pointer" onClick={toggleFileTree} title="Expand files" aria-label="Expand files">
           <PanelRightOpen className="h-4 w-4" />
         </Button>
       </aside>
     )
   }
 
-  return <FileTree key={root ? fileRootKey(root) : 'pending'} session={session} root={root} onCollapse={toggleFileTree} browseOnly={browseOnly} actions={actions} fill={fill} bare={bare} openInTerminal={openInTerminal} />
+  return <FileTree active={active} key={JSON.stringify([root && fileRootKey(root), session.path, session.kind, session.distro])} session={session} root={root} onCollapse={toggleFileTree} browseOnly={browseOnly} actions={actions} fill={fill} bare={bare} openInTerminal={openInTerminal} />
 }

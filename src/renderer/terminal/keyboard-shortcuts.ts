@@ -169,8 +169,9 @@ export function getKeyboardShortcutGroups(
     {
       id: 'files-todo',
       label: 'Files and To Do',
-      where: 'Works in the file viewer and in a To Do project.',
+      where: 'Works in the Files tree, file viewer and To Do project.',
       shortcuts: [
+        { id: 'file-tree-ends', keys: ['Home', 'End'], description: 'Move to the first or last visible entry in the Files tree.' },
         { id: 'find-in-view', keys: [`${primaryModifier}+F`], description: 'Search the open file, or the tasks of the open To Do project.' },
         { id: 'file-viewer-close', keys: ['Esc', `${primaryModifier}+W`], description: 'Close the file viewer. Esc in a text field or a terminal stays theirs, and a file beside the Inbox chat closes on Esc only from inside it; with no file open, Ctrl+W closes the window.' },
         { id: 'todo-new-task', keys: [`${primaryModifier}+N`], description: 'Open the new-task dialog in a To Do project.' },

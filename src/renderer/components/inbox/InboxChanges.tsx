@@ -1,3 +1,4 @@
+import { explorerCache } from '@/lib/file-tree-cache'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertCircle, FileDiff, FolderX, GitBranch, GitGraph, LoaderCircle, PinOff, RefreshCw, X } from 'lucide-react'
@@ -714,6 +715,9 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
   const tab = tabs.includes(stored) && !(stored === 'terminal' && away) ? stored : 'files'
   // A thread whose worktree was deleted has no folder: nothing to list, and nothing to ask Git about.
   const gone = thread?.worktreeRemovedAt !== undefined
+  useEffect(() => {
+    if (!gone && (collapsed || squeezed)) void explorerCache(session, { sessionId: session.id }).load('')
+  }, [gone, collapsed, squeezed, session.id, session.path, session.kind, session.distro])
   // The change count on the activity bar stays current: one thread, so one cheap read.
   useEffect(() => {
     if (threadId && !gone) return useInboxChanges.getState().watch(threadId)
@@ -737,6 +741,7 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
           data-testid="inbox-files-panel"
         >
           <FileTreePanel
+            active={tab === 'files'}
             session={session}
             browseOnly
             fill

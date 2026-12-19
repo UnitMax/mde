@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { clearExplorerCaches } from '../src/renderer/lib/file-tree-cache'
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -52,6 +53,7 @@ function treeItem(container: HTMLElement, path: string): HTMLElement {
 
 describe('FileTreePanel', () => {
   beforeEach(() => {
+    clearExplorerCaches()
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     Object.defineProperty(window, 'api', {
       configurable: true,
@@ -110,6 +112,80 @@ describe('FileTreePanel', () => {
       treeItem(container, 'src').click()
     })
     expect(container.querySelector('[data-path="src/index.ts"]')).toBeNull()
+  })
+
+  it('preloads only the active root while collapsed and reuses it on open', async () => {
+    useWorkspace.setState({ fileTreeCollapsed: true })
+    const root = { terminalId: 'pane-1', directory: '/workspace/current' }
+    const container = await renderPanel(session, root)
+    expect(list).toHaveBeenCalledExactlyOnceWith({ ...root, path: '' })
+    await act(async () => useWorkspace.setState({ fileTreeCollapsed: false }))
+    expect(treeItem(container, 'src').getAttribute('aria-expanded')).toBe('false')
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('restores expanded folders and scroll position across collapse', async () => {
+    const container = await renderPanel()
+    await act(async () => treeItem(container, 'src').click())
+    const tree = container.querySelector<HTMLElement>('[role="tree"]')!
+    tree.scrollTop = 42
+    tree.dispatchEvent(new Event('scroll'))
+    await act(async () => useWorkspace.setState({ fileTreeCollapsed: true }))
+    await act(async () => useWorkspace.setState({ fileTreeCollapsed: false }))
+    expect(treeItem(container, 'src/index.ts')).toBeTruthy()
+    expect(container.querySelector('[role="tree"]')?.scrollTop).toBe(42)
+    expect(list).toHaveBeenCalledTimes(2)
+  })
+
+  it('reopens stale rows immediately and applies the new listing when it arrives', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
+    try {
+      const container = await renderPanel()
+      await act(async () => useWorkspace.setState({ fileTreeCollapsed: true }))
+      now.mockReturnValue(16000)
+      let finish!: (value: unknown) => void
+      list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+      await act(async () => useWorkspace.setState({ fileTreeCollapsed: false }))
+      expect(list).toHaveBeenCalledTimes(2)
+      expect(treeItem(container, 'README.md')).toBeTruthy()
+      await act(async () => finish({ entries: [{ name: 'new.ts', kind: 'file' }], truncated: false }))
+      expect(treeItem(container, 'new.ts')).toBeTruthy()
+      expect(container.textContent).not.toContain('README.md')
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('keeps entries visible during refresh and after a refresh error', async () => {
+    const container = await renderPanel()
+    let reject!: (reason: Error) => void
+    list.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Refresh files"]')!.click())
+    expect(treeItem(container, 'README.md')).toBeTruthy()
+    expect(container.textContent).not.toContain('Loading')
+    await act(async () => reject(new Error('Offline')))
+    expect(treeItem(container, 'README.md')).toBeTruthy()
+    expect(container.textContent).toContain('Refresh failed')
+  })
+
+  it('reveals an active file and filters cached entries without changing expansion or listing folders', async () => {
+    const container = await renderPanel()
+    await act(async () => useWorkspace.getState().openFile(session.id, 'src/index.ts'))
+    expect(treeItem(container, 'src/index.ts').getAttribute('aria-selected')).toBe('true')
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Collapse all folders"]')!.click())
+    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Filter files"]')!.click())
+    const input = container.querySelector('input')!
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'INDEX')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(treeItem(container, 'src/index.ts')).toBeTruthy()
+    expect(container.textContent).not.toContain('README.md')
+    await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(treeItem(container, 'src').getAttribute('aria-expanded')).toBe('false')
+    expect(list).toHaveBeenCalledTimes(2)
+    await act(async () => treeItem(container, 'src').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })))
+    expect(document.activeElement).toBe(treeItem(container, 'README.md'))
   })
 
   it('opens a clicked file in the viewer and marks its row', async () => {

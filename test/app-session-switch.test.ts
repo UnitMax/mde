@@ -140,7 +140,7 @@ describe('switching sessions with a file open', () => {
 
     const loaded = container.querySelector('[data-testid="file-tree-panel"]')
     expect(loaded?.className).toBe(pending?.className)
-    expect(loaded?.textContent).toContain('/workspace/beta')
+    expect(loaded?.querySelector('[data-testid="terminal-file-root"]')?.getAttribute('title')).toBe('/workspace/beta')
     expect(listFiles).toHaveBeenCalledExactlyOnceWith({ terminalId, directory: '/workspace/beta', path: '' })
   })
 
@@ -218,7 +218,8 @@ describe('switching sessions with a file open', () => {
     expect(listFiles).toHaveBeenLastCalledWith({ terminalId: second, directory: '/workspace/new', path: '' })
     expect(viewerPath()).toBeNull()
     await act(async () => titleBars[0]?.dispatchEvent(new Event('pointerdown', { bubbles: true })))
-    expect(listFiles).toHaveBeenLastCalledWith({ terminalId: first, directory: '/workspace/first', path: '' })
+    expect(listFiles).toHaveBeenCalledTimes(3)
+    expect(container.querySelector('[data-testid="terminal-file-root"]')?.getAttribute('title')).toBe('/workspace/first')
   })
 
 })

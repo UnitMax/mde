@@ -83,3 +83,16 @@ export function parentPath(path: string): string | null {
   const index = path.lastIndexOf('/')
   return index === -1 ? null : path.slice(0, index)
 }
+
+/** Search only known names. Keep the parent chain visible without changing the saved expansion. */
+export function filterFileTree(cache: FileTreeCache, query: string): FileTreeRow[] {
+  const needle = query.toLowerCase()
+  const parents = new Set<string>()
+  for (const [path, state] of cache) {
+    if (state.status !== 'ready' || !state.entries.some(entry => entry.name.toLowerCase().includes(needle))) continue
+    for (let folder: string | null = path; folder; folder = parentPath(folder)) parents.add(folder)
+  }
+  return visibleFileTreeRows(cache, parents).filter(row =>
+    row.type === 'entry' ? parents.has(row.path) || row.name.toLowerCase().includes(needle) : !row.path && row.type !== 'empty'
+  )
+}

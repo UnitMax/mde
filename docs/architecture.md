@@ -2975,11 +2975,20 @@ verification; macOS pathname rechecks still require stronger containment.
 
 
 In Sessions mode, the Files tree follows the selected terminal’s current directory. Selecting another
-pane or changing directory resets the tree to that root. File previews belong to that terminal and
+pane or changing directory switches to the tree for that root. File previews belong to that terminal and
 directory, so the same relative filename in another root cannot reuse an earlier preview.
 The Files panel keeps its width (or its collapsed rail) while a newly opened session or terminal
 reports its directory. Until that report arrives it shows a loading state without listing another
 folder, so terminal startup does not expand and shrink the terminal area.
+
+Sessions and Inbox share a renderer cache of the 12 most recent roots. Even with Files closed,
+the active terminal directory or Inbox folder can preload its first level. Opening Files restores
+cached rows, expanded folders and scroll position. On opening, returning to the window or expanding
+a folder, listings older than five seconds refresh in place. Refresh bypasses the age check.
+Concurrent requests for the same listing share one read. A failed refresh leaves the previous
+entries visible with a warning. A new active file reveals its ancestor chain. The toolbar filter
+matches names in loaded directories only and shows their ancestors without changing expansion.
+Home and End move to the first and last visible rows. Escape closes the filter.
 
 Drag a file or folder from the Files tree on the right into any terminal to paste its full path.
 A floating preview follows the drag, and the receiving terminal highlights where the path will land.
