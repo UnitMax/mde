@@ -34,8 +34,9 @@ instead). Right-click any link in MDE to open it in either browser; Settings →
 click uses and lists the allowed hosts.
 
 The Inbox terminal can sit in the sidebar, in a panel below the conversation, or float as a window over it:
-the switch in its header moves it, and F11 shows and hides it wherever it is. Hidden at the bottom, it folds into a
-slim bar that says what is in it.
+the switch in its header moves it, and F11 shows and hides it wherever it is. While its shells run, a small tile in
+the conversation's bottom-left corner does the same with a click, and offers the three places on a right-click (Settings →
+Terminal turns it off).
 
 On Windows, choose the Inbox sidebar terminal's WSL distribution from Settings → Terminal →
 Inbox sidebar terminal. Apply restarts its panes when the distribution changes; the choice is remembered.

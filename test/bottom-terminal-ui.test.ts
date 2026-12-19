@@ -127,8 +127,6 @@ describe('the terminal at the bottom', () => {
     expect(terminal.mounted).toHaveBeenLastCalledWith({ focusOnMount: true })
     await press('bottom-terminal', 'terminal-hide')
     expect(query('bottom-terminal')).toBeNull()
-    // Hidden, it folds into the slim bar.
-    expect(query('terminal-drawer')).not.toBeNull()
     expect(useInboxFloatingTerminal.getState().placement).toBe('bottom')
   })
 

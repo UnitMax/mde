@@ -60,6 +60,11 @@ export function InboxTerminal({ focusOnMount = false }: { focusOnMount?: boolean
     }
   }, [platform?.isWindows, configureDistro])
 
+  // Drawn with somewhere to run, its shells start: from now on the corner tile offers to show and hide them.
+  useEffect(() => {
+    if (session && !configuring) useInboxTerminal.getState().markStarted()
+  }, [session, configuring])
+
   // A terminal opened by the person taking it out, or bringing it back, takes the keyboard once it is there.
   const focusMount = useRef(focusOnMount)
   useEffect(() => {

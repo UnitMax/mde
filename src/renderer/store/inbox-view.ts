@@ -16,6 +16,7 @@ import {
   getInboxSidebarWidth,
   getInboxSnoozedOpen,
   getInboxTitleIcons,
+  getInboxTerminalTile,
   getInboxSandboxRows,
   getInboxTurnChanges,
   getInboxWorkingCollapsed,
@@ -34,6 +35,7 @@ import {
   saveInboxSidebarWidth,
   saveInboxSnoozedOpen,
   saveInboxTitleIcons,
+  saveInboxTerminalTile,
   saveInboxSandboxRows,
   saveInboxTurnChanges,
   saveInboxWorkingCollapsed,
@@ -53,6 +55,9 @@ interface Store {
    */
   titleIcons: boolean
   setTitleIcons: (on: boolean) => void
+  /** The terminal tile in the conversation's bottom-left corner (Settings → Terminal). On by default. */
+  terminalTile: boolean
+  setTerminalTile: (on: boolean) => void
   /** A sandbox thread's row has a line saying which sandbox it runs in and how that is doing. */
   sandboxRows: boolean
   setSandboxRows: (on: boolean) => void
@@ -137,6 +142,11 @@ export const useInboxView = create<Store>((set) => ({
   setTitleIcons: (on) => {
     saveInboxTitleIcons(on)
     set({ titleIcons: on })
+  },
+  terminalTile: getInboxTerminalTile(),
+  setTerminalTile: (on) => {
+    saveInboxTerminalTile(on)
+    set({ terminalTile: on })
   },
   sandboxRows: getInboxSandboxRows(),
   setSandboxRows: (on) => {

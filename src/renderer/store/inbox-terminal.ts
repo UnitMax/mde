@@ -73,6 +73,12 @@ interface Store {
   configureDistro: (distro: string | null) => Promise<boolean>
   /** What the terminal looks like: its arrangement and panes. Their shells run in the main process. */
   layout: SessionTerminalLayout
+  /**
+   * Shells have been started in this run: the terminal has been on screen, or an agent opened a pane. Until then the
+   * arrangement is only remembered, with nothing running in it.
+   */
+  started: boolean
+  markStarted: () => void
   splitPane: (terminalId: string, side: TerminalSplitSide) => void
   /** A new pane beside the one last used: to its right where the terminal is wide, below it in the narrow sidebar. */
   newPane: () => void
@@ -201,6 +207,8 @@ export const useInboxTerminal = create<Store>((set, get) => {
     },
 
     layout: startingLayout(),
+    started: false,
+    markStarted: () => { if (!get().started) set({ started: true }) },
 
     splitPane: (terminalId, side) => {
       const previous = get().layout
@@ -289,6 +297,7 @@ export const useInboxTerminal = create<Store>((set, get) => {
           return
         }
         commit(layoutTitled(settled, added.terminalId, request.title) ?? settled)
+        get().markStarted()
         const waiting = request.approval && request.command !== null
         set({
           agentArrivals: get().agentArrivals + 1,

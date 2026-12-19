@@ -8,6 +8,7 @@ export const INBOX_WORKING_COLLAPSED_STORAGE_KEY = 'mde.inbox-working-collapsed'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
 export const INBOX_TITLE_ICONS_STORAGE_KEY = 'mde.inbox-title-icons'
+export const INBOX_TERMINAL_TILE_STORAGE_KEY = 'mde.inbox-terminal-tile'
 export const INBOX_SANDBOX_ROWS_STORAGE_KEY = 'mde.inbox-sandbox-rows'
 export const INBOX_COMPACT_CHAT_STORAGE_KEY = 'mde.inbox-compact-chat'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
@@ -107,6 +108,15 @@ export function getInboxTitleIcons(): boolean {
 
 export function saveInboxTitleIcons(on: boolean): void {
   writeSwitch(INBOX_TITLE_ICONS_STORAGE_KEY, on)
+}
+
+/** The terminal tile in the conversation's bottom-left corner, which shows and hides the terminal. On by default. */
+export function getInboxTerminalTile(): boolean {
+  return readSwitchOnByDefault(INBOX_TERMINAL_TILE_STORAGE_KEY)
+}
+
+export function saveInboxTerminalTile(on: boolean): void {
+  writeSwitch(INBOX_TERMINAL_TILE_STORAGE_KEY, on)
 }
 
 /** Whether a sandbox thread's row in the list says which sandbox it runs in and how that is doing. On unless turned off. */

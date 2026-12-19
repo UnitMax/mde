@@ -91,6 +91,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   section is folded up (the word `on` or `off` for each).
 - The renderer's local storage (`mde.inbox-title-icons`): whether the Inbox's thread list shows each
   project's icon in front of the thread titles (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-terminal-tile`): whether the Inbox shows the terminal tile in the
+  conversation's corner (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-compact-chat`): whether Inbox conversations are shown in
   compact mode (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-turn-changes`): whether compact mode shows the files each turn

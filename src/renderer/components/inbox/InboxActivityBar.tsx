@@ -1,7 +1,7 @@
 import { Fragment } from 'react'
 import { AppWindow, FileDiff, Folder, Globe, PanelBottom, PanelRightClose, PanelRightOpen, Pin, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
-import { useHiddenTerminalNews } from './TerminalDrawer'
+import { useHiddenTerminalNews } from './TerminalTile'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxChat } from '@/store/inbox-chat'

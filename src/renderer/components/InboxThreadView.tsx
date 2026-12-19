@@ -3,6 +3,7 @@ import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { InboxLockedNotice, useInboxLock } from '@/components/InboxPanel'
 import { ChatThreadView } from '@/components/inbox/ChatThreadView'
 import { THREAD_HEADER_SPACE, ThreadHeader } from '@/components/inbox/ThreadHeader'
+import { TerminalTile } from '@/components/inbox/TerminalTile'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { NewThreadView } from '@/components/inbox/NewThreadView'
 import { SubagentView } from '@/components/inbox/SubagentView'
@@ -94,11 +95,12 @@ export function InboxThreadView(): JSX.Element {
           peeks open above what floats over the conversation, such as the find bar; isolated, so what opens over the
           whole area (a diff, the Git graph) still covers the header. */}
       <div
-        className={cn('relative isolate flex min-h-0 flex-1 flex-col', trail && trail.length > 0 && 'hidden')}
+        className={cn('@container/conversation relative isolate flex min-h-0 flex-1 flex-col', trail && trail.length > 0 && 'hidden')}
         style={{ '--thread-header-space': THREAD_HEADER_SPACE } as CSSProperties}
       >
         <ThreadHeader thread={thread} />
         <ThreadArea><ChatThreadView key={thread.id} thread={thread} /></ThreadArea>
+        <TerminalTile />
       </div>
       <InboxAutomationsDialog />
     </div>

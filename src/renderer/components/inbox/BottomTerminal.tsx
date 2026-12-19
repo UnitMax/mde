@@ -7,7 +7,6 @@ import {
 import { cn } from '@/lib/utils'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { InboxTerminal } from './InboxTerminal'
-import { TerminalDrawer } from './TerminalDrawer'
 import { TerminalHeader } from './TerminalHeader'
 
 const KEY_STEP = 16
@@ -17,19 +16,16 @@ const KEY_STEP_LARGE = 64
  * The Inbox's terminal as a panel along the bottom of the conversation, like an editor's bottom panel: the thread
  * list and the right-hand sidebar keep their full height. Its top edge drags it taller or shorter, never under
  * INBOX_BOTTOM_TERMINAL_MIN_HEIGHT and never so tall that the conversation above gets under
- * INBOX_CONVERSATION_MIN_HEIGHT; the height is kept between runs. F11 shows and hides it; hidden, it folds into a slim
- * bar (TerminalDrawer) that says what runs in it. It is the same terminal
+ * INBOX_CONVERSATION_MIN_HEIGHT; the height is kept between runs. F11 shows and hides it. It is the same terminal
  * as the sidebar's and the floating one (one set of shells), so only one of them is ever on screen.
  * Mounted by the Inbox view below the conversation; draws nothing unless the terminal was moved to the bottom.
  */
 export function BottomTerminal(): JSX.Element | null {
   const shown = useInboxFloatingTerminal((state) => state.placement === 'bottom' && state.visible)
-  const folded = useInboxFloatingTerminal((state) => state.placement === 'bottom' && !state.visible)
   // Shown with F11 or the hidden reminder, it takes the keyboard; there when the Inbox opens, it leaves it where it is.
   const wasShown = useRef(shown)
   const opened = shown && !wasShown.current
   useEffect(() => { wasShown.current = shown })
-  if (folded) return <TerminalDrawer />
   if (!shown) return null
   return <BottomTerminalPanel focusOnMount={opened} />
 }
