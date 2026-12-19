@@ -917,7 +917,9 @@ describe('Floating menu', () => {
     expect(menu()).not.toBeNull()
     await click('[aria-label="Hide menu"]')
     expect(menu()).toBeNull()
-    await click('[data-testid="inbox-sidebar-menu-show"]')
+    // An open thread's header has the button that brings it back, so the corner keeps none.
+    expect(container.querySelector('[data-testid="inbox-sidebar-menu-show"]')).toBeNull()
+    await act(async () => useWorkspace.getState().toggleFileTree())
     expect(menu()).not.toBeNull()
   })
 

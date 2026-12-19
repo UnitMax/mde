@@ -379,8 +379,9 @@ Tools:
   worktree project. The new-thread page's saved agent and model are not changed. If the first message
   cannot be sent, the thread stays idle with the prompt as its draft, and the tool reports an error.
 
-A thread started this way carries `spawnedBy: { threadId? }` in `inbox.json`. The header shows "Started by
-<parent>" (a link to it) or "Started by an agent", and the sidebar row a small bot icon. It appears like any
+A thread started this way carries `spawnedBy: { threadId? }` in `inbox.json`. The header's capsule shows a bot
+mark on the project icon, its inspector "Started by <parent>" (a link to it) or "Started by an agent", and the
+sidebar row a small bot icon. It appears like any
 other new thread, under Working, without taking focus; projects an agent adds reach the window through the
 `inbox:folders-changed` event. Limits: 10 threads a minute across all agents, and chains stop at three levels
 of agent-started threads. Security details are in `docs/security.md` under "MDE MCP boundary".
@@ -865,7 +866,8 @@ history).
 
 The right-hand sidebar can float over the conversation instead of standing beside it: the docked sidebar's
 **Float as a menu** button (at the foot of the activity bar) turns it into a card in the conversation's top right corner, below
-the thread header, and the card's **Dock as sidebar** row turns it back. The choice is kept in `localStorage`
+the thread header, and the card's **Dock as sidebar** row turns it back. Hidden, the card leaves one small button in
+its corner on the new-thread page; an open thread's header has its own sidebar button instead. The choice is kept in `localStorage`
 (`mde.inbox-sidebar-floating`), off by default. The card lists the project, Open in File Explorer (and VS Code where
 offered), Files, Terminal and Browser and, for a thread, a Sandbox row when it runs in one (its short name and state, opening the same sandbox menu
 as the message box's chip, which also names the project folder and branch the sandbox was made from), its branch (opening the Git graph), Changes with the lines added
@@ -1162,8 +1164,8 @@ counts from now and makes nothing up. A clock set back pulls `nextRunAt` back to
 from now.
 
 A thread an automation started is an ordinary thread: working and read at first, unread when it finishes,
-fails or needs input. It carries `automationId`, shown as a calendar-clock mark in the list and **Started by
-an automation** in the header (a button to the automation while it exists), and a toast says that it started.
+fails or needs input. It carries `automationId`, shown as a calendar-clock mark in the list and on the header's
+project icon, and as **Started by an automation** in the thread's inspector (a button to the automation while it exists), and a toast says that it started.
 Like an agent-started thread it does not change the remembered folder, agent and model, and a first message
 that could not be sent becomes the thread's draft.
 
@@ -1332,7 +1334,7 @@ Inbox list, header and mini inbox; search matches both names. OpenCode title upd
 continue independently, including title regeneration. Setting or clearing the custom
 name preserves activity, unread status, pinning and parking and sends nothing to OpenCode.
 
-The open thread's header has a **Regenerate title** item in its thread menu (the ⋯ button, with Rename thread, Fork thread and Copy folder path) and in the right-click menu of its title (see **Thread header** below). A spinner beside the title shows while it runs, and the item is disabled until it is done. It asks OpenCode's native title
+The open thread's inspector has a **Regenerate title** button (the sparkle in its name field), and the right-click menu of the header's capsule has the same item (see **Thread header** below). A spinner beside the title shows while it runs, and the button is disabled until it is done. It asks OpenCode's native title
 agent to regenerate the current title (`PATCH /api/session/{sessionID}` with `title: ""`),
 including while the conversation is running or parked. OpenCode chooses the title model
 and conversation context using its own configuration. It may keep the same title when
@@ -1387,7 +1389,7 @@ when `inbox.json` is read, leaving the plain folder.
 
 The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal and Browser. The Files tab shows the open thread's folder, or the folder a new thread starts in. It is the same tree and viewer as in Sessions mode. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store when no workspace session has that ID.
 
-**Opening a folder.** The Files tab's footer has the same Open folder in VS Code and Open folder in File Explorer buttons as the Sessions file sidebar (there they sit in the header; in the Inbox every view keeps its buttons in a footer), and a thread's header has one **Open** button (`OpenFolderMenu`): it opens the folder in the file manager, and where VS Code is offered a chevron beside it adds that choice. VS Code is offered for a WSL folder on Windows with WSL installed, as in Sessions; the file manager works for a folder on the Mac as well, and opens a WSL folder through its `\\wsl.localhost` path. The new-thread page's Files tab opens the project the new thread starts in. The renderer sends only the thread or project ID (`path:reveal-inbox`, `path:open-inbox-in-vscode`); the main process resolves it in the Inbox store and checks the folder like a terminal's directory (a plain absolute path that is still a directory in the distro, with symlinks resolved) before handing it to the desktop, and does nothing for an ID that is no longer in the Inbox.
+**Opening a folder.** The Files tab's footer has the same Open folder in VS Code and Open folder in File Explorer buttons as the Sessions file sidebar (there they sit in the header; in the Inbox every view keeps its buttons in a footer), and a thread's header has one **Open** button in its tool cluster: it opens the folder in the file manager, and where VS Code is offered a chevron beside it adds that choice. The thread's inspector ends with the same two as buttons. VS Code is offered for a WSL folder on Windows with WSL installed, as in Sessions; the file manager works for a folder on the Mac as well, and opens a WSL folder through its `\\wsl.localhost` path. The new-thread page's Files tab opens the project the new thread starts in. The renderer sends only the thread or project ID (`path:reveal-inbox`, `path:open-inbox-in-vscode`); the main process resolves it in the Inbox store and checks the folder like a terminal's directory (a plain absolute path that is still a directory in the distro, with symlinks resolved) before handing it to the desktop, and does nothing for an ID that is no longer in the Inbox.
 
 **Right-click in the Files tree.** In both views, right-clicking a folder in the Files tree offers **Open folder in File Explorer** for that folder, right-clicking a file offers its containing folder, and right-clicking empty space in the tree opens the folder the tree shows. The renderer sends the tree's root (terminal or Inbox ID, as for a listing) and the folder's path relative to it (`path:reveal-tree-folder`, `''` for the root); the main process checks the relative path like a listing's, verifies root and folder as directories, resolves both to their real paths (`realpath` inside the distro for WSL) and refuses a folder that is not the root or below it, so a link out of the tree opens nothing.
 
@@ -1631,8 +1633,8 @@ worktree through the delete dialog also drops its entry and its draft, and a wor
 stays listed until it is removed from the menu. Threads started in a worktree before this existed are
 not listed.
 
-The sidebar and thread header name the folder the thread was started in rather than the worktree's
-random directory, and the header shows the worktree's branch with a worktree icon, whose tooltip has the worktree's path and base branch. A fork of a worktree thread shares the worktree, as it shares the directory.
+The sidebar and the thread's inspector name the folder the thread was started in rather than the worktree's
+random directory, and the inspector shows the worktree's branch with a worktree icon and its base branch, whose tooltip has the worktree's path, with **Manage** leading to the worktree manager. A fork of a worktree thread shares the worktree, as it shares the directory.
 
 **Removing a worktree.** The delete dialog for a thread whose worktree no other thread uses has an
 unticked "Also remove the worktree" box. Ticking it runs `git worktree remove` (never `--force`)
@@ -2151,7 +2153,9 @@ with every streamed token. Once the thought is done the row says "Thought" and t
 Notes (agent switches, errors, goals) are quiet rows of the same kind, and a finished compaction is a
 rule across the conversation that opens onto the summary.
 
-**Thread header.** One row of 44 px (`ThreadHeader`), so the conversation gets the height. The title is the only strong text; double-clicking it opens the Rename dialog (shared with the sidebar's, `ThreadRename`), and right-clicking it opens a small menu with **Regenerate title** and **Rename thread**, the same two items as in the thread menu. Beside it, in muted type: a status mark only while the thread is working, needs input or failed (never "Done", which is what a thread normally is and the sidebar shows), the project's name and icon (the tooltip has the full path and, in WSL, the distro, as the title's tooltip has the last activity), the branch, and for a fork where it came from. These three drop out as the pane narrows, by container query on the header: the fork mark first, then the branch, then the folder; with a long title they are clipped before the title is shortened. The model is not in the header: the composer's model chip shows and changes it. At the end are **Open**, the layout menu (chat threads only) and the thread menu. Errors from regenerating the title, forking or copying are shown in error toasts (see **Toasts**).
+**Thread header.** No bar: the header (`ThreadHeader`) floats over the top of the conversation (`absolute`, 52 px, `THREAD_HEADER_SPACE`), whose ground fades in behind it (`.thread-header` in `index.css`) so text scrolling up goes out of sight under it. The transcript starts that much lower (`--thread-header-space`, also used by the find bar), and the header lets clicks through outside its controls. Left: the thread list's button and **Back** and **Forward** (`store/inbox-history.ts`, see below). Middle, centred: the **capsule**, a rounded soft card with the project icon, the title (the only strong text), the state in words while the thread is working, needs input or failed (never "Done", and no timer: the conversation counts the time), and a chevron. The state is also a ring around the icon (`.thread-ring`): a turning accent arc while working, a full accent ring where the person is wanted (the capsule's edge too, in the colour of the Needs mark), a danger ring after a failure, an accent ring after waking from a snooze. A small mark on the icon's corner says how the thread came to be or where it runs when that is unusual: deleted worktree, sandbox, automation, agent, fork (first that applies). Clicking the capsule opens the **inspector**, a non-modal Radix dialog placed under it: the name as a field (Enter or leaving it saves; emptied, or set back to OpenCode's title, it clears the custom name; **Use OpenCode's title** when there is one), the sparkle to regenerate the title, the state with its timer, when it started and was last active; then the facts, a row each; a row with something to do is one button across it, naming what it does at its end: project (**Manage** opens the projects), folder (**Copy**, which says Copied for a moment), branch (**Graph**) or worktree (**Manage**) or sandbox, where it runs, the model by provider and name (as the thread's OpenCode lists them, else their IDs), and where it came from (forked from, started by an agent or an automation, links while they exist); then **Fork**, **Pin**, **Snooze** (1 hour, 5 hours, tomorrow morning) or Unsnooze, and **Park** or To Inbox; and Open in File Explorer, with Open in VS Code beside it where offered. Double-clicking the capsule, or **Rename thread** in its right-click menu (beside **Regenerate title**), opens it with the name selected. Right: one tool cluster, the thread's changes (`+a −d`, only while there are some; it opens the Changes tab of the sidebar or the floating card's Changes section, and hides the sidebar when they are already shown), the number of tool calls (a wrench and the count, a red dot when one failed; it opens the Tools tab or section the same way), **Find** (the Ctrl+F bar), the layout menu and **Open** (the file manager; where VS Code is offered, a chevron beside it adds that choice); then the right-hand sidebar's button, mirroring the thread list's. By container query on the header, Back and Forward go first as it narrows, then the state's words (the ring stays) and the changes' deletions, then Open's label. Errors from regenerating the title, renaming, forking or copying are shown in error toasts (see **Toasts**).
+
+**Back and Forward.** The Inbox remembers the threads opened, like a browser's history (memory only, 50 each way): any change of the open thread puts the one left on the Back list and forgets Forward; Back and Forward walk them, skipping threads removed since. The header's arrows, Alt+Left and Alt+Right (Cmd+[ and Cmd+] on a Mac, where Alt+Left moves by a word) and the mouse's side buttons do it, anywhere in the Inbox but in a terminal (where Alt+Left is the shell's), a dialog or a menu.
 
 **Compact mode.** A layout menu in the thread's header (not to be confused with compacting the context, above) (chat threads only; `CompactChatToggle`)
 chooses between three layouts: **Every step** (the normal layout), **Compact** and **Compact with text**. It is
@@ -2518,11 +2522,11 @@ read the draft again, take focus and put the caret after the added text. A compo
 whenever it sees it, including when it appears after it was set, and then calls `clearDraftReload`,
 so what runs first, the box or the text, does not matter and a thread opened later is not told
 again. Attachments are not put back in the box, as with a revert, and both threads share one working
-directory, so file changes made by either show up in both, which the tooltip of the new thread's "Forked from" mark in its header says. When
+directory, so file changes made by either show up in both, which the tooltip of the new thread's "Forked from" line in its inspector says. When
 that directory is a worktree MDE made for the original, the fork shares the worktree too, and it is
 removed only with the last thread that uses it.
 
-The new thread's header says "Forked from" with the original's title (a muted mark beside the folder and branch), a link while the original is
+The new thread's header has a fork mark on its project icon, its inspector says "Forked from" with the original's title, a link while the original is
 still in the Inbox, and the sidebar row shows a small fork icon. `forkedFrom` is stored in
 `inbox.json` as a thread ID and dropped if it is not one; it is not otherwise used.
 
@@ -2806,8 +2810,8 @@ Notifications → Toasts turns them off (on by default). There is no history: a 
   calling thread's title) and a terminal pane an agent opened (`openForAgent` in `store/inbox-terminal.ts`), which
   says when its command waits for approval. `list_projects` changes nothing, so it shows none, and `show_view` is drawn
   in the chat itself.
-- **An action that failed** (`notifyActionError` in `lib/toasts.ts`): Regenerate title, Fork thread or Copy folder
-  path in the thread header's menu. These show even with toasts turned off, since the switch is about news from
+- **An action that failed** (`notifyActionError` in `lib/toasts.ts`): Regenerate title, Fork, Copy or a rename in the thread's
+  inspector. These show even with toasts turned off, since the switch is about news from
   threads and the failure would otherwise go unseen. A title error goes when the thread's title changes after all.
 
 A click on a toast goes there: it opens the thread (and reads it), or for a terminal brings the Inbox terminal into

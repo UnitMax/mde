@@ -61,9 +61,9 @@ export function CompactChatToggle(): JSX.Element {
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           type="button"
-          className={cn('shrink-0 data-[state=open]:bg-active', compact && 'bg-active text-fg')}
+          className={cn('shrink-0 text-fg-muted data-[state=open]:bg-active', compact && 'bg-active text-fg')}
           data-testid="chat-compact-toggle"
           data-layout={layout}
           aria-label={`Layout: ${current.label}`}

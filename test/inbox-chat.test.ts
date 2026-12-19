@@ -94,12 +94,19 @@ function button(container: HTMLElement, label: string): HTMLButtonElement {
   return found
 }
 
-/** Opens the header's thread menu and picks an item, as a person would with the keyboard. */
-async function threadAction(container: HTMLElement, label: string): Promise<void> {
-  await act(async () => button(container, 'Thread actions').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
-  const item = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((entry) => entry.textContent?.trim() === label)
-  if (!item) throw new Error(`No menu item ${label}`)
-  await act(async () => item.click())
+/** Opens the thread's inspector from the header's capsule, as a person would by clicking the title. */
+async function openInspector(container: HTMLElement): Promise<HTMLElement> {
+  await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-capsule"]')!.click())
+  const inspector = document.querySelector<HTMLElement>('[data-testid="inbox-thread-inspector"]')
+  if (!inspector) throw new Error('No inspector')
+  return inspector
+}
+
+/** Asks for a new title from the inspector and closes it again. */
+async function regenerateFromInspector(container: HTMLElement): Promise<void> {
+  const inspector = await openInspector(container)
+  await act(async () => inspector.querySelector<HTMLButtonElement>('[data-testid="inbox-inspector-regenerate"]')!.click())
+  await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
 }
 
 /**
@@ -729,16 +736,16 @@ describe('Inbox conversation', () => {
     const view = await render()
     const regenerating = (): boolean => view.querySelector('[role="status"][aria-label="Regenerating title"]') !== null
     expect(regenerating()).toBe(false)
-    await threadAction(view, 'Regenerate title')
+    await regenerateFromInspector(view)
     expect(api.chat.regenerateTitle).toHaveBeenCalledWith({ threadId: 'ses_one' })
     expect(regenerating()).toBe(true)
     await act(async () => useWorkspace.setState({ selectedInboxThreadId: 'ses_two' }))
     expect(regenerating()).toBe(false)
     await act(async () => useWorkspace.setState({ selectedInboxThreadId: 'ses_one' }))
     expect(regenerating()).toBe(true)
-    // The item cannot be picked again while the request runs.
-    await act(async () => button(view, 'Thread actions').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
-    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).find((entry) => entry.textContent === 'Regenerate title')?.hasAttribute('data-disabled')).toBe(true)
+    // The button cannot be pressed again while the request runs.
+    const inspector = await openInspector(view)
+    expect(inspector.querySelector<HTMLButtonElement>('[data-testid="inbox-inspector-regenerate"]')?.disabled).toBe(true)
     await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     await act(async () => {
       useWorkspace.getState().upsertInboxThread({ ...original, title: 'Updated title' })
@@ -753,7 +760,7 @@ describe('Inbox conversation', () => {
     useWorkspace.setState({ inboxThreads: [thread(), thread({ id: 'ses_two', title: 'Other' })], selectedInboxThreadId: 'ses_one' })
     api.chat.regenerateTitle.mockRejectedValueOnce(new Error("Error invoking remote method 'chat:regenerate-title': Error: The OpenCode service did not answer in time."))
     const view = await render()
-    await threadAction(view, 'Regenerate title')
+    await regenerateFromInspector(view)
     expect(view.querySelector('[role="alert"]')).toBeNull()
     expect(view.querySelector('h2')?.textContent).toBe('Fix login')
     const [toast] = useToasts.getState().toasts
@@ -761,7 +768,7 @@ describe('Inbox conversation', () => {
     await act(async () => useWorkspace.setState({ selectedInboxThreadId: 'ses_two' }))
     await act(async () => toast!.onOpen?.())
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
-    await threadAction(view, 'Regenerate title')
+    await regenerateFromInspector(view)
     expect(useToasts.getState().toasts.every((item) => item.leaving)).toBe(true)
     expect(api.chat.regenerateTitle).toHaveBeenCalledTimes(2)
   })

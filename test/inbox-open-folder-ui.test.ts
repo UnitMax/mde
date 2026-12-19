@@ -166,7 +166,7 @@ describe('Inbox Files sidebar', () => {
 describe('Inbox thread header', () => {
   const header = (): HTMLElement => container.querySelector<HTMLElement>('[data-testid="inbox-thread-view"]')!
 
-  it('opens the thread folder in File Explorer and VS Code', async () => {
+  it('opens the thread folder in File Explorer first, and in VS Code from its menu', async () => {
     await render(createElement(InboxThreadView))
 
     await click(button(FOLDER, header()))

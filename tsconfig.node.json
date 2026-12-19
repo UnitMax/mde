@@ -163,6 +163,7 @@
     "src/renderer/components/Toaster.tsx",
     "src/renderer/components/NotificationSettings.tsx",
     "src/renderer/store/inbox-find.ts",
+    "src/renderer/store/inbox-history.ts",
     "src/renderer/lib/duration.ts",
     "src/renderer/lib/diff.ts",
     "src/renderer/lib/turn-changes.ts",

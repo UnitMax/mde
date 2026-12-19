@@ -82,6 +82,11 @@ export function getKeyboardShortcutGroups(
         { id: 'inbox-new-thread', keys: ['Ctrl+N'], description: 'Start a new thread, setting aside any current draft.' },
         { id: 'inbox-focus-message-box', keys: ['F9'], description: 'Put the keyboard in the message box from anywhere in the Inbox, a terminal or a browser page included, closing a file, diff or Git graph that covers the conversation. From the message box, go to the terminal while it is on screen.' },
         { id: 'inbox-sidebar-mode', keys: ['F10'], description: 'Switch the right-hand sidebar between docked at the side and floating as a menu card over the conversation. A hidden sidebar comes back in the other mode.' },
+        {
+          id: 'inbox-history',
+          keys: platform === 'darwin' ? ['Cmd+[', 'Cmd+]'] : ['Alt+Left', 'Alt+Right'],
+          description: 'Go back to the thread opened before, and forward again, like a browser. The mouse\'s back and forward buttons do the same. Not in a terminal.'
+        },
         { id: 'inbox-subagent-back', keys: ['Esc'], description: 'In a subagent\'s conversation, opened from its row, go back up to the subagent or thread it was opened from.' },
         { id: 'inbox-find', keys: [`${primaryModifier}+F`], description: 'Find in the open thread. Enter and Shift+Enter step through the matches.' },
         { id: 'inbox-search-all', keys: [`${primaryModifier}+Shift+F`], description: 'Search the text of every thread.' },

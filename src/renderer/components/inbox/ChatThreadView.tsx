@@ -139,7 +139,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   useEffect(() => {
     if (!findRequest || findRequest.threadId !== thread.id) return
     clearFindRequest()
-    setFind((current) => ({ query: findRequest.query, signal: (current?.signal ?? 0) + 1, target: findRequest.messageId }))
+    setFind((current) => ({ query: findRequest.query, signal: (current?.signal ?? 0) + 1, ...(findRequest.messageId ? { target: findRequest.messageId } : {}) }))
   }, [findRequest, clearFindRequest, thread.id])
   // Text selected in the conversation goes into the message box as a quote, from the button by the selection or the right-click menu.
   const quote = useCallback((text: string) => composer.current?.quote(text), [])
@@ -593,7 +593,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
         data-testid="chat-transcript"
         data-chat-scroller=""
       >
-        <div ref={contentRef} className={cn('chat-flow mx-auto w-full max-w-3xl px-6 py-5', railGutter)}>
+        <div ref={contentRef} className={cn('chat-flow mx-auto w-full max-w-3xl px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]', railGutter)}>
           {(first > 0 || state?.older) && (
             <button
               type="button"

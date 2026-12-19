@@ -687,7 +687,8 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
   // aside while the Git graph is over the conversation, and hidden it is one small button in that corner.
   if (floating) {
     if (graphOpen) return null
-    if (collapsed) return <InboxSidebarMenuButton threadId={threadId} />
+    // An open thread's header has the button that brings the card back; the new-thread page has only this one.
+    if (collapsed) return threadId ? null : <InboxSidebarMenuButton />
     return <InboxSidebarMenu session={session} {...(threadId ? { threadId } : {})} />
   }
   const bar = <InboxActivityBar threadId={threadId} tabs={tabs} tab={tab} collapsed={collapsed || squeezed} saved={saved} />

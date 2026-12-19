@@ -205,6 +205,56 @@
   }
 
   /*
+   * The open thread's header floats over the top of the conversation: the ground fades in behind it so that text
+   * scrolling up goes out of sight under the capsule instead of running into it.
+   */
+  .thread-header {
+    background: linear-gradient(
+      to bottom,
+      var(--color-bg) 0%,
+      var(--color-bg) 70%,
+      color-mix(in srgb, var(--color-bg) 0%, transparent) 100%
+    );
+  }
+
+  /* A short tail below the header, so the fade does not end on a line. */
+  .thread-header::after {
+    content: '';
+    pointer-events: none;
+    position: absolute;
+    inset-inline: 0;
+    top: 100%;
+    height: 0.75rem;
+    background: linear-gradient(to bottom, color-mix(in srgb, var(--color-bg) 55%, transparent), transparent);
+  }
+
+  /*
+   * The ring around the capsule's project icon, in the colors of the status marks: the accent while working and where
+   * the person is wanted (a turning arc against a full ring), the danger color after a failure.
+   */
+  .thread-ring {
+    --ring: var(--color-accent);
+  }
+
+  .thread-ring[data-ring='error'] {
+    --ring: var(--color-danger);
+  }
+
+  .thread-ring-arc {
+    stroke: var(--ring);
+  }
+
+  /* Where the person is wanted the capsule's edge says so too; a failure is quieter, its edge only tinted. */
+  .thread-capsule[data-status='attention'] {
+    border-color: color-mix(in oklab, var(--color-accent) 50%, var(--color-line));
+    outline: 3px solid color-mix(in oklab, var(--color-accent) 14%, transparent);
+  }
+
+  .thread-capsule[data-status='error'] {
+    border-color: color-mix(in oklab, var(--color-danger) 45%, var(--color-line));
+  }
+
+  /*
    * The conversation, spaced by what meets what (see FlowKind in chat-ui.tsx). Rows of steps stack with no gap, so a
    * run of them reads as one list; the agent's words keep a little room from the rows around them, and a paragraph's
    * room from each other; the person's message has the most room, as it starts a turn. Anything else gets 1rem.

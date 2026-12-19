@@ -176,7 +176,7 @@ export function ChatFindBar({
       role="search"
       aria-label="Find in conversation"
       data-testid="chat-find"
-      className="absolute right-5 top-2 z-20 flex items-center gap-1 soft-card rounded-lg border bg-elevated py-1 pl-2.5 pr-1"
+      className="absolute right-5 top-[calc(var(--thread-header-space,0rem)+0.5rem)] z-20 flex items-center gap-1 soft-card rounded-lg border bg-elevated py-1 pl-2.5 pr-1"
     >
       <input
         ref={inputRef}
