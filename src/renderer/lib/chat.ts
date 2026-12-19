@@ -802,11 +802,72 @@ export type FormDraft = Record<string, ChatFormValue | undefined>
 
 export function initialFormDraft(form: ChatForm): FormDraft {
   const draft: FormDraft = {}
-  for (const field of form.fields) {
-    if (field.type === 'multiselect') draft[field.key] = []
-    else if (field.type === 'boolean') draft[field.key] = false
-  }
+  // A yes/no question stays unanswered until it is answered; it is sent as No when it never is.
+  for (const field of form.fields) if (field.type === 'multiselect') draft[field.key] = []
   return draft
+}
+
+/**
+ * Free text typed for a multi-select question besides its options ("Something else"), by field key. A single-choice
+ * question keeps its typed answer in the draft itself, in place of an option's value.
+ */
+export type FormOthers = Record<string, string>
+
+/** The draft with each multi-select question's typed answer added to the options chosen for it. */
+export function withOthers(form: ChatForm, draft: FormDraft, others: FormOthers): FormDraft {
+  const merged: FormDraft = { ...draft }
+  for (const field of form.fields) {
+    const other = others[field.key]?.trim()
+    if (field.type !== 'multiselect' || !field.custom || !other) continue
+    const chosen = Array.isArray(draft[field.key]) ? draft[field.key] as string[] : []
+    merged[field.key] = chosen.includes(other) ? chosen : [...chosen, other]
+  }
+  return merged
+}
+
+/** Whether a question has an answer in the draft, a typed one included. */
+export function fieldAnswered(field: ChatFormField, value: FormDraft[string], other = ''): boolean {
+  if (field.type === 'boolean') return typeof value === 'boolean'
+  if (field.type === 'multiselect') return (Array.isArray(value) && value.length > 0) || (field.custom && other.trim() !== '')
+  if (typeof value === 'number') return true
+  return typeof value === 'string' && value.trim() !== ''
+}
+
+/** A question's answer in a few words, as an answered question's line shows it; typed answers in quotes. */
+export function answerSummary(field: ChatFormField, value: FormDraft[string], other = ''): string {
+  const label = (text: string): string => {
+    const option = field.options.find((item) => item.value === text)
+    return option ? option.label : `“${text.trim()}”`
+  }
+  if (field.type === 'boolean') return value === true ? 'Yes' : value === false ? 'No' : ''
+  if (field.type === 'multiselect') {
+    const chosen = (Array.isArray(value) ? value : []).map(label)
+    if (field.custom && other.trim()) chosen.push(`“${other.trim()}”`)
+    return chosen.join(', ')
+  }
+  if (typeof value === 'number') return String(value)
+  if (typeof value !== 'string' || !value.trim()) return ''
+  // A typed answer is quoted even when it happens to read like one of the options.
+  if (field.type === 'string' && other.trim() && value === other) return `“${value.trim()}”`
+  return field.type === 'string' ? label(value) : value.trim()
+}
+
+/** The first unanswered question after `from`, going round to the start; null once every one is answered. */
+export function nextUnanswered(answered: readonly boolean[], from: number): number | null {
+  for (let step = 1; step <= answered.length; step += 1) {
+    const index = (from + step) % answered.length
+    if (!answered[index]) return index
+  }
+  return null
+}
+
+/** The first question that has to be answered before the form can be sent, or null. */
+export function firstMissing(form: ChatForm, draft: FormDraft, others: FormOthers): number | null {
+  const index = form.fields.findIndex((field) => {
+    const needed = field.required || (field.type === 'string' && field.options.length > 0)
+    return needed && field.type !== 'boolean' && !fieldAnswered(field, draft[field.key], others[field.key])
+  })
+  return index < 0 ? null : index
 }
 
 function fieldLabel(field: ChatFormField): string {

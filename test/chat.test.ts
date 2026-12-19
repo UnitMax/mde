@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { CHAT_TEXT_LIMIT } from '../src/shared/chat-limits'
-import type { ChatForm, ChatMessage, ChatPart, ChatPendingMessage, ChatTokens } from '../src/shared/types'
+import type { ChatForm, ChatFormField, ChatMessage, ChatPart, ChatPendingMessage, ChatTokens } from '../src/shared/types'
 import {
   appendLive,
   attachSubagentReports,
@@ -12,7 +12,12 @@ import {
   formatExactTokens,
   formatPercent,
   formatTokens,
+  answerSummary,
+  fieldAnswered,
+  firstMissing,
   formAnswer,
+  nextUnanswered,
+  withOthers,
   groupModels,
   hideRepeatedRunFailures,
   hideReverted,
@@ -245,12 +250,47 @@ describe('question answers', () => {
 
   it('builds an answer and explains what is missing', () => {
     const draft = initialFormDraft(form)
-    expect(draft).toEqual({ tags: [], sure: false })
+    expect(draft).toEqual({ tags: [] })
     expect(formAnswer(form, draft)).toEqual({ error: 'Answer “Color”.' })
     expect(formAnswer(form, { ...draft, color: 'Red' })).toEqual({ error: 'Choose at least one option for “Tags”.' })
     expect(formAnswer(form, { ...draft, color: 'Red', tags: ['a'], count: '2.5' })).toEqual({ error: '“Count” needs a whole number.' })
     expect(formAnswer(form, { color: ' Green ', tags: ['a'], count: '3', sure: true }))
       .toEqual({ answer: { color: 'Green', tags: ['a'], count: 3, sure: true } })
+    // A yes/no question never answered is sent as No.
+    expect(formAnswer(form, { color: 'Red', tags: ['a'] })).toEqual({ answer: { color: 'Red', tags: ['a'], sure: false } })
+  })
+
+  it('says which questions are answered, and how, for the folded lines', () => {
+    const [color, count, tags, sure] = form.fields as [ChatFormField, ChatFormField, ChatFormField, ChatFormField]
+    const other: ChatFormField = { ...tags, custom: true }
+    expect(fieldAnswered(color, undefined)).toBe(false)
+    expect(fieldAnswered(color, '  ')).toBe(false)
+    expect(fieldAnswered(count, 3)).toBe(true)
+    expect(fieldAnswered(tags, [])).toBe(false)
+    expect(fieldAnswered(tags, [], 'typed')).toBe(false)
+    expect(fieldAnswered(other, [], 'typed')).toBe(true)
+    expect(fieldAnswered(sure, undefined)).toBe(false)
+    expect(fieldAnswered(sure, false)).toBe(true)
+    expect(answerSummary(color, 'Red')).toBe('Red')
+    expect(answerSummary(color, 'Green')).toBe('“Green”')
+    // Typed words that read like an option stay a typed answer.
+    expect(answerSummary(color, 'Red', 'Red')).toBe('“Red”')
+    expect(answerSummary(other, ['a'], ' more ')).toBe('A, “more”')
+    expect(answerSummary(sure, false)).toBe('No')
+    expect(answerSummary(count, '4')).toBe('4')
+  })
+
+  it('adds typed multi-select answers and finds what is still missing', () => {
+    const custom: ChatForm = { ...form, fields: form.fields.map((field) => field.key === 'tags' ? { ...field, custom: true } : field) }
+    expect(withOthers(custom, { tags: ['a'] }, { tags: ' b ', color: 'ignored' })).toEqual({ tags: ['a', 'b'] })
+    expect(withOthers(custom, { tags: ['a'] }, { tags: 'a' })).toEqual({ tags: ['a'] })
+    expect(withOthers(form, { tags: ['a'] }, { tags: 'b' })).toEqual({ tags: ['a'] })
+    expect(firstMissing(form, {}, {})).toBe(0)
+    expect(firstMissing(form, { color: 'Red' }, {})).toBe(2)
+    expect(firstMissing(form, { color: 'Red', tags: ['a'] }, {})).toBeNull()
+    expect(nextUnanswered([true, false, true, false], 1)).toBe(3)
+    expect(nextUnanswered([false, true, true, true], 2)).toBe(0)
+    expect(nextUnanswered([true, true], 0)).toBeNull()
   })
 })
 
