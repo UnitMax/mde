@@ -1,6 +1,8 @@
 import { Fragment } from 'react'
-import { FileDiff, Folder, Globe, PanelRightClose, PanelRightOpen, Pin, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { AppWindow, FileDiff, Folder, Globe, PanelBottom, PanelRightClose, PanelRightOpen, Pin, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
+import { useHiddenTerminalNews } from './TerminalDrawer'
+import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxChat } from '@/store/inbox-chat'
 import type { InboxPinnableView } from '@/store/inbox-view'
@@ -59,7 +61,20 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
     return label
   }
 
+  // Out of the sidebar, the terminal keeps its icon here: marked with where it is, it shows and hides it there.
+  const away = useInboxFloatingTerminal((s) => (s.placement === 'sidebar' ? null : s.placement))
+  const awayShown = useInboxFloatingTerminal((s) => s.placement !== 'sidebar' && s.visible)
+  const news = useHiddenTerminalNews()
+  const terminalNews = news.unseen || news.waiting > 0
+  // The views the keyboard moves between: a terminal that is elsewhere is no view of the sidebar.
+  const views = away ? tabs.filter((item) => item !== 'terminal') : tabs
+
   const choose = (next: SidebarTab, pointer: boolean): void => {
+    if (next === 'terminal' && away) {
+      if (!awayShown) focusInboxTerminalWhenShown()
+      useInboxFloatingTerminal.getState().toggle()
+      return
+    }
     const workspace = useWorkspace.getState()
     // As in VS Code, the view already shown hides the sidebar; any view opens it.
     if (next === tab && !collapsed) {
@@ -86,10 +101,10 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
         onKeyDown={(event) => {
           if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
           event.preventDefault()
-          const at = tabs.indexOf(tab)
-          const next = event.key === 'Home' ? tabs[0]
-            : event.key === 'End' ? tabs[tabs.length - 1]
-              : tabs[(at + (event.key === 'ArrowDown' ? 1 : tabs.length - 1)) % tabs.length]
+          const at = views.indexOf(tab)
+          const next = event.key === 'Home' ? views[0]
+            : event.key === 'End' ? views[views.length - 1]
+              : views[(at + (event.key === 'ArrowDown' ? 1 : views.length - 1)) % views.length]
           if (!next || next === tab) return
           // The bar stays where it is, so the focus moves along it with the choice.
           event.currentTarget.querySelector<HTMLButtonElement>(`[data-tab="${next}"]`)?.focus()
@@ -102,7 +117,12 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
           const first = isPinnable(item) && !isPinnable(tabs[index - 1] ?? 'files')
           const shown = !collapsed && item === tab
           const count = counts[item] ?? 0
-          const name = spoken(item, count)
+          const elsewhere = item === 'terminal' && away !== null
+          const where = away === 'bottom' ? 'the bottom panel' : 'a floating window'
+          const name = elsewhere
+            ? `Terminal, in ${where}, ${awayShown ? 'shown' : 'hidden'}${terminalNews ? ', with news from an agent' : ''}`
+            : spoken(item, count)
+          const Where = away === 'bottom' ? PanelBottom : AppWindow
           return (
             <Fragment key={item}>
             {first && <span role="separator" aria-hidden className="my-1 h-px w-5 bg-line" />}
@@ -115,16 +135,31 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
               aria-selected={shown}
               aria-controls={shown ? `inbox-${item}-panel` : undefined}
               aria-label={name}
-              title={shown ? `${name} (click to hide the sidebar)` : name}
+              title={elsewhere
+                ? `${awayShown ? 'Hide' : 'Show'} the terminal, in ${where} (F11)`
+                : shown ? `${name} (click to hide the sidebar)` : name}
               tabIndex={item === tab ? 0 : -1}
               onClick={(event) => choose(item, event.detail > 0)}
               className={cn(
                 'relative flex h-9 w-9 items-center justify-center rounded-md transition-colors',
                 'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
-                shown ? 'bg-active text-fg' : 'text-fg-subtle hover:bg-hover hover:text-fg'
+                shown ? 'bg-active text-fg' : elsewhere && awayShown ? 'text-fg hover:bg-hover' : 'text-fg-subtle hover:bg-hover hover:text-fg'
               )}
             >
               <Icon aria-hidden className="h-[18px] w-[18px]" />
+              {elsewhere && (
+                <span
+                  aria-hidden
+                  data-testid="inbox-sidebar-terminal-where"
+                  data-where={away}
+                  className="absolute bottom-0.5 right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-[4px] bg-elevated text-accent ring-1 ring-line-strong"
+                >
+                  <Where className="h-2.5 w-2.5" strokeWidth={2.25} />
+                </span>
+              )}
+              {item === 'terminal' && terminalNews && (
+                <span aria-hidden data-testid="inbox-sidebar-terminal-news" className="absolute right-1 top-1 h-[7px] w-[7px] rounded-full bg-accent ring-2 ring-panel hidden-terminal-ping" />
+              )}
               {isPinnable(item) && <Pin aria-hidden data-testid={`inbox-sidebar-pinned-${item}`} className="absolute left-1 top-1 h-2 w-2 text-accent" strokeWidth={3} />}
               {count > 0 && (
                 <span

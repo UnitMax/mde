@@ -1183,7 +1183,7 @@
   }
 }
 
-/* The reminder that the floating terminal is hidden (HiddenTerminalIndicator) settles in the same way. */
+/* The slim bar of the folded bottom terminal (TerminalDrawer) settles in the same way. */
 .hidden-terminal-indicator {
   animation: mde-pending-in 180ms ease-out;
 }

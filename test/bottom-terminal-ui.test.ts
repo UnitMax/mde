@@ -14,7 +14,8 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
 }))
 
 import { BottomTerminal } from '../src/renderer/components/inbox/BottomTerminal'
-import { BottomTerminalButton, FloatingTerminal, FloatingTerminalNotice } from '../src/renderer/components/inbox/FloatingTerminal'
+import { FloatingTerminal } from '../src/renderer/components/inbox/FloatingTerminal'
+import { TerminalHeader } from '../src/renderer/components/inbox/TerminalHeader'
 import {
   INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT,
   INBOX_BOTTOM_TERMINAL_MIN_HEIGHT,
@@ -33,7 +34,9 @@ let container: HTMLDivElement
 let toggleListener: (() => void) | null
 const api = () => (window as unknown as { api: { floatingTerminal: { setActive: ReturnType<typeof vi.fn> } } }).api.floatingTerminal
 const query = <T extends HTMLElement = HTMLElement>(testId: string): T | null => container.querySelector<T>(`[data-testid="${testId}"]`)
-const click = (testId: string): Promise<void> => act(async () => query(testId)!.click())
+/** A button of the terminal header in one place: the sidebar's, the bottom panel's or the floating window's. */
+const press = (place: 'sidebar-header' | 'bottom-terminal' | 'floating-terminal', testId: string): Promise<void> =>
+  act(async () => query(place)!.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click())
 const stored = () => JSON.parse(localStorage.getItem(INBOX_FLOATING_TERMINAL_STORAGE_KEY) ?? 'null')
 const panelHeight = (): number => parseInt(query('bottom-terminal')!.style.height)
 const pointer = (type: string, y: number): Promise<void> =>
@@ -62,7 +65,7 @@ beforeEach(async () => {
     },
   })
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...COLUMN, x: 0, y: 0, top: 0, left: 0, right: COLUMN.width, bottom: COLUMN.height, toJSON: () => ({}) })
-  useInboxFloatingTerminal.setState({ placement: 'sidebar', floating: false, visible: false, rect: null, maximized: false, bottomHeight: INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT })
+  useInboxFloatingTerminal.setState({ placement: 'sidebar', floating: false, visible: false, rect: null, maximized: false, filledFrom: null, bottomHeight: INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT })
   useInboxChanges.setState({ tab: 'terminal' })
   useWorkspace.setState({ fileTreeCollapsed: false })
   container = document.createElement('div')
@@ -71,8 +74,8 @@ beforeEach(async () => {
   await act(async () => root.render(createElement(Fragment, null,
     createElement('div', null, createElement(BottomTerminal)),
     createElement(FloatingTerminal),
-    createElement(BottomTerminalButton),
-    createElement(FloatingTerminalNotice))))
+    // The header the sidebar's Terminal view has.
+    createElement('div', { 'data-testid': 'sidebar-header' }, createElement(TerminalHeader)))))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -86,17 +89,18 @@ describe('the terminal at the bottom', () => {
     expect(query('bottom-terminal')).toBeNull()
   })
 
-  it('moves below the conversation from the sidebar button, takes the keyboard and keeps the place', async () => {
-    await click('bottom-terminal-move')
+  it('moves below the conversation from the sidebar header\'s switch, takes the keyboard and keeps the place', async () => {
+    await press('sidebar-header', 'terminal-place-bottom')
     expect(query('bottom-terminal')!.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
     expect(panelHeight()).toBe(INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT)
     expect(useInboxFloatingTerminal.getState()).toMatchObject({ placement: 'bottom', floating: false, visible: true })
     expect(stored().placement).toBe('bottom')
     expect(terminal.focusWhenShown).toHaveBeenCalledTimes(1)
-    // The sidebar offers its files instead of a notice, and is not covered by a floating window.
+    // The sidebar offers its files, and is not covered by a floating window.
     expect(useInboxChanges.getState().tab).toBe('files')
     expect(query('floating-terminal')).toBeNull()
-    expect(query('floating-terminal-notice')!.textContent).toContain('panel below the conversation')
+    // The switch says where the terminal is, in every header.
+    expect(query('bottom-terminal')!.querySelector('[data-testid="terminal-place-bottom"]')!.getAttribute('aria-checked')).toBe('true')
   })
 
   it('is shown when the Inbox opens, without taking the keyboard, unlike the floating window', async () => {
@@ -114,21 +118,23 @@ describe('the terminal at the bottom', () => {
   })
 
   it('hides and shows with F11, taking the keyboard when it comes back', async () => {
-    await click('bottom-terminal-move')
+    await press('sidebar-header', 'terminal-place-bottom')
     expect(api().setActive).toHaveBeenLastCalledWith(true)
     await act(async () => toggleListener!())
     expect(query('bottom-terminal')).toBeNull()
     await act(async () => toggleListener!())
     expect(query('bottom-terminal')).not.toBeNull()
     expect(terminal.mounted).toHaveBeenLastCalledWith({ focusOnMount: true })
-    await click('bottom-terminal-hide')
+    await press('bottom-terminal', 'terminal-hide')
     expect(query('bottom-terminal')).toBeNull()
+    // Hidden, it folds into the slim bar.
+    expect(query('terminal-drawer')).not.toBeNull()
     expect(useInboxFloatingTerminal.getState().placement).toBe('bottom')
   })
 
   it('starts hidden when it was hidden when MDE was closed, and shown again once shown', async () => {
-    await click('bottom-terminal-move')
-    await click('bottom-terminal-hide')
+    await press('sidebar-header', 'terminal-place-bottom')
+    await press('bottom-terminal', 'terminal-hide')
     expect(stored()).toMatchObject({ placement: 'bottom', bottomHidden: true })
     vi.resetModules()
     let fresh = (await import('../src/renderer/store/inbox-floating-terminal')).useInboxFloatingTerminal
@@ -142,23 +148,60 @@ describe('the terminal at the bottom', () => {
   })
 
   it('goes back to the sidebar, or floats, from its own header', async () => {
-    await click('bottom-terminal-move')
-    await click('floating-terminal-break-out')
+    await press('sidebar-header', 'terminal-place-bottom')
+    await press('bottom-terminal', 'terminal-place-floating')
     expect(query('bottom-terminal')).toBeNull()
     expect(query('floating-terminal')).not.toBeNull()
-    await click('floating-terminal-bottom')
+    await press('floating-terminal', 'terminal-place-bottom')
     expect(query('floating-terminal')).toBeNull()
     expect(query('bottom-terminal')).not.toBeNull()
-    await click('bottom-terminal-dock')
+    await press('bottom-terminal', 'terminal-place-sidebar')
     expect(query('bottom-terminal')).toBeNull()
     expect(useInboxFloatingTerminal.getState()).toMatchObject({ placement: 'sidebar', visible: false })
     expect(useInboxChanges.getState().tab).toBe('terminal')
-    expect(api().setActive).toHaveBeenLastCalledWith(false)
+    // F11 stays the terminal's in the Inbox, wherever it is.
+    expect(api().setActive).not.toHaveBeenCalledWith(false)
+  })
+
+  it('fills the window from the bottom, and goes back there when restored', async () => {
+    await press('sidebar-header', 'terminal-place-bottom')
+    await press('bottom-terminal', 'terminal-fill')
+    expect(query('bottom-terminal')).toBeNull()
+    expect(query('floating-terminal')!.dataset.maximized).toBe('true')
+    // The switch still says where it belongs, and the next run finds it there.
+    expect(query('floating-terminal')!.querySelector('[data-testid="terminal-place-bottom"]')!.getAttribute('aria-checked')).toBe('true')
+    expect(stored()).toMatchObject({ placement: 'bottom', maximized: false })
+    await press('floating-terminal', 'terminal-fill')
+    expect(query('floating-terminal')).toBeNull()
+    expect(query('bottom-terminal')).not.toBeNull()
+    expect(useInboxFloatingTerminal.getState()).toMatchObject({ placement: 'bottom', maximized: false, filledFrom: null })
+  })
+
+  it('fills the window from the sidebar, and a place chosen meanwhile ends the fill', async () => {
+    await press('sidebar-header', 'terminal-fill')
+    expect(query('floating-terminal')!.dataset.maximized).toBe('true')
+    await press('floating-terminal', 'terminal-place-bottom')
+    expect(useInboxFloatingTerminal.getState()).toMatchObject({ placement: 'bottom', maximized: false, filledFrom: null, visible: true })
+  })
+
+  it('shows and hides the sidebar on its Terminal view with F11 while the terminal is there', async () => {
+    useWorkspace.setState({ fileTreeCollapsed: true })
+    useInboxChanges.setState({ tab: 'files' })
+    await act(async () => toggleListener!())
+    expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
+    expect(useInboxChanges.getState().tab).toBe('terminal')
+    expect(terminal.focusWhenShown).toHaveBeenCalled()
+    await act(async () => toggleListener!())
+    expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
+    // Hide in the sidebar's header hides the sidebar too.
+    await act(async () => toggleListener!())
+    await press('sidebar-header', 'terminal-hide')
+    expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
   })
 })
 
 describe('resizing the bottom panel', () => {
-  beforeEach(async () => { await click('bottom-terminal-move') })
+  beforeEach(async () => { await press('sidebar-header', 'terminal-place-bottom') })
 
   it('grows when its top edge is dragged up, but leaves the conversation its minimum, and keeps the height on release', async () => {
     await pointer('pointerdown', 400)

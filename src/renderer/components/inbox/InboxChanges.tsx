@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button'
 import { SidebarFooter } from '@/components/ui/sidebar-footer'
 import { FileTreePanel } from '@/components/FileTreePanel'
 import { DiffBody } from './ChatFileChange'
-import { BottomTerminalButton, FloatingTerminalNotice, FloatTerminalButton } from './FloatingTerminal'
+import { TerminalHeader } from './TerminalHeader'
 import { focusInboxTerminalWhenShown, InboxTerminal } from './InboxTerminal'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useInboxTerminal } from '@/store/inbox-terminal'
@@ -451,9 +451,11 @@ export function InboxChangesBadge({ threadId }: { threadId: string }): JSX.Eleme
  * A panel of the docked sidebar: its name where VS Code puts a view's title, the view itself, and the view's own
  * buttons in a footer when it has any. The activity bar beside it switches between them.
  */
-function SidebarPanel({ tab, testId, footer, onKeyDown, bodyClassName, children }: {
+function SidebarPanel({ tab, testId, header, footer, onKeyDown, bodyClassName, children }: {
   tab: SidebarTab
   testId: string
+  /** A title row of the view's own, in place of its name. */
+  header?: ReactNode
   footer?: ReactNode
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void
   bodyClassName?: string
@@ -461,10 +463,12 @@ function SidebarPanel({ tab, testId, footer, onKeyDown, bodyClassName, children 
 }): JSX.Element {
   return (
     <aside data-testid={testId} className="flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel">
-      <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
-        <h2 className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted">{SIDEBAR_TAB_LABELS[tab]}</h2>
-        {(tab === 'changes' || tab === 'tools') && <UnpinButton view={tab} />}
-      </div>
+      {header ?? (
+        <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
+          <h2 className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted">{SIDEBAR_TAB_LABELS[tab]}</h2>
+          {(tab === 'changes' || tab === 'tools') && <UnpinButton view={tab} />}
+        </div>
+      )}
       <div
         role="tabpanel"
         id={`inbox-${tab}-panel`}
@@ -579,14 +583,8 @@ export function ChangesPeekBody({ threadId, onClose }: { threadId: string; onClo
  * tab.
  */
 export function showInboxTerminal(focus: boolean): void {
-  const floating = useInboxFloatingTerminal.getState()
-  if (floating.placement !== 'sidebar') {
-    floating.show()
-    return
-  }
   if (focus) focusInboxTerminalWhenShown()
-  if (useWorkspace.getState().fileTreeCollapsed) useWorkspace.getState().toggleFileTree()
-  useInboxChanges.getState().setTab('terminal')
+  useInboxFloatingTerminal.getState().show()
 }
 
 /** The Changes view: the same as the popover, in the sidebar, for the thread that is open. */
@@ -666,17 +664,18 @@ function DeletedWorktreeAside({ branch, tab }: { branch?: string; tab: 'files' |
 
 /**
  * The Terminal view: the Inbox's one terminal. It is the same whichever thread is open, so it is not tied to
- * one, and it is shown with the new-thread page as well.
+ * one, and it is shown with the new-thread page as well. Its title row is the terminal's own header, the same as in
+ * the bottom panel and the floating window. Only while the terminal is in the sidebar: elsewhere, the activity bar's
+ * Terminal icon shows and hides it where it is.
  */
 function TerminalAside(): JSX.Element {
-  const away = useInboxFloatingTerminal((s) => s.placement !== 'sidebar')
   return (
     <SidebarPanel
       tab="terminal"
       testId="inbox-terminal-panel"
-      footer={away ? undefined : <SidebarFooter><BottomTerminalButton /><FloatTerminalButton /></SidebarFooter>}
+      header={<TerminalHeader className="h-[38px] pl-3 pr-1.5 pt-1" />}
     >
-      {away ? <FloatingTerminalNotice /> : <InboxTerminal />}
+      <InboxTerminal />
     </SidebarPanel>
   )
 }
@@ -707,8 +706,10 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
   // In a window too narrow for it, the panel steps aside and the icons stay (see store/inbox-room.ts).
   const squeezed = useInboxRoom(panelSqueezedOut)
   const tabs = tabsFor(threadId, pinned, browserEnabled)
-  // Changes and Tools belong to a thread and are offered only pinned. Otherwise Files shows in their place.
-  const tab = tabs.includes(stored) ? stored : 'files'
+  // Changes and Tools belong to a thread and are offered only pinned, and the terminal only while it is in the
+  // sidebar. Otherwise Files shows in their place.
+  const away = useInboxFloatingTerminal((s) => s.placement !== 'sidebar')
+  const tab = tabs.includes(stored) && !(stored === 'terminal' && away) ? stored : 'files'
   // A thread whose worktree was deleted has no folder: nothing to list, and nothing to ask Git about.
   const gone = thread?.worktreeRemovedAt !== undefined
   // The change count on the activity bar stays current: one thread, so one cheap read.

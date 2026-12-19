@@ -3,24 +3,26 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentCommandBar } from '../src/renderer/components/inbox/AgentCommandBar'
-import { AGENT_ARRIVAL_MS, HiddenTerminalIndicator } from '../src/renderer/components/inbox/HiddenTerminalIndicator'
+import { AGENT_ARRIVAL_MS, TerminalDrawer } from '../src/renderer/components/inbox/TerminalDrawer'
+import { BottomTerminal } from '../src/renderer/components/inbox/BottomTerminal'
 import { useInboxFloatingTerminal } from '../src/renderer/store/inbox-floating-terminal'
 import { useInboxTerminal } from '../src/renderer/store/inbox-terminal'
 
 let root: Root
 let container: HTMLDivElement
-const indicator = (): HTMLButtonElement | null => container.querySelector('[data-testid="hidden-terminal-indicator"]')
-const set = (state: { floating: boolean; visible: boolean }): Promise<void> => act(async () => useInboxFloatingTerminal.setState({ ...state, placement: state.floating ? 'floating' : 'sidebar' }))
+const drawer = (): HTMLButtonElement | null => container.querySelector('[data-testid="terminal-drawer"]')
+const bottom = (visible: boolean): Promise<void> => act(async () => useInboxFloatingTerminal.setState({ placement: 'bottom', floating: false, visible }))
 
 beforeEach(async () => {
   localStorage.clear()
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  useInboxFloatingTerminal.setState({ placement: 'sidebar', floating: false, visible: false, rect: null, maximized: false })
+  vi.stubGlobal('ResizeObserver', undefined)
+  useInboxFloatingTerminal.setState({ placement: 'bottom', floating: false, visible: false, rect: null, maximized: false, filledFrom: null })
   useInboxTerminal.setState({ agentArrivals: 0, agentCommands: {} })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root.render(createElement(HiddenTerminalIndicator)))
+  await act(async () => root.render(createElement(TerminalDrawer)))
 })
 afterEach(async () => {
   await act(async () => root.unmount())
@@ -28,67 +30,66 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-describe('the hidden floating terminal indicator', () => {
-  it('is there only while the terminal floats and is hidden', async () => {
-    expect(indicator()).toBeNull()
-    await set({ floating: true, visible: true })
-    expect(indicator()).toBeNull()
-    await set({ floating: true, visible: false })
-    expect(indicator()!.textContent).toContain('Terminal hidden')
-    expect(indicator()!.textContent).toContain('F11')
-    await set({ floating: false, visible: false })
-    expect(indicator()).toBeNull()
+describe('the slim bar of the hidden bottom terminal', () => {
+  it('stands in for the bottom panel only while it is hidden', async () => {
+    const layout = useInboxTerminal.getState().layout
+    // The panel's terminal is not under test here; only which of the two the bottom place draws.
+    useInboxTerminal.setState({ layout: { ...layout, panes: [] } })
+    await act(async () => root.render(createElement(BottomTerminal)))
+    expect(drawer()!.textContent).toContain('Terminal')
+    expect(drawer()!.textContent).toContain('F11')
+    await act(async () => useInboxFloatingTerminal.setState({ placement: 'floating', floating: true, visible: false }))
+    expect(drawer()).toBeNull()
+    await act(async () => useInboxFloatingTerminal.setState({ placement: 'sidebar', floating: false, visible: false }))
+    expect(drawer()).toBeNull()
+    useInboxTerminal.setState({ layout })
   })
 
-  it('shows the terminal again on a click, and goes away', async () => {
-    await set({ floating: true, visible: false })
-    await act(async () => indicator()!.click())
-    expect(useInboxFloatingTerminal.getState()).toMatchObject({ floating: true, visible: true })
-    expect(indicator()).toBeNull()
+  it('shows the terminal again on a click', async () => {
+    await act(async () => drawer()!.click())
+    expect(useInboxFloatingTerminal.getState()).toMatchObject({ placement: 'bottom', visible: true })
   })
 
-  it('says how many terminals are hidden when there are several', async () => {
+  it('names the panes that have names, and counts them when none has', async () => {
     const layout = useInboxTerminal.getState().layout
     const pane = layout.panes[0]!
     await act(async () => useInboxTerminal.setState({ layout: { ...layout, panes: [pane, { ...pane, terminalId: 'second' }] } }))
-    await set({ floating: true, visible: false })
-    expect(indicator()!.textContent).toContain('2 terminals hidden')
-    expect(indicator()!.title).toBe('Show the terminals (F11)')
+    expect(drawer()!.textContent).toContain('2 panes')
+    await act(async () => useInboxTerminal.setState({ layout: { ...layout, panes: [{ ...pane, title: 'npm run dev' }, { ...pane, terminalId: 'second' }] } }))
+    expect(drawer()!.textContent).toContain('npm run dev')
+    expect(drawer()!.textContent).not.toContain('2 panes')
     await act(async () => useInboxTerminal.setState({ layout }))
   })
 
-  it('lights up when an agent opens a terminal while it is hidden, then goes back to counting', async () => {
+  it('lights up when an agent opens a terminal while it is hidden, then goes back to its panes', async () => {
     vi.useFakeTimers()
     try {
-      await set({ floating: true, visible: false })
-      expect(indicator()!.dataset.arrival).toBe('false')
+      expect(drawer()!.dataset.arrival).toBe('false')
       await act(async () => useInboxTerminal.setState({ agentArrivals: 1 }))
-      expect(indicator()!.dataset.arrival).toBe('true')
-      expect(indicator()!.className).toContain('hidden-terminal-arrival')
-      expect(indicator()!.textContent).toContain('New agent terminal')
-      expect(indicator()!.getAttribute('aria-label')).toBe('An agent opened a terminal. Show (F11)')
+      expect(drawer()!.dataset.arrival).toBe('true')
+      expect(drawer()!.textContent).toContain('Agent opened a terminal')
+      expect(drawer()!.getAttribute('aria-label')).toBe('Agent opened a terminal. Show the terminal (F11)')
       await act(async () => { vi.advanceTimersByTime(AGENT_ARRIVAL_MS) })
-      expect(indicator()!.dataset.arrival).toBe('false')
-      expect(indicator()!.textContent).toContain('Terminal hidden')
+      expect(drawer()!.dataset.arrival).toBe('false')
+      expect(drawer()!.textContent).not.toContain('Agent opened a terminal')
     } finally {
       vi.useRealTimers()
     }
   })
 
   it('does not replay an arrival the person saw, once the terminal is hidden later', async () => {
-    await set({ floating: true, visible: true })
+    await bottom(true)
     await act(async () => useInboxTerminal.setState({ agentArrivals: 1 }))
-    await set({ floating: true, visible: false })
-    expect(indicator()!.dataset.arrival).toBe('false')
+    await bottom(false)
+    expect(drawer()!.dataset.arrival).toBe('false')
   })
 
   it('says a command waits for approval until it is answered', async () => {
-    await set({ floating: true, visible: false })
     await act(async () => useInboxTerminal.setState({ agentCommands: { p1: { command: 'npm run dev', from: null } } }))
-    expect(indicator()!.dataset.waiting).toBe('true')
-    expect(indicator()!.textContent).toContain('1 command to approve')
+    expect(drawer()!.dataset.waiting).toBe('true')
+    expect(drawer()!.textContent).toContain('1 command to approve')
     await act(async () => useInboxTerminal.setState({ agentCommands: {} }))
-    expect(indicator()!.textContent).toContain('Terminal hidden')
+    expect(drawer()!.dataset.waiting).toBe('false')
   })
 })
 

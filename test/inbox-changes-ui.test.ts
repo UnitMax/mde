@@ -604,7 +604,8 @@ it('shows the terminal on the Terminal tab under its title, and keeps the file t
   await act(async () => tab('terminal')!.click())
   expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
-  expect(terminalPanel()?.querySelector('h2')?.textContent).toBe('Terminal')
+  // Its title row is the terminal's own header, as in the bottom panel and the floating window.
+  expect(terminalPanel()?.querySelector('[data-testid="terminal-header"]')?.textContent).toContain('Terminal')
   expect(container.querySelector('[data-testid="file-tree-panel"]')).toBe(tree)
   expect(tree?.closest('[data-testid="inbox-files-panel"]')?.className).toContain('hidden')
   expect(changesPanel()).toBeNull()
@@ -620,21 +621,35 @@ it('shows the terminal for a new thread too: it belongs to no thread', async () 
   expect(changes).not.toHaveBeenCalled()
 })
 
-it('offers to float the terminal, and shows a notice in its place while it floats', async () => {
+it('keeps the Terminal icon while the terminal is elsewhere: marked with where, it shows and hides it there', async () => {
   const floating = useInboxFloatingTerminal
-  floating.setState({ placement: 'sidebar', floating: false, visible: false })
+  floating.setState({ placement: 'sidebar', floating: false, visible: false, filledFrom: null })
   await sidebar()
   await act(async () => tab('terminal')!.click())
-  expect(terminalPanel()?.querySelector('[data-testid="floating-terminal-break-out"]')).not.toBeNull()
-  await act(async () => floating.getState().breakOut())
-  expect(floating.getState().floating).toBe(true)
-  // Floating moved the sidebar off the terminal tab; choosing it again shows where the terminal went.
+  expect(terminalPanel()?.querySelector('[data-testid="terminal-place-sidebar"]')?.getAttribute('aria-checked')).toBe('true')
+  await act(async () => terminalPanel()!.querySelector<HTMLElement>('[data-testid="terminal-place-bottom"]')!.click())
+  expect(floating.getState()).toMatchObject({ placement: 'bottom', visible: true })
+  // No placeholder: the sidebar is back on its files, and the icon says where the terminal went.
+  expect(terminalPanel()).toBeNull()
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-where"]')?.getAttribute('data-where')).toBe('bottom')
+  expect(tab('terminal')?.getAttribute('aria-selected')).toBe('false')
+  expect(tab('terminal')?.getAttribute('aria-label')).toBe('Terminal, in the bottom panel, shown')
   await act(async () => tab('terminal')!.click())
-  expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).toBeNull()
-  expect(terminalPanel()?.querySelector('[data-testid="floating-terminal-break-out"]')).toBeNull()
-  expect(terminalPanel()?.querySelector('[data-testid="floating-terminal-notice"]')?.textContent).toContain('F11')
+  expect(floating.getState().visible).toBe(false)
+  expect(terminalPanel()).toBeNull()
+  expect(tab('terminal')?.title).toBe('Show the terminal, in the bottom panel (F11)')
+  await act(async () => tab('terminal')!.click())
+  expect(floating.getState().visible).toBe(true)
+  // An agent's terminal that arrives while it is hidden puts a dot on the icon until it is shown.
+  await act(async () => floating.getState().hide())
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).toBeNull()
+  await act(async () => useInboxTerminal.setState({ agentArrivals: useInboxTerminal.getState().agentArrivals + 1 }))
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).not.toBeNull()
+  await act(async () => tab('terminal')!.click())
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).toBeNull()
   await act(async () => floating.getState().dock())
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
+  expect(container.querySelector('[data-testid="inbox-sidebar-terminal-where"]')).toBeNull()
   floating.setState({ placement: 'sidebar', floating: false, visible: false })
 })
 
@@ -659,8 +674,8 @@ it('titles every view, keeps only its own buttons in a footer, and leaves only v
     expect(visible[0]!.textContent).toContain(title)
     expect(frame.querySelector('[aria-label^="Collapse"]')).toBeNull()
     const footers = Array.from(frame.querySelectorAll<HTMLElement>('[data-testid="sidebar-footer"]')).filter((item) => item.closest('.hidden') === null)
-    // Tools has no buttons of its own, and Files keeps its Refresh by its title, so neither has a footer.
-    expect(footers).toHaveLength(name === 'tools' || name === 'files' ? 0 : 1)
+    // Only Changes has a footer: Tools has no buttons, Files keeps Refresh by its title and Terminal its own header.
+    expect(footers).toHaveLength(name === 'changes' ? 1 : 0)
   }
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
   expect(Array.from(bar.querySelectorAll('button')).every((item) => item.getAttribute('role') === 'tab')).toBe(true)

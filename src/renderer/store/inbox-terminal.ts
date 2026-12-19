@@ -8,7 +8,6 @@ import { sandboxPaneId } from '@shared/sandbox-terminal'
 import { getInboxTerminalDistro, getInboxTerminalLayout, saveInboxTerminalDistro, saveInboxTerminalLayout } from '@/lib/inbox-settings'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, TOAST_URGENT_DURATION_MS } from '@/lib/toasts'
-import { useInboxChanges } from '@/store/inbox-changes'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useWorkspace } from '@/store/workspace'
 import { getTerminalSettings } from '@/terminal/terminal-settings'
@@ -75,6 +74,8 @@ interface Store {
   /** What the terminal looks like: its arrangement and panes. Their shells run in the main process. */
   layout: SessionTerminalLayout
   splitPane: (terminalId: string, side: TerminalSplitSide) => void
+  /** A new pane beside the one last used: to its right where the terminal is wide, below it in the narrow sidebar. */
+  newPane: () => void
   /**
    * Adds a pane whose shell starts in a folder of the Files tree, beside the pane last used. The folder must be
    * where the terminal runs (the same WSL distro, or the host); a folder elsewhere is refused with a reason.
@@ -94,7 +95,7 @@ interface Store {
   agentCommands: Record<string, { command: string; from: string | null }>
   /** Answers a waiting command's approval bar. */
   decideAgentCommand: (terminalId: string, decision: AgentTerminalDecisionKind) => void
-  /** Counts panes agents opened, so the hidden-terminal reminder can play its animation for each. */
+  /** Counts panes agents opened, so the hidden terminal's reminders can light up for each. */
   agentArrivals: number
   /** Brings the terminal into view, in the sidebar or floating, and gives a pane the keyboard if it is still there. */
   reveal: (terminalId?: string) => void
@@ -210,6 +211,13 @@ export const useInboxTerminal = create<Store>((set, get) => {
       if (added) focusTerminalWhenReady(added.terminalId)
     },
 
+    newPane: () => {
+      const panes = get().layout.panes
+      const target = panes.find((pane) => pane.terminalId === focused) ?? panes[panes.length - 1]
+      if (!target) return
+      get().splitPane(target.terminalId, useInboxFloatingTerminal.getState().placement !== 'sidebar' ? 'right' : 'bottom')
+    },
+
     openInFolder: async (folder, where, side) => {
       const platform = useWorkspace.getState().platform
       const session = await readySession()
@@ -237,12 +245,7 @@ export const useInboxTerminal = create<Store>((set, get) => {
     reveal: (terminalId) => {
       const workspace = useWorkspace.getState()
       if (workspace.activeWorkspaceView !== 'inbox') workspace.setWorkspaceView('inbox')
-      const floating = useInboxFloatingTerminal.getState()
-      if (floating.placement !== 'sidebar') floating.show()
-      else {
-        useWorkspace.setState({ fileTreeCollapsed: false })
-        useInboxChanges.getState().setTab('terminal')
-      }
+      useInboxFloatingTerminal.getState().show()
       if (terminalId && get().layout.panes.some((pane) => pane.terminalId === terminalId)) {
         focused = terminalId
         focusTerminalWhenReady(terminalId)
