@@ -1013,7 +1013,9 @@ describe('Inbox conversation', () => {
     const view = await render()
     await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-subagents"]')).not.toBeNull())
     expect(view.querySelectorAll('[data-testid="chat-subagents"]')).toHaveLength(1)
-    expect(view.querySelector('[data-testid="chat-subagents"]')?.textContent).toContain('2 subagents · 1 working')
+    // The rows stand flat among the other steps, with no line over them.
+    expect(view.querySelector('[data-testid="chat-subagents"]')?.textContent).not.toContain('2 subagents')
+    expect(view.querySelectorAll('[data-testid="chat-subagents"] > [data-testid^="chat-subagent-"]')).toHaveLength(2)
     const running = view.querySelector<HTMLElement>('[data-testid="chat-subagent-call_a"]')!
     expect(running.textContent).toContain('structure')
     expect(running.getAttribute('data-subagent-state')).toBe('running')

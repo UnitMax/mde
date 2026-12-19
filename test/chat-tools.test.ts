@@ -16,6 +16,7 @@ import {
   parseReadOutput,
   parseWebSearch,
   patchFileChanges,
+  reasoningLead,
   reasoningPreview,
   reasoningTitle,
   samePlan,
@@ -365,6 +366,14 @@ describe('reasoning', () => {
     expect(reasoningPreview('**Reading the code**\n\nWords.\n\n**Plan')).toBe('Reading the code')
     expect(reasoningPreview('**Reading the code**\n\nWords.\n\n**Planning**')).toBe('Reading the code')
     expect(reasoningPreview('**Reading the code**\n\nWords.\n\n**Planning**\n')).toBe('Planning')
+  })
+
+  it('names a thought without a heading by the first sentence it began with', () => {
+    expect(reasoningLead('\n  The user wants a haiku. Keep it short.\nMore')).toBe('The user wants a haiku.')
+    expect(reasoningLead('Let me check `a.ts` next')).toBe('Let me check a.ts next')
+    expect(reasoningLead('Version 1.2 is out! Then')).toBe('Version 1.2 is out!')
+    expect(reasoningLead('  \n ')).toBeNull()
+    expect(reasoningLead('x'.repeat(200))).toHaveLength(120)
   })
 
   it('cuts a long title', () => {

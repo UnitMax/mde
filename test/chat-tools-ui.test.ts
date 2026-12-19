@@ -77,7 +77,7 @@ describe('a command', () => {
   it('reads as one line with the command, and opens to a terminal with its output', async () => {
     const row = await call(tool('shell', { command: 'npm test', description: 'Run the tests' }, { exitCode: 0, durationMs: 4200, output: 'ok\n3 passed\n' }))
     expect(text(row)).toContain('Ran npm test')
-    expect(text(row)).toContain('4.2 s')
+    expect(text(row)).toContain('4.2s')
     expect(q('[data-testid="chat-shell"]', row)).toBeNull()
     await open(row)
     const terminal = q('[data-testid="chat-shell"]', row)!
@@ -88,12 +88,17 @@ describe('a command', () => {
     expect(row.hasAttribute('data-failed')).toBe(false)
   })
 
-  it('shows a failing exit code on the row and under the output', async () => {
+  it('shows a failing exit code on the row and at the top of the output, keeping the words readable', async () => {
     const row = await call(tool('shell', { command: 'npm test' }, { exitCode: 2, output: 'FAIL' }))
     expect(row.hasAttribute('data-failed')).toBe(true)
     expect(text(row)).toContain('exit 2')
+    // Only the mark and the chip are red; the verb and the command keep the colors of a row that went well.
+    expect(row.querySelector('button .text-danger')).not.toBeNull()
+    expect(Array.from(row.querySelectorAll('button > span'), (span) => span.className).join(' ')).not.toContain('text-danger')
     await open(row)
-    expect(text(row)).toContain('The command exited with code 2.')
+    const terminal = q('[data-testid="chat-shell"]', row)!
+    expect(text(terminal)).toContain('npm testexit 2')
+    expect(text(terminal)).not.toContain('The command exited with code')
   })
 
   it('does not call a command that exited with 0 a failure', async () => {
@@ -126,7 +131,31 @@ describe('a command', () => {
     expect(text(away)).toContain('in /tmp')
     expect(text(away)).toContain('rm -rf x')
     await open(away)
-    expect(q('[data-testid="chat-shell"] pre', away)!.textContent).toBe('cd /tmp && rm -rf x')
+    // A short command is written at the top of its panel.
+    expect(text(q('[data-testid="chat-shell"]', away))).toContain('cd /tmp && rm -rf x')
+  })
+
+  it('shows the last lines a running command printed under its row, and drops them once it ends', async () => {
+    const running = tool('shell', { command: 'npm test' }, { status: 'running', output: 'one\ntwo\n\nthree\n' })
+    const view = await mount(createElement(ToolCallView, { part: running, directory: DIR }))
+    expect(text(q('[data-testid="chat-shell-tail"]', view))).toBe('two three')
+    await rerender(createElement(ToolCallView, { part: { ...running, status: 'completed', exitCode: 0 }, directory: DIR }))
+    expect(q('[data-testid="chat-shell-tail"]', view)).toBeNull()
+  })
+
+  it('lets the mark that replaces the spinner settle in, and only then', async () => {
+    const running = tool('shell', { command: 'npm test' }, { status: 'running' })
+    const view = await mount(createElement(ToolCallView, { part: running, directory: DIR }))
+    expect(view.querySelector('.chat-settle')).toBeNull()
+    await rerender(createElement(ToolCallView, { part: { ...running, status: 'completed', exitCode: 0 }, directory: DIR }))
+    expect(view.querySelector('svg.chat-settle')).not.toBeNull()
+    const done = await call(tool('shell', { command: 'ls' }, { exitCode: 0 }))
+    expect(done.querySelector('.chat-settle')).toBeNull()
+  })
+
+  it('answers the pointer with a hand on a row that opens', async () => {
+    const row = await call(tool('shell', { command: 'ls' }, { exitCode: 0, output: 'a' }))
+    expect(row.querySelector(':scope > button')!.className).toContain('cursor-pointer')
   })
 
   it('drops what is left of color codes from the output', async () => {
@@ -332,13 +361,20 @@ describe('plans and questions', () => {
     expect(text(items[0]!)).not.toContain('high')
   })
 
-  it('draws an answered question as a card with the answer', async () => {
-    const part = tool('question', { questions: [{ header: 'City', question: 'Which city?' }] }, { answers: [['Paris']] })
+  it('draws an answered question as an Asked row with the answer under it', async () => {
+    const part = tool('question', { questions: [{ header: 'City', question: 'Which city?' }] }, { answers: [['Paris']], durationMs: 14_000 })
     const row = await call(part)
-    expect(text(row)).toContain('City')
-    expect(text(row)).toContain('Which city?')
-    expect(text(row)).toContain('Paris')
-    expect(row.querySelector(':scope > button')).toBeNull()
+    const entry = q('[data-testid="chat-answered-question"]', row)!
+    expect(text(entry)).toBe('Asked Which city?14sCity ·Paris')
+    // Not a card of its own: the row lines up with the others, and nothing opens.
+    expect(row.querySelector('.rounded-lg.border')).toBeNull()
+    expect(row.querySelector('button')).toBeNull()
+  })
+
+  it('gives each answered question of one call its own row', async () => {
+    const part = tool('question', { questions: [{ question: 'Which city?' }, { question: 'Which day?' }] }, { answers: [['Paris'], ['Monday']] })
+    const rows = all('[data-testid="chat-answered-question"]', await call(part))
+    expect(rows.map(text)).toEqual(['Asked Which city?Paris', 'Asked Which day?Monday'])
   })
 
   it('draws a question that has not been answered as a row', async () => {
@@ -457,7 +493,8 @@ describe('thinking', () => {
 
   it('does not go on thinking when the agent is not at work on the message', async () => {
     const view = await message(assistant([{ kind: 'reasoning', text: 'Idea' }], { completed: false }), false)
-    expect(text(q('[data-testid="chat-reasoning"]', view))).toBe('Thought')
+    // A finished thought without a heading is named by what it began with.
+    expect(text(q('[data-testid="chat-reasoning"]', view))).toBe('Thought Idea')
   })
 })
 

@@ -70,7 +70,7 @@ export function TurnDuration({
           type="button"
           aria-expanded={open}
           data-testid="chat-turn-toggle"
-          className="-mx-1 flex max-w-full flex-wrap items-center gap-x-1.5 rounded px-1 text-[13px] leading-6 text-fg-muted transition-colors hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="-mx-1 flex max-w-full cursor-pointer flex-wrap items-center gap-x-1.5 rounded px-1 text-[13px] leading-6 text-fg-muted transition-colors hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           onClick={onToggle}
         >
           {words}

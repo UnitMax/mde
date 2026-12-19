@@ -496,6 +496,17 @@ function lastLineOf<T>(text: string, take: (line: string) => T | null | undefine
   return undefined
 }
 
+/**
+ * What a finished thought began with, for its row when it has no heading: the first sentence of its first line, without
+ * markup. Most models think in plain prose ("The user wants…", "Let me check…"), which still says more than "Thought".
+ */
+export function reasoningLead(text: string, max = 120): string | null {
+  const line = firstLineOf(text, plainMarkdown)
+  if (!line) return null
+  const sentence = /^.+?[.!?](?=\s|$)/.exec(line)?.[0] ?? line
+  return sentence.length > max ? `${sentence.slice(0, max - 1)}…` : sentence
+}
+
 /** The heading a thought opens with, as the models that title their thoughts write it (`**Planning the change**`). */
 export function reasoningTitle(text: string): string | null {
   return headingOf(firstLineOf(text, (line) => line.trim() && line) ?? '')

@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Brain, ChevronRight, Info, LoaderCircle, MessageSquareText } from 'lucide-react'
 import type { ChatMessage, ChatModel, ChatPart } from '@shared/types'
-import { ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
+import { ACTIVITY_BUTTON, ACTIVITY_LINE, ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { ToolCallView } from '@/components/inbox/ChatTools'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
 import { isSubagentCall } from '@/lib/chat'
-import { activityNames, activityNamesText, activitySummary, isActiveTool, reasoningPreview, reasoningTitle, textHeadline, toolFailed, type ActivityItem } from '@/lib/chat-tools'
+import { activityNames, activityNamesText, activitySummary, isActiveTool, reasoningLead, reasoningPreview, reasoningTitle, textHeadline, toolFailed, type ActivityItem } from '@/lib/chat-tools'
 import { cn } from '@/lib/utils'
 import { useInboxView } from '@/store/inbox-view'
 
@@ -45,7 +45,7 @@ export function useHeldValue(value: string | null, holdMs: number): string | nul
 export function ThoughtRow({ text, live, truncated }: { text: string; live: boolean; truncated?: boolean }): JSX.Element | null {
   const preview = useHeldValue(live ? reasoningPreview(text) : null, PREVIEW_HOLD_MS)
   if (!text.trim()) return null
-  const subject = live ? preview : reasoningTitle(text)
+  const subject = live ? preview : reasoningTitle(text) ?? reasoningLead(text)
   return (
     <ActivityRow
       testId="chat-reasoning"
@@ -188,12 +188,12 @@ export function ActivityGroup({
           type="button"
           aria-expanded={open}
           onClick={() => choose(!open)}
-          className="chat-aside-line group/row flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-[5px] text-left text-[12.5px] leading-5 transition-colors hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none"
+          className={cn(ACTIVITY_LINE, ACTIVITY_BUTTON)}
         >
           {live ? (
-            <LoaderCircle aria-hidden className="h-3.5 w-3.5 shrink-0 animate-spin text-accent motion-reduce:animate-none" />
+            <LoaderCircle aria-hidden strokeWidth={1.75} className="h-[15px] w-[15px] shrink-0 animate-spin text-accent motion-reduce:animate-none" />
           ) : (
-            <ChevronRight aria-hidden className={cn('h-3.5 w-3.5 shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90')} />
+            <ChevronRight aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90')} />
           )}
           <span data-testid="chat-activity-summary" className={cn('min-w-0 truncate', names.length === 0 && 'flex-1', live ? 'chat-shimmer' : 'text-fg-muted transition-colors group-hover/row:text-fg')}>
             {activitySummary(parts, live)}

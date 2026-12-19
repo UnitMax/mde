@@ -1113,8 +1113,27 @@
  * light that runs along it, so that what is happening now stands out from what happened. Without motion the verb is
  * simply the brighter color.
  */
+/* A step that starts arrives with a short rise; the mark that replaces its spinner when it ends settles in. */
 .chat-rise {
-  animation: mde-pending-in 160ms ease-out;
+  animation: mde-rise 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+.chat-settle {
+  animation: mde-settle 240ms cubic-bezier(0.2, 0.7, 0.3, 1);
+}
+
+@keyframes mde-rise {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+@keyframes mde-settle {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
 }
 
 .chat-shimmer {
@@ -1132,7 +1151,7 @@
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
-  animation: mde-shimmer 1.9s linear infinite;
+  animation: mde-shimmer 2.4s linear infinite;
 }
 
 /* A line that is replaced (the preview of the thought being written) is faded in, not cut over. */
@@ -1160,6 +1179,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .chat-rise,
+  .chat-settle,
   .chat-swap {
     animation: none;
   }

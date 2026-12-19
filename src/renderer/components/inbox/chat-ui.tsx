@@ -109,6 +109,12 @@ export function useStuck(sentinel: RefObject<HTMLElement>, active: boolean): boo
   return stuck
 }
 
+/** The line every row of activity is drawn on, and the summary line of a folded run of them. */
+export const ACTIVITY_LINE = 'chat-aside-line group/row flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-[5px] text-left text-[13px] leading-5'
+
+/** What a row that opens, or leads somewhere, adds to the line: it answers the pointer as a button does. */
+export const ACTIVITY_BUTTON = 'cursor-pointer transition-colors hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none'
+
 /** The mark in front of a row: its kind of work, a spinner while it runs, a warning when it went wrong. */
 export function Glyph({
   icon: Icon,
@@ -121,14 +127,28 @@ export function Glyph({
   failed?: boolean
   className?: string
 }): JSX.Element {
+  // The mark that takes the spinner's place when the work ends settles in rather than cutting over.
+  const was = useRef(status)
+  const settled = (was.current === 'running' || was.current === 'pending') && status !== 'running' && status !== 'pending'
+  useEffect(() => {
+    was.current = status
+  })
   if (status === 'running') {
-    return <LoaderCircle aria-hidden className={cn('h-3.5 w-3.5 shrink-0 animate-spin text-accent motion-reduce:animate-none', className)} />
+    return <LoaderCircle aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 animate-spin text-accent motion-reduce:animate-none', className)} />
   }
   if (status === 'pending') {
-    return <CircleDashed aria-hidden className={cn('h-3.5 w-3.5 shrink-0 text-accent/70', className)} />
+    return <CircleDashed aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-accent/70', className)} />
   }
-  if (failed || status === 'error') return <CircleAlert aria-hidden className={cn('h-3.5 w-3.5 shrink-0 text-danger', className)} />
-  return <Icon aria-hidden className={cn('h-3.5 w-3.5 shrink-0 text-fg-subtle transition-colors group-hover/row:text-fg-muted', className)} />
+  if (failed || status === 'error') {
+    return <CircleAlert aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-danger', settled && 'chat-settle', className)} />
+  }
+  return (
+    <Icon
+      aria-hidden
+      strokeWidth={1.75}
+      className={cn('h-[15px] w-[15px] shrink-0 text-fg-subtle transition-colors group-hover/row:text-fg-muted', settled && 'chat-settle', className)}
+    />
+  )
 }
 
 export interface ActivityRowProps {
@@ -205,11 +225,11 @@ export function ActivityRow({
     <>
       <Glyph icon={icon} status={status} failed={failed} className={iconClassName} />
       {/* Without a subject the verb is the whole line (a note's text): it wraps rather than run past the column. */}
-      <span className={cn(subject === undefined || subject === null ? 'min-w-0 break-words' : 'shrink-0', bad ? 'text-danger' : quiet ? 'text-fg-subtle' : 'text-fg-muted', (active || shimmer) && 'chat-shimmer')}>{verb}</span>
+      <span className={cn(subject === undefined || subject === null ? 'min-w-0 break-words' : 'shrink-0', quiet ? 'text-fg-subtle' : 'text-fg-muted', (active || shimmer) && 'chat-shimmer')}>{verb}</span>
       {subject !== undefined && subject !== null && (
         <>
           {' '}
-          <span className={cn('min-w-0 flex-1 truncate', bad ? 'text-danger/90' : 'text-[var(--chat-step)] transition-colors group-hover/row:text-fg')}>{subject}</span>
+          <span className="min-w-0 flex-1 truncate text-[var(--chat-step)] transition-colors group-hover/row:text-fg">{subject}</span>
         </>
       )}
       {(subject === undefined || subject === null) && <span className="flex-1" />}
@@ -233,7 +253,7 @@ export function ActivityRow({
       )}
     </>
   )
-  const base = 'chat-aside-line group/row flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-[5px] text-left text-[12.5px] leading-5'
+  const base = ACTIVITY_LINE
   return (
     <div
       {...attrs}
@@ -248,7 +268,7 @@ export function ActivityRow({
           type="button"
           title={title}
           onClick={onActivate}
-          className={cn(base, 'transition-colors hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none')}
+          className={cn(base, ACTIVITY_BUTTON)}
         >
           {line}
         </button>
@@ -259,7 +279,7 @@ export function ActivityRow({
           aria-expanded={open}
           title={title}
           onClick={() => toggle(!open)}
-          className={cn(base, 'transition-colors hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none')}
+          className={cn(base, ACTIVITY_BUTTON)}
         >
           {line}
         </button>

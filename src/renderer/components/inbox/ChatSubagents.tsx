@@ -4,7 +4,7 @@ import type { ChatModel, ChatPart, ChatToolStatus } from '@shared/types'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { ProviderMark } from '@/components/inbox/ProviderMark'
-import { ActivityRow, Glyph, Rail } from '@/components/inbox/chat-ui'
+import { ActivityRow } from '@/components/inbox/chat-ui'
 import { formatDuration } from '@/lib/duration'
 import { findModel, modelKey, modelName, subagentAnswer, subagentDuration, subagentInfo, type SubagentInfo } from '@/lib/chat'
 import { cn } from '@/lib/utils'
@@ -126,29 +126,14 @@ function SubagentRow({ part, models }: { part: ToolPart; models: readonly ChatMo
   )
 }
 
-/** Subagents started together: one row each, under a line with the count when there is more than one. */
+/**
+ * Subagents started together: one row each, flat among the other steps. A line over them that sums them up could not be
+ * folded, and only pushed the rows they are about in by a step.
+ */
 export function SubagentGroup({ parts, models = [] }: { parts: ToolPart[]; models?: readonly ChatModel[] }): JSX.Element {
-  if (parts.length === 1) {
-    return (
-      <div className="min-w-0" data-testid="chat-subagents">
-        <SubagentRow part={parts[0]!} models={models} />
-      </div>
-    )
-  }
-  const states = parts.map((part) => subagentInfo(part).state)
-  const running = states.filter((state) => state === 'running' || state === 'starting').length
-  const failed = states.filter((state) => state === 'failed').length
-  const status = running > 0 ? `${running} working` : failed > 0 ? `${failed} failed` : 'all done'
   return (
     <div className="min-w-0" data-testid="chat-subagents">
-      <div className="flex min-w-0 items-center gap-2 px-1.5 py-[5px] text-[12.5px] leading-5">
-        <Glyph icon={Split} status={running > 0 ? 'running' : 'completed'} failed={failed > 0 && running === 0} />
-        <span className={cn('text-fg-muted', running > 0 && 'chat-shimmer')}>{parts.length} subagents</span>
-        <span className="text-fg-subtle"> · {status}</span>
-      </div>
-      <Rail tight>
-        {parts.map((part) => <SubagentRow key={part.id} part={part} models={models} />)}
-      </Rail>
+      {parts.map((part) => <SubagentRow key={part.id} part={part} models={models} />)}
     </div>
   )
 }

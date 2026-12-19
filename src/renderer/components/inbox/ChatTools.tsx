@@ -34,6 +34,7 @@ import {
   CodeText,
   CopyButton,
   Label,
+  Rail,
   Surface,
   SurfaceHeader,
   TruncatedNote,
@@ -111,6 +112,22 @@ function duration(part: ToolPart): ReactNode {
   return part.durationMs !== undefined && finished(part) ? <span title="How long it took">{scriptDuration(part.durationMs)}</span> : null
 }
 
+/** The meta of a row: what came of the call ("6 matches"), then how long it took. */
+function outcome(part: ToolPart, result?: ReactNode): ReactNode {
+  return <>{result !== undefined && result !== null && result !== false && <span>{result}</span>}{duration(part)}</>
+}
+
+/** The strip along the top of a result: its kind's mark, what it is about, then the small print. */
+function ResultHeader({ icon: Icon, title, detail, actions }: { icon: LucideIcon; title?: ReactNode; detail?: ReactNode; actions?: ReactNode }): JSX.Element {
+  return (
+    <SurfaceHeader actions={actions}>
+      <Icon aria-hidden strokeWidth={1.75} className="h-3 w-3 shrink-0" />
+      {title !== undefined && title !== null && <span className="inbox-code-font min-w-0 truncate text-fg-muted">{title}</span>}
+      {detail !== undefined && detail !== null && detail !== false && <span className="min-w-0">{detail}</span>}
+    </SurfaceHeader>
+  )
+}
+
 function openLink(url: string): void {
   const safe = externalLinkUrl(url)
   if (safe) openWebLink(safe)
@@ -164,7 +181,12 @@ function ShellCall({ part, directory }: ViewProps): JSX.Element {
   const output = useMemo(() => (part.output ? shellOutput(part.output) : ''), [part.output])
   const outputLines = useMemo(() => (output ? output.split('\n') : []), [output])
   const hasDetail = Boolean(info.command || output || part.error)
-  return (
+  const exited = info.exitCode !== null && info.exitCode !== 0
+  // A command that does not fit the strip at the top of its panel is written out in full under it.
+  const longCommand = (info.command?.includes('\n') ?? false) || (info.command?.length ?? 0) > 90
+  // While it runs, the last lines it printed show under the row, so the work can be followed without opening it.
+  const tail = part.status === 'running' ? outputLines.filter((line) => line.trim()).slice(-2) : []
+  const row = (
     <ActivityRow
       testId={testIdOf(part)}
       icon={SquareTerminal}
@@ -181,20 +203,31 @@ function ShellCall({ part, directory }: ViewProps): JSX.Element {
       )}
       meta={(
         <>
-          {info.exitCode !== null && info.exitCode !== 0 && <Chip tone="danger" title="The exit code of the command">exit {info.exitCode}</Chip>}
+          {exited && <Chip tone="danger" title="The exit code of the command">exit {info.exitCode}</Chip>}
           {duration(part)}
         </>
       )}
       detail={hasDetail ? (
         <Surface testId="chat-shell">
-          <div className="flex items-start gap-2 px-2.5 py-1.5">
-            <span aria-hidden className="inbox-code-font select-none text-[12px] leading-[1.55] text-accent">$</span>
-            <pre className="inbox-code-font min-w-0 flex-1 whitespace-pre-wrap break-words text-[12px] leading-[1.55] text-fg">{info.command}</pre>
-            {info.command && <CopyButton text={info.command} label="Copy command" className="mt-px" />}
-          </div>
-          {info.description && <p className="-mt-1 px-2.5 pb-1.5 pl-[26px] text-[11.5px] text-fg-subtle">{info.description}</p>}
+          <ResultHeader
+            icon={SquareTerminal}
+            title={longCommand || info.description ? null : info.command}
+            detail={(info.description || exited) && (
+              <span className="flex min-w-0 items-center gap-2">
+                {info.description && <span className="min-w-0 truncate">{info.description}</span>}
+                {exited && <Chip tone="danger">exit {info.exitCode}</Chip>}
+              </span>
+            )}
+            actions={info.command ? <CopyButton text={info.command} label="Copy command" /> : undefined}
+          />
+          {(longCommand || info.description) && info.command && (
+            <div className="flex items-start gap-2 border-b border-line px-2.5 py-1.5">
+              <span aria-hidden className="inbox-code-font select-none text-[12px] leading-[1.55] text-accent">$</span>
+              <pre className="inbox-code-font min-w-0 flex-1 whitespace-pre-wrap break-words text-[12px] leading-[1.55] text-fg">{info.command}</pre>
+            </div>
+          )}
           {outputLines.length > 0 && (
-            <div className="group/output relative border-t border-line bg-bg">
+            <div className="group/output relative bg-bg">
               <div className="absolute right-1.5 top-1.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover/output:opacity-100">
                 <CopyButton text={output} label="Copy output" className="bg-bg/80" />
               </div>
@@ -204,16 +237,24 @@ function ShellCall({ part, directory }: ViewProps): JSX.Element {
             </div>
           )}
           {outputLines.length === 0 && part.status === 'completed' && !part.error && (
-            <p className="border-t border-line bg-bg px-2.5 py-1.5 text-[11.5px] text-fg-subtle">No output</p>
+            <p className="bg-bg px-2.5 py-1.5 text-[11.5px] text-fg-subtle">No output</p>
           )}
           {part.error && <CodeText text={part.error} className="max-h-48 border-t border-danger/30 bg-danger/5 text-danger" />}
-          {info.exitCode !== null && info.exitCode !== 0 && !part.error && (
-            <p className="border-t border-danger/30 bg-danger/5 px-2.5 py-1.5 text-[11.5px] text-danger">The command exited with code {info.exitCode}.</p>
-          )}
           {part.truncated && <p className="border-t border-line px-2.5 py-1.5 text-[11px] text-fg-subtle">Shortened; the full text is in OpenCode.</p>}
         </Surface>
       ) : undefined}
     />
+  )
+  if (tail.length === 0) return row
+  return (
+    <>
+      {row}
+      <Rail>
+        <pre data-testid="chat-shell-tail" className="inbox-code-font overflow-hidden whitespace-pre text-[11.5px] leading-[18px] text-fg-subtle">
+          {tail.map((line) => (line.length > 160 ? `${line.slice(0, 159)}…` : line)).join('\n')}
+        </pre>
+      </Rail>
+    </>
   )
 }
 
@@ -264,18 +305,19 @@ function ReadCall({ part, directory }: ViewProps): JSX.Element {
       status={part.status}
       verb={finished(part) ? 'Read' : 'Reading'}
       subject={<>{path ? <PathText path={path} directory={directory} /> : <span className="text-fg-muted">a file</span>}<Reason part={part} /></>}
-      meta={range ?? duration(part)}
+      meta={outcome(part, range)}
       detail={part.output || part.error ? (
         <div className="flex min-w-0 flex-col gap-2">
           {part.output && (
             <Surface testId="chat-read">
               {view ? (
                 <>
-                  <SurfaceHeader actions={<CopyButton text={view.lines.map((line) => line.text).join('\n')} label="Copy text" />}>
-                    <FileText aria-hidden className="h-3 w-3 shrink-0" />
-                    <span className="inbox-code-font min-w-0 truncate text-fg-muted" title={path ?? undefined}>{splitPath(path ?? '').base || 'File'}</span>
-                    {range && <Chip>{range}</Chip>}
-                  </SurfaceHeader>
+                  <ResultHeader
+                    icon={FileText}
+                    title={<span title={path ?? undefined}>{splitPath(path ?? '').base || 'File'}</span>}
+                    detail={range}
+                    actions={<CopyButton text={view.lines.map((line) => line.text).join('\n')} label="Copy text" />}
+                  />
                   <div className="bg-bg">
                     <Clamped items={view.lines} limit={READ_LINES} noun="line" flush>
                       {(shown) => <CodeRows lines={shown} colors={colors?.[0]} />}
@@ -321,7 +363,7 @@ function FileToolCall({ part, directory }: ViewProps): JSX.Element {
 
 const MATCH_LINES = 40
 
-function GrepResults({ view, pattern, directory }: { view: GrepView; pattern: string; directory: string }): JSX.Element {
+function GrepResults({ view, pattern, directory, matches }: { view: GrepView; pattern: string; directory: string; matches: number | null }): JSX.Element {
   const [limit, setLimit] = useState(MATCH_LINES)
   const regexp = useMemo(() => searchRegExp(pattern), [pattern])
   let budget = limit
@@ -334,6 +376,11 @@ function GrepResults({ view, pattern, directory }: { view: GrepView; pattern: st
   const shown = rows.reduce((sum, row) => sum + row.lines.length, 0)
   return (
     <Surface testId="chat-grep">
+      <ResultHeader
+        icon={Search}
+        title={pattern}
+        detail={[matches !== null && plural(matches, 'match', 'matches'), `in ${plural(view.files.length, 'file')}`].filter(Boolean).join(' ')}
+      />
       {rows.map(({ file, lines }) => {
         // A file with budget left is listed even when only its name was found.
         if (lines.length === 0 && file.lines.length > 0) return null
@@ -406,10 +453,10 @@ function GrepCall({ part, directory }: ViewProps): JSX.Element {
           <Reason part={part} />
         </>
       )}
-      meta={matches === 0 ? 'No matches' : matches != null ? plural(matches, 'match', 'matches') : duration(part)}
+      meta={outcome(part, matches === 0 ? 'No matches' : matches != null ? plural(matches, 'match', 'matches') : null)}
       detail={part.output || part.error ? (
         <div className="flex min-w-0 flex-col gap-2">
-          {view && view.files.length > 0 && <GrepResults view={view} pattern={pattern} directory={directory} />}
+          {view && view.files.length > 0 && <GrepResults view={view} pattern={pattern} directory={directory} matches={matches ?? null} />}
           {view && view.files.length === 0 && <p className="px-1 text-[12px] text-fg-subtle">Nothing matched.</p>}
           {!view && part.output && (
             <Surface>
@@ -445,11 +492,12 @@ function GlobCall({ part, directory }: ViewProps): JSX.Element {
           <Reason part={part} />
         </>
       )}
-      meta={paths ? (paths.length === 0 ? 'No files' : plural(paths.length, 'file')) : duration(part)}
+      meta={outcome(part, paths ? (paths.length === 0 ? 'No files' : plural(paths.length, 'file')) : null)}
       detail={part.output || part.error ? (
         <div className="flex min-w-0 flex-col gap-2">
           {paths && paths.length > 0 && (
             <Surface testId="chat-glob">
+              <ResultHeader icon={FolderSearch} title={pattern} detail={plural(paths.length, 'file')} />
               <Clamped items={paths} limit={20} flush>
                 {(shown) => (
                   <ul className="py-1">
@@ -495,6 +543,7 @@ function ListCall({ part, directory }: ViewProps): JSX.Element {
         <div className="flex min-w-0 flex-col gap-2">
           {part.output && (
             <Surface>
+              <ResultHeader icon={Folder} title={path ? displayPath(path, directory) : null} />
               <Clamped items={lines} limit={30} flush>
                 {(shown) => <CodeText text={shown.join('\n')} className="max-h-80" />}
               </Clamped>
@@ -556,7 +605,8 @@ function WebFetchCall({ part }: ViewProps): JSX.Element {
                     </>
                   )}
                 >
-                  <span className="inbox-code-font min-w-0 truncate" title={url}>{url}</span>
+                  <Globe aria-hidden strokeWidth={1.75} className="h-3 w-3 shrink-0" />
+                  <span className="inbox-code-font min-w-0 truncate text-fg-muted" title={url}>{url}</span>
                 </SurfaceHeader>
               )}
               <Clamped items={lines} limit={16} flush>
@@ -583,11 +633,12 @@ function WebSearchCall({ part }: ViewProps): JSX.Element {
       status={part.status}
       verb={finished(part) ? 'Searched the web' : 'Searching the web'}
       subject={<><span>{query || '…'}</span><Reason part={part} /></>}
-      meta={results ? (results.length === 0 ? 'No results' : plural(results.length, 'result')) : duration(part)}
+      meta={outcome(part, results ? (results.length === 0 ? 'No results' : plural(results.length, 'result')) : null)}
       detail={part.output || part.error ? (
         <div className="flex min-w-0 flex-col gap-2">
           {results && results.length > 0 && (
             <Surface testId="chat-websearch">
+              <ResultHeader icon={Globe} title={query} detail={plural(results.length, 'result')} />
               <Clamped items={results} limit={6} flush>
                 {(shown) => (
                   <ul className="divide-y divide-line">
@@ -697,34 +748,42 @@ function TodoCall({ part }: ViewProps): JSX.Element {
   )
 }
 
-/** A question the person has answered: what was asked, and what they chose. */
+/**
+ * A question the person has answered, as a row like the agent's other steps: "Asked" and the question, with what they
+ * chose under it on the rail, in their own color. Each question of a call has its own row.
+ */
 function AnsweredQuestions({ part }: { part: ToolPart }): JSX.Element {
   const questions = answeredQuestions(part)
   return (
-    <Surface testId={testIdOf(part)} className="divide-y divide-line">
+    <div data-testid={testIdOf(part)} className="min-w-0">
       {questions.map((entry, index) => (
-        <div key={index} data-testid="chat-answered-question" className="px-3 py-2">
-          <div className="mb-0.5 flex items-center gap-1.5 text-[11px] font-medium text-fg-subtle">
-            <MessageCircleQuestion aria-hidden className="h-3.5 w-3.5 text-accent" />
-            <span>{entry.header ?? 'Question'}</span>
-          </div>
-          <p className="text-[13px] leading-snug text-fg-muted">{entry.question}</p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {entry.answers.length > 0
-              ? entry.answers.map((answer, answerIndex) => (
-                <span
-                  key={answerIndex}
-                  className="inline-flex max-w-full items-center gap-1 rounded-md bg-accent/12 px-2 py-0.5 text-[12.5px] font-medium text-fg"
-                >
-                  <Check aria-hidden className="h-3 w-3 shrink-0 text-accent" />
-                  <span className="min-w-0 break-words">{answer}</span>
-                </span>
-              ))
-              : <span className="text-[12px] text-fg-subtle">No answer</span>}
-          </div>
+        <div key={index} data-testid="chat-answered-question" className="min-w-0">
+          <ActivityRow
+            icon={MessageCircleQuestion}
+            verb="Asked"
+            subject={<span className="text-[var(--chat-text)]">{entry.question}</span>}
+            meta={index === 0 ? duration(part) : undefined}
+            title={entry.question}
+          />
+          <Rail>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {entry.header && <span className="text-[11.5px] text-fg-subtle">{entry.header} ·</span>}
+              {entry.answers.length > 0
+                ? entry.answers.map((answer, answerIndex) => (
+                  <span
+                    key={answerIndex}
+                    className="inline-flex max-w-full items-center gap-1 rounded-md bg-accent/12 px-2 py-0.5 text-[12.5px] font-medium text-fg"
+                  >
+                    <Check aria-hidden className="h-3 w-3 shrink-0 text-accent" />
+                    <span className="min-w-0 break-words">{answer}</span>
+                  </span>
+                ))
+                : <span className="text-[12px] text-fg-subtle">No answer</span>}
+            </div>
+          </Rail>
         </div>
       ))}
-    </Surface>
+    </div>
   )
 }
 

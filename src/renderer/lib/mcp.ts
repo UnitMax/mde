@@ -272,10 +272,11 @@ export function callCountLabel(calls: number, complete: boolean): string {
   return `${calls}${complete ? '' : '+'} ${calls === 1 && complete ? 'call' : 'calls'}`
 }
 
-/** How long a script ran: `11 ms`, `1.2 s`, then as the rest of the app writes durations. */
+/** How long a call ran: `<0.1s`, `1.2s`, `5s`, then as the rest of the app writes durations. */
 export function scriptDuration(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return ''
-  if (ms < 1000) return `${Math.round(ms)} ms`
-  if (ms < 10_000) return `${(ms / 1000).toFixed(1)} s`
-  return formatDuration(ms)
+  // One way of writing every time a row shows: "<0.1s", "0.8s", "5s", "3.2s", then "45s", "1m 30s".
+  if (ms < 50) return '<0.1s'
+  if (ms < 9_950) return `${(ms / 1000).toFixed(1).replace(/\.0$/, '')}s`
+  return formatDuration(Math.round(ms / 1000) * 1000)
 }

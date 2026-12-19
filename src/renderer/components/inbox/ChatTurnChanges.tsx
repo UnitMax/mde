@@ -47,7 +47,7 @@ export const ChatTurnChanges = memo(function ChatTurnChanges({ changes, director
             setOpen(!open)
           }}
           className={cn(
-            'group/changes flex w-full min-w-0 items-center gap-2 rounded-[inherit] px-3 py-2 text-left text-[12.5px] leading-5 transition-colors hover:bg-hover/60 focus-visible:bg-hover/60 focus-visible:outline-none',
+            'group/changes flex w-full min-w-0 cursor-pointer items-center gap-2 rounded-[inherit] px-3 py-2 text-left text-[12.5px] leading-5 transition-colors hover:bg-hover/60 focus-visible:bg-hover/60 focus-visible:outline-none',
             open && 'bg-elevated/40',
           )}
           data-testid="chat-turn-changes-toggle"
