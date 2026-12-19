@@ -37,3 +37,17 @@ describe('Markdown preview is not changed by clicking it', () => {
     expect(editor.view.dom.innerHTML).toBe(html)
   })
 })
+
+describe('Markdown preview table selection', () => {
+  it.each(['Header', 'First'])('keeps a text range starting inside %s across rows', (start) => {
+    const editor = preview('| Header | Value |\n| --- | --- |\n| First | One |\n| Second | Two |')
+    const { doc } = editor.state
+    const positions = new Map<string, number>()
+    doc.descendants((node, pos) => {
+      if (node.isText) positions.set(node.text!, pos)
+    })
+    const range = TextSelection.create(doc, positions.get(start)! + 1, positions.get('Two')!)
+    editor.view.dispatch(editor.state.tr.setSelection(range))
+    expect(editor.state.selection.eq(range)).toBe(true)
+  })
+})

@@ -1733,6 +1733,10 @@ draws more by itself. A thread that stays open gathers every message of a long r
 left the store keeps only its newest 50 (`CHAT_KEPT_MESSAGES`) to show at once the next time, marked
 `cut`; the next read replaces them with the newest page and its cursor instead of adding to them.
 
+**Table selection.** Read-only Markdown previews, including Inbox replies and reasoning, omit ProseMirror’s
+table editing plugin so a drag starting in a header or body cell selects ordinary text across rows.
+The To Do description editor retains cell selection.
+
 **Long replies and reasoning.** Every Markdown editor gets its own `marked` parser
 (`markdownPreviewExtensions()` and `markdownExtensions()` in `lib/markdown-extensions.ts` build a fresh list
 each call). Tiptap otherwise adds each editor's tokenizers to the global `marked` and never takes them off, so

@@ -98,12 +98,17 @@ const QuickTable = Table.extend({
   markdownTokenizer: { ...tableTokenizer, start: (src: string) => tableStart(firstLines(src, 2)) },
 })
 
-/** Tables, with `QuickTable` in place of the kit's own. */
-const tableKit = [TableKit.configure({ table: false }), QuickTable]
+const tableNodes = TableKit.configure({ table: false })
+
+// Even in a read-only editor, tableEditing takes over drags that start in a cell.
+// Leave selection to the browser so text can be selected continuously across rows.
+const PreviewTable = QuickTable.extend({
+  addProseMirrorPlugins: () => [],
+})
 
 /** Extensions for the To Do description editor. Each editor needs its own list: see `markdownWithOwnParser`. */
 export function markdownExtensions() {
-  return [StarterKit.configure({ ...starterKitOptions, orderedList: false }), QuickOrderedList, ...tableKit, markdownWithOwnParser()]
+  return [StarterKit.configure({ ...starterKitOptions, orderedList: false }), QuickOrderedList, tableNodes, QuickTable, markdownWithOwnParser()]
 }
 
 /**
@@ -116,7 +121,8 @@ export function markdownPreviewExtensions() {
   return [
     StarterKit.configure({ link: previewLinkOptions, codeBlock: false, trailingNode: false, orderedList: false }),
     QuickOrderedList,
-    ...tableKit,
+    tableNodes,
+    PreviewTable,
     markdownWithOwnParser(),
     MermaidCodeBlock,
     MathBlock,
