@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage, ChatPart } from '../src/shared/types'
+import { VIEW_TOOL_PART } from '../src/shared/view-tool'
 import {
   activitySummary,
   commandName,
@@ -848,5 +849,24 @@ describe('turnFolds', () => {
     // A reply alone: the line has nothing to open.
     expect(folds.folded.get('a2')).toEqual(plans.get('a2'))
     expect(folds.foldable.has('u2')).toBe(false)
+  })
+
+  it('keeps a view the agent drew in a shut turn, as it does the answer', () => {
+    const view = { kind: 'tool', id: 'v1', name: VIEW_TOOL_PART, status: 'completed', input: '{"view":{}}' } as ChatPart
+    const failed = { ...view, id: 'v2', status: 'error', error: 'Bad view' } as ChatPart
+    const messages = [
+      user('u1'),
+      step('a1', [{ kind: 'reasoning', text: 'A dashboard.' }, call('c1')]),
+      step('a2', [{ kind: 'reasoning', text: 'Now draw it.' }, view, failed]),
+      step('a3', [text('The view is up.')]),
+    ]
+    const plans = compactPlans(messages, undefined)
+    const folds = turnFolds(messages, plans, new Set(['u1']))
+    expect(folds.folded.get('a1')).toEqual([])
+    // The drawn view stays; the thought before it and a view that failed fold away with the work.
+    expect(folds.folded.get('a2')).toEqual(plans.get('a2')!.filter((block) => block.kind === 'part' && block.part.kind === 'tool' && block.part.id === 'v1'))
+    expect(folds.folded.get('a2')).toHaveLength(1)
+    expect(folds.folded.get('a3')).toEqual(plans.get('a3'))
+    expect(folds.foldable.has('u1')).toBe(true)
   })
 })

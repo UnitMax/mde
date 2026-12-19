@@ -2230,7 +2230,7 @@ Every step restores the normal layout.
 **Shut turns.** In plain Compact a finished turn is shut under its "Worked for" line, as Codex shows it: the line
 also counts the turn's tool calls (`Worked for 2m 35s · 53.1 tok/s · 14 tool calls`, a Code Mode script counting
 each call) and ends in a chevron, and only the answer, the text after the last thing that is not text, is drawn
-under it. Routine notes OpenCode writes after the answer (its instructions being updated) fold away without moving
+under it, together with any view the agent drew (`show_view`), which shows the person something as the answer does. Routine notes OpenCode writes after the answer (its instructions being updated) fold away without moving
 where the answer starts, and a turn with nothing to fold (a reply alone) has the line without a chevron. Opening the line (`aria-expanded`) draws the rest of the turn: its steps, the questions it
 asked and the words that led up to them, with every step a row at once (`flat` activity blocks, drawn without
 their summary line, and the words written on the way drawn as words rather than "Said" rows, as the other
