@@ -659,8 +659,8 @@ it('titles every view, keeps only its own buttons in a footer, and leaves only v
     expect(visible[0]!.textContent).toContain(title)
     expect(frame.querySelector('[aria-label^="Collapse"]')).toBeNull()
     const footers = Array.from(frame.querySelectorAll<HTMLElement>('[data-testid="sidebar-footer"]')).filter((item) => item.closest('.hidden') === null)
-    // Tools has no buttons of its own, so no footer.
-    expect(footers).toHaveLength(name === 'tools' ? 0 : 1)
+    // Tools has no buttons of its own, and Files keeps its Refresh by its title, so neither has a footer.
+    expect(footers).toHaveLength(name === 'tools' || name === 'files' ? 0 : 1)
   }
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
   expect(Array.from(bar.querySelectorAll('button')).every((item) => item.getAttribute('role') === 'tab')).toBe(true)

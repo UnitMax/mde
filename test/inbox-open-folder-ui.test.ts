@@ -104,61 +104,21 @@ describe('Inbox Files sidebar', () => {
   const sidebar = (session: DirectoryContext, threadId?: string): Promise<void> =>
     render(createElement(InboxSidebar, { session, threadId }))
 
-  it('opens the thread folder in File Explorer and VS Code, by thread ID', async () => {
-    await sidebar(sessionFor('ses_one'), 'ses_one')
-    const panel = container.querySelector<HTMLElement>('[data-testid="file-tree-panel"]')!
+  it('offers no folder buttons, and puts Refresh beside the Files title with no footer', async () => {
+    for (const id of ['ses_one', 'fld_app']) {
+      await sidebar(sessionFor(id), id === 'ses_one' ? id : undefined)
+      const panel = container.querySelector<HTMLElement>('[data-testid="file-tree-panel"]')!
+      const header = panel.firstElementChild as HTMLElement
 
-    await click(button(FOLDER, panel))
-    expect(revealInbox).toHaveBeenCalledExactlyOnceWith('ses_one')
-
-    await click(button(VS_CODE, panel))
-    expect(openInboxInVsCode).toHaveBeenCalledExactlyOnceWith('ses_one')
-    expect(revealTerminal).not.toHaveBeenCalled()
-    expect(openTerminalInVsCode).not.toHaveBeenCalled()
-  })
-
-  it('does the same for the project a new thread starts in, by project ID', async () => {
-    await sidebar(sessionFor('fld_app'))
-
-    await click(button(FOLDER))
-    await click(button(VS_CODE))
-
-    expect(revealInbox).toHaveBeenCalledExactlyOnceWith('fld_app')
-    expect(openInboxInVsCode).toHaveBeenCalledExactlyOnceWith('fld_app')
-  })
-
-  it('puts the buttons in the footer beside Refresh, under the Files title', async () => {
-    await sidebar(sessionFor('ses_one'), 'ses_one')
-    const panel = container.querySelector<HTMLElement>('[data-testid="file-tree-panel"]')!
-    const header = panel.firstElementChild as HTMLElement
-    const footer = button('Refresh files')!.parentElement!
-
-    expect(header.textContent).toBe('Files')
-    expect(footer.querySelector(`[aria-label="${VS_CODE}"]`)).not.toBeNull()
-    expect(footer.querySelector(`[aria-label="${FOLDER}"]`)).not.toBeNull()
-    expect(header.querySelector('button')).toBeNull()
-    // Hiding the sidebar belongs to the title bar, not to the view.
-    expect(container.querySelector('[data-testid="inbox-sidebar-toggle"]')).toBeNull()
-  })
-
-  it('offers VS Code only for a WSL folder on Windows with WSL installed', async () => {
-    onMac()
-    await sidebar(sessionFor('ses_one', { kind: 'native', distro: undefined }), 'ses_one')
-    expect(button(VS_CODE)).toBeNull()
-    // The file manager works for a folder on the Mac too.
-    expect(button(FOLDER)).not.toBeNull()
-
-    onWindows(false)
-    await sidebar(sessionFor('ses_one'), 'ses_one')
-    expect(button(VS_CODE)).toBeNull()
-    expect(button(FOLDER)).not.toBeNull()
-
-    onWindows(true)
-    await sidebar(sessionFor('ses_one', { kind: 'native', distro: undefined }), 'ses_one')
-    expect(button(VS_CODE)).toBeNull()
-
-    await sidebar(sessionFor('ses_one'), 'ses_one')
-    expect(button(VS_CODE)).not.toBeNull()
+      // Opening the folder belongs to the thread header's Open and the tree's right-click menu.
+      expect(button(FOLDER)).toBeNull()
+      expect(button(VS_CODE)).toBeNull()
+      expect(header.textContent).toBe('Files')
+      expect(Array.from(header.querySelectorAll('button')).map((item) => item.getAttribute('aria-label'))).toEqual(['Refresh files'])
+      expect(panel.querySelector('[data-testid="sidebar-footer"]')).toBeNull()
+      // Hiding the sidebar belongs to the title bar, not to the view.
+      expect(container.querySelector('[data-testid="inbox-sidebar-toggle"]')).toBeNull()
+    }
   })
 })
 

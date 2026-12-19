@@ -17,7 +17,6 @@ import type { Session } from '@shared/types'
 import type { FileRoot, FilesListRequest } from '@shared/ipc'
 import { fileRootKey } from '@/lib/file-root'
 import { Button } from '@/components/ui/button'
-import { SidebarFooter } from '@/components/ui/sidebar-footer'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { OpenFolderButtons, type OpenFolderTarget } from '@/components/OpenFolderButtons'
 import { useWorkspace } from '@/store/workspace'
@@ -349,19 +348,18 @@ function FileTree({
           Files
         </span>
         {folderTarget && !browseOnly && <OpenFolderButtons target={folderTarget} kind={session.kind} distro={session.distro} />}
-        {!browseOnly && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            className="shrink-0"
-            onClick={refresh}
-            disabled={!root}
-            title="Refresh files"
-            aria-label="Refresh files"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </Button>
-        )}
+        {/* In the Inbox, a quiet button that keeps the title row the height of the other views' titles. */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className={cn('shrink-0', browseOnly && '-my-1 h-6 w-6 text-fg-subtle hover:text-fg')}
+          onClick={refresh}
+          disabled={!root}
+          title="Refresh files"
+          aria-label="Refresh files"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+        </Button>
         {actions !== undefined ? actions : (
           <Button
             variant="ghost"
@@ -422,15 +420,6 @@ function FileTree({
             <X aria-hidden className="h-3 w-3" />
           </button>
         </div>
-      )}
-      {browseOnly && !bare && (
-        <SidebarFooter>
-          {folderTarget && <OpenFolderButtons target={folderTarget} kind={session.kind} distro={session.distro} />}
-          <Button variant="ghost" size="sm" onClick={refresh} title="Refresh files" aria-label="Refresh files">
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </Button>
-        </SidebarFooter>
       )}
     </aside>
   )
