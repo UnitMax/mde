@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cancel, insert, installVoiceKeys, preferences, registerDestination, state, stop, toggle } from '../src/renderer/voice/dictation'
+import { cancel, installVoiceKeys, preferences, registerComposer, state, stop, toggle } from '../src/renderer/voice/dictation'
 
 const voice = {
   start: vi.fn(async () => undefined),
@@ -11,7 +11,7 @@ const voice = {
 const element = document.createElement('div')
 element.tabIndex = 0
 installVoiceKeys()
-const paste = vi.fn(() => true)
+const insertText = vi.fn(() => true)
 
 beforeEach(() => {
   vi.stubGlobal('api', { voice })
@@ -28,38 +28,35 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-it('requires review and strips control characters before a terminal paste', async () => {
-  const remove = registerDestination({ element, terminal: true, insert: paste })
-  await toggle(element)
-  await stop()
-  expect(state.getState().phase).toBe('review')
-  expect(paste).not.toHaveBeenCalled()
-  insert(state.getState().message)
-  expect(paste).toHaveBeenCalledWith('one  two')
-  remove()
+it('leaves the shortcut alone outside an Inbox composer', () => {
+  element.focus()
+  const key = new KeyboardEvent('keydown', { code: 'KeyM', ctrlKey: true, shiftKey: true, cancelable: true })
+  window.dispatchEvent(key)
+  expect(key.defaultPrevented).toBe(false)
+  expect(voice.start).not.toHaveBeenCalled()
 })
 
 it('discards a late transcription when the draft changes', async () => {
-  const remove = registerDestination({ element, terminal: false, insert: paste })
+  const remove = registerComposer({ element, insert: insertText })
   await toggle(element)
   const pending = stop()
   remove()
   await pending
   expect(state.getState().phase).toBe('idle')
-  expect(paste).not.toHaveBeenCalled()
+  expect(insertText).not.toHaveBeenCalled()
 })
 
 it('inserts once into the original composer on toggle', async () => {
-  const remove = registerDestination({ element, terminal: false, insert: paste })
+  const remove = registerComposer({ element, insert: insertText })
   await toggle(element)
   await toggle(element)
-  expect(paste).toHaveBeenCalledTimes(1)
+  expect(insertText).toHaveBeenCalledTimes(1)
   expect(state.getState().backend).toBe('CPU')
   remove()
 })
 
 it('keeps recording when MDE loses focus', async () => {
-  const remove = registerDestination({ element, terminal: false, insert: paste })
+  const remove = registerComposer({ element, insert: insertText })
   await toggle(element)
   window.dispatchEvent(new Event('blur'))
   await Promise.resolve()
@@ -71,34 +68,15 @@ it('keeps recording when MDE loses focus', async () => {
 
 it('transcribes a hold-to-record dictation when focus leaves before the key-up', async () => {
   preferences.setState({ hold: true, shortcut: 'M' })
-  const remove = registerDestination({ element, terminal: false, insert: paste })
-  element.focus()
+  const remove = registerComposer({ element, insert: insertText })
+  const input = document.createElement('textarea')
+  element.append(input)
+  input.focus()
   window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', key: 'M', ctrlKey: true, shiftKey: true }))
   await vi.waitFor(() => expect(state.getState().phase).toBe('recording'))
   window.dispatchEvent(new Event('blur'))
-  await vi.waitFor(() => expect(paste).toHaveBeenCalledWith('one  two'))
+  await vi.waitFor(() => expect(insertText).toHaveBeenCalledWith('one  two'))
   expect(voice.cancel).not.toHaveBeenCalled()
   preferences.setState({ hold: false })
   remove()
-})
-
-it('marks hidden characters in the confirmation before terminal paste', async () => {
-  const { createElement, act } = await import('react')
-  const { createRoot } = await import('react-dom/client')
-  const { VoiceIndicator } = await import('../src/renderer/voice/VoiceIndicator')
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-  const root = createRoot(document.createElement('div'))
-  const remove = registerDestination({ element, terminal: true, insert: paste })
-  try {
-    voice.stop.mockResolvedValueOnce({ text: 'git sta\u200btus', backend: 'CPU' })
-    await toggle(element)
-    await stop()
-    await act(async () => root.render(createElement(VoiceIndicator)))
-    expect(document.querySelector('[data-testid="terminal-paste-preview"] mark')?.textContent).toBe('<U+200B>')
-    expect(document.body.textContent).toContain('invisible')
-    expect(paste).not.toHaveBeenCalled()
-  } finally {
-    await act(async () => root.unmount())
-    remove()
-  }
 })

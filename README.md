@@ -56,14 +56,14 @@ for English. For other languages, Settings also links to Whisper and Qwen3 ASR. 
 file offline. MDE reads the selected file in place. **Forget** removes the reference and leaves the
 file alone. No account, model download service or CUDA installation is required.
 
-Click the microphone in an Inbox message box or press **Ctrl+Shift+M** in a message box or terminal.
+In an Inbox message box, click the microphone or press **Ctrl+Shift+M**.
 Repeat to stop, or press Escape to discard. Recording continues while MDE is minimized or another
 application is in front. In hold-to-record mode, switching away stops and transcribes it.
 The recording icon in the system tray or menu bar lets you show MDE or discard the recording.
 Suspending or locking the computer discards it when the OS reports the event. On Linux, lock
 detection and tray visibility depend on the desktop.
 With a GPU, models that stream (such as Parakeet Unified English) show the words while you speak.
-Recordings stop automatically just before five minutes. Review terminal text before clicking Paste.
+Recordings stop automatically just before five minutes.
 Settings offers a second shortcut, hold-to-record mode, input selection and hardware preferences.
 **Hardware acceleration** shows whether the build includes GPU support, whether a compatible device
 was detected and the backend used for the last successful transcription in this session.

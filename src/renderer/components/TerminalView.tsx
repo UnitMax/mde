@@ -47,7 +47,7 @@ import {
   type Osc52Prompt,
   type PastePrompt
 } from '@/terminal/osc52-notices'
-import { PastePreview } from './PastePreview'
+import { pastePromptReasons } from '@/terminal/paste-review'
 import { terminalMenuOnRightClick } from '@/terminal/clipboard'
 import { terminalSizeAction } from '@/terminal/terminal-compat'
 import { viewportSettle } from '@/terminal/viewport-settle'
@@ -553,7 +553,22 @@ export function TerminalSurface({
               }}
             >
               <p className="font-medium text-fg">Check this paste before it reaches the terminal</p>
-              <PastePreview review={pastePrompt.review} />
+              <div
+                className="mt-1 max-h-48 overflow-auto whitespace-pre rounded border border-line bg-elevated px-2 py-1 font-mono text-fg-subtle"
+                data-testid="terminal-paste-preview"
+              >
+                {pastePrompt.review.lines.map((line, index) => (
+                  <div key={index}>
+                    {line.length === 0 ? '\u00a0' : line.map((segment, part) => segment.marked
+                      ? <mark key={part} className="rounded-sm bg-danger/20 px-0.5 text-danger">{segment.text}</mark>
+                      : <span key={part}>{segment.text}</span>)}
+                  </div>
+                ))}
+                {pastePrompt.review.truncated && <div>…</div>}
+              </div>
+              {pastePromptReasons(pastePrompt.review).map((reason) => (
+                <p key={reason} className="mt-1 font-medium text-danger">{reason}</p>
+              ))}
               <div className="mt-2 flex flex-wrap gap-2">
                 <Button size="sm" variant="secondary" onClick={() => pastePrompt.paste()} data-testid="terminal-paste-confirm">
                   Paste

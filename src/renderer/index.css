@@ -1511,7 +1511,7 @@
 
 /*
  * Voice dictation. The message box glows while a streaming model listens, and its words fade in where they will
- * be inserted. Elsewhere a waveform capsule shows the recording (src/renderer/voice/VoiceUi.tsx).
+ * be inserted. For non-streaming models a waveform capsule shows the recording (src/renderer/voice/VoiceUi.tsx).
  */
 [data-chat-composer][data-dictating] {
   border-color: color-mix(in oklab, var(--color-accent) 55%, transparent);

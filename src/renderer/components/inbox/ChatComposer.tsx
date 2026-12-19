@@ -23,7 +23,7 @@ import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
 import { onInboxComposerFocusRequest } from '@/lib/inbox-composer-focus'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
-import { preferences, registerDestination, state as dictation, toggle } from '@/voice/dictation'
+import { preferences, registerComposer, state as dictation, toggle } from '@/voice/dictation'
 import { VoiceCapsule, VoiceStopPill } from '@/voice/VoiceUi'
 import { ChatSendButton } from '@/components/inbox/ChatSendButton'
 import { ChipPlaceContext, ComposerSizeContext, toolbarChip, useComposerSize, useMeasuredComposerSize } from '@/components/inbox/composer-toolbar'
@@ -436,8 +436,8 @@ export const ChatComposer = forwardRef(function ChatComposer({
   useEffect(() => {
     const element = composerRef.current
     if (!element || !voice.enabled || disabled || sending || !loaded) return
-    return registerDestination({
-      element, terminal: false,
+    return registerComposer({
+      element,
       insert: (text) => currentKey.current === draftKey && !!messageRef.current?.insertWord(text),
     })
   }, [voice.enabled, disabled, sending, loaded, draftKey])
@@ -1055,7 +1055,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       >
         {voiceCapsule && (
           <div className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-3 flex justify-center">
-            <VoiceCapsule className="voice-capsule-in" />
+            <VoiceCapsule />
           </div>
         )}
         {pickerOpen && (

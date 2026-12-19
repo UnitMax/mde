@@ -1,6 +1,5 @@
-import { LoaderCircle, Square, X } from 'lucide-react'
-import { cn } from '@/lib/utils'
-import { cancel, LEVEL_HISTORY, plainText, preferences, state, stop } from './dictation'
+import { LoaderCircle, Square, TriangleAlert, X } from 'lucide-react'
+import { cancel, LEVEL_HISTORY, preferences, state, stop } from './dictation'
 
 const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
@@ -69,57 +68,49 @@ function Transcribing(): JSX.Element {
   )
 }
 
-/**
- * The recording, drawn as a waveform with the time and a way to discard it. It sits centred above the message box
- * for a model that does not show words while recording, and floats at the bottom of the window for a terminal.
- * There, a model that does show words gets them above the waveform.
- */
-export function VoiceCapsule({ words, className }: { words?: boolean; className?: string }): JSX.Element {
+/** Waveform above the Inbox composer for models without live words. */
+export function VoiceCapsule(): JSX.Element {
   const phase = state((s) => s.phase)
   const seconds = state((s) => s.seconds)
-  const preview = state((s) => s.preview)
-  const text = words ? plainText(preview.committed + preview.tentative).trim() : ''
   return (
     <div
       role="status"
       data-testid="voice-capsule"
-      className={cn(
-        'voice-glass soft-card pointer-events-auto flex flex-col border shadow-xl',
-        text ? 'max-w-[min(34rem,calc(100vw-2rem))] gap-1 rounded-2xl px-3.5 pb-1.5 pt-2.5' : 'rounded-full',
-        className,
-      )}
+      className="voice-glass soft-card voice-capsule-in pointer-events-auto flex items-center gap-3 rounded-full border py-2 pl-3.5 pr-2 shadow-xl"
     >
-      {text && (
-        // Newest words stay at the bottom; older lines scroll out of the top.
-        <div className="flex max-h-[4.5em] flex-col justify-end overflow-hidden text-[13px] leading-normal text-fg-muted">
-          <p className="break-words">{text}</p>
-        </div>
-      )}
-      <div className={cn('flex items-center gap-3', !text && 'py-2 pl-3.5 pr-2')}>
-        {phase === 'transcribing' ? <Transcribing /> : phase === 'opening' ? (
-          <span className="flex h-8 items-center gap-2 pr-1 text-[12.5px] text-fg-muted">
-            <LoaderCircle aria-hidden className="h-3.5 w-3.5 text-accent motion-safe:animate-spin" />Opening microphone…
-          </span>
-        ) : <>
-          <span aria-hidden className="voice-dot h-2 w-2 shrink-0 rounded-full bg-danger" />
-          <Waveform />
-          <span className="w-9 text-right text-[12.5px] tabular-nums text-fg">{clock(seconds)}</span>
-        </>}
-        <span aria-hidden className="h-4 w-px bg-line-strong" />
-        <span className="flex items-center gap-1 text-[11.5px] text-fg-subtle">
-          <kbd aria-hidden className="rounded border border-line-strong px-1 font-sans text-[10.5px]">Esc</kbd>
-          <button
-            type="button"
-            aria-label="Discard dictation"
-            title="Discard (Esc)"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => cancel()}
-            className="flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-hover hover:text-fg"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </span>
-      </div>
+      {phase === 'transcribing' ? <Transcribing /> : <>
+        <span aria-hidden className="voice-dot h-2 w-2 shrink-0 rounded-full bg-danger" />
+        <Waveform />
+        <span className="w-9 text-right text-[12.5px] tabular-nums text-fg">{clock(seconds)}</span>
+      </>}
+      <span aria-hidden className="h-4 w-px bg-line-strong" />
+      <span className="flex items-center gap-1 text-[11.5px] text-fg-subtle">
+        <kbd aria-hidden className="rounded border border-line-strong px-1 font-sans text-[10.5px]">Esc</kbd>
+        <button
+          type="button"
+          aria-label="Discard dictation"
+          title="Discard (Esc)"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => cancel()}
+          className="flex h-6 w-6 items-center justify-center rounded-full transition-colors hover:bg-hover hover:text-fg"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </span>
+    </div>
+  )
+}
+
+export function VoiceError() {
+  const message = state((s) => s.phase === 'error' ? s.message : '')
+  if (!message) return null
+  return (
+    <div role="status" className="voice-glass soft-card voice-capsule-in fixed bottom-12 left-1/2 z-[100] flex max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-2.5 rounded-full border py-1.5 pl-3.5 pr-1.5 text-[12.5px] text-fg shadow-xl">
+      <TriangleAlert aria-hidden className="h-3.5 w-3.5 shrink-0 text-danger" />
+      <span className="min-w-0">{message}</span>
+      <button type="button" aria-label="Dismiss" onClick={() => cancel()} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-fg-subtle transition-colors hover:bg-hover hover:text-fg">
+        <X className="h-3.5 w-3.5" />
+      </button>
     </div>
   )
 }

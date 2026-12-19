@@ -1,5 +1,5 @@
 import { installVoiceKeys, resetDictation } from './voice/dictation'
-import { VoiceIndicator } from './voice/VoiceIndicator'
+import { VoiceError } from './voice/VoiceUi'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter/wght.css'
@@ -26,6 +26,6 @@ if (!container) throw new Error('#root is missing from index.html')
 createRoot(container).render(
   <StrictMode>
     <App />
-    <VoiceIndicator />
+    <VoiceError />
   </StrictMode>
 )

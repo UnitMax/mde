@@ -82,7 +82,7 @@ export function VoiceSettings({ searching }: { searching: boolean }) {
     }
   }
 
-  return <SettingsPage title="Voice" searching={searching} icon={<Mic className="size-4" />} description="Dictate into an Inbox message or review text before pasting into a terminal.">
+  return <SettingsPage title="Voice" searching={searching} icon={<Mic className="size-4" />} description="Dictate into the Inbox message box.">
     <SettingsGroup title="Local dictation">
       <SwitchRow label="Voice dictation" testId="voice-enabled" checked={options.enabled} keywords="speech to text microphone"
         description="Recording continues in the background, even when minimized, for up to five minutes. Audio stays in memory. Press Escape in MDE to discard."

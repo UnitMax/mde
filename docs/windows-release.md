@@ -18,8 +18,8 @@ in the Windows process, then the saved Windows user and machine settings. This w
 WSL started before installation. Look for `Voice GPU build using Vulkan SDK` in the build log.
 The release workflow verifies the SDK installer digest. Check both `resources/voice/cpu/voice.exe`
 and `resources/voice/gpu/voice.exe` in the ZIP. Test local import with networking disabled and
-dictate into the Inbox and a WSL terminal. Verify CPU fallback without a Vulkan driver, GPU mode
-on a supported device, cancellation and terminal review.
+dictate into the Inbox message box. Verify CPU fallback without a Vulkan driver, GPU mode
+on a supported device and cancellation before insertion.
 
 ## Automated release builds
 
