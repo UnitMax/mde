@@ -12,6 +12,7 @@ import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxFind } from '../src/renderer/store/inbox-find'
 import { useInboxHistory } from '../src/renderer/store/inbox-history'
 import { useInboxView } from '../src/renderer/store/inbox-view'
+import { useInboxSavedPermissions } from '../src/renderer/store/inbox-saved-permissions'
 import { useToasts } from '../src/renderer/store/toasts'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import type { InboxChangesResponse, InboxThread } from '../src/shared/types'
@@ -39,6 +40,7 @@ const writeText = vi.fn(async () => undefined)
 
 let root: Root
 let container: HTMLDivElement
+const peek = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-testid="inbox-peek"]')
 const header = (): HTMLElement => container.querySelector<HTMLElement>('[data-testid="inbox-thread-view"]')!
 const byLabel = (label: string): HTMLButtonElement | null => header().querySelector(`[aria-label="${label}"]`)
 const render = (): Promise<void> => act(async () => root.render(createElement(InboxThreadView)))
@@ -98,6 +100,7 @@ beforeEach(() => {
     fileTreeCollapsed: false,
   })
   useInboxHistory.setState({ back: [], forward: [] })
+  useInboxView.setState({ pinned: [], peek: null })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -270,8 +273,8 @@ describe('Inbox thread header', () => {
     expect(byLabel('Thread actions')).toBeNull()
   })
 
-  it('counts the tool calls, and opens them in the sidebar', async () => {
-    useInboxView.setState({ sidebarFloating: false })
+  it('counts the tool calls, and opens them in the sidebar once pinned there', async () => {
+    useInboxView.setState({ pinned: ['tools'] })
     useWorkspace.setState({ fileTreeCollapsed: true })
     const tool = (id: string, status: 'completed' | 'error') => ({ kind: 'tool' as const, id, name: 'bash', status, input: '{}', output: '' })
     vi.mocked(window.api.chat.messages).mockResolvedValue({
@@ -298,8 +301,8 @@ describe('Inbox thread header', () => {
     expect(ask).toHaveBeenCalledExactlyOnceWith({ threadId: 'ses_one', query: '' })
   })
 
-  it('shows the changes once there are some, and opens them in the sidebar', async () => {
-    useInboxView.setState({ sidebarFloating: false })
+  it('shows the changes once there are some, and opens them in the sidebar once pinned there', async () => {
+    useInboxView.setState({ pinned: ['changes'] })
     useWorkspace.setState({ fileTreeCollapsed: true })
     await render()
     expect(header().querySelector('[data-testid="inbox-thread-changes"]')).toBeNull()
@@ -315,6 +318,93 @@ describe('Inbox thread header', () => {
     expect(changes.getAttribute('aria-pressed')).toBe('true')
     await act(async () => changes.click())
     expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
+  })
+
+  it('drops a peek of the tool calls from their count, which Escape, a click elsewhere or the count closes', async () => {
+    const tool = (id: string, status: 'completed' | 'error') => ({ kind: 'tool' as const, id, name: 'bash', status, input: '{"command":"ls"}', output: '' })
+    vi.mocked(window.api.chat.messages).mockResolvedValue({
+      messages: [{ kind: 'assistant', id: 'm1', time: 1, agent: 'build', completed: true, parts: [tool('a', 'completed'), tool('b', 'error')] }],
+      older: null,
+      running: false,
+    } as never)
+    useWorkspace.setState({ fileTreeCollapsed: true })
+    await render()
+    const count = await vi.waitFor(() => {
+      const found = header().querySelector<HTMLButtonElement>('[data-testid="inbox-thread-tools-count"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    await act(async () => count.click())
+    expect(peek()?.getAttribute('data-peek')).toBe('tools')
+    expect(peek()?.querySelector('[data-testid="inbox-tool-b"]')).not.toBeNull()
+    expect(count.getAttribute('aria-pressed')).toBe('true')
+    // A peek takes nothing from the layout: the sidebar stays as it was.
+    expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
+    expect(document.activeElement).toBe(peek())
+    await act(async () => { peek()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(peek()).toBeNull()
+    expect(document.activeElement).toBe(count)
+    await act(async () => count.click())
+    expect(peek()).not.toBeNull()
+    // A press inside the card leaves it open; one outside it closes it.
+    await act(async () => { peek()!.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+    expect(peek()).not.toBeNull()
+    await act(async () => { capsule().dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+    expect(peek()).toBeNull()
+    await act(async () => count.click())
+    await act(async () => count.click())
+    expect(peek()).toBeNull()
+  })
+
+  it('pins a peek into the sidebar, where the count then opens it', async () => {
+    useInboxView.setState({ pinned: [] })
+    useWorkspace.setState({ fileTreeCollapsed: true })
+    vi.mocked(window.api.inbox.changes).mockResolvedValue({ available: true, branch: 'feature/login', worktree: null, additions: 2, deletions: 1, fileCount: 1, files: [{ path: 'src/a.ts', status: 'modified', additions: 2, deletions: 1 }] })
+    await render()
+    await act(async () => useInboxChanges.getState().load('ses_one', false, true))
+    const changes = header().querySelector<HTMLButtonElement>('[data-testid="inbox-thread-changes"]')!
+    await act(async () => changes.click())
+    expect(peek()?.getAttribute('data-peek')).toBe('changes')
+    expect(peek()?.textContent).toContain('1 file')
+    await act(async () => peek()!.querySelector<HTMLButtonElement>('[data-testid="inbox-peek-pin"]')!.click())
+    expect(peek()).toBeNull()
+    expect(useInboxView.getState().pinned).toEqual(['changes'])
+    expect(useInboxChanges.getState().tab).toBe('changes')
+    expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
+    expect(changes.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => changes.click())
+    expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
+    expect(peek()).toBeNull()
+  })
+
+  it('opens a changed file or the Git graph from the changes peek, which closes it', async () => {
+    useInboxView.setState({ pinned: [] })
+    vi.mocked(window.api.inbox.changes).mockResolvedValue({ available: true, branch: 'feature/login', worktree: null, additions: 2, deletions: 1, fileCount: 1, files: [{ path: 'src/a.ts', status: 'modified', additions: 2, deletions: 1 }] })
+    await render()
+    await act(async () => useInboxChanges.getState().load('ses_one', false, true))
+    const changes = header().querySelector<HTMLButtonElement>('[data-testid="inbox-thread-changes"]')!
+    await act(async () => changes.click())
+    const file = await vi.waitFor(() => {
+      const found = peek()?.querySelector<HTMLButtonElement>('[data-testid="inbox-changes-file"]')
+      expect(found).toBeTruthy()
+      return found!
+    })
+    expect(peek()?.textContent).toContain('feature/login')
+    await act(async () => file.click())
+    expect(peek()).toBeNull()
+    expect(useInboxChanges.getState().selectedPath).toEqual({ threadId: 'ses_one', path: 'src/a.ts' })
+    useInboxChanges.setState({ selectedPath: null })
+    await act(async () => changes.click())
+    await act(async () => peek()!.querySelector<HTMLButtonElement>('[data-testid="inbox-peek-graph"]')!.click())
+    expect(peek()).toBeNull()
+    expect(useInboxChanges.getState().graphThreadId).toBe('ses_one')
+    useInboxChanges.setState({ graphThreadId: null })
+  })
+
+  it('closes the peek when another thread opens', async () => {
+    useInboxView.setState({ pinned: [], peek: 'tools' })
+    await render()
+    expect(useInboxView.getState().peek).toBeNull()
   })
 
   it('shows and hides the right-hand sidebar', async () => {
@@ -448,5 +538,44 @@ describe('Inbox thread history', () => {
     await act(async () => useWorkspace.setState({ inboxThreads: [thread(), thread({ id: 'ses_three', title: 'Three' })] }))
     await act(async () => byLabel('Back')!.click())
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
+  })
+
+  it('lists the fork lineage in the inspector only for a thread with forks, and opens the tree from there', async () => {
+    await render()
+    await openInspector()
+    expect(inInspector('inbox-inspector-lineage')).toBeNull()
+    const forked = thread({ id: 'ses_fork', title: 'Try another way', createdAt: 2, forkedFrom: 'ses_one' })
+    await act(async () => useWorkspace.setState({ inboxThreads: [thread(), forked] }))
+    const row = inInspector('inbox-inspector-lineage')!
+    expect(row.textContent).toContain('2 threads')
+    await act(async () => row.click())
+    expect(inspector()).toBeNull()
+    const dialog = document.body.querySelector('[data-testid="fork-lineage-dialog"]')!
+    expect(Array.from(dialog.querySelectorAll('[role="treeitem"]')).map((item) => item.getAttribute('aria-level'))).toEqual(['1', '2'])
+  })
+
+  it('reviews the approvals saved for the project from the inspector, and forgets one', async () => {
+    const savedPermissions = vi.fn(async () => ({ supported: true, permissions: [
+      { id: 'psv_1', action: 'shell', resource: 'git status *', created: 10 },
+      { id: 'psv_2', action: 'edit', resource: '*', created: 20 },
+    ] }))
+    const removeSavedPermission = vi.fn(async () => {})
+    const api = window.api as unknown as { chat: object }
+    vi.stubGlobal('api', { ...api, chat: { ...api.chat, savedPermissions, removeSavedPermission } })
+    useInboxSavedPermissions.setState({ entries: {} })
+    await render()
+    await openInspector()
+    expect(inInspector('inbox-inspector-permissions')).toBeNull()
+    await act(async () => { await useInboxSavedPermissions.getState().load('ses_one') })
+    const row = inInspector('inbox-inspector-permissions')!
+    expect(row.textContent).toContain('2 always allowed')
+    await act(async () => row.click())
+    const dialog = document.body.querySelector<HTMLElement>('[data-testid="inbox-permissions-dialog"]')!
+    expect(dialog.querySelector('[data-testid="inbox-saved-group-shell"]')?.textContent).toContain('git status *')
+    expect(dialog.querySelector('[data-testid="inbox-saved-group-edit"]')?.textContent).toContain('Anything')
+    await act(async () => dialog.querySelector<HTMLButtonElement>('[data-testid="inbox-saved-permission-remove-psv_1"]')!.click())
+    expect(removeSavedPermission).toHaveBeenCalledWith({ threadId: 'ses_one', id: 'psv_1' })
+    expect(dialog.textContent).toContain('1 approval saved')
+    useInboxSavedPermissions.setState({ entries: {} })
   })
 })

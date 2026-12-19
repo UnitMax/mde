@@ -29,6 +29,7 @@ import {
   PinOff,
   RefreshCw,
   Search,
+  ShieldCheck,
   Sparkles,
   Wrench,
   type LucideIcon,
@@ -37,6 +38,11 @@ import type { InboxThread } from '@shared/types'
 import { InboxStatusBadge } from '@/components/InboxPanel'
 import { CompactChatToggle } from '@/components/inbox/CompactChatToggle'
 import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
+import { HeaderPeek } from '@/components/inbox/HeaderPeek'
+import { ForkLineageDialog, useForkLineageCount } from '@/components/inbox/ForkLineageDialog'
+import { InboxSavedPermissions } from '@/components/inbox/InboxSavedPermissions'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { useSavedPermissionCount } from '@/store/inbox-saved-permissions'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { useOpenFolder } from '@/components/OpenFolderButtons'
@@ -63,7 +69,7 @@ import { inboxChangesKey, useInboxChanges } from '@/store/inbox-changes'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxFind } from '@/store/inbox-find'
 import { useInboxHistory, useInboxHistoryAvailable } from '@/store/inbox-history'
-import { useInboxView } from '@/store/inbox-view'
+import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 
 /** How much room the floating header takes at the top of the conversation; the transcript starts below it. */
@@ -149,22 +155,25 @@ function HistoryButtons(): JSX.Element {
 }
 
 /**
- * One of the right-hand sidebar's sections (the changes, the tool calls): whether it is what the sidebar shows, and a
- * toggle that shows it, docked or floating, or hides the sidebar when it already shows it.
+ * What a count in the header opens: the peek card under it, or, once the view is pinned into the right-hand sidebar,
+ * that view there. Pressed again, it closes the peek, or hides the sidebar showing it.
  */
-function useSidebarSection(section: 'changes' | 'tools'): { shown: boolean; toggle: () => void } {
-  const floating = useInboxView((state) => state.sidebarFloating)
-  const open = useInboxView((state) => state.floatingSection)
+function useCountTarget(view: InboxPinnableView): { shown: boolean; toggle: () => void } {
+  const pinned = useInboxView((state) => state.pinned.includes(view))
+  const peek = useInboxView((state) => state.peek)
   const tab = useInboxChanges((state) => state.tab)
   const collapsed = useWorkspace((state) => state.fileTreeCollapsed)
-  const shown = !collapsed && (floating ? open === section : tab === section)
+  const shown = pinned ? !collapsed && tab === view : peek === view
   const toggle = (): void => {
+    if (!pinned) {
+      useInboxView.getState().setPeek(shown ? null : view)
+      return
+    }
     if (shown) {
       useWorkspace.getState().toggleFileTree()
       return
     }
-    if (floating) useInboxView.getState().setFloatingSection(section)
-    else useInboxChanges.getState().setTab(section)
+    useInboxChanges.getState().setTab(view)
     if (useWorkspace.getState().fileTreeCollapsed) useWorkspace.getState().toggleFileTree()
   }
   return { shown, toggle }
@@ -172,16 +181,17 @@ function useSidebarSection(section: 'changes' | 'tools'): { shown: boolean; togg
 
 const COUNT_BUTTON = 'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs font-semibold tabular-nums transition-colors hover:bg-hover'
 
-/** The thread's changes, opening them in the right-hand sidebar. */
+/** The thread's changes, opening them in a peek (or in the right-hand sidebar, pinned there). */
 function ChangesButton({ threadId }: { threadId: string }): JSX.Element | null {
   const changes = useInboxChanges((state) => state.entries[inboxChangesKey(threadId)]?.value)
-  const { shown, toggle } = useSidebarSection('changes')
+  const { shown, toggle } = useCountTarget('changes')
   if (!changes?.available || changes.fileCount === 0) return null
   const files = `${changes.fileCount} ${changes.fileCount === 1 ? 'file' : 'files'}`
   return (
     <button
       type="button"
       data-testid="inbox-thread-changes"
+      data-peek-anchor="changes"
       aria-pressed={shown}
       aria-label={`Changes: ${files}, ${changes.additions} lines added, ${changes.deletions} removed`}
       title={`${files} changed. ${shown ? 'Hide' : 'Show'} the changes.`}
@@ -194,11 +204,11 @@ function ChangesButton({ threadId }: { threadId: string }): JSX.Element | null {
   )
 }
 
-/** How many tools the agent called in the thread, opening the list of them in the right-hand sidebar. */
+/** How many tools the agent called in the thread, opening the list of them in a peek (or pinned, in the sidebar). */
 function ToolsButton({ threadId }: { threadId: string }): JSX.Element | null {
   const messages = useInboxChat((state) => state.threads[threadId]?.messages)
   const tally = useMemo(() => toolTally(messages ?? []), [messages])
-  const { shown, toggle } = useSidebarSection('tools')
+  const { shown, toggle } = useCountTarget('tools')
   if (tally.all === 0) return null
   const calls = `${tally.all} tool ${tally.all === 1 ? 'call' : 'calls'}`
   const detail = `${calls}: ${tally.actions} commands and MCP calls${tally.failed > 0 ? `, ${tally.failed} failed` : ''}`
@@ -206,6 +216,7 @@ function ToolsButton({ threadId }: { threadId: string }): JSX.Element | null {
     <button
       type="button"
       data-testid="inbox-thread-tools-count"
+      data-peek-anchor="tools"
       aria-pressed={shown}
       aria-label={detail}
       title={`${detail}. ${shown ? 'Hide' : 'Show'} the tool calls.`}
@@ -274,7 +285,7 @@ function OpenButton({ thread }: { thread: InboxThread }): JSX.Element {
   )
 }
 
-/** Shows or hides the right-hand sidebar, docked or floating, mirroring the thread list's button on the left. */
+/** Shows or hides the right-hand sidebar, mirroring the thread list's button on the left. */
 function SidebarToggle(): JSX.Element {
   const collapsed = useWorkspace((state) => state.fileTreeCollapsed)
   const label = collapsed ? 'Show the sidebar' : 'Hide the sidebar'
@@ -316,8 +327,11 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
   useEffect(() => {
     if (!removed) return useInboxChanges.getState().watch(thread.id)
   }, [thread.id, removed])
-  // Another thread opened in this place closes the inspector of the one before.
-  useEffect(() => setInspecting(null), [thread.id])
+  // Another thread opened in this place closes the inspector and the peek of the one before.
+  useEffect(() => {
+    setInspecting(null)
+    useInboxView.getState().setPeek(null)
+  }, [thread.id])
 
   const find = (): void => useInboxFind.getState().ask({ threadId: thread.id, query: '' })
 
@@ -387,7 +401,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
         </ContextMenuContent>
       </ContextMenu>
 
-      <div className="pointer-events-auto flex min-w-0 items-center gap-1.5 justify-self-end">
+      <div className="pointer-events-auto relative flex min-w-0 items-center gap-1.5 justify-self-end">
         <div className="soft-card flex h-[2.125rem] shrink-0 items-center rounded-[10px] border bg-elevated px-[3px]" data-testid="inbox-thread-tools">
           <ChangesButton threadId={thread.id} />
           <ToolsButton threadId={thread.id} />
@@ -399,6 +413,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
           {!removed && thread.target.kind !== 'sandbox' && <OpenButton thread={thread} />}
         </div>
         <SidebarToggle />
+        <HeaderPeek thread={thread} />
       </div>
 
       <ThreadInspector
@@ -549,6 +564,9 @@ function ThreadInspector({
   const [name, setName] = useState('')
   const [forking, setForking] = useState(false)
   const [managing, setManaging] = useState<'projects' | 'worktrees' | null>(null)
+  const [dialog, setDialog] = useState<'permissions' | 'lineage' | null>(null)
+  const saved = useSavedPermissionCount(thread.id)
+  const lineage = useForkLineageCount(thread.id)
 
   const title = thread.customTitle ?? thread.title
   const removed = thread.worktreeRemovedAt !== undefined
@@ -819,6 +837,24 @@ function ThreadInspector({
                   ) : <span>Started by an automation that was deleted</span>}
                 </Fact>
               )}
+              {lineage > 1 && (
+                <Fact
+                  label="Lineage"
+                  action={{ label: 'Show', title: 'Show the tree of forks this thread belongs to', testId: 'inbox-inspector-lineage', onClick: () => { onClose(); setDialog('lineage') } }}
+                >
+                  <GitFork aria-hidden className={cn(ICON, 'text-fg-subtle')} />
+                  <span className="min-w-0 truncate">{lineage} threads forked from one conversation</span>
+                </Fact>
+              )}
+              {saved > 0 && (
+                <Fact
+                  label="Allowed"
+                  action={{ label: 'Review', title: 'Review what OpenCode does without asking in this project', testId: 'inbox-inspector-permissions', onClick: () => { onClose(); setDialog('permissions') } }}
+                >
+                  <ShieldCheck aria-hidden className={cn(ICON, 'text-fg-subtle')} />
+                  <span className="min-w-0 truncate">{saved} always allowed in this project</span>
+                </Fact>
+              )}
               {removed && (
                 <p className="col-span-2 m-0 mx-2 mt-1 rounded-md bg-warn/10 px-2 py-1.5 text-xs text-warn">
                   Read only: its worktree was deleted, so there is nothing left to open or fork.
@@ -912,6 +948,23 @@ function ThreadInspector({
           </DialogPrimitive.Content>
         </DialogPrimitive.Portal>
       </DialogPrimitive.Root>
+      {dialog === 'lineage' && <ForkLineageDialog threadId={thread.id} open onOpenChange={(next) => { if (!next) setDialog(null) }} />}
+      {dialog === 'permissions' && (
+        <Dialog open onOpenChange={(next) => { if (!next) setDialog(null) }}>
+          <DialogContent className="flex max-h-[min(36rem,calc(100vh-4rem))] max-w-lg flex-col gap-0 overflow-hidden p-0" data-testid="inbox-permissions-dialog">
+            <div className="flex items-start gap-3 border-b border-line px-5 py-4">
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-hover text-fg-muted">
+                <ShieldCheck aria-hidden className="h-4 w-4" />
+              </span>
+              <div className="min-w-0 space-y-0.5">
+                <DialogTitle>Always allowed</DialogTitle>
+                <DialogDescription>{saved === 1 ? '1 approval' : `${saved} approvals`} saved for this project.</DialogDescription>
+              </div>
+            </div>
+            <InboxSavedPermissions thread={thread} />
+          </DialogContent>
+        </Dialog>
+      )}
       {managing && <InboxProjectsDialog
         open
         onOpenChange={(next) => { if (!next) setManaging(null) }}

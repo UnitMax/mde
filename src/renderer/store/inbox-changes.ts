@@ -17,8 +17,8 @@ interface Store {
   sidebarChanges: boolean
   setSidebarChanges: (on: boolean) => void
   /** Which tab the right-hand sidebar shows. */
-  tab: 'files' | 'changes' | 'tools' | 'permissions' | 'terminal' | 'browser'
-  setTab: (tab: 'files' | 'changes' | 'tools' | 'permissions' | 'terminal' | 'browser') => void
+  tab: 'files' | 'changes' | 'tools' | 'terminal' | 'browser'
+  setTab: (tab: 'files' | 'changes' | 'tools' | 'terminal' | 'browser') => void
   /** The changed file open in the review above the conversation. */
   selectedPath: { threadId: string; path: string } | null
   /**

@@ -91,7 +91,7 @@ beforeEach(() => {
   useInboxBrowser.setState({ state: state([]), loaded: true, error: null, history: [] })
   useInboxChat.setState({ threads: {}, recent: [], draftReloads: {} })
   useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files' })
-  useInboxView.setState({ sidebarFloating: false })
+  useInboxView.setState({ pinned: [], peek: null })
   useWorkspace.setState({
     inboxThreads: [],
     selectedInboxThreadId: null,

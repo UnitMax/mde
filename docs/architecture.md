@@ -596,10 +596,9 @@ Terminal tab, the bottom panel or the shown floating window), to the pane last u
 which checks that a pane's screen is on the page and not hidden); with no terminal to be seen it stays in the box. So
 F9 switches between the box and a visible terminal. The box on screen listens through `lib/inbox-composer-focus.ts`.
 
-F10 switches the right-hand sidebar between docked and the floating menu card (`useInboxView.setSidebarFloating`),
-caught the same way and under the same `inbox-composer-key:active` flag (sent to the renderer as
-`inbox-sidebar:toggle`), so a terminal never sees it and on Windows it never opens the window menu. A collapsed
-sidebar is shown again in the other mode; an open dialog ignores the key.
+F10 shows or hides the right-hand sidebar (`toggleFileTree`, as the header's sidebar button does), caught the same
+way and under the same `inbox-composer-key:active` flag (sent to the renderer as `inbox-sidebar:toggle`), so a
+terminal never sees it and on Windows it never opens the window menu. An open dialog ignores the key.
 
 Ctrl-click (or Command-click on macOS) selects threads across the list and the Working and Snoozed sections without opening them.
 The open thread joins the selection when visible. The context menu of a selected thread applies its pin,
@@ -788,22 +787,45 @@ saying why it takes a while.
 ### Inbox sidebar activity bar
 
 The right-hand sidebar is laid out like VS Code's: a 44 px column of icons along the window's right edge (the
-activity bar, `components/inbox/InboxActivityBar.tsx`) chooses the view shown in the resizable panel beside it:
-Files, Changes, Tools, Permissions, Terminal and Browser (offered as described for each). Being a column, it takes no
-more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and its count
-(changed files, tool calls, saved approvals), is in its tooltip and accessible name; the count is also a small mark on
-the icon's corner. Choosing the view already shown hides the sidebar, leaving only the bar, and choosing any view
-opens it again on that view. The bar is a vertical `tablist`: Up, Down, Home and End switch views. Its foot holds
-Float as a menu and Hide/Show sidebar.
+activity bar, `components/inbox/InboxActivityBar.tsx`) chooses the view shown in the resizable panel beside it.
+The sidebar holds what is worked in: Files, Terminal and Browser (offered as described for each). Changes and Tools,
+which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
+sidebar only when pinned there: after a line, each marked with a small pin, in the order pinned. Being a column, it
+takes no more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and
+its count (changed files, tool calls), is in its tooltip and accessible name; the count is also a small mark on the
+icon's corner. Choosing the view already shown hides the sidebar, leaving only the bar, and choosing any view opens it
+again on that view. The bar is a vertical `tablist`: Up, Down, Home and End switch views. Its foot holds Hide/Show
+sidebar.
 
 Each view has its name as a title at the top, and its own buttons, when it has any, in a footer of the same height
 (`SidebarFooter`, 36 px): Open folder and Refresh for Files, Git graph and Refresh for Changes, Bottom and Float for
-Terminal. Tools, Permissions and Browser have none.
+Terminal. Tools and Browser have none. A pinned view's title has **Unpin**, which sends it back to being a peek and
+opens that peek, so it is plain where it went.
+
+### Header peeks
+
+The counts in the thread header's tool cluster (the changes' `+a −d`, the wrench with the number of tool calls) open
+a peek card under it (`components/inbox/HeaderPeek.tsx`) instead of changing the layout: the changes (the files, each
+opening its diff over the conversation, which closes the peek; the branch with Refresh and **Graph**) or the tool
+calls (the same list as the Tools view, `InboxToolCalls`). Its caret points at the count it came from; another count
+swaps it, the same count closes it, and so do Escape (from the card, its count or nothing focused, so the message
+box and the terminal keep their Escape) and a press anywhere else but a menu opened from it. Opened, it takes the
+keyboard, and Escape gives it back to the count. It takes the height its list needs, up to 560 px and
+ending 16 px above the window's bottom, and the list scrolls within past that. A thread opened in its place closes it (`peek` in `useInboxView`, not kept between runs).
+
+**Pin** in the card moves the view into the sidebar for good (`pinned` in `useInboxView`, kept in `localStorage` as
+`mde.inbox-pinned-views`, none by default) and shows it there; its count in the header then opens the sidebar on it,
+or hides the sidebar when it already shows it. The peek and the sidebar can be open at once, so the terminal can stay
+in view while the changes are checked.
+
+The Git changes count stays current while a thread is open (`watch` from the header and the sidebar). Saved
+approvals and the fork lineage, which only some threads have, are rows of the thread's inspector (see **Thread
+header**).
 
 ### MDE browser
 
 The MDE browser is off until it is enabled in Settings → Browser (`enabled` in `browser.json`); until then its tab,
-the floating menu's Browser row and "Open in MDE browser" are not shown. The Browser tab of the Inbox sidebar
+the sidebar's Browser icon and "Open in MDE browser" are not shown. The Browser tab of the Inbox sidebar
 (`InboxBrowser.tsx`) opens the web apps being developed next to the conversation. It is one browser for the whole
 Inbox, like the terminal, and is offered on the new-thread page too.
 Its tabs are owned by the main process (`src/main/browser.ts`, `MdeBrowser`): each is a `WebContentsView` in the
@@ -862,42 +884,17 @@ that is not allowed, which then asks. Where the Inbox is not available there is 
 system browser. Settings → Browser also lists the allowed hosts (add, remove) and clears the browsing data (with the
 history).
 
-### Floating sidebar menu
+### Fork lineage
 
-The right-hand sidebar can float over the conversation instead of standing beside it: the docked sidebar's
-**Float as a menu** button (at the foot of the activity bar) turns it into a card in the conversation's top right corner, below
-the thread header, and the card's **Dock as sidebar** row turns it back. Hidden, the card leaves one small button in
-its corner on the new-thread page; an open thread's header has its own sidebar button instead. The choice is kept in `localStorage`
-(`mde.inbox-sidebar-floating`), off by default. The card lists the project, Open in File Explorer (and VS Code where
-offered), Files, Terminal and Browser and, for a thread, a Sandbox row when it runs in one (its short name and state, opening the same sandbox menu
-as the message box's chip, which also names the project folder and branch the sandbox was made from), its branch (opening the Git graph), Changes with the lines added
-and removed, Tools with how many actions (commands and MCP calls) and failures, and Permissions with how many
-approvals the project has saved (only while it has any), and Lineage with how many threads are in the thread's fork
-tree (only for a thread that has forks or was forked from another). Lineage opens a dialog drawing that tree
-(`lib/fork-lineage.ts`, `components/inbox/ForkLineageDialog.tsx`), built from the recorded `forkedFrom` alone: from the
-thread it all began with (or, when that one was removed, a placeholder for it, so its other forks are still found) down
-through every fork of a fork, oldest first, each with its state, Archived when it is, and when it was made. The open
-thread is marked and has the keyboard first; the arrows move, and choosing a thread opens it. Only the floating card has
-it; the docked sidebar does not.
+The thread inspector's **Lineage** row (only for a thread that has forks or was forked from another, with how many
+threads are in its fork tree) opens a dialog drawing that tree (`lib/fork-lineage.ts`,
+`components/inbox/ForkLineageDialog.tsx`), built from the recorded `forkedFrom` alone: from the thread it all began
+with (or, when that one was removed, a placeholder for it, so its other forks are still found) down through every fork
+of a fork, oldest first, each with its state, Archived when it is, and when it was made. The open thread is marked and
+has the keyboard first; the arrows move, and choosing a thread opens it.
 
-Files, Changes, Tools and Permissions open out below their row, one at a time (`floatingSection` in `useInboxView`, not kept
-between runs): the file tree without its panel chrome, the changed files (each opening its diff over the
-conversation, with a refresh button), and the tool calls. The card widens to at least 22rem (or the sidebar's width)
-while a section is open and scrolls when it runs past the window. The card steps aside while the Git graph is open.
-Terminal shows the floating terminal when there is one (F11); otherwise it docks the sidebar on its Terminal tab, which
-needs the room. "Open in Terminal" from the file tree does the same. Browser always docks the sidebar on its
-Browser tab, since the page is a native view laid over the docked panel. The card's hide button shrinks it to one small
-button in its corner (the same collapsed state as the docked sidebar's).
-
-Where there is room, the conversation makes way for the card instead of running under it (`lib/floating-reserve.ts`,
-applied by `InboxThreadView`): a chat or the new-thread page, a centred column of at most 768 px, takes just enough
-right padding that the column ends 16 px short of the card, and none when centred it already does. The card publishes its measured width (`floatingCardWidth`
-in `useInboxView`), so opening a section, which widens it, moves the conversation along. When beside the card the
-conversation would be narrower than 520 px, it keeps its width and the card floats over it again. Hidden for the Git
-graph, the card keeps its place, so the conversation under the graph does not move.
-
-A chat's scrollbar shows only while the pointer is over the conversation (`.hover-scrollbar` in `index.css`);
-otherwise it would run as a bar down the gap beside the card. Chromium does not repaint a scrollbar thumb on a
+A chat's scrollbar shows only while the pointer is over the conversation (`.hover-scrollbar` in `index.css`), so
+it does not run as a bar down the side of a calm conversation. Chromium does not repaint a scrollbar thumb on a
 plain `:hover` rule, so the pointer sets a `data-scrollbar-shown` attribute on enter and leave instead
 (`lib/hover-scrollbar.ts`, also used by the Usage dialog).
 
@@ -1192,8 +1189,8 @@ opened detail. A direct MCP call and a tool MDE does not know give their name (`
 their arguments in fainter type; a call with nothing else to show gives a Code Mode script's first line or the
 tool's OpenCode name (`rowText` in `lib/tool-review.ts`). No row has a chip or a heading in plain type, so every
 row reads alike. Each row ends with how long the call took; a failed call, including a command with a non-zero
-exit, is red. In the floating card the Tools section keeps the card's width, where Files and Changes widen it; the
-search box gives way to the toolbar's buttons. Opening a row shows the tool's OpenCode name, the exit code, its input as key/value pairs, the output
+exit, is red. In the header's peek, which is narrower than a wide sidebar, the search box gives way to the toolbar's
+buttons. Opening a row shows the tool's OpenCode name, the exit code, its input as key/value pairs, the output
 (an MCP result laid out as JSON or Markdown), the error and, for a Code Mode script, each call it made and the
 script itself, each with a copy button.
 
@@ -2153,7 +2150,7 @@ with every streamed token. Once the thought is done the row says "Thought" and t
 Notes (agent switches, errors, goals) are quiet rows of the same kind, and a finished compaction is a
 rule across the conversation that opens onto the summary.
 
-**Thread header.** No bar: the header (`ThreadHeader`) floats over the top of the conversation (`absolute`, 52 px, `THREAD_HEADER_SPACE`), whose ground fades in behind it (`.thread-header` in `index.css`) so text scrolling up goes out of sight under it. The transcript starts that much lower (`--thread-header-space`, also used by the find bar), and the header lets clicks through outside its controls. Left: the thread list's button and **Back** and **Forward** (`store/inbox-history.ts`, see below). Middle, centred: the **capsule**, a rounded soft card with the project icon, the title (the only strong text), the state in words while the thread is working, needs input or failed (never "Done", and no timer: the conversation counts the time), and a chevron. The state is also a ring around the icon (`.thread-ring`): a turning accent arc while working, a full accent ring where the person is wanted (the capsule's edge too, in the colour of the Needs mark), a danger ring after a failure, an accent ring after waking from a snooze. A small mark on the icon's corner says how the thread came to be or where it runs when that is unusual: deleted worktree, sandbox, automation, agent, fork (first that applies). Clicking the capsule opens the **inspector**, a non-modal Radix dialog placed under it: the name as a field (Enter or leaving it saves; emptied, or set back to OpenCode's title, it clears the custom name; **Use OpenCode's title** when there is one), the sparkle to regenerate the title, the state with its timer, when it started and was last active; then the facts, a row each; a row with something to do is one button across it, naming what it does at its end: project (**Manage** opens the projects), folder (**Copy**, which says Copied for a moment), branch (**Graph**) or worktree (**Manage**) or sandbox, where it runs, the model by provider and name (as the thread's OpenCode lists them, else their IDs), and where it came from (forked from, started by an agent or an automation, links while they exist); then **Fork**, **Pin**, **Snooze** (1 hour, 5 hours, tomorrow morning) or Unsnooze, and **Park** or To Inbox; and Open in File Explorer, with Open in VS Code beside it where offered. Double-clicking the capsule, or **Rename thread** in its right-click menu (beside **Regenerate title**), opens it with the name selected. Right: one tool cluster, the thread's changes (`+a −d`, only while there are some; it opens the Changes tab of the sidebar or the floating card's Changes section, and hides the sidebar when they are already shown), the number of tool calls (a wrench and the count, a red dot when one failed; it opens the Tools tab or section the same way), **Find** (the Ctrl+F bar), the layout menu and **Open** (the file manager; where VS Code is offered, a chevron beside it adds that choice); then the right-hand sidebar's button, mirroring the thread list's. By container query on the header, Back and Forward go first as it narrows, then the state's words (the ring stays) and the changes' deletions, then Open's label. Errors from regenerating the title, renaming, forking or copying are shown in error toasts (see **Toasts**).
+**Thread header.** No bar: the header (`ThreadHeader`) floats over the top of the conversation (`absolute`, 52 px, `THREAD_HEADER_SPACE`), whose ground fades in behind it (`.thread-header` in `index.css`) so text scrolling up goes out of sight under it. The transcript starts that much lower (`--thread-header-space`, also used by the find bar), and the header lets clicks through outside its controls. Left: the thread list's button and **Back** and **Forward** (`store/inbox-history.ts`, see below). Middle, centred: the **capsule**, a rounded soft card with the project icon, the title (the only strong text), the state in words while the thread is working, needs input or failed (never "Done", and no timer: the conversation counts the time), and a chevron. The state is also a ring around the icon (`.thread-ring`): a turning accent arc while working, a full accent ring where the person is wanted (the capsule's edge too, in the colour of the Needs mark), a danger ring after a failure, an accent ring after waking from a snooze. A small mark on the icon's corner says how the thread came to be or where it runs when that is unusual: deleted worktree, sandbox, automation, agent, fork (first that applies). Clicking the capsule opens the **inspector**, a non-modal Radix dialog placed under it: the name as a field (Enter or leaving it saves; emptied, or set back to OpenCode's title, it clears the custom name; **Use OpenCode's title** when there is one), the sparkle to regenerate the title, the state with its timer, when it started and was last active; then the facts, a row each; a row with something to do is one button across it, naming what it does at its end: project (**Manage** opens the projects), folder (**Copy**, which says Copied for a moment), branch (**Graph**) or worktree (**Manage**) or sandbox, where it runs, the model by provider and name (as the thread's OpenCode lists them, else their IDs), where it came from (forked from, started by an agent or an automation, links while they exist), the fork lineage (**Show**, see **Fork lineage**) and the approvals the project has saved (**Review**, see **Saved approvals**), each only when there is one; then **Fork**, **Pin**, **Snooze** (1 hour, 5 hours, tomorrow morning) or Unsnooze, and **Park** or To Inbox; and Open in File Explorer, with Open in VS Code beside it where offered. Double-clicking the capsule, or **Rename thread** in its right-click menu (beside **Regenerate title**), opens it with the name selected. Right: one tool cluster, the thread's changes (`+a −d`, only while there are some; it opens their peek, or the sidebar once Changes is pinned there, see **Header peeks**), the number of tool calls (a wrench and the count, a red dot when one failed; it opens their peek the same way), **Find** (the Ctrl+F bar), the layout menu and **Open** (the file manager; where VS Code is offered, a chevron beside it adds that choice); then the right-hand sidebar's button, mirroring the thread list's. By container query on the header, Back and Forward go first as it narrows, then the state's words (the ring stays) and the changes' deletions, then Open's label. Errors from regenerating the title, renaming, forking or copying are shown in error toasts (see **Toasts**).
 
 **Back and Forward.** The Inbox remembers the threads opened, like a browser's history (memory only, 50 each way): any change of the open thread puts the one left on the Back list and forgets Forward; Back and Forward walk them, skipping threads removed since. The header's arrows, Alt+Left and Alt+Right (Cmd+[ and Cmd+] on a Mac, where Alt+Left moves by a word) and the mouse's side buttons do it, anywhere in the Inbox but in a terminal (where Alt+Left is the shell's), a dialog or a menu.
 
@@ -2533,8 +2530,8 @@ still in the Inbox, and the sidebar row shows a small fork icon. `forkedFrom` is
 **Saved approvals.** "Always allow" on a permission request makes OpenCode save an approval for the project (a Git
 repository and its worktrees are one project): the action (`shell`, `edit`, an MCP tool's `<server>_<tool>`) and the
 pattern the request offered to save (`git status *`, `*`). OpenCode saves no rejections, so there is no "always deny"
-to list. While the open thread's project has any, the sidebar has a **Permissions** tab, and the floating card a
-Permissions row, listing them grouped by tool (`InboxSavedPermissions`, labels in `lib/saved-permissions.ts`), each
+to list. While the open thread's project has any, the thread inspector has an **Allowed** row with how many; its
+**Review** opens a dialog listing them grouped by tool (`InboxSavedPermissions`, labels in `lib/saved-permissions.ts`), each
 with a button that removes it so OpenCode asks again, in every thread of the project. MDE reads them with
 `GET /api/permission/saved?location[directory]=<the thread's folder>` when a thread opens, when the window gains
 focus, and when a subscribed thread's request is answered "Always allow" (`permission.replied` with `reply:
@@ -2955,7 +2952,7 @@ window on that key before the page sees it, so the viewer tells the main process
 (`src/main/file-viewer-key.ts`); with no viewer open, Ctrl+W still closes the window.
 In the Inbox a file can also stand beside the conversation instead of over it. The viewer's header has
 **Open beside the chat** (and, once there, **Expand over the chat**); a middle-click on a file in the Files tree
-(docked or in the floating card) or on a file chip in a reply opens it beside the chat straight away, and the tree's
+or on a file chip in a reply opens it beside the chat straight away, and the tree's
 right-click menu on a file offers **Open** and **Open beside the chat**. Where the viewer stands is kept per Inbox
 root (`besideFiles` in the workspace store, beside `openFiles`): opening another file from the tree, a chip or
 Ctrl+P keeps it there, and closing it forgets it, so the next plain click opens over the conversation again. Beside

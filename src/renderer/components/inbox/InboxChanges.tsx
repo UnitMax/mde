@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertCircle, FileDiff, FolderX, GitBranch, GitGraph, LoaderCircle, RefreshCw, X } from 'lucide-react'
+import { AlertCircle, FileDiff, FolderX, GitBranch, GitGraph, LoaderCircle, PinOff, RefreshCw, X } from 'lucide-react'
 import type { GitChangeStatus, InboxChangeDiff, InboxChangedFile, InboxChangesResponse, DirectoryContext } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { SidebarFooter } from '@/components/ui/sidebar-footer'
@@ -13,13 +13,11 @@ import { useInboxTerminal } from '@/store/inbox-terminal'
 import type { FilesListRequest } from '@shared/ipc'
 import { InboxSidebarFrame } from './InboxSidebarFrame'
 import { InboxToolCalls } from './InboxToolCalls'
-import { InboxSavedPermissions } from './InboxSavedPermissions'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { InboxBrowser } from './InboxBrowser'
-import { useInboxSavedPermissions, useSavedPermissionCount } from '@/store/inbox-saved-permissions'
-import { InboxSidebarMenu, InboxSidebarMenuButton } from './InboxSidebarMenu'
+import { useInboxSavedPermissions } from '@/store/inbox-saved-permissions'
 import { InboxActivityBar, SIDEBAR_TAB_LABELS, tabsFor, type SidebarTab } from './InboxActivityBar'
-import { useInboxView } from '@/store/inbox-view'
+import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
 import { parseUnifiedDiff } from '@/lib/diff'
 import { ipcErrorMessage } from '@/lib/ipc-error'
@@ -465,6 +463,7 @@ function SidebarPanel({ tab, testId, footer, onKeyDown, bodyClassName, children 
     <aside data-testid={testId} className="flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel">
       <div className="flex shrink-0 items-center gap-1 px-3 pb-2 pt-3">
         <h2 className="min-w-0 flex-1 truncate text-[11px] font-medium uppercase tracking-wide text-fg-muted">{SIDEBAR_TAB_LABELS[tab]}</h2>
+        {(tab === 'changes' || tab === 'tools') && <UnpinButton view={tab} />}
       </div>
       <div
         role="tabpanel"
@@ -480,8 +479,36 @@ function SidebarPanel({ tab, testId, footer, onKeyDown, bodyClassName, children 
   )
 }
 
-/** The floating card's Changes, opened out below its row: the changed files, each opening its diff. */
-export function ChangesSection({ threadId }: { threadId: string }): JSX.Element {
+/**
+ * Changes or Tools pinned into the sidebar: unpinning sends it back to being a peek from its count in the thread
+ * header, and opens that peek so it is plain where it went.
+ */
+function UnpinButton({ view }: { view: InboxPinnableView }): JSX.Element {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="-my-1 h-6 gap-1 px-1.5 text-[11px] text-fg-subtle hover:text-fg"
+      title="Unpin: open it from its count in the thread header instead"
+      data-testid={`inbox-sidebar-unpin-${view}`}
+      onClick={() => {
+        useInboxChanges.getState().setTab('files')
+        const view_ = useInboxView.getState()
+        view_.setPinned(view, false)
+        view_.setPeek(view)
+      }}
+    >
+      <PinOff aria-hidden className="h-3 w-3" />
+      Unpin
+    </Button>
+  )
+}
+
+/**
+ * The Changes peek's body, under the thread header's count: the changed files, each opening its diff (which closes the
+ * peek, as the diff opens over the conversation), and the branch with its Git graph.
+ */
+export function ChangesPeekBody({ threadId, onClose }: { threadId: string; onClose: () => void }): JSX.Element {
   const state = useInboxChanges((s) => s.entries[inboxChangesKey(threadId)])
   useEffect(() => {
     const stop = useInboxChanges.getState().watch(threadId, true)
@@ -489,8 +516,9 @@ export function ChangesSection({ threadId }: { threadId: string }): JSX.Element 
     return stop
   }, [threadId])
   if (!state) return <ListMessage role="status">Loading changes…</ListMessage>
+  const available = state.value?.available ? state.value : undefined
   return (
-    <div className="flex min-w-0 flex-col" data-testid="inbox-menu-changes-section" onKeyDown={walkItems}>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="inbox-peek-changes-body" onKeyDown={walkItems}>
       {state.error && (
         <p role="alert" className="flex items-start gap-1.5 border-b border-line bg-danger/10 px-3 py-2 text-[11.5px] leading-snug text-danger">
           <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -502,14 +530,22 @@ export function ChangesSection({ threadId }: { threadId: string }): JSX.Element 
         state={state}
         fill
         threadId={threadId}
-        onOpen={(path) => useInboxChanges.getState().openFile(threadId, path)}
+        onOpen={(path) => {
+          onClose()
+          useInboxChanges.getState().openFile(threadId, path)
+        }}
       />
-      <div className="flex items-center justify-between gap-2 border-t border-line px-1.5 py-1">
-        <span className="min-w-0 truncate px-1 text-[11px] text-fg-subtle" title={GIT_CHANGES_NOTE}>Uncommitted, against HEAD</span>
+      <div className="flex shrink-0 items-center gap-1.5 border-t border-line py-1.5 pl-3 pr-1.5 text-[12px] text-fg-muted">
+        <GitBranch aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
+        <span className="min-w-0 truncate" title={GIT_CHANGES_NOTE}>
+          {available ? available.branch ?? 'Detached HEAD' : 'Uncommitted'}
+          <span className="text-fg-subtle"> · uncommitted, against HEAD</span>
+        </span>
+        <span className="ml-auto" />
         <Button
           variant="ghost"
           size="sm"
-          className="h-6 shrink-0"
+          className="h-6 shrink-0 px-1.5"
           title="Refresh changes"
           aria-label="Refresh changes"
           disabled={state.loading}
@@ -517,27 +553,30 @@ export function ChangesSection({ threadId }: { threadId: string }): JSX.Element 
         >
           <RefreshCw className="h-3.5 w-3.5" />
         </Button>
+        {available && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="h-6 shrink-0 gap-1.5 px-2"
+            title="Show every commit, branch and tag in a graph"
+            data-testid="inbox-peek-graph"
+            onClick={() => {
+              onClose()
+              useInboxChanges.getState().openGraph(threadId)
+            }}
+          >
+            <GitGraph className="h-3.5 w-3.5" />
+            Graph
+          </Button>
+        )}
       </div>
     </div>
   )
 }
 
-/** The floating card's Files, opened out below its row: the folder's tree without the panel around it. */
-export function FilesSection({ session }: { session: DirectoryContext }): JSX.Element {
-  return (
-    <FileTreePanel
-      session={session}
-      browseOnly
-      fill
-      bare
-      openInTerminal={(folder) => openInInboxTerminal(folder, session)}
-    />
-  )
-}
-
 /**
  * Brings the Inbox terminal into view. Floating or at the bottom, it shows; otherwise the sidebar shows its Terminal
- * tab, which docks a floating menu card first: the terminal wants the room a docked sidebar has.
+ * tab.
  */
 export function showInboxTerminal(focus: boolean): void {
   const floating = useInboxFloatingTerminal.getState()
@@ -546,7 +585,6 @@ export function showInboxTerminal(focus: boolean): void {
     return
   }
   if (focus) focusInboxTerminalWhenShown()
-  if (useInboxView.getState().sidebarFloating) useInboxView.getState().setSidebarFloating(false)
   if (useWorkspace.getState().fileTreeCollapsed) useWorkspace.getState().toggleFileTree()
   useInboxChanges.getState().setTab('terminal')
 }
@@ -655,43 +693,33 @@ async function openInInboxTerminal(folder: FilesListRequest, where: DirectoryCon
 
 /**
  * The right-hand sidebar of the Inbox, laid out like VS Code's: a column of icons along the window's right edge (the
- * activity bar) chooses the view shown beside it, which can be dragged wider. The views are the files of the open
- * thread's folder (or of the folder a new thread starts in), the thread's Git changes, its tool calls and saved
- * permissions, the terminal and the browser; a new thread has no changes, tool calls or permissions yet. Hidden,
- * only the activity bar is left.
+ * activity bar) chooses the view shown beside it, which can be dragged wider. The views are what is worked in: the
+ * files of the open thread's folder (or of the folder a new thread starts in), the terminal and the browser. The
+ * thread's Git changes and tool calls open as peeks from the header's counts, and join the sidebar only when pinned.
+ * Hidden, only the activity bar is left.
  */
 export function InboxSidebar({ session, threadId }: { session: DirectoryContext; threadId?: string }): JSX.Element | null {
   const browserEnabled = useInboxBrowser((s) => s.state.enabled)
   const stored = useInboxChanges((s) => s.tab)
   const collapsed = useWorkspace((s) => s.fileTreeCollapsed)
-  const floating = useInboxView((s) => s.sidebarFloating)
-  const graphOpen = useInboxChanges((s) => s.graphThreadId !== null)
+  const pinned = useInboxView((s) => s.pinned)
   const thread = useWorkspace((s) => (threadId ? s.inboxThreads.find((item) => item.id === threadId) : undefined))
-  const saved = useSavedPermissionCount(threadId)
   // In a window too narrow for it, the panel steps aside and the icons stay (see store/inbox-room.ts).
   const squeezed = useInboxRoom(panelSqueezedOut)
-  const tabs = tabsFor(threadId, saved, browserEnabled)
-  // Changes, Tools and Permissions belong to a thread. Without one, they are not offered and Files shows in their place.
+  const tabs = tabsFor(threadId, pinned, browserEnabled)
+  // Changes and Tools belong to a thread and are offered only pinned. Otherwise Files shows in their place.
   const tab = tabs.includes(stored) ? stored : 'files'
   // A thread whose worktree was deleted has no folder: nothing to list, and nothing to ask Git about.
   const gone = thread?.worktreeRemovedAt !== undefined
-  // The change count on the activity bar (or the floating card) stays current: one thread, so one cheap read.
+  // The change count on the activity bar stays current: one thread, so one cheap read.
   useEffect(() => {
     if (threadId && !gone) return useInboxChanges.getState().watch(threadId)
   }, [threadId, gone])
-  // Whether the project has approvals saved decides whether Permissions is offered at all, so it is read up front.
+  // Whether the project has approvals saved decides whether the inspector offers them, so it is read up front.
   useEffect(() => {
     if (threadId && !gone) return useInboxSavedPermissions.getState().watch(threadId)
   }, [threadId, gone])
-  // Floating, the sidebar is a menu card over the conversation's corner, whose rows open out in place. It steps
-  // aside while the Git graph is over the conversation, and hidden it is one small button in that corner.
-  if (floating) {
-    if (graphOpen) return null
-    // An open thread's header has the button that brings the card back; the new-thread page has only this one.
-    if (collapsed) return threadId ? null : <InboxSidebarMenuButton />
-    return <InboxSidebarMenu session={session} {...(threadId ? { threadId } : {})} />
-  }
-  const bar = <InboxActivityBar threadId={threadId} tabs={tabs} tab={tab} collapsed={collapsed || squeezed} saved={saved} />
+  const bar = <InboxActivityBar threadId={threadId} tabs={tabs} tab={tab} collapsed={collapsed || squeezed} />
   if (collapsed || squeezed) return bar
   return (
     <>
@@ -717,7 +745,6 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
         {gone && (tab === 'files' || tab === 'changes') && <DeletedWorktreeAside tab={tab} {...(thread?.worktree?.branch ? { branch: thread.worktree.branch } : {})} />}
         {!gone && tab === 'changes' && threadId && <ChangesAside threadId={threadId} />}
         {tab === 'tools' && thread && <SidebarPanel tab="tools" testId="inbox-tools-panel"><InboxToolCalls thread={thread} /></SidebarPanel>}
-        {tab === 'permissions' && thread && <SidebarPanel tab="permissions" testId="inbox-permissions-panel"><InboxSavedPermissions thread={thread} /></SidebarPanel>}
         {tab === 'terminal' && <TerminalAside />}
         {tab === 'browser' && <SidebarPanel tab="browser" testId="inbox-browser-panel"><InboxBrowser /></SidebarPanel>}
       </InboxSidebarFrame>

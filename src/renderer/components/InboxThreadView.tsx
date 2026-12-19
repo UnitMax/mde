@@ -1,5 +1,5 @@
 import { InboxAutomationsDialog } from '@/components/inbox/InboxAutomationsDialog'
-import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, type CSSProperties, type ReactNode } from 'react'
 import { InboxLockedNotice, useInboxLock } from '@/components/InboxPanel'
 import { ChatThreadView } from '@/components/inbox/ChatThreadView'
 import { THREAD_HEADER_SPACE, ThreadHeader } from '@/components/inbox/ThreadHeader'
@@ -8,22 +8,12 @@ import { NewThreadView } from '@/components/inbox/NewThreadView'
 import { SubagentView } from '@/components/inbox/SubagentView'
 import { useSubagentNav } from '@/store/subagent-nav'
 import { inboxHistoryKey, useInboxHistory } from '@/store/inbox-history'
-import { useFloatingReserve } from '@/components/inbox/use-floating-reserve'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/store/workspace'
 
-/**
- * Where the sidebar floats as a card over the conversation's corner, the conversation moves out from under it while
- * there is room for both side by side; with too little, the card floats over it.
- */
-function MakesWayForCard({ page = false, children }: { page?: boolean; children: ReactNode }): JSX.Element {
-  const area = useRef<HTMLDivElement>(null)
-  const style = useFloatingReserve(area)
-  return (
-    <div ref={area} data-testid="inbox-card-reserve" style={style} className={cn('flex min-h-0 flex-1 flex-col transition-[padding] duration-150 motion-reduce:transition-none', page && 'h-full')}>
-      {children}
-    </div>
-  )
+/** The area under the thread's header, which the conversation (or the new-thread page) fills. */
+function ThreadArea({ page = false, children }: { page?: boolean; children: ReactNode }): JSX.Element {
+  return <div className={cn('flex min-h-0 flex-1 flex-col', page && 'h-full')}>{children}</div>
 }
 
 /**
@@ -85,7 +75,7 @@ export function InboxThreadView(): JSX.Element {
     return (
       <div className="relative h-full">
         {corner}
-        <MakesWayForCard page><NewThreadView /></MakesWayForCard>
+        <ThreadArea page><NewThreadView /></ThreadArea>
         <InboxAutomationsDialog />
       </div>
     )
@@ -98,7 +88,7 @@ export function InboxThreadView(): JSX.Element {
       {/* A subagent opened from the thread is read in its place. The thread stays drawn underneath, hidden, so going
           back finds it as it was left, with its message box and scroll place. */}
       {trail && trail.length > 0 && (
-        <MakesWayForCard><SubagentView key={trail[trail.length - 1]!.sessionId} thread={thread} trail={trail} /></MakesWayForCard>
+        <ThreadArea><SubagentView key={trail[trail.length - 1]!.sessionId} thread={thread} trail={trail} /></ThreadArea>
       )}
       {/* The header floats over the top of the conversation, which starts below it and scrolls on beneath it. */}
       <div
@@ -106,7 +96,7 @@ export function InboxThreadView(): JSX.Element {
         style={{ '--thread-header-space': THREAD_HEADER_SPACE } as CSSProperties}
       >
         <ThreadHeader thread={thread} />
-        <MakesWayForCard><ChatThreadView key={thread.id} thread={thread} /></MakesWayForCard>
+        <ThreadArea><ChatThreadView key={thread.id} thread={thread} /></ThreadArea>
       </div>
       <InboxAutomationsDialog />
     </div>

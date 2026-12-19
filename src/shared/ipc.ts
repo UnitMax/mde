@@ -937,7 +937,7 @@ export interface RendererApi {
     setActive(active: boolean): Promise<void>
     /** F9 was pressed while it is: put the keyboard in the message box. */
     onFocus(listener: () => void): () => void
-    /** F10 was pressed while it is: switch the right-hand sidebar between docked and floating. */
+    /** F10 was pressed while it is: show or hide the right-hand sidebar. */
     onSidebarToggle(listener: () => void): () => void
   }
   workspaceViewKey: {

@@ -11,7 +11,7 @@ export const INBOX_TITLE_ICONS_STORAGE_KEY = 'mde.inbox-title-icons'
 export const INBOX_SANDBOX_ROWS_STORAGE_KEY = 'mde.inbox-sandbox-rows'
 export const INBOX_COMPACT_CHAT_STORAGE_KEY = 'mde.inbox-compact-chat'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
-export const INBOX_SIDEBAR_FLOATING_STORAGE_KEY = 'mde.inbox-sidebar-floating'
+export const INBOX_PINNED_VIEWS_STORAGE_KEY = 'mde.inbox-pinned-views'
 export const INBOX_THREAD_LIST_HIDDEN_STORAGE_KEY = 'mde.inbox-thread-list-hidden'
 export const INBOX_TOOL_TURNS_STORAGE_KEY = 'mde.inbox-tool-turns'
 export const INBOX_COMMAND_NAMES_STORAGE_KEY = 'mde.inbox-command-names'
@@ -249,16 +249,27 @@ export function saveInboxThreadListWidth(width: number): void {
   }
 }
 
-/**
- * Whether the Inbox's right-hand sidebar floats over the conversation as a menu card, instead of standing beside it.
- * Off (the docked sidebar) unless turned on.
- */
-export function getInboxSidebarFloating(): boolean {
-  return readSwitch(INBOX_SIDEBAR_FLOATING_STORAGE_KEY)
+/** What can be pinned into the right-hand sidebar instead of opening as a peek from the thread header's counts. */
+export type InboxPinnableView = 'changes' | 'tools'
+const PINNABLE: readonly InboxPinnableView[] = ['changes', 'tools']
+
+/** The views pinned into the right-hand sidebar, in their order. None unless pinned, and none when unreadable. */
+export function getInboxPinnedViews(): InboxPinnableView[] {
+  try {
+    const stored = localStorage.getItem(INBOX_PINNED_VIEWS_STORAGE_KEY)
+    if (!stored) return []
+    return PINNABLE.filter((view) => stored.split(',').includes(view))
+  } catch {
+    return []
+  }
 }
 
-export function saveInboxSidebarFloating(on: boolean): void {
-  writeSwitch(INBOX_SIDEBAR_FLOATING_STORAGE_KEY, on)
+export function saveInboxPinnedViews(views: readonly InboxPinnableView[]): void {
+  try {
+    localStorage.setItem(INBOX_PINNED_VIEWS_STORAGE_KEY, views.join(','))
+  } catch {
+    // A restricted storage environment keeps the choice for this session only.
+  }
 }
 
 /** Whether the Inbox's left-hand sidebar (the thread list) is hidden, giving the conversation its room. Shown unless hidden. */

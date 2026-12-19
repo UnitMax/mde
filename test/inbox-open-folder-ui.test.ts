@@ -137,9 +137,9 @@ describe('Inbox Files sidebar', () => {
     expect(footer.querySelector(`[aria-label="${VS_CODE}"]`)).not.toBeNull()
     expect(footer.querySelector(`[aria-label="${FOLDER}"]`)).not.toBeNull()
     expect(header.querySelector('button')).toBeNull()
-    // Floating and hiding the sidebar belong to the activity bar, not to the view.
-    expect(panel.querySelector('[aria-label="Float as a menu"]')).toBeNull()
-    expect(container.querySelector('[data-testid="inbox-activity-bar"] [aria-label="Float as a menu"]')).not.toBeNull()
+    // Hiding the sidebar belongs to the activity bar, not to the view.
+    expect(panel.querySelector('[aria-label="Hide sidebar"]')).toBeNull()
+    expect(container.querySelector('[data-testid="inbox-activity-bar"] [aria-label="Hide sidebar"]')).not.toBeNull()
   })
 
   it('offers VS Code only for a WSL folder on Windows with WSL installed', async () => {

@@ -1,24 +1,32 @@
-import { FileDiff, Folder, Globe, PanelRightClose, PanelRightOpen, PictureInPicture2, ShieldCheck, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { Fragment } from 'react'
+import { FileDiff, Folder, Globe, PanelRightClose, PanelRightOpen, Pin, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxChat } from '@/store/inbox-chat'
-import { useInboxView } from '@/store/inbox-view'
+import type { InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
 
-export const SIDEBAR_TABS = ['files', 'changes', 'tools', 'permissions', 'terminal', 'browser'] as const
+export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'changes', 'tools'] as const
 export type SidebarTab = (typeof SIDEBAR_TABS)[number]
-export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', permissions: 'Permissions', terminal: 'Terminal', browser: 'Browser' }
-const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, permissions: ShieldCheck, terminal: SquareTerminal, browser: Globe }
+export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', terminal: 'Terminal', browser: 'Browser' }
+const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, terminal: SquareTerminal, browser: Globe }
 
 /**
- * A thread has changes and tool calls to show; the page for a new one has none yet, so it offers Files, Terminal and
- * Browser. Permissions is there only while the thread's project has "Always allow" approvals saved.
+ * The sidebar always offers Files and Terminal, and Browser while it is turned on: what is worked in. Changes and Tools,
+ * which are checked on, open as peeks from the thread header's counts; only one pinned there joins the sidebar, after
+ * the others and in the order pinned. A new thread has neither yet.
  */
-export const tabsFor = (threadId: string | undefined, saved: number, browserEnabled: boolean): readonly SidebarTab[] =>
-  SIDEBAR_TABS.filter((item) =>
-    (item !== 'browser' || browserEnabled) && (item !== 'changes' || threadId) && (item !== 'tools' || threadId) && (item !== 'permissions' || (threadId && saved > 0)))
+export const tabsFor = (threadId: string | undefined, pinned: readonly InboxPinnableView[], browserEnabled: boolean): readonly SidebarTab[] => [
+  'files',
+  'terminal',
+  ...(browserEnabled ? ['browser' as const] : []),
+  ...(threadId ? pinned : []),
+]
+
+/** Whether a view is one of those pinned in, after the line on the activity bar. */
+const isPinnable = (tab: SidebarTab): tab is InboxPinnableView => tab === 'changes' || tab === 'tools'
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
 
@@ -27,7 +35,7 @@ const plural = (count: number, one: string, many: string): string => `${count} $
  * beside it shows, and the one already shown hides the sidebar again. Being a column, it takes no more width however
  * many views are offered. Up and Down (or Home and End) move between the views.
  */
-export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
+export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   threadId?: string
   /** The views on offer, in order. */
   tabs: readonly SidebarTab[]
@@ -35,21 +43,18 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
   tab: SidebarTab
   /** The sidebar is hidden: only this bar is on screen, and no view is marked as shown. */
   collapsed: boolean
-  /** "Always allow" approvals saved for the thread's project, counted on Permissions. */
-  saved: number
 }): JSX.Element {
   const changed = useInboxChanges((s) => {
     const value = threadId ? s.entries[inboxChangesKey(threadId)]?.value : undefined
     return value?.available ? value.fileCount : 0
   })
   const calls = useInboxChat((s) => (threadId ? toolCallCount(s.threads[threadId]?.messages ?? []) : 0))
-  const counts: Partial<Record<SidebarTab, number>> = { changes: changed, tools: calls, permissions: saved }
+  const counts: Partial<Record<SidebarTab, number>> = { changes: changed, tools: calls }
   const spoken = (item: SidebarTab, count: number): string => {
     const label = SIDEBAR_TAB_LABELS[item]
     if (count === 0) return label
     if (item === 'changes') return `${label}, ${plural(count, 'file', 'files')} changed`
     if (item === 'tools') return `${label}, ${plural(count, 'call', 'calls')}`
-    if (item === 'permissions') return `${label}, ${count} always allowed`
     return label
   }
 
@@ -90,14 +95,17 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
           useInboxChanges.getState().setTab(next)
         }}
       >
-        {tabs.map((item) => {
+        {tabs.map((item, index) => {
           const Icon = SIDEBAR_TAB_ICONS[item]
+          // A line sets the views pinned in apart from the sidebar's own.
+          const first = isPinnable(item) && !isPinnable(tabs[index - 1] ?? 'files')
           const shown = !collapsed && item === tab
           const count = counts[item] ?? 0
           const name = spoken(item, count)
           return (
+            <Fragment key={item}>
+            {first && <span role="separator" aria-hidden className="my-1 h-px w-5 bg-line" />}
             <button
-              key={item}
               type="button"
               role="tab"
               data-tab={item}
@@ -116,6 +124,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
               )}
             >
               <Icon aria-hidden className="h-[18px] w-[18px]" />
+              {isPinnable(item) && <Pin aria-hidden data-testid={`inbox-sidebar-pinned-${item}`} className="absolute left-1 top-1 h-2 w-2 text-accent" strokeWidth={3} />}
               {count > 0 && (
                 <span
                   aria-hidden
@@ -126,20 +135,11 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
                 </span>
               )}
             </button>
+            </Fragment>
           )
         })}
       </div>
       <div className="mt-auto flex flex-col items-center gap-1">
-        <BarButton
-          label="Float as a menu"
-          title="Float as a menu over the conversation"
-          testId="inbox-sidebar-float"
-          icon={PictureInPicture2}
-          onClick={() => {
-            useInboxView.getState().setSidebarFloating(true)
-            if (collapsed) useWorkspace.getState().toggleFileTree()
-          }}
-        />
         <BarButton
           label={collapsed ? 'Show sidebar' : 'Hide sidebar'}
           testId="inbox-sidebar-toggle"

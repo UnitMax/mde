@@ -204,6 +204,19 @@
     border-color: var(--color-line-strong);
   }
 
+  /* A peek from the thread header's counts lies over the conversation, so it stands further off it than a card. */
+  .soft-card.header-peek {
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--color-shade) 3%, transparent),
+      0 24px 56px -18px color-mix(in srgb, var(--color-shade) 30%, transparent);
+  }
+
+  :root[data-mode='dark'] .soft-card.header-peek {
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklab, var(--color-fg) 5%, transparent),
+      0 28px 60px -20px color-mix(in srgb, var(--color-shade) 90%, transparent);
+  }
+
   /*
    * The open thread's header floats over the top of the conversation: the ground fades in behind it so that text
    * scrolling up goes out of sight under the capsule instead of running into it.

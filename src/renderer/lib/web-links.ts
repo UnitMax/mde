@@ -3,7 +3,6 @@ import { externalLinkUrl } from '@/lib/file-viewer'
 import { inboxLocked } from '@/lib/inbox'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { useInboxChanges } from '@/store/inbox-changes'
-import { useInboxView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 import { getTerminalSettings } from '@/terminal/terminal-settings'
 
@@ -20,13 +19,12 @@ export function openInSystemBrowser(href: string): void {
 }
 
 /**
- * Brings the MDE browser into view: the Inbox, its sidebar docked and open, on the Browser tab. The page is a
- * native view laid over that tab, which a floating menu card could not hold.
+ * Brings the MDE browser into view: the Inbox, its sidebar open on the Browser tab. The page is a native view laid
+ * over that tab.
  */
 export function showInboxBrowser(): void {
   const workspace = useWorkspace.getState()
   if (workspace.activeWorkspaceView !== 'inbox') workspace.setWorkspaceView('inbox')
-  if (useInboxView.getState().sidebarFloating) useInboxView.getState().setSidebarFloating(false)
   if (useWorkspace.getState().fileTreeCollapsed) useWorkspace.getState().toggleFileTree()
   useInboxChanges.getState().setTab('browser')
 }
