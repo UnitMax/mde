@@ -2,6 +2,21 @@
 
 This document describes the privacy and network behavior of the released MDE application. It is an implementation summary, not a legal privacy policy.
 
+## Voice dictation
+
+Dictation is off by default. Import saves the chosen file path in `voice-model.json` in MDE's
+user data. The `mde.voice` local storage entry records preferences, including the selected input name.
+**Find inputs** enumerates audio devices. Recording uses the host microphone. Toggle recordings
+continue when MDE is minimized or another app has focus, for up to five minutes. Hold-to-record
+stops and transcribes on focus loss. During capture MDE shows a recording icon on supported
+system trays and menu bars. Its menu can discard the recording. MDE discards active recordings
+on suspend, renderer failure or a detected screen lock. Linux lock detection depends on the
+desktop reporting a locked state. The native helpers
+and main process handle audio in memory, without a recording history or network transcription.
+The transcript becomes ordinary Inbox draft text, subject to the same storage, history and
+provider behavior as typed input. Opening a suggested model link visits Hugging Face in a browser.
+Model files are read in place, so a file on a network share uses the operating system's file access.
+
 ## Summary
 
 MDE contains no telemetry, analytics, remote crash uploader, automatic update checks, or remote MCP

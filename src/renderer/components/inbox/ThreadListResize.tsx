@@ -60,7 +60,10 @@ export function useThreadListResize(active: boolean, resizable: boolean): Thread
   const shownWidth = (): number => elementRef.current?.getBoundingClientRect().width || width
   return {
     ref,
-    style: { width, maxWidth: Number.isFinite(room) ? `min(${WINDOW_SHARE}, ${limit}px)` : WINDOW_SHARE },
+    // The layout itself is CSS only: the conversation has a minimum width and the list may shrink. A cap taken from
+    // measuring would feed back into the measurement, and with the right sidebar measuring too the two took turns
+    // growing into the room the other had just given up, flipping on every frame. The measure only limits a drag.
+    style: { width, maxWidth: WINDOW_SHARE, minWidth: INBOX_THREAD_LIST_MIN_WIDTH, flexShrink: 1 },
     handle: resizable ? (
       <ResizeHandle
         edge="right"

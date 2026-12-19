@@ -3,6 +3,42 @@
 How MDE is put together and what its main features do. For setup and build commands,
 see the [README](../README.md).
 
+## Local speech
+
+`src/renderer/voice` binds a recording to the original Inbox composer. Unmounting
+the composer invalidates pending results. During capture the main process owns a tray icon, with actions to reveal MDE or
+discard audio. The renderer normally stops just before five minutes. Independently, the main
+process discards unfinished capture at five minutes, on renderer loss, suspend or detected lock.
+It sends `voice:interrupted` to clear the live preview when it interrupts a running renderer.
+While it records into the Inbox message box, the microphone button becomes a stop
+button with the last few levels and the time (`VoiceStopPill` in `voice/VoiceUi.tsx`). A model that
+streams puts its words in the box as a CodeMirror widget at the caret, where the text will be
+inserted (`DictationWidget` in `ChatInput.tsx`). The widget is muted, the tentative end fainter, and
+new settled words are appended so they fade in. The box glows meanwhile (`data-dictating`). A model
+that does not stream gets a capsule centred above the box with a waveform of the last four seconds of
+peaks, the time and a discard button (`VoiceCapsule`). Both indicators scale bar heights to the
+90th percentile of the last three seconds of peaks, with a noise floor, capped gain and gradual
+decay. This happens in the renderer and leaves the audio unchanged. `voice/dictation.ts` polls the
+main process every 100 ms for the peak, the words and whether the loaded model streams (null until it
+has loaded, so only the stop button shows before then). The main process starts a short-lived miniaudio recorder on the desktop host,
+including for WSL sessions. A transcribe.cpp worker loads the model while the person speaks. The
+renderer polls a peak meter and the live preview. Audio travels as mono 16 kHz float samples over
+private pipes. Each request starts with two little-endian 32-bit words, a kind and a sample count:
+`R` transcribes one utterance, `F` feeds the stream, `E` finishes it and `X` abandons it. After the
+backend name and `stream` or `offline`, every request but `X` gets one line of UTF-8: `T` and the
+final text, `P` and the committed and tentative preview split by a tab, or `!` when the stream failed.
+Only models that support streaming, and only on Metal or Vulkan, get `F` requests. They are sent
+about every quarter second during recording. Parakeet's buffered streaming runs with 0.56 s chunks
+and lookahead in place of its 1.04 s default. Stopping sends the remaining audio with `E`. If the
+stream failed or is more than three seconds behind, it is abandoned and the whole recording is sent
+with `R`, as for every other model. Automatic mode retries on the independent CPU executable when Metal
+or Vulkan fails. A successful session stays loaded for the chosen idle period. Cancel kills both
+processes.
+
+`native/voice` pins the engine and miniaudio. Update the corresponding texts under
+`scripts/license-overrides/voice` and regenerate notices when changing those pins.
+`scripts/build-voice.cjs` builds the helpers into ignored resources before packaging.
+
 ## Process boundaries
 
 ```
@@ -530,7 +566,16 @@ Dragging the thread list's right edge makes it wider or narrower (`components/in
 480 px. The edge is the same keyboard-operable separator as the right-hand sidebar's (`components/ui/resize-handle.tsx`:
 arrows by 16 px, 64 with Shift, Home and End for the limits, double-click back to 260 px). The width is kept in
 `localStorage` (`mde.inbox-thread-list-width`) and applies only in the Inbox; Sessions and To Do keep 260 px. While the
-list is hidden it has no handle, and peeks out at the width it was given.
+list is hidden it has no handle, and peeks out at the width it was given. On screen, both sidebars are laid out by
+CSS alone: the conversation has a 480 px `min-width` and the sidebars shrink, down to their minimums, when the
+window is too narrow for the widths they were given. Each sidebar measures the room it has only to stop a drag.
+When those measurements also capped the sidebars' widths, the two took turns growing into the room the other had
+just given up, and at some window widths the layout flipped between two states on every frame. A window too
+narrow for both sidebars at their minimums beside a 480 px conversation puts the right sidebar's panel away and
+keeps its icon column (the saved state is untouched); clicking an icon opens it anyway until the window has room
+again, and only then, or when even the thread list at its minimum leaves less than 480 px, does the conversation get
+narrower, so nothing is cut off at the window's edge (`store/inbox-room.ts`, measured in `App.tsx` from the row's
+width less its fixed icon columns, never from the sidebars' drawn widths).
 
 While hidden, the list can be shown for a moment from the window's left edge, like a hidden Dock
 (`components/inbox/thread-list-peek.ts`): a 6 px strip along the left of the area under the title bar shows it after

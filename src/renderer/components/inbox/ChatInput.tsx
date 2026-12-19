@@ -134,7 +134,84 @@ function skillMarks(state: EditorState, ranges: ChatInputProps['skillRanges']): 
   return found.length ? Decoration.set(found.map((range) => Decoration.mark({ class: 'chat-input-skill' }).range(range.from, range.to)), true) : Decoration.none
 }
 
+/** Live words from a dictation: settled, and the end the model may still change. */
+export interface DictationPreview {
+  committed: string
+  tentative: string
+}
+
+const setDictation = StateEffect.define<DictationPreview | null>()
+
+/**
+ * The words being dictated, drawn where they will be inserted: at the caret, after a space when the text before
+ * needs one. Settled words only ever grow, so each update adds the new ones (which fade in) to what is drawn
+ * instead of drawing it all again.
+ */
+class DictationWidget extends WidgetType {
+  constructor(readonly committed: string, readonly tentative: string, readonly lead: boolean) {
+    super()
+  }
+
+  override eq(other: DictationWidget): boolean {
+    return other.committed === this.committed && other.tentative === this.tentative && other.lead === this.lead
+  }
+
+  toDOM(): HTMLElement {
+    const element = document.createElement('span')
+    element.className = 'cm-dictation'
+    element.dataset.testid = 'chat-dictation'
+    element.append(document.createElement('span'), document.createElement('span'))
+    element.lastElementChild!.className = 'cm-dictation-tentative'
+    this.updateDOM(element)
+    return element
+  }
+
+  override updateDOM(element: HTMLElement): boolean {
+    const settled = element.firstElementChild as HTMLElement
+    const shown = settled.textContent ?? ''
+    const text = (this.lead && this.committed ? ' ' : '') + this.committed
+    if (text.startsWith(shown)) {
+      if (text.length > shown.length) {
+        const added = document.createElement('span')
+        added.className = 'cm-dictation-new'
+        added.textContent = text.slice(shown.length)
+        settled.append(added)
+      }
+    } else {
+      settled.textContent = text
+    }
+    const tentative = element.lastElementChild as HTMLElement
+    tentative.textContent = (this.lead && !this.committed && this.tentative ? ' ' : '') + this.tentative
+    return true
+  }
+
+  override ignoreEvent(): boolean {
+    return false
+  }
+}
+
+function dictationMark(state: EditorState, preview: DictationPreview | null): DecorationSet {
+  if (!preview || !(preview.committed + preview.tentative).trim()) return Decoration.none
+  const at = state.selection.main.head
+  const before = at > 0 ? state.doc.sliceString(at - 1, at) : ''
+  const widget = new DictationWidget(preview.committed.trimStart(), preview.committed.trim() ? preview.tentative : preview.tentative.trimStart(), !!before && !/\s/.test(before))
+  return Decoration.set([Decoration.widget({ widget, side: 1 }).range(at)])
+}
+
+const dictationField = StateField.define<{ preview: DictationPreview | null; marks: DecorationSet }>({
+  create: () => ({ preview: null, marks: Decoration.none }),
+  update: (value, transaction) => {
+    let preview = value.preview
+    for (const effect of transaction.effects) if (effect.is(setDictation)) preview = effect.value
+    if (preview === value.preview && !transaction.docChanged && !transaction.selection) return value
+    return { preview, marks: dictationMark(transaction.state, preview) }
+  },
+  provide: (field) => EditorView.decorations.from(field, (value) => value.marks),
+})
+
 const inputTheme = EditorView.theme({
+  '.cm-dictation': { color: 'var(--color-fg-muted)' },
+  '.cm-dictation-tentative': { opacity: '0.55' },
   '&': { color: 'var(--color-fg)', fontSize: '14px', backgroundColor: 'transparent' },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { maxHeight: '240px', fontFamily: 'inherit', lineHeight: '1.625' },
@@ -297,6 +374,8 @@ interface ChatInputProps {
   suggestion?: string | null
   /** The suggestion's key was clicked: take it, as Tab would. */
   onTakeSuggestion?: () => void
+  /** Words being dictated, shown at the caret until they are inserted. */
+  dictation?: DictationPreview | null
   autoFocus: boolean
   controls?: string
   activeDescendant?: string
@@ -365,6 +444,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                 : value,
             provide: (field) => EditorView.decorations.from(field),
           }),
+          dictationField,
           history(),
           // What is dropped in is cleaned as the paste handler below cleans what is pasted.
           EditorView.clipboardInputFilter.of((text) => cleanPromptText(text)),
@@ -412,6 +492,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     return () => { view.destroy(); viewRef.current = null }
   }, [])
 
+  const dictating = !!props.dictation && !!(props.dictation.committed + props.dictation.tentative).trim()
   useLayoutEffect(() => {
     const view = viewRef.current!
     const attributes: Record<string, string> = {
@@ -427,9 +508,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       EditorView.editable.of(!props.disabled),
       EditorView.contentAttributes.of(attributes),
       // A function, so CodeMirror builds the suggestion afresh instead of copying it: a copy would lose the key's listeners.
-      editorPlaceholder(props.suggestion ? suggestionPlaceholder(props.suggestion, () => latest.current.onTakeSuggestion?.()) : props.placeholder),
+      // While words are dictated into an empty box, they take the placeholder's place.
+      ...(dictating ? [] : [editorPlaceholder(props.suggestion ? suggestionPlaceholder(props.suggestion, () => latest.current.onTakeSuggestion?.()) : props.placeholder)]),
     ]) })
-  }, [props.disabled, props.placeholder, props.suggestion, props.controls, props.activeDescendant])
+  }, [props.disabled, props.placeholder, props.suggestion, props.controls, props.activeDescendant, dictating])
+
+  useLayoutEffect(() => {
+    viewRef.current?.dispatch({ effects: setDictation.of(props.dictation ?? null) })
+  }, [props.dictation])
 
   useLayoutEffect(() => {
     viewRef.current?.dispatch({ effects: refreshCommandToken.of(null) })

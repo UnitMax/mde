@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { useInboxRoom } from '../src/renderer/store/inbox-room'
 import { act, createElement, Fragment, type ReactElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -918,6 +919,18 @@ describe('Floating menu', () => {
     expect(menu()).toBeNull()
     await click('[data-testid="inbox-sidebar-menu-show"]')
     expect(menu()).not.toBeNull()
+  })
+
+  it('reveals a docked terminal even when the sidebar was squeezed out', async () => {
+    useInboxRoom.getState().measure(500, true)
+    try {
+      useInboxView.setState({ sidebarFloating: true })
+      await sidebar()
+      await click('[data-testid="inbox-menu-terminal"]')
+      expect(container.querySelector('[data-testid="inbox-terminal-panel"]')).not.toBeNull()
+    } finally {
+      await act(async () => useInboxRoom.getState().measure(Infinity, true))
+    }
   })
 
   it('docks the sidebar on its Terminal tab, unless the terminal floats, which it shows instead', async () => {

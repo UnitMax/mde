@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Bell, Bot, Box, Globe, Inbox, Info, Keyboard, Palette, Plug, Search, SquareTerminal, X } from 'lucide-react'
+import { VoiceSettings } from '@/voice/VoiceSettings'
+import { Mic, Bell, Bot, Box, Globe, Inbox, Info, Keyboard, Palette, Plug, Search, SquareTerminal, X } from 'lucide-react'
 import { MdeMcpSettings } from '@/components/inbox/MdeMcpSettings'
 import { ToolReviewerSettings } from '@/components/inbox/ToolReviewerSettings'
 import { Button } from '@/components/ui/button'
@@ -52,6 +53,7 @@ const SECTION_GROUPS: Array<{ label: string; sections: SectionInfo[] }> = [
     sections: [
       { id: 'appearance', label: 'Appearance', Icon: Palette },
       { id: 'notifications', label: 'Notifications', Icon: Bell },
+      { id: 'voice', label: 'Voice', Icon: Mic },
       { id: 'shortcuts', label: 'Keyboard shortcuts', Icon: Keyboard },
     ],
   },
@@ -222,6 +224,7 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
         <FancyModeSettings />
       </SettingsPage>
     ),
+    voice: () => <VoiceSettings searching={searching} />,
     notifications: () => (
       <SettingsPage
         title="Notifications"

@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { panelSqueezedOut, useInboxRoom } from './inbox-room'
 import type { InboxChangesResponse } from '@shared/types'
 import { useWorkspace } from './workspace'
 import { ipcErrorMessage } from '@/lib/ipc-error'
@@ -77,7 +78,12 @@ export const useInboxChanges = create<Store>((set, get) => ({
     saveInboxSidebarChanges(on)
     set({ sidebarChanges: on })
   },
-  setTab: (tab) => set({ tab }),
+  setTab: (tab) => {
+    // Programmatic opens (including Open in Terminal) need the same room as icon clicks.
+    const room = useInboxRoom.getState()
+    if (panelSqueezedOut(room)) room.force()
+    set({ tab })
+  },
   openFile: (threadId, path, fromGraph = false) => {
     const workspace = useWorkspace.getState()
     workspace.selectInboxThread(threadId)

@@ -102,7 +102,9 @@ describe('the resizable thread list', () => {
     await pointer('pointermove', 2000)
     await pointer('pointerup', 2000)
     expect(useInboxView.getState().threadListWidth).toBe(room)
-    expect(list().style.maxWidth).toBe(`min(40vw, ${room}px)`)
+    // Only the drag is limited by the measured room; the layout is CSS alone (see the sidebar frame's test).
+    expect(list().style.maxWidth).toBe('40vw')
+    expect(list().style.minWidth).toBe(`${INBOX_THREAD_LIST_MIN_WIDTH}px`)
     await pointer('pointerdown', 260)
     await pointer('pointermove', 0)
     await pointer('pointerup', 0)

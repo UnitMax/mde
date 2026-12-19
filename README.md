@@ -48,6 +48,34 @@ session with a name and environment, then drag its sidebar handle to reorder it.
 remembers its own last reported folder across app restarts. Restored shells fall back
 to the user’s home directory if their saved folder is unavailable.
 
+## Local voice dictation
+
+In **Settings → Voice**, choose **Import local file**, select a trusted speech model and enable
+dictation. Start with [Parakeet Unified English Q8_0](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/tree/main)
+for English. For other languages, Settings also links to Whisper and Qwen3 ASR. You can transfer a compatible
+file offline. MDE reads the selected file in place. **Forget** removes the reference and leaves the
+file alone. No account, model download service or CUDA installation is required.
+
+In an Inbox message box, click the microphone or press **Ctrl+Shift+M**.
+Repeat to stop, or press Escape to discard. Recording continues while MDE is minimized or another
+application is in front. In hold-to-record mode, switching away stops and transcribes it.
+The recording icon in the system tray or menu bar lets you show MDE or discard the recording.
+Suspending or locking the computer discards it when the OS reports the event. On Linux, lock
+detection and tray visibility depend on the desktop.
+With a GPU, models that stream (such as Parakeet Unified English) show the words while you speak.
+Recordings stop automatically just before five minutes.
+Settings offers a second shortcut, hold-to-record mode, input selection and hardware preferences.
+**Hardware acceleration** shows whether the build includes GPU support, whether a compatible device
+was detected and the backend used for the last successful transcription in this session.
+
+For development, run `node scripts/build-voice.cjs` once before using dictation. Packaging runs it
+automatically. Use Git, CMake 3.24+, a C++17 toolchain and, on Linux or Windows, the Vulkan SDK
+(including glslc and SPIRV-Headers). On Ubuntu install `build-essential cmake git libvulkan-dev glslc spirv-headers`.
+Windows can use Visual Studio’s bundled CMake. Local Windows `--dir` builds use CPU dictation
+when the Vulkan SDK is absent. See [Windows prerequisites](docs/windows-release.md#voice-build-dependencies).
+Apple Silicon builds use Metal via Xcode. Set `MDE_VOICE_CPU_ONLY=1` for builds without GPU support.
+The first build fetches pinned native source dependencies from GitHub. No models are bundled.
+
 ## Removing the old OpenCode plugin
 
 Close MDE and OpenCode, then delete `~/.config/opencode/plugins/mde-status/` and

@@ -25,6 +25,13 @@ const configDraft = {
 
 const validPayloads = {
   [IpcChannels.chatBackground]: { threadId: 'ses_one' },
+  [IpcChannels.voiceModel]: 'current',
+  [IpcChannels.voiceGpuStatus]: undefined,
+  [IpcChannels.voiceDevices]: undefined,
+  [IpcChannels.voiceStart]: { device: '', backend: 'auto', language: '', idle: '5' },
+  [IpcChannels.voiceLevel]: undefined,
+  [IpcChannels.voiceStop]: undefined,
+  [IpcChannels.voiceCancel]: undefined,
   [IpcChannels.appInfo]: undefined,
   [IpcChannels.platformInfo]: undefined,
   [IpcChannels.workspaceList]: undefined,

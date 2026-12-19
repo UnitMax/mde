@@ -63,7 +63,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
     // A view chosen with the pointer hands the keyboard to the terminal; one chosen with the keyboard keeps it.
     if (next === 'terminal' && pointer) focusInboxTerminalWhenShown()
     useInboxChanges.getState().setTab(next)
-    if (collapsed) workspace.toggleFileTree()
+    if (workspace.fileTreeCollapsed) workspace.toggleFileTree()
   }
 
   return (

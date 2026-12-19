@@ -5,6 +5,22 @@ WSL using Windows Node.js, so the packaged application contains the correct Wind
 `node-pty` prebuilds. Cross-building from Linux is not supported; on native Windows,
 run `npm run build:win` directly.
 
+## Voice build dependencies
+
+Install Git and the Visual Studio C++ desktop workload including **C++ CMake tools for Windows**.
+The build looks for CMake on the Windows PATH, in its standalone installation and through
+Visual Studio Installer's `vswhere`. A developer command prompt is optional.
+
+Local `--dir` builds (including `npm run build:win:remote -- --dir`) automatically build just
+the CPU helper when the SDK is unavailable. For GPU support or a full release build, install
+the x64 Vulkan SDK (`winget install --id KhronosGroup.VulkanSDK`). The build checks `VULKAN_SDK`
+in the Windows process, then the saved Windows user and machine settings. This works even if
+WSL started before installation. Look for `Voice GPU build using Vulkan SDK` in the build log.
+The release workflow verifies the SDK installer digest. Check both `resources/voice/cpu/voice.exe`
+and `resources/voice/gpu/voice.exe` in the ZIP. Test local import with networking disabled and
+dictate into the Inbox message box. Verify CPU fallback without a Vulkan driver, GPU mode
+on a supported device and cancellation before insertion.
+
 ## Automated release builds
 
 The [Build release draft workflow](../.github/workflows/build-release.yml) builds

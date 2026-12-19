@@ -59,9 +59,33 @@ afterEach(async () => {
 })
 
 describe('Settings', () => {
+  it.each([
+    [{ status: 'cpu-only' }, 'CPU-only build. Automatic will use CPU.'],
+    [{ status: 'available', api: 'Vulkan' }, 'Vulkan included. Compatible GPU detected. Automatic prefers GPU'],
+    [{ status: 'unavailable', api: 'Metal' }, 'Metal included. No compatible GPU detected. Automatic will use CPU.'],
+    [{ status: 'unknown', api: 'Vulkan' }, 'Vulkan included. GPU availability could not be verified.'],
+  ] as const)('reports voice acceleration for %o', async (status, expected) => {
+    const gpuStatus = vi.fn(async () => status)
+    Object.assign(window.api, { voice: { gpuStatus, model: async () => '' } })
+    await show()
+    await type('parakeet')
+    expect(gpuStatus).not.toHaveBeenCalled()
+    await type('gpu')
+    expect(panel().textContent).toContain(expected)
+  })
+
+
+  it('finds local speech models and voice controls', async () => {
+    await show()
+    for (const [query, label] of [['parakeet', 'Import local file'], ['vulkan', 'Hardware acceleration'], ['push to talk', 'Hold to record'], ['speech to text', 'Voice dictation'], ['vram', 'Unload idle model'], ['audio device', 'Microphone'], ['language hint', 'Speech language'], ['hotkey', 'Dictation shortcut']] as const) {
+      await type(query)
+      expect(panel().textContent).toContain(label)
+    }
+  })
+
   it('lists its sections in three groups, About last, without OpenCode where OpenCode does not run', async () => {
     await show()
-    expect(tabs()).toEqual(['Appearance', 'Notifications', 'Keyboard shortcuts', 'Inbox', 'Terminal', 'Browser', 'Sandboxes', 'About MDE'])
+    expect(tabs()).toEqual(['Appearance', 'Notifications', 'Voice', 'Keyboard shortcuts', 'Inbox', 'Terminal', 'Browser', 'Sandboxes', 'About MDE'])
     expect(q('nav[aria-label="Settings"]')?.textContent).toContain('Workspace')
   })
 

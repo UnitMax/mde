@@ -270,6 +270,18 @@ const formAnswer: Validator = (value) => {
 
 /** Exhaustive registry: a new channel cannot compile without a runtime contract. */
 export const ipcPayloadValidators = {
+  [IpcChannels.voiceModel]: oneOf('current', 'import', 'forget'),
+  [IpcChannels.voiceGpuStatus]: noPayload,
+  [IpcChannels.voiceDevices]: noPayload,
+  [IpcChannels.voiceStart]: object({
+    device: string(512, true),
+    backend: oneOf('auto', 'cpu', 'gpu'),
+    language: (value) => typeof value === 'string' && /^(?:[a-z]{2,3})?$/.test(value),
+    idle: oneOf('0', '5', '15'),
+  }),
+  [IpcChannels.voiceLevel]: noPayload,
+  [IpcChannels.voiceStop]: noPayload,
+  [IpcChannels.voiceCancel]: noPayload,
   [IpcChannels.appInfo]: noPayload,
   [IpcChannels.platformInfo]: noPayload,
   [IpcChannels.workspaceList]: noPayload,

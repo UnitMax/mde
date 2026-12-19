@@ -1,3 +1,4 @@
+import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell } from 'electron'
@@ -496,6 +497,7 @@ if (bridgeLaunch) {
   })
 
   app.on('before-quit', (event) => {
+    voice.cancel()
     if (quitPrepared) return
     quitPrepared = true
     ptyManager.disposeAll()

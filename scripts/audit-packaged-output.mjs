@@ -48,6 +48,9 @@ export function isUnexpectedUnpackedNodePtyFile(filePath) {
   const markerIndex = normalised.indexOf(unpackedNodePtyMarker)
   if (markerIndex === -1) return false
   const relativePath = normalised.slice(markerIndex + unpackedNodePtyMarker.length)
+  if (normalised.slice(0, markerIndex).split('/').pop() === 'linux-unpacked') {
+    return relativePath !== 'build/release/pty.node'
+  }
   return !allowedUnpackedNodePtyFiles.some((allowed) => allowed.toLowerCase() === relativePath)
 }
 

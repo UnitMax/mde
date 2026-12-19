@@ -93,6 +93,7 @@ rsync -a --delete \
   --exclude='/.mde-build-root' \
   --exclude='.git/' \
   --exclude='node_modules/' \
+  --exclude='/resources/voice/' \
   --exclude='dist*/' \
   --exclude='out/' \
   --exclude='.mde-windows-deps-fingerprint' \
