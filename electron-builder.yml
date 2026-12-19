@@ -4,6 +4,7 @@ directories:
   output: dist
   buildResources: build
 npmRebuild: false
+beforePack: scripts/build-voice.cjs
 afterPack: scripts/strip-mac-native.cjs
 # Electron's shipped fuse defaults leave the packaged binary usable as a
 # general-purpose Node interpreter and leave app.asar unvalidated. MDE never
@@ -24,6 +25,8 @@ files:
   - package.json
   - '!**/*.{ts,map,md}'
 extraResources:
+  - from: resources/voice
+    to: voice
   - from: LICENSE
     to: LICENSE
   - from: THIRD_PARTY_NOTICES.md
@@ -71,6 +74,8 @@ win:
     - target: zip
       arch: [x64]
 mac:
+  extendInfo:
+    NSMicrophoneUsageDescription: MDE uses the microphone for local voice dictation when you start recording.
   icon: build/icon.png
   category: public.app-category.developer-tools
   # Local builds need a valid ad-hoc signature after packaging and fuse changes.
@@ -101,6 +106,25 @@ mac:
     - target: zip
       arch: [arm64]
 linux:
+  asar:
+    smartUnpack: false
+  files:
+    - out/**
+    - package.json
+    - '!**/*.{ts,map,md}'
+    - '!node_modules/node-addon-api/**'
+    - '!node_modules/node-pty/bin/**'
+    - '!node_modules/node-pty/build/!(Release){,/**}'
+    - '!node_modules/node-pty/build/Release/!(pty.node){,/**}'
+    - '!node_modules/node-pty/deps/**'
+    - '!node_modules/node-pty/lib/**/*.test.js'
+    - '!node_modules/node-pty/lib/testUtils.test.js'
+    - '!node_modules/node-pty/scripts/**'
+    - '!node_modules/node-pty/src/**'
+    - '!node_modules/node-pty/third_party/**'
+    - '!node_modules/node-pty/prebuilds/**'
+  asarUnpack:
+    - '**/node_modules/node-pty/build/Release/pty.node'
   icon: build/icon.png
   target:
     - target: AppImage

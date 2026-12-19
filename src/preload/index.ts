@@ -21,6 +21,15 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: RendererApi = {
+  voice: {
+    model: (action) => ipcRenderer.invoke(IpcChannels.voiceModel, action),
+    gpuStatus: () => ipcRenderer.invoke(IpcChannels.voiceGpuStatus),
+    devices: () => ipcRenderer.invoke(IpcChannels.voiceDevices),
+    start: (options) => ipcRenderer.invoke(IpcChannels.voiceStart, options),
+    level: () => ipcRenderer.invoke(IpcChannels.voiceLevel),
+    stop: () => ipcRenderer.invoke(IpcChannels.voiceStop),
+    cancel: () => ipcRenderer.invoke(IpcChannels.voiceCancel),
+  },
   clipboard: {
     writeText: (text) => ipcRenderer.invoke(IpcChannels.clipboardWriteText, text),
     paste: () => ipcRenderer.invoke(IpcChannels.clipboardPaste)

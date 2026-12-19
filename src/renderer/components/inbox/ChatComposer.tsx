@@ -1,5 +1,5 @@
 import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ForwardedRef, type ReactNode } from 'react'
-import { Paperclip, PenLine, X, File as FileIcon, Folder, Bot, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
+import { Mic, Paperclip, PenLine, X, File as FileIcon, Folder, Bot, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
 import { readFileTreeDrop, isFileDrop } from '@/terminal/drop'
 import { TERMINAL_DROP_ATTRIBUTE, TERMINAL_DROP_EVENT, type TerminalDropDetail } from '@/terminal/reference-drag'
 import { terminalReferenceTokens } from '@shared/terminal-references'
@@ -23,6 +23,7 @@ import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
 import { onInboxComposerFocusRequest } from '@/lib/inbox-composer-focus'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
+import { preferences, registerDestination, toggle } from '@/voice/dictation'
 import { ChatSendButton } from '@/components/inbox/ChatSendButton'
 import { ChipPlaceContext, ComposerSizeContext, toolbarChip, useComposerSize, useMeasuredComposerSize } from '@/components/inbox/composer-toolbar'
 import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
@@ -430,6 +431,15 @@ export const ChatComposer = forwardRef(function ChatComposer({
   useEffect(() => onInboxComposerFocusRequest(() => messageRef.current?.focus()), [])
   // An Inbox terminal pane dropped on the box (Ctrl+Shift+drag): it goes into the text as a terminal the agent can read.
   const composerRef = useRef<HTMLDivElement>(null)
+  const voice = preferences()
+  useEffect(() => {
+    const element = composerRef.current
+    if (!element || !voice.enabled || disabled || sending || !loaded) return
+    return registerDestination({
+      element, terminal: false,
+      insert: (text) => currentKey.current === draftKey && !!messageRef.current?.insertWord(text),
+    })
+  }, [voice.enabled, disabled, sending, loaded, draftKey])
   // The agent reads a terminal through the MDE MCP; without it the reference is only words. Asked on each drop,
   // since the person may install it in between, and shown until no terminal is left in the message.
   const [mcpNotice, setMcpNotice] = useState<'missing' | 'outdated' | null>(null)
@@ -1102,6 +1112,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
         <ComposerSizeContext.Provider value={toolbarBox}>
           <div ref={toolbarRef} className="flex min-w-0 items-center gap-2 px-2 pb-2">
             <div className="flex min-w-0 flex-1 items-center gap-0.5">
+              {voice.enabled && <button type="button" aria-label="Dictate" title={'Dictate (Ctrl+Shift+' + voice.shortcut + ')'} className={iconButton} disabled={disabled || sending || !loaded} onMouseDown={(event) => event.preventDefault()} onClick={() => void toggle(composerRef.current)}><Mic className="size-4" /></button>}
               {draftKey && <button type="button" aria-label="Attach files" title="Attach files" disabled={disabled || sending || adding || !loaded} className={iconButton} onClick={() => inputRef.current?.click()}><Paperclip className="h-4 w-4" /></button>}
               {unavailable ? (
                 <span data-testid="chat-composer-unavailable" className="flex min-w-0 items-center gap-2 px-2 text-[12.5px] text-fg-muted">

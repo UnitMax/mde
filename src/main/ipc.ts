@@ -1,3 +1,5 @@
+import { voice } from './voice'
+import type { VoiceGpuStatus, VoiceOptions } from '@shared/voice'
 import type { SandboxManager } from './sandbox/manager'
 import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from '@shared/sandbox'
 import { sandboxOfTerminal } from '@shared/sandbox-terminal'
@@ -535,6 +537,14 @@ export function registerIpcHandlers(
       return handler(req as Req, event)
     })
   }
+
+  handle<'current' | 'import' | 'forget', string>(IpcChannels.voiceModel, (action) => voice.model(action))
+  handle<void, VoiceGpuStatus>(IpcChannels.voiceGpuStatus, () => voice.gpuStatus())
+  handle<void, string[]>(IpcChannels.voiceDevices, () => voice.devices())
+  handle<VoiceOptions, void>(IpcChannels.voiceStart, (options, event) => voice.start(options, event.sender))
+  handle<void, number>(IpcChannels.voiceLevel, () => voice.level())
+  handle<void, { text: string; backend: string }>(IpcChannels.voiceStop, () => voice.stop())
+  handle<void, void>(IpcChannels.voiceCancel, () => voice.cancel())
 
   handle<void, AppInfo>(IpcChannels.appInfo, () => createAppInfo(app.getVersion()))
 

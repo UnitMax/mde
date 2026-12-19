@@ -1138,3 +1138,15 @@ Packaged network capture is a separate check. Attribute traffic from OpenCode,
 OS network mounts and login-shell startup separately from MDE's HTTP client.
 Passing terminal or filesystem smoke tests does not establish network isolation
 or close known containment limitations.
+
+## Local dictation
+
+The normal sender and payload checks apply to voice IPC. Only the main process opens the native
+model picker. IPC accepts no path or executable from the renderer. The microphone uses a native
+helper with a two-minute recording limit. Chromium permissions remain denied, including for browser
+pages. The trusted application renderer can request recording while focused and receives peak levels
+and text. The helper is a separate process running with the user's permissions, without a sandbox.
+Import only trusted weights. Import checks the format and loads the file in the CPU worker.
+For the suggested Parakeet v3 and Qwen3 ASR Q8_0, Whisper Small and Large v3 Turbo filenames, it
+also checks the published SHA-256 digest at import. Other filenames and later replacements are
+outside this digest check. Protect the file against modification after import.

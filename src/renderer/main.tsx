@@ -1,3 +1,5 @@
+import { installVoiceKeys } from './voice/dictation'
+import { VoiceIndicator } from './voice/VoiceIndicator'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/inter/wght.css'
@@ -11,6 +13,7 @@ import { applyApplicationTheme } from './theme/themes'
 import { syncWindowChrome } from './lib/window-chrome'
 
 // Registered before the first render so no PTY output can arrive unclaimed.
+installVoiceKeys()
 initTerminalBridge()
 const initialTheme = getTerminalSettings().theme
 applyApplicationTheme(initialTheme)
@@ -22,5 +25,6 @@ if (!container) throw new Error('#root is missing from index.html')
 createRoot(container).render(
   <StrictMode>
     <App />
+    <VoiceIndicator />
   </StrictMode>
 )

@@ -3,6 +3,21 @@
 How MDE is put together and what its main features do. For setup and build commands,
 see the [README](../README.md).
 
+## Local speech
+
+`src/renderer/voice` binds a recording to the original composer or xterm instance. Unmounting
+the target invalidates pending results. Terminal text goes through a review dialog, with control
+characters removed. The main process starts a short-lived miniaudio recorder on the desktop host,
+including for WSL sessions. The renderer polls a peak meter. Stopping drains mono 16 kHz float
+samples into a transcribe.cpp worker over private pipes. Each request starts with a little-endian
+32-bit sample count. Responses are one line of UTF-8 per utterance after the initial backend name.
+Automatic mode retries on the independent CPU executable when Metal or Vulkan fails. A successful
+session stays loaded for the chosen idle period. Cancel kills both processes.
+
+`native/voice` pins the engine and miniaudio. Update the corresponding texts under
+`scripts/license-overrides/voice` and regenerate notices when changing those pins.
+`scripts/build-voice.cjs` builds the helpers into ignored resources before packaging.
+
 ## Process boundaries
 
 ```

@@ -324,6 +324,13 @@ export const IpcChannels = {
   browserClearData: 'browser:clear-data',
   browserHistory: 'browser:history',
 
+  voiceModel: 'voice:model',
+  voiceGpuStatus: 'voice:gpu-status',
+  voiceDevices: 'voice:devices',
+  voiceStart: 'voice:start',
+  voiceLevel: 'voice:level',
+  voiceStop: 'voice:stop',
+  voiceCancel: 'voice:cancel',
   appInfo: 'app:info',
   platformInfo: 'platform:info'
 } as const
@@ -606,6 +613,7 @@ export interface RemoveSessionTabRequest {
  * consumed in the renderer, and mirrored by the main-process handlers.
  */
 export interface RendererApi {
+  voice: import('./voice').VoiceApi
   clipboard: {
     writeText(text: string): Promise<void>
     /**

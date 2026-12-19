@@ -1,3 +1,4 @@
+import { registerDestination } from '@/voice/dictation'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
@@ -152,6 +153,14 @@ function createSession(
   const fit = new FitAddon()
   term.loadAddon(fit)
   term.open(container)
+  const unregisterVoice = registerDestination({
+    element: container, terminal: true,
+    insert: (text) => {
+      term.focus()
+      term.paste(text)
+      return true
+    },
+  })
 
   // --- OSC 52 clipboard gate ---------------------------------------------
   // Terminal output must never be able to reach the host clipboard on its own.
@@ -445,6 +454,7 @@ function createSession(
     renderer: 'dom',
     themeId: settings.theme,
     disposeClipboardHandlers: () => {
+      unregisterVoice()
       container.removeEventListener('auxclick', onAuxClick)
       container.removeEventListener('pointerdown', noteUserInput, true)
       container.removeEventListener('pointerup', noteUserInput, true)

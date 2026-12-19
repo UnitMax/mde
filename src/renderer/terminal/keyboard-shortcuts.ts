@@ -55,6 +55,7 @@ export function getKeyboardShortcutGroups(
       label: 'Everywhere',
       where: 'Works in every view.',
       shortcuts: [
+        { id: 'voice-dictation', keys: ['Ctrl+Shift+M', 'Ctrl+Shift+D'], description: 'Dictate in a message box or terminal. Enable Voice in Settings and choose one shortcut. Escape cancels.' },
         {
           id: 'workspace-sections',
           keys: ['F6', 'F7', 'F8'],

@@ -48,6 +48,29 @@ session with a name and environment, then drag its sidebar handle to reorder it.
 remembers its own last reported folder across app restarts. Restored shells fall back
 to the user’s home directory if their saved folder is unavailable.
 
+## Local voice dictation
+
+In **Settings → Voice**, choose **Import local file**, select a trusted speech model and enable
+dictation. Start with [Parakeet v3 Q8_0](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/tree/main)
+for English and German. Settings also links to Whisper and Qwen3 ASR. You can transfer a compatible
+file offline. MDE reads the selected file in place. **Forget** removes the reference and leaves the
+file alone. No account, model download service or CUDA installation is required.
+
+Click the microphone in an Inbox message box or press **Ctrl+Shift+M** in a message box or terminal.
+Repeat to stop, or press Escape to discard. Switching applications while recording also cancels it.
+Recordings stop automatically just before two minutes. Review terminal text before clicking Paste.
+Settings offers a second shortcut, hold-to-record mode, input selection and hardware preferences.
+**Hardware acceleration** shows whether the build includes GPU support, whether a compatible device
+was detected and the backend used for the last successful transcription in this session.
+
+For development, run `node scripts/build-voice.cjs` once before using dictation. Packaging runs it
+automatically. Use Git, CMake 3.24+, a C++17 toolchain and, on Linux or Windows, the Vulkan SDK
+(including glslc and SPIRV-Headers). On Ubuntu install `build-essential cmake git libvulkan-dev glslc spirv-headers`.
+Windows can use Visual Studio’s bundled CMake. Local Windows `--dir` builds use CPU dictation
+when the Vulkan SDK is absent. See [Windows prerequisites](docs/windows-release.md#voice-build-dependencies).
+Apple Silicon builds use Metal via Xcode. Set `MDE_VOICE_CPU_ONLY=1` for builds without GPU support.
+The first build fetches pinned native source dependencies from GitHub. No models are bundled.
+
 ## Removing the old OpenCode plugin
 
 Close MDE and OpenCode, then delete `~/.config/opencode/plugins/mde-status/` and

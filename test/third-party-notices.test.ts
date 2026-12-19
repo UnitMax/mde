@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { copyFile, cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { promisify } from 'node:util'
@@ -95,6 +95,7 @@ describe('third-party notice package selection', () => {
       for (const source of loadThemeCredits().sources) {
         await copyFile(resolve('scripts/license-overrides', source.licenseFile), join(directory, 'scripts', 'license-overrides', source.licenseFile))
       }
+      await cp(resolve('scripts/license-overrides/voice'), join(directory, 'scripts/license-overrides/voice'), { recursive: true })
       // And the Go license, for the sandbox proxy binary.
       await copyFile(resolve('scripts/license-overrides/go-LICENSE'), join(directory, 'scripts', 'license-overrides', 'go-LICENSE'))
       await writeFile(join(directory, 'package-lock.json'), JSON.stringify({ packages: { '': {} } }))

@@ -29,6 +29,7 @@ export type { WorkspaceView } from '@/lib/workspace-navigation'
 
 export type SettingsSection =
   | 'appearance'
+  | 'voice'
   | 'notifications'
   | 'shortcuts'
   | 'inbox'

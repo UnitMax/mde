@@ -1,0 +1,281 @@
+import { app, dialog, systemPreferences, type WebContents } from 'electron'
+import { execFile, spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { createHash } from 'node:crypto'
+import { createReadStream, existsSync, promises as fs } from 'node:fs'
+import { basename, extname, isAbsolute, join } from 'node:path'
+import { promisify } from 'node:util'
+import type { VoiceGpuStatus, VoiceOptions } from '@shared/voice'
+
+const helper = (gpu = false): string => join(
+  app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
+  'voice', gpu ? 'gpu' : 'cpu', process.platform === 'win32' ? 'voice.exe' : 'voice',
+)
+const settings = (): string => join(app.getPath('userData'), 'voice-model.json')
+const micError = 'Cannot record. Check microphone permissions and the selected input.'
+const modelError = 'Cannot load this model. Import a compatible local GGUF or Whisper BIN file.'
+const maxBytes = 120 * 16000 * 4
+
+export async function checkVoiceModel(path: string): Promise<void> {
+  if (!isAbsolute(path) || /[\r\n\0]/.test(path)) throw new Error(modelError)
+  const extension = extname(path).toLowerCase()
+  if (!['.gguf', '.bin'].includes(extension) || !(await fs.stat(path)).isFile()) throw new Error(modelError)
+  const file = await fs.open(path, 'r')
+  try {
+    const header = Buffer.alloc(4)
+    await file.read(header)
+    if (header.toString() !== (extension === '.gguf' ? 'GGUF' : 'lmgg')) throw new Error(modelError)
+  } finally {
+    await file.close()
+  }
+}
+
+// Pinned LFS object IDs of the suggested files. Other filenames are allowed
+// for private conversions and still have to load in the speech engine.
+const checksums = new Map([
+  ['parakeet-tdt-0.6b-v3-q8_0.gguf', '5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7'],
+  ['qwen3-asr-0.6b-q8_0.gguf', 'f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8'],
+  ['ggml-large-v3-turbo.bin', '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69'],
+  ['ggml-small.bin', '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b'],
+])
+
+export async function verifyImport(path: string): Promise<void> {
+  await checkVoiceModel(path)
+  const expected = checksums.get(basename(path).toLowerCase())
+  if (expected) {
+    const hash = createHash('sha256')
+    for await (const chunk of createReadStream(path)) hash.update(chunk)
+    if (hash.digest('hex') !== expected) throw new Error('Model checksum mismatch.')
+  }
+  // An empty request stream checks the model without opening the microphone.
+  const worker = launch('cpu')
+  worker.stdout.resume()
+  const timer = setTimeout(() => worker.kill(), 90_000)
+  const code = await new Promise<number | null>((resolve) => {
+    worker.once('close', resolve)
+    worker.stdin.end(path + '\n\n')
+  })
+  clearTimeout(timer)
+  if (code !== 0) throw new Error(modelError)
+}
+
+async function selected(): Promise<string> {
+  try {
+    const path: unknown = JSON.parse(await fs.readFile(settings(), 'utf8'))
+    return typeof path === 'string' ? path : ''
+  } catch {
+    return ''
+  }
+}
+
+function launch(mode: 'cpu' | 'gpu' | 'capture') {
+  const child = spawn(helper(mode === 'gpu'), [mode], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] })
+  // Both spawn failure and a broken pipe surface through close / EOF.
+  child.on('error', () => {})
+  child.stdin.on('error', () => {})
+  return child
+}
+
+class Inference {
+  private child
+  private lines
+  private backend = ''
+  private timer?: NodeJS.Timeout
+
+  constructor(readonly mode: 'gpu' | 'cpu', readonly path: string, readonly language: string, readonly automatic: boolean) {
+    this.child = launch(mode)
+    this.lines = createInterface({ input: this.child.stdout })[Symbol.asyncIterator]()
+    this.child.stdin.write(path + '\n' + language + '\n')
+  }
+
+  close(): void {
+    clearTimeout(this.timer)
+    this.child.kill()
+  }
+
+  async run(pcm: Buffer, idle: VoiceOptions['idle']) {
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => this.close(), 180_000)
+    if (!this.backend) this.backend = (await this.lines.next()).value ?? ''
+    if (!this.backend) throw new Error(this.mode === 'cpu' ? modelError : 'GPU unavailable or incompatible model. Try Automatic.')
+    const size = Buffer.alloc(4)
+    size.writeUInt32LE(pcm.length / 4)
+    this.child.stdin.write(size)
+    this.child.stdin.write(pcm)
+    const result = await this.lines.next()
+    if (result.done) throw new Error('Transcription failed. Check the language and model or try a shorter recording.')
+    clearTimeout(this.timer)
+    if (idle === '0') this.close()
+    else this.timer = setTimeout(() => this.close(), Number(idle) * 60_000)
+    return { text: result.value.trim(), backend: this.backend }
+  }
+
+  get alive(): boolean {
+    return !this.child.killed && this.child.exitCode === null && this.child.signalCode === null
+  }
+}
+
+class Recording {
+  readonly chunks: Buffer[] = []
+  bytes = 0
+  peak = 0
+  stopping = false
+  child?: ReturnType<typeof launch>
+  timeout?: NodeJS.Timeout
+  path = ''
+
+  constructor(readonly options: VoiceOptions, readonly owner: WebContents) {}
+
+  append(chunk: Buffer): void {
+    this.bytes += chunk.length
+    if (this.bytes > maxBytes) {
+      this.child?.kill()
+      return
+    }
+    this.chunks.push(chunk)
+    for (let i = 0; i + 4 <= chunk.length; i += 4) {
+      this.peak = Math.max(this.peak, Math.abs(chunk.readFloatLE(i)))
+    }
+  }
+}
+
+let active: Recording | undefined
+let engine: Inference | undefined
+
+function cancel(): void {
+  if (active) {
+    clearTimeout(active.timeout)
+    active.child?.kill()
+    active.owner.removeListener('destroyed', cancel)
+    active.owner.removeListener('did-start-loading', cancel)
+    active = undefined
+  }
+  engine?.close()
+  engine = undefined
+}
+
+export const voice = {
+  cancel,
+  async model(action: 'current' | 'import' | 'forget') {
+    if (action === 'forget') {
+      cancel()
+      await fs.rm(settings(), { force: true })
+      return ''
+    }
+    if (action === 'import') {
+      const result = await dialog.showOpenDialog({
+        title: 'Choose a trusted local speech model',
+        filters: [{ name: 'Speech model', extensions: ['gguf', 'bin'] }],
+        properties: ['openFile'],
+      })
+      if (!result.canceled) {
+        const path = result.filePaths[0]!
+        await verifyImport(path)
+        cancel()
+        await fs.writeFile(settings(), JSON.stringify(path), { mode: 0o600 })
+      }
+    }
+    return basename(await selected())
+  },
+
+  async gpuStatus(): Promise<VoiceGpuStatus> {
+    if (!existsSync(helper())) return { status: 'missing' }
+    if (!existsSync(helper(true))) return { status: 'cpu-only' }
+    const api = process.platform === 'darwin' ? 'Metal' : 'Vulkan'
+    try {
+      const { stdout } = await promisify(execFile)(helper(true), ['probe'], { timeout: 8000, windowsHide: true })
+      const status = stdout.trim()
+      if (status === 'available' || status === 'unavailable') return { api, status }
+    } catch {
+      // Driver initialization or loading the system runtime can fail before the helper responds.
+    }
+    return { api, status: 'unknown' }
+  },
+
+  async devices() {
+    const { stdout } = await promisify(execFile)(helper(), ['devices'], { timeout: 10000, windowsHide: true })
+    return stdout.split(/\r?\n/).filter(Boolean)
+  },
+
+  async start(options: VoiceOptions, owner: WebContents) {
+    if (active || !owner.isFocused()) throw new Error('Focus MDE and finish any current recording first.')
+    if (!existsSync(helper())) throw new Error('Voice helper missing. Run node scripts/build-voice.cjs and retry.')
+    const job = new Recording(options, owner)
+    active = job
+    owner.once('destroyed', cancel)
+    owner.once('did-start-loading', cancel)
+    try {
+      job.path = await selected()
+      if (!job.path) throw new Error('Import a model in Settings → Voice first.')
+      await checkVoiceModel(job.path).catch(() => { throw new Error(modelError) })
+      if (process.platform === 'darwin' && !await systemPreferences.askForMediaAccess('microphone')) throw new Error(micError)
+      if (active !== job || !owner.isFocused()) throw new Error('Recording cancelled.')
+      const child = job.child = launch('capture')
+      child.stdin.write(options.device + '\n')
+      child.stdout.on('data', (chunk: Buffer) => job.append(chunk))
+      job.timeout = setTimeout(() => child.kill(), 120_000)
+    } catch (error) {
+      if (active === job) cancel()
+      throw error
+    }
+  },
+
+  level() {
+    const child = active?.child
+    if (!active || !child || child.exitCode !== null || child.killed || child.signalCode !== null) throw new Error(micError)
+    const level = active.peak
+    active.peak = 0
+    return level
+  },
+
+  async stop() {
+    const job = active
+    if (!job?.child || job.stopping) throw new Error('No active recording.')
+    job.stopping = true
+    clearTimeout(job.timeout)
+    try {
+      // Drain the final audio callback before assembling the utterance.
+      const recorder = job.child
+      if (recorder.exitCode === null && recorder.signalCode === null && !recorder.killed) {
+        await new Promise<void>((resolve) => {
+          const timer = setTimeout(() => recorder.kill(), 1000)
+          recorder.once('close', () => {
+            clearTimeout(timer)
+            resolve()
+          })
+          recorder.stdin.end()
+        })
+      }
+      if (active !== job || recorder.exitCode !== 0) throw new Error(micError)
+      if (job.bytes < 6400 || job.bytes > maxBytes) throw new Error('Record between 0.1 and 120 seconds of audio.')
+      const pcm = Buffer.concat(job.chunks, job.bytes - job.bytes % 4)
+      job.chunks.length = 0
+      const { backend, language, idle } = job.options
+      const reuseCpu = engine?.automatic && engine.alive && engine.mode === 'cpu' && engine.path === job.path && engine.language === language
+      const modes: ('cpu' | 'gpu')[] = backend !== 'auto' ? [backend] : reuseCpu ? ['cpu'] : ['gpu', 'cpu']
+      for (const mode of modes) {
+        if (mode === 'gpu' && !existsSync(helper(true)) && backend === 'auto') continue
+        if (!engine?.alive || engine.mode !== mode || engine.path !== job.path || engine.language !== language) {
+          engine?.close()
+          engine = new Inference(mode, job.path, language, backend === 'auto')
+        }
+        try {
+          const result = await engine.run(pcm, idle)
+          if (active !== job) throw new Error('Cancelled.')
+          return result
+        } catch (error) {
+          if (active !== job) throw error
+          engine.close()
+          if (mode === 'cpu' || backend !== 'auto') throw error
+        }
+      }
+      throw new Error(modelError)
+    } finally {
+      if (active === job) {
+        active = undefined
+        job.owner.removeListener('destroyed', cancel)
+        job.owner.removeListener('did-start-loading', cancel)
+      }
+    }
+  },
+}

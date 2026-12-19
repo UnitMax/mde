@@ -6,6 +6,7 @@
     "src/preload/**/*",
     "src/preload/index.d.ts",
     "src/renderer/env.d.ts",
+    "src/renderer/voice/*",
     "src/renderer/store/workspace.ts",
     "src/renderer/terminal/terminal-settings.ts",
     "src/renderer/theme/*.ts",
