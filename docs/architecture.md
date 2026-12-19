@@ -16,7 +16,9 @@ streams puts its words in the box as a CodeMirror widget at the caret, where the
 inserted (`DictationWidget` in `ChatInput.tsx`). The widget is muted, the tentative end fainter, and
 new settled words are appended so they fade in. The box glows meanwhile (`data-dictating`). A model
 that does not stream gets a capsule centred above the box with a waveform of the last four seconds of
-peaks, the time and a discard button (`VoiceCapsule`). `voice/dictation.ts` polls the
+peaks, the time and a discard button (`VoiceCapsule`). Both indicators scale bar heights to the
+90th percentile of the last three seconds of peaks, with a noise floor, capped gain and gradual
+decay. This happens in the renderer and leaves the audio unchanged. `voice/dictation.ts` polls the
 main process every 100 ms for the peak, the words and whether the loaded model streams (null until it
 has loaded, so only the stop button shows before then). The main process starts a short-lived miniaudio recorder on the desktop host,
 including for WSL sessions. A transcribe.cpp worker loads the model while the person speaks. The

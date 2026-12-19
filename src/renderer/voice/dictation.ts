@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { maxRecordingSeconds, type VoiceOptions } from '@shared/voice'
+import { createWaveformMeter } from './waveform'
 
 interface Preferences extends VoiceOptions {
   enabled: boolean
@@ -33,7 +34,7 @@ interface Status {
   backend: string
   /** Whole seconds recorded. */
   seconds: number
-  /** Recent microphone peaks (0 to 1, oldest first), one per poll, for the waveform. */
+  /** Recent display heights (0 to 1, oldest first), one per poll, for the waveform. */
   levels: number[]
   /** Whether the model shows words while recording; null until it has loaded. */
   streams: boolean | null
@@ -67,6 +68,7 @@ export function cancel(message = ''): void {
 function poll(token: number): void {
   clearInterval(poller)
   const start = Date.now()
+  const meter = createWaveformMeter()
   poller = setInterval(async () => {
     if (token !== generation || state.getState().phase !== 'recording') return clearInterval(poller)
     const seconds = Math.floor((Date.now() - start) / 1000)
@@ -78,7 +80,7 @@ function poll(token: number): void {
       state.setState({
         seconds,
         streams,
-        levels: [...levels.slice(1 - LEVEL_HISTORY), Math.min(1, Math.sqrt(level))],
+        levels: [...levels.slice(1 - LEVEL_HISTORY), meter(level)],
         preview: preview.committed === committed && preview.tentative === tentative ? preview : { committed, tentative },
       })
     } catch {
