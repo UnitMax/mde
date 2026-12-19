@@ -7,7 +7,16 @@ see the [README](../README.md).
 
 `src/renderer/voice` binds a recording to the original composer or xterm instance. Unmounting
 the target invalidates pending results. Terminal text goes through a review dialog, with control
-characters removed. The main process starts a short-lived miniaudio recorder on the desktop host,
+characters removed. While it records into the Inbox message box, the microphone button becomes a stop
+button with the last few levels and the time (`VoiceStopPill` in `voice/VoiceUi.tsx`). A model that
+streams puts its words in the box as a CodeMirror widget at the caret, where the text will be
+inserted (`DictationWidget` in `ChatInput.tsx`). The widget is muted, the tentative end fainter, and
+new settled words are appended so they fade in. The box glows meanwhile (`data-dictating`). A model
+that does not stream gets a capsule centred above the box with a waveform of the last four seconds of
+peaks, the time and a discard button (`VoiceCapsule`). A terminal gets the same capsule at the bottom of
+the window, with the words above the waveform when the model streams. `voice/dictation.ts` polls the
+main process every 100 ms for the peak, the words and whether the loaded model streams (null until it
+has loaded, so only the stop button shows before then). The main process starts a short-lived miniaudio recorder on the desktop host,
 including for WSL sessions. A transcribe.cpp worker loads the model while the person speaks. The
 renderer polls a peak meter and the live preview. Audio travels as mono 16 kHz float samples over
 private pipes. Each request starts with two little-endian 32-bit words, a kind and a sample count:

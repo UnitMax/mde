@@ -5,6 +5,7 @@ import { cancel, insert, installVoiceKeys, preferences, registerDestination, sta
 const voice = {
   start: vi.fn(async () => undefined),
   stop: vi.fn(async () => ({ text: 'one\n\x1btwo\r', backend: 'CPU' })),
+  level: vi.fn(async () => ({ level: 0, streams: null, committed: '', tentative: '' })),
   cancel: vi.fn(async () => undefined),
 }
 const element = document.createElement('div')

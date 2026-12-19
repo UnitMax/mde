@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
-import type { VoiceOptions } from '@shared/voice'
+import { maxRecordingSeconds, type VoiceOptions } from '@shared/voice'
 
 interface Preferences extends VoiceOptions {
   enabled: boolean
@@ -32,15 +32,56 @@ interface Status {
   target?: Destination
   message: string
   backend: string
+  /** Whole seconds recorded. */
+  seconds: number
+  /** Recent microphone peaks (0 to 1, oldest first), one per poll, for the waveform. */
+  levels: number[]
+  /** Whether the model shows words while recording; null until it has loaded. */
+  streams: boolean | null
+  /** The words so far, when it does: settled, and the end the model may still change. */
+  preview: { committed: string; tentative: string }
 }
 
-export const state = create<Status>(() => ({ phase: 'idle', message: '', backend: '' }))
+/** How many peaks the waveform keeps: four seconds at one poll per 100 ms. */
+export const LEVEL_HISTORY = 40
+const quiet = (): Pick<Status, 'seconds' | 'levels' | 'streams' | 'preview'> => ({
+  seconds: 0, levels: [], streams: null, preview: { committed: '', tentative: '' },
+})
+
+export const state = create<Status>(() => ({ phase: 'idle', message: '', backend: '', ...quiet() }))
 let generation = 0
+let poller: ReturnType<typeof setInterval> | undefined
 
 export function cancel(message = ''): void {
   generation++
-  state.setState({ phase: message ? 'error' : 'idle', target: undefined, message })
+  clearInterval(poller)
+  state.setState({ phase: message ? 'error' : 'idle', target: undefined, message, ...quiet() })
   void window.api.voice.cancel().catch(() => undefined)
+}
+
+// Reads the level, the clock and the live words while recording. A hidden window's timers can run as rarely as
+// once a second, so it stops a little before the helper's cutoff.
+function poll(token: number): void {
+  clearInterval(poller)
+  const start = Date.now()
+  poller = setInterval(async () => {
+    if (token !== generation || state.getState().phase !== 'recording') return clearInterval(poller)
+    const seconds = Math.floor((Date.now() - start) / 1000)
+    if (seconds >= maxRecordingSeconds - 2) return void stop()
+    try {
+      const { level, streams, committed, tentative } = await window.api.voice.level()
+      if (token !== generation || state.getState().phase !== 'recording') return
+      const { levels, preview } = state.getState()
+      state.setState({
+        seconds,
+        streams,
+        levels: [...levels.slice(1 - LEVEL_HISTORY), Math.min(1, Math.sqrt(level))],
+        preview: preview.committed === committed && preview.tentative === tentative ? preview : { committed, tentative },
+      })
+    } catch {
+      if (token === generation && state.getState().phase === 'recording') cancel('Check microphone access and the input in Settings → Voice.')
+    }
+  }, 100)
 }
 
 function fail(error: unknown): void {
@@ -58,7 +99,7 @@ export function insert(text: string): void {
     cancel('The original input is no longer available.')
     return
   }
-  state.setState({ phase: 'idle', target: undefined, message: '' })
+  state.setState({ phase: 'idle', target: undefined, message: '', ...quiet() })
 }
 
 export async function stop(): Promise<void> {
@@ -66,6 +107,7 @@ export async function stop(): Promise<void> {
   if (phase === 'opening') return cancel()
   if (phase !== 'recording' || !target) return
   const token = generation
+  clearInterval(poller)
   state.setState({ phase: 'transcribing' })
   try {
     const { text, backend } = await window.api.voice.stop()
@@ -89,10 +131,12 @@ export async function toggle(element: HTMLElement | null): Promise<void> {
   const target = element && destinations.get(element)
   if (!target) return
   const token = ++generation
-  state.setState({ phase: 'opening', target, message: '' })
+  state.setState({ phase: 'opening', target, message: '', ...quiet() })
   try {
     await window.api.voice.start({ device, backend, language, idle })
-    if (generation === token) state.setState({ phase: 'recording' })
+    if (generation !== token) return
+    state.setState({ phase: 'recording' })
+    poll(token)
   } catch (error) {
     if (token === generation) fail(error)
   }

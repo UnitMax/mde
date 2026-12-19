@@ -166,6 +166,8 @@ class Recording {
   stream?: Inference
   streaming?: Promise<void>
   preview = { committed: '', tentative: '' }
+  // Whether the loaded model streams on this backend; unknown until it has loaded.
+  streams: boolean | null = null
   // A backend whose model failed to load for the preview is not retried on stop.
   failed?: 'cpu' | 'gpu'
 
@@ -231,12 +233,13 @@ function engineFor(job: Recording, mode: 'cpu' | 'gpu'): Inference {
 // backend gets the audio as it arrives and returns text for the live preview.
 async function preview(job: Recording): Promise<void> {
   const mode = modesFor(job)[0]
-  if (!mode) return
+  if (!mode) return void (job.streams = false)
   const model = engineFor(job, mode)
   model.hold()
   const ready = await model.ready().catch(() => {
     job.failed = mode
   })
+  job.streams = !!ready?.streams
   if (!ready?.streams) return
   while (active === job && !job.stopping && model.alive) {
     if (job.unsentBytes < second / 4) {
@@ -343,7 +346,7 @@ export const voice = {
     if (!active || !child || child.exitCode !== null || child.killed || child.signalCode !== null) throw new Error(micError)
     const level = active.peak
     active.peak = 0
-    return { level, ...active.preview }
+    return { level, streams: active.streams, ...active.preview }
   },
 
   async stop() {

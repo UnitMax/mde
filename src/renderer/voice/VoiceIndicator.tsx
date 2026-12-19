@@ -1,50 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Mic, Square, X } from 'lucide-react'
+import { TriangleAlert, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { maxRecordingSeconds } from '@shared/voice'
-import { cancel, insert, plainText, state, stop } from './dictation'
+import { cancel, insert, state } from './dictation'
+import { VoiceCapsule } from './VoiceUi'
 
+/**
+ * Dictation outside the message box: the waveform for a terminal (with the words, for a model that shows them),
+ * the review before terminal text is pasted, and why a dictation ended. The message box draws its own.
+ */
 export function VoiceIndicator() {
-  const { phase, message, backend } = state()
-  const [level, setLevel] = useState(0)
-  const [seconds, setSeconds] = useState(0)
-  const [preview, setPreview] = useState({ committed: '', tentative: '' })
-  const [overflowing, setOverflowing] = useState(false)
-  const previewRef = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    const box = previewRef.current
-    // Content that overflows the top of a bottom-aligned box is not counted in scrollHeight.
-    setOverflowing(!!box?.firstElementChild && box.firstElementChild.clientHeight > box.clientHeight + 1)
-  }, [preview])
-  useEffect(() => {
-    if (phase !== 'recording') return
-    const start = Date.now()
-    setSeconds(0)
-    setLevel(0)
-    setPreview({ committed: '', tentative: '' })
-    let disposed = false
-    const interval = setInterval(async () => {
-      const elapsed = Math.floor((Date.now() - start) / 1000)
-      setSeconds(elapsed)
-      // A hidden window's timers can run as rarely as once a second; stop well before the helper's cutoff.
-      if (elapsed >= maxRecordingSeconds - 2) return void stop()
-      try {
-        const { level: peak, committed, tentative } = await window.api.voice.level()
-        if (disposed) return
-        setLevel(Math.min(1, Math.sqrt(peak)))
-        setPreview((last) => last.committed === committed && last.tentative === tentative ? last : { committed, tentative })
-      } catch {
-        if (!disposed && state.getState().phase === 'recording') cancel('Check microphone access and the input in Settings → Voice.')
-      }
-    }, 100)
-    return () => {
-      disposed = true
-      clearInterval(interval)
-    }
-  }, [phase])
+  const { phase, message, backend, target, streams } = state()
 
-  if (phase === 'idle') return null
   if (phase === 'review') return (
     <Dialog open onOpenChange={() => cancel()}>
       <DialogContent>
@@ -58,27 +24,19 @@ export function VoiceIndicator() {
       </DialogContent>
     </Dialog>
   )
-  const live = (phase === 'recording' || phase === 'transcribing') && (preview.committed + preview.tentative).trim()
+  if (phase === 'error') return (
+    <div role="status" className="voice-glass soft-card voice-capsule-in fixed bottom-12 left-1/2 z-[100] flex max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 items-center gap-2.5 rounded-full border py-1.5 pl-3.5 pr-1.5 text-[12.5px] text-fg shadow-xl">
+      <TriangleAlert aria-hidden className="h-3.5 w-3.5 shrink-0 text-danger" />
+      <span className="min-w-0">{message}</span>
+      <button type="button" aria-label="Dismiss" onClick={() => cancel()} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-fg-subtle transition-colors hover:bg-hover hover:text-fg">
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  )
+  if (phase === 'idle' || !target?.terminal) return null
   return (
-    <div role="status" className="fixed bottom-12 left-1/2 z-[100] flex w-max max-w-[min(32rem,calc(100vw-2rem))] -translate-x-1/2 flex-col gap-2 rounded-xl border border-line-strong bg-elevated px-3 py-2 text-sm text-fg shadow-xl">
-      {live && (
-        // Newest words stay at the bottom; older lines scroll out of the top.
-        <div ref={previewRef} data-testid="voice-preview" className={'flex max-h-[4.5em] min-w-72 flex-col justify-end overflow-hidden leading-normal' + (overflowing ? ' [mask-image:linear-gradient(to_bottom,transparent,black_1.2em)]' : '')}>
-          <p className="break-words">
-            {plainText(preview.committed)}
-            {preview.tentative && <span className="text-fg-muted">{plainText(preview.tentative)}</span>}
-          </p>
-        </div>
-      )}
-      <div className="flex items-center gap-3">
-        <Mic className="size-4 shrink-0 text-accent" />
-        {phase === 'recording' ? <>
-          <span className="tabular-nums">Recording {seconds}s</span>
-          <span className="h-1 w-16 overflow-hidden rounded bg-hover"><span className="block h-full bg-accent" style={{ width: level * 100 + '%' }} /></span>
-          <Button size="sm" onClick={() => void stop()}><Square className="size-3" /> Stop</Button>
-        </> : phase === 'opening' ? 'Opening microphone…' : phase === 'transcribing' ? (live ? 'Finishing…' : 'Transcribing locally…') : message}
-        <Button size="icon-sm" variant="ghost" className="ml-auto" aria-label="Dismiss dictation" onClick={() => cancel()}><X className="size-4" /></Button>
-      </div>
+    <div className="pointer-events-none fixed inset-x-0 bottom-12 z-[100] flex justify-center px-4">
+      <VoiceCapsule words={!!streams} className="voice-capsule-in" />
     </div>
   )
 }

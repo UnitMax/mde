@@ -1508,3 +1508,49 @@
   color: var(--project-mark-color);
   background: color-mix(in srgb, var(--project-mark-color) 20%, transparent);
 }
+
+/*
+ * Voice dictation. The message box glows while a streaming model listens, and its words fade in where they will
+ * be inserted. Elsewhere a waveform capsule shows the recording (src/renderer/voice/VoiceUi.tsx).
+ */
+[data-chat-composer][data-dictating] {
+  border-color: color-mix(in oklab, var(--color-accent) 55%, transparent);
+  box-shadow:
+    0 0 0 4px color-mix(in oklab, var(--color-accent) 12%, transparent),
+    0 1px 2px color-mix(in srgb, var(--color-shade) 5%, transparent),
+    0 8px 20px -12px color-mix(in srgb, var(--color-shade) 12%, transparent);
+  transition: border-color 200ms, box-shadow 200ms;
+}
+
+:root[data-mode='dark'] [data-chat-composer][data-dictating] {
+  box-shadow:
+    0 0 0 4px color-mix(in oklab, var(--color-accent) 12%, transparent),
+    0 18px 36px -20px color-mix(in srgb, var(--color-shade) 80%, transparent);
+}
+
+.voice-glass {
+  background: color-mix(in oklab, var(--color-elevated) 97%, transparent);
+  backdrop-filter: blur(12px);
+}
+
+.voice-bar {
+  background: linear-gradient(to top, var(--color-accent), color-mix(in oklab, var(--color-accent) 55%, white));
+}
+
+.voice-sweep {
+  background: linear-gradient(90deg, transparent 0%, color-mix(in oklab, var(--color-accent) 70%, transparent) 50%, transparent 100%);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .voice-dot { animation: voice-dot 1.4s ease-in-out infinite; }
+  .voice-sweep { animation: voice-sweep 1.6s linear infinite; }
+  .voice-capsule-in { animation: voice-capsule-in 180ms ease-out; }
+  .cm-dictation-new { animation: voice-word-in 420ms ease-out; }
+}
+
+@keyframes voice-dot { 50% { opacity: 0.35; } }
+@keyframes voice-sweep { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@keyframes voice-capsule-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
+@keyframes voice-word-in { from { opacity: 0; filter: blur(2px); } }

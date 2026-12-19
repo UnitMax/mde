@@ -15,6 +15,8 @@ export type VoiceGpuStatus =
 // Microphone peak since the last poll and the live preview, when the model streams.
 export interface VoiceLevel {
   level: number
+  /** Whether the model shows words while recording; null until it has loaded. */
+  streams: boolean | null
   committed: string
   tentative: string
 }

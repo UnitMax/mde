@@ -23,7 +23,8 @@ import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
 import { onInboxComposerFocusRequest } from '@/lib/inbox-composer-focus'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
-import { preferences, registerDestination, toggle } from '@/voice/dictation'
+import { preferences, registerDestination, state as dictation, toggle } from '@/voice/dictation'
+import { VoiceCapsule, VoiceStopPill } from '@/voice/VoiceUi'
 import { ChatSendButton } from '@/components/inbox/ChatSendButton'
 import { ChipPlaceContext, ComposerSizeContext, toolbarChip, useComposerSize, useMeasuredComposerSize } from '@/components/inbox/composer-toolbar'
 import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
@@ -440,6 +441,16 @@ export const ChatComposer = forwardRef(function ChatComposer({
       insert: (text) => currentKey.current === draftKey && !!messageRef.current?.insertWord(text),
     })
   }, [voice.enabled, disabled, sending, loaded, draftKey])
+  // A dictation into this box: a model that shows words while recording puts them in the box as they come;
+  // otherwise a waveform floats above it.
+  const voiceTarget = dictation((s) => s.target)
+  const voicePhase = dictation((s) => s.phase)
+  const voiceStreams = dictation((s) => s.streams)
+  const voicePreview = dictation((s) => s.preview)
+  const voiceActive = !!voiceTarget && voiceTarget.element === composerRef.current &&
+    (voicePhase === 'opening' || voicePhase === 'recording' || voicePhase === 'transcribing')
+  const voiceInline = voiceActive && voiceStreams === true
+  const voiceCapsule = voiceActive && voiceStreams === false && voicePhase !== 'opening'
   // The agent reads a terminal through the MDE MCP; without it the reference is only words. Asked on each drop,
   // since the person may install it in between, and shown until no terminal is left in the message.
   const [mcpNotice, setMcpNotice] = useState<'missing' | 'outdated' | null>(null)
@@ -610,7 +621,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     if (mcpNotice && terminalReferenceTokens(text).length === 0) setMcpNotice(null)
   }, [mcpNotice, text])
   const blank = loaded && text === '' && quotes.length === 0 && draft.attachments.length === 0
-  const ghost = suggestion && blank && !disabled && !sending ? suggestion : null
+  const ghost = suggestion && blank && !disabled && !sending && !voiceActive ? suggestion : null
   const tint = options?.status === 'ready' ? agentTint(options.value.agents.find((item) => item.id === agent), agent) : undefined
   const takeSuggestion = (value: string): void => {
     resetHistory()
@@ -1033,6 +1044,8 @@ export const ChatComposer = forwardRef(function ChatComposer({
         style={{ ...(dragging ? { outline: '2px solid var(--color-accent)' } : {}), ...(tint ? { '--agent-tint': tint } as CSSProperties : {}) }}
         // An agent other than Build (Plan, mostly) wears its colour on the box's edge, so its mode shows before a word is sent.
         data-agent-tint={tint ? '' : undefined}
+        data-chat-composer=""
+        data-dictating={voiceInline ? '' : undefined}
         className={cn(
           'soft-card relative rounded-2xl border bg-elevated data-[terminal-drop-over]:outline data-[terminal-drop-over]:outline-2 data-[terminal-drop-over]:outline-accent',
           tint
@@ -1040,6 +1053,11 @@ export const ChatComposer = forwardRef(function ChatComposer({
             : 'focus-within:border-accent/60',
         )}
       >
+        {voiceCapsule && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-3 flex justify-center">
+            <VoiceCapsule className="voice-capsule-in" />
+          </div>
+        )}
         {pickerOpen && (
           <CompletionPicker
             id={listId}
@@ -1076,6 +1094,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
           disabled={disabled || sending || !loaded}
           placeholder={placeholder}
           suggestion={ghost}
+          dictation={voiceInline ? voicePreview : null}
           onTakeSuggestion={() => {
             if (!ghost) return
             takeSuggestion(ghost)
@@ -1112,7 +1131,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
         <ComposerSizeContext.Provider value={toolbarBox}>
           <div ref={toolbarRef} className="flex min-w-0 items-center gap-2 px-2 pb-2">
             <div className="flex min-w-0 flex-1 items-center gap-0.5">
-              {voice.enabled && <button type="button" aria-label="Dictate" title={'Dictate (Ctrl+Shift+' + voice.shortcut + ')'} className={iconButton} disabled={disabled || sending || !loaded} onMouseDown={(event) => event.preventDefault()} onClick={() => void toggle(composerRef.current)}><Mic className="size-4" /></button>}
+              {voiceActive ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={'Dictate (Ctrl+Shift+' + voice.shortcut + ')'} className={iconButton} disabled={disabled || sending || !loaded} onMouseDown={(event) => event.preventDefault()} onClick={() => void toggle(composerRef.current)}><Mic className="size-4" /></button>}
               {draftKey && <button type="button" aria-label="Attach files" title="Attach files" disabled={disabled || sending || adding || !loaded} className={iconButton} onClick={() => inputRef.current?.click()}><Paperclip className="h-4 w-4" /></button>}
               {unavailable ? (
                 <span data-testid="chat-composer-unavailable" className="flex min-w-0 items-center gap-2 px-2 text-[12.5px] text-fg-muted">
