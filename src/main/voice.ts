@@ -326,7 +326,7 @@ export const voice = {
       if (!job.path) throw new Error('Import a model in Settings → Voice first.')
       await checkVoiceModel(job.path).catch(() => { throw new Error(modelError) })
       if (process.platform === 'darwin' && !await systemPreferences.askForMediaAccess('microphone')) throw new Error(micError)
-      if (active !== job || !owner.isFocused()) throw new Error('Recording cancelled.')
+      if (active !== job) throw new Error('Recording cancelled.')
       const child = job.child = launch('capture')
       child.stdin.write(options.device + '\n')
       child.stdout.on('data', (chunk: Buffer) => job.append(chunk))

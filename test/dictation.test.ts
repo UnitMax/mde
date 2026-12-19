@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cancel, insert, preferences, registerDestination, state, stop, toggle } from '../src/renderer/voice/dictation'
+import { cancel, insert, installVoiceKeys, preferences, registerDestination, state, stop, toggle } from '../src/renderer/voice/dictation'
 
 const voice = {
   start: vi.fn(async () => undefined),
@@ -8,6 +8,8 @@ const voice = {
   cancel: vi.fn(async () => undefined),
 }
 const element = document.createElement('div')
+element.tabIndex = 0
+installVoiceKeys()
 const paste = vi.fn(() => true)
 
 beforeEach(() => {
@@ -52,5 +54,29 @@ it('inserts once into the original composer on toggle', async () => {
   await toggle(element)
   expect(paste).toHaveBeenCalledTimes(1)
   expect(state.getState().backend).toBe('CPU')
+  remove()
+})
+
+it('keeps recording when MDE loses focus', async () => {
+  const remove = registerDestination({ element, terminal: false, insert: paste })
+  await toggle(element)
+  window.dispatchEvent(new Event('blur'))
+  await Promise.resolve()
+  expect(state.getState().phase).toBe('recording')
+  expect(voice.cancel).not.toHaveBeenCalled()
+  expect(voice.stop).not.toHaveBeenCalled()
+  remove()
+})
+
+it('transcribes a hold-to-record dictation when focus leaves before the key-up', async () => {
+  preferences.setState({ hold: true, shortcut: 'M' })
+  const remove = registerDestination({ element, terminal: false, insert: paste })
+  element.focus()
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyM', key: 'M', ctrlKey: true, shiftKey: true }))
+  await vi.waitFor(() => expect(state.getState().phase).toBe('recording'))
+  window.dispatchEvent(new Event('blur'))
+  await vi.waitFor(() => expect(paste).toHaveBeenCalledWith('one  two'))
+  expect(voice.cancel).not.toHaveBeenCalled()
+  preferences.setState({ hold: false })
   remove()
 })

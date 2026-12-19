@@ -26,7 +26,8 @@ export function VoiceIndicator() {
     const interval = setInterval(async () => {
       const elapsed = Math.floor((Date.now() - start) / 1000)
       setSeconds(elapsed)
-      if (elapsed >= 119) return void stop()
+      // A hidden window's timers can run as rarely as once a second; stop well before the helper's two-minute cutoff.
+      if (elapsed >= 118) return void stop()
       try {
         const { level: peak, committed, tentative } = await window.api.voice.level()
         if (disposed) return

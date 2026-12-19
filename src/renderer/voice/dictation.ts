@@ -126,8 +126,11 @@ export function installVoiceKeys(): void {
       void stop()
     }
   }, true)
+  // Dictation keeps recording while MDE is minimized or in the background. Only a
+  // held shortcut ends here, because its key-up now goes to another window.
   window.addEventListener('blur', () => {
+    if (!held) return
     held = ''
-    if (['opening', 'recording'].includes(state.getState().phase)) cancel()
+    void stop()
   })
 }

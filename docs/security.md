@@ -1144,7 +1144,8 @@ or close known containment limitations.
 The normal sender and payload checks apply to voice IPC. Only the main process opens the native
 model picker. IPC accepts no path or executable from the renderer. The microphone uses a native
 helper with a two-minute recording limit. Chromium permissions remain denied, including for browser
-pages. The trusted application renderer can request recording while focused and receives peak levels
+pages. The trusted application renderer can start recording only while focused; a recording then continues
+in the background until stopped, cancelled or two minutes pass. The renderer receives peak levels
 and text. The helper is a separate process running with the user's permissions, without a sandbox.
 Import only trusted weights. Import checks the format and loads the file in the CPU worker.
 For the suggested Parakeet Unified English and Qwen3 ASR Q8_0, Whisper Small and Large v3 Turbo filenames, it
