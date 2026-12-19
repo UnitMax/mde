@@ -47,6 +47,11 @@ function fail(error: unknown): void {
   cancel(String(error).split('Error: ').pop() || 'Dictation failed.')
 }
 
+// Control, line-separator and bidi characters become spaces before text is shown or inserted.
+export function plainText(text: string): string {
+  return text.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ')
+}
+
 export function insert(text: string): void {
   const { target } = state.getState()
   if (!target || !target.element.isConnected || !target.element.getClientRects().length || !target.insert(text)) {
@@ -65,7 +70,7 @@ export async function stop(): Promise<void> {
   try {
     const { text, backend } = await window.api.voice.stop()
     if (token !== generation) return
-    const message = text.replace(/[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/g, ' ').trim()
+    const message = plainText(text).trim()
     if (!message) return cancel('No speech detected.')
     state.setState({ backend })
     if (target.terminal) state.setState({ phase: 'review', message })

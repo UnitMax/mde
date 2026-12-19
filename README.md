@@ -58,6 +58,7 @@ file alone. No account, model download service or CUDA installation is required.
 
 Click the microphone in an Inbox message box or press **Ctrl+Shift+M** in a message box or terminal.
 Repeat to stop, or press Escape to discard. Switching applications while recording also cancels it.
+With a GPU, models that stream (such as Parakeet Unified English) show the words while you speak.
 Recordings stop automatically just before two minutes. Review terminal text before clicking Paste.
 Settings offers a second shortcut, hold-to-record mode, input selection and hardware preferences.
 **Hardware acceleration** shows whether the build includes GPU support, whether a compatible device

@@ -9,12 +9,19 @@ export type VoiceGpuStatus =
   | { status: 'cpu-only' | 'missing' }
   | { status: 'available' | 'unavailable' | 'unknown'; api: 'Vulkan' | 'Metal' }
 
+// Microphone peak since the last poll and the live preview, when the model streams.
+export interface VoiceLevel {
+  level: number
+  committed: string
+  tentative: string
+}
+
 export interface VoiceApi {
   gpuStatus(): Promise<VoiceGpuStatus>
   model(action: 'current' | 'import' | 'forget'): Promise<string>
   devices(): Promise<string[]>
   start(options: VoiceOptions): Promise<void>
-  level(): Promise<number>
+  level(): Promise<VoiceLevel>
   stop(): Promise<{ text: string; backend: string }>
   cancel(): Promise<void>
 }

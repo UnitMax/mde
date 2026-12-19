@@ -8,11 +8,19 @@ see the [README](../README.md).
 `src/renderer/voice` binds a recording to the original composer or xterm instance. Unmounting
 the target invalidates pending results. Terminal text goes through a review dialog, with control
 characters removed. The main process starts a short-lived miniaudio recorder on the desktop host,
-including for WSL sessions. The renderer polls a peak meter. Stopping drains mono 16 kHz float
-samples into a transcribe.cpp worker over private pipes. Each request starts with a little-endian
-32-bit sample count. Responses are one line of UTF-8 per utterance after the initial backend name.
-Automatic mode retries on the independent CPU executable when Metal or Vulkan fails. A successful
-session stays loaded for the chosen idle period. Cancel kills both processes.
+including for WSL sessions. A transcribe.cpp worker loads the model while the person speaks. The
+renderer polls a peak meter and the live preview. Audio travels as mono 16 kHz float samples over
+private pipes. Each request starts with two little-endian 32-bit words, a kind and a sample count:
+`R` transcribes one utterance, `F` feeds the stream, `E` finishes it and `X` abandons it. After the
+backend name and `stream` or `offline`, every request but `X` gets one line of UTF-8: `T` and the
+final text, `P` and the committed and tentative preview split by a tab, or `!` when the stream failed.
+Only models that support streaming, and only on Metal or Vulkan, get `F` requests. They are sent
+about every quarter second during recording. Parakeet's buffered streaming runs with 0.56 s chunks
+and lookahead in place of its 1.04 s default. Stopping sends the remaining audio with `E`. If the
+stream failed or is more than three seconds behind, it is abandoned and the whole recording is sent
+with `R`, as for every other model. Automatic mode retries on the independent CPU executable when Metal
+or Vulkan fails. A successful session stays loaded for the chosen idle period. Cancel kills both
+processes.
 
 `native/voice` pins the engine and miniaudio. Update the corresponding texts under
 `scripts/license-overrides/voice` and regenerate notices when changing those pins.

@@ -7,6 +7,7 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 #include <transcribe.h>
+#include <transcribe/parakeet.h>
 #include <algorithm>
 #include <iostream>
 #include <string>
@@ -83,19 +84,70 @@ int main(int argc, char** argv) {
   transcribe_session* session = nullptr;
   if (transcribe_open(path.c_str(), &load, nullptr, &session) != TRANSCRIBE_OK) return 2;
   std::cout << transcribe_model_backend(transcribe_get_model(session)) << std::endl;
+  transcribe_capabilities caps;
+  transcribe_capabilities_init(&caps);
+  const auto* model = transcribe_get_model(session);
+  // Every streamed step re-encodes several seconds of context, which a CPU
+  // cannot keep up with in real time, so live preview is GPU-only.
+  const bool streams = mode != "cpu" && transcribe_model_get_capabilities(model, &caps) == TRANSCRIBE_OK &&
+    caps.supports_streaming;
+  std::cout << (streams ? "stream" : "offline") << std::endl;
   transcribe_run_params run;
   transcribe_run_params_init(&run);
   if (!language.empty()) run.language = language.c_str();
-  uint32_t samples;
-  while (std::cin.read(reinterpret_cast<char*>(&samples), sizeof(samples))) {
-    if (!samples || samples > 16000 * 120) return 3;
-    std::vector<float> pcm(samples);
-    if (!std::cin.read(reinterpret_cast<char*>(pcm.data()), samples * sizeof(float))) return 3;
-    if (transcribe_run(session, pcm.data(), samples, &run) != TRANSCRIBE_OK) return 4;
-    const char* result = transcribe_full_text(session);
-    std::string text(result ? result : "");
-    std::replace(text.begin(), text.end(), '\n', ' ');
-    std::cout << text << std::endl;
+  // Buffered Parakeet models default to 2.08 s of lookahead; 1.12 s keeps
+  // the preview close to speech at nearly the same accuracy.
+  transcribe_parakeet_buffered_stream_ext buffered;
+  transcribe_parakeet_buffered_stream_ext_init(&buffered);
+  buffered.chunk_ms = buffered.right_ms = 560;
+  transcribe_stream_params stream;
+  transcribe_stream_params_init(&stream);
+  if (transcribe_model_accepts_ext_kind(model, TRANSCRIBE_EXT_SLOT_STREAM, TRANSCRIBE_EXT_KIND_PARAKEET_BUFFERED_STREAM)) {
+    stream.family = &buffered.ext;
+  }
+  const auto clean = [](const char* text) {
+    std::string line(text ? text : "");
+    for (char& c : line) if (c == '\n' || c == '\r' || c == '\t') c = ' ';
+    return line;
+  };
+  // Requests: kind, sample count, float samples. R runs one utterance
+  // offline, F feeds the stream (starting it if needed), E finishes it and
+  // X abandons it. Every request but X answers with exactly one line.
+  uint32_t header[2];
+  std::vector<float> pcm;
+  while (std::cin.read(reinterpret_cast<char*>(header), sizeof(header))) {
+    const uint32_t kind = header[0], samples = header[1];
+    if (samples > 16000 * 120 || ((kind == 'R' || kind == 'F') && !samples)) return 3;
+    pcm.resize(samples);
+    if (samples && !std::cin.read(reinterpret_cast<char*>(pcm.data()), samples * sizeof(float))) return 3;
+    if (kind == 'R') {
+      transcribe_stream_reset(session);
+      if (transcribe_run(session, pcm.data(), samples, &run) != TRANSCRIBE_OK) return 4;
+      std::cout << 'T' << clean(transcribe_full_text(session)) << std::endl;
+    } else if (kind == 'F' || kind == 'E') {
+      bool ok = streams;
+      if (ok && transcribe_stream_get_state(session) != TRANSCRIBE_STREAM_ACTIVE) {
+        ok = transcribe_stream_begin(session, &run, &stream) == TRANSCRIBE_OK;
+      }
+      if (ok && samples) ok = transcribe_stream_feed(session, pcm.data(), samples, nullptr) == TRANSCRIBE_OK;
+      if (ok && kind == 'E') ok = transcribe_stream_finalize(session, nullptr) == TRANSCRIBE_OK;
+      transcribe_stream_text text;
+      transcribe_stream_text_init(&text);
+      if (ok) ok = transcribe_stream_get_text(session, &text) == TRANSCRIBE_OK;
+      if (!ok) {
+        transcribe_stream_reset(session);
+        std::cout << '!' << std::endl;
+      } else if (kind == 'E') {
+        std::cout << 'T' << clean(text.full_text) << std::endl;
+        transcribe_stream_reset(session);
+      } else {
+        std::cout << 'P' << clean(text.committed_text) << '\t' << clean(text.tentative_text) << std::endl;
+      }
+    } else if (kind == 'X') {
+      transcribe_stream_reset(session);
+    } else {
+      return 3;
+    }
   }
   transcribe_close(session);
 }

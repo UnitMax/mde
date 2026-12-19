@@ -76,10 +76,14 @@ function launch(mode: 'cpu' | 'gpu' | 'capture') {
   return child
 }
 
+const second = 16000 * 4
+const failed = 'Transcription failed. Check the language and model or try a shorter recording.'
+
 class Inference {
   private child
   private lines
-  private backend = ''
+  private loading?: Promise<{ backend: string; streams: boolean }>
+  private queue: Promise<unknown> = Promise.resolve()
   private timer?: NodeJS.Timeout
 
   constructor(readonly mode: 'gpu' | 'cpu', readonly path: string, readonly language: string, readonly automatic: boolean) {
@@ -93,21 +97,54 @@ class Inference {
     this.child.kill()
   }
 
-  async run(pcm: Buffer, idle: VoiceOptions['idle']) {
+  // The helper names its backend and whether it can stream once the model is loaded.
+  ready() {
+    this.loading ??= (async () => {
+      const backend = (await this.lines.next()).value ?? ''
+      const streams = (await this.lines.next()).value === 'stream'
+      if (!backend) throw new Error(this.mode === 'cpu' ? modelError : 'GPU unavailable or incompatible model. Try Automatic.')
+      return { backend, streams }
+    })()
+    return this.loading
+  }
+
+  // Requests are answered in order, so each waits for the one before it.
+  request(kind: 'R' | 'F' | 'E' | 'X', pcm: Buffer = Buffer.alloc(0)): Promise<string> {
+    const next = this.queue.then(async () => {
+      await this.ready()
+      const header = Buffer.alloc(8)
+      header.writeUInt32LE(kind.charCodeAt(0))
+      header.writeUInt32LE(pcm.length / 4, 4)
+      this.child.stdin.write(header)
+      this.child.stdin.write(pcm)
+      if (kind === 'X') return ''
+      const result = await this.lines.next()
+      if (result.done) throw new Error(failed)
+      return result.value
+    })
+    this.queue = next.catch(() => undefined)
+    return next
+  }
+
+  // Keep the model loaded while a recording or transcription needs it.
+  hold(): void {
     clearTimeout(this.timer)
     this.timer = setTimeout(() => this.close(), 180_000)
-    if (!this.backend) this.backend = (await this.lines.next()).value ?? ''
-    if (!this.backend) throw new Error(this.mode === 'cpu' ? modelError : 'GPU unavailable or incompatible model. Try Automatic.')
-    const size = Buffer.alloc(4)
-    size.writeUInt32LE(pcm.length / 4)
-    this.child.stdin.write(size)
-    this.child.stdin.write(pcm)
-    const result = await this.lines.next()
-    if (result.done) throw new Error('Transcription failed. Check the language and model or try a shorter recording.')
+  }
+
+  release(idle: VoiceOptions['idle']): void {
     clearTimeout(this.timer)
     if (idle === '0') this.close()
     else this.timer = setTimeout(() => this.close(), Number(idle) * 60_000)
-    return { text: result.value.trim(), backend: this.backend }
+  }
+
+  async run(pcm: Buffer, idle: VoiceOptions['idle']) {
+    this.hold()
+    const { backend } = await this.ready()
+    const reply = await this.request('R', pcm)
+    if (reply[0] !== 'T') throw new Error(failed)
+    this.release(idle)
+    return { text: reply.slice(1).trim(), backend }
   }
 
   get alive(): boolean {
@@ -123,6 +160,14 @@ class Recording {
   child?: ReturnType<typeof launch>
   timeout?: NodeJS.Timeout
   path = ''
+  // Live preview: audio not yet sent to a streaming model, and its latest text.
+  unsent: Buffer[] = []
+  unsentBytes = 0
+  stream?: Inference
+  streaming?: Promise<void>
+  preview = { committed: '', tentative: '' }
+  // A backend whose model failed to load for the preview is not retried on stop.
+  failed?: 'cpu' | 'gpu'
 
   constructor(readonly options: VoiceOptions, readonly owner: WebContents) {}
 
@@ -133,9 +178,21 @@ class Recording {
       return
     }
     this.chunks.push(chunk)
+    this.unsent.push(chunk)
+    this.unsentBytes += chunk.length
     for (let i = 0; i + 4 <= chunk.length; i += 4) {
       this.peak = Math.max(this.peak, Math.abs(chunk.readFloatLE(i)))
     }
+  }
+
+  // Whole samples that have not reached the streaming model yet. A pipe read
+  // can end inside a sample, so the partial bytes wait for the next one.
+  takeUnsent(): Buffer {
+    const all = Buffer.concat(this.unsent, this.unsentBytes)
+    const whole = all.length - all.length % 4
+    this.unsent = whole < all.length ? [all.subarray(whole)] : []
+    this.unsentBytes = all.length - whole
+    return all.subarray(0, whole)
   }
 }
 
@@ -152,6 +209,66 @@ function cancel(): void {
   }
   engine?.close()
   engine = undefined
+}
+
+function modesFor(job: Recording): ('cpu' | 'gpu')[] {
+  const { backend, language } = job.options
+  const reuseCpu = engine?.automatic && engine.alive && engine.mode === 'cpu' && engine.path === job.path && engine.language === language
+  const modes: ('cpu' | 'gpu')[] = backend !== 'auto' ? [backend] : reuseCpu ? ['cpu'] : ['gpu', 'cpu']
+  return modes.filter((mode) => mode === 'cpu' || backend !== 'auto' || existsSync(helper(true)))
+}
+
+function engineFor(job: Recording, mode: 'cpu' | 'gpu'): Inference {
+  const { backend, language } = job.options
+  if (!engine?.alive || engine.mode !== mode || engine.path !== job.path || engine.language !== language) {
+    engine?.close()
+    engine = new Inference(mode, job.path, language, backend === 'auto')
+  }
+  return engine
+}
+
+// Load the model while the person speaks. A model that can stream on this
+// backend gets the audio as it arrives and returns text for the live preview.
+async function preview(job: Recording): Promise<void> {
+  const mode = modesFor(job)[0]
+  if (!mode) return
+  const model = engineFor(job, mode)
+  model.hold()
+  const ready = await model.ready().catch(() => {
+    job.failed = mode
+  })
+  if (!ready?.streams) return
+  while (active === job && !job.stopping && model.alive) {
+    if (job.unsentBytes < second / 4) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      continue
+    }
+    job.stream = model
+    const reply = await model.request('F', job.takeUnsent())
+    if (reply[0] !== 'P') return void (job.stream = undefined)
+    const [committed = '', tentative = ''] = reply.slice(1).split('\t')
+    job.preview = { committed, tentative }
+  }
+}
+
+// Finish the stream with the remaining audio, unless the model fell too far
+// behind or failed; then the whole recording is transcribed at once instead.
+async function finishStream(job: Recording): Promise<{ text: string; backend: string } | undefined> {
+  await job.streaming
+  const model = job.stream
+  if (!model?.alive || model !== engine) return
+  if (job.unsentBytes > 3 * second) {
+    void model.request('X').catch(() => undefined)
+    return
+  }
+  try {
+    const reply = await model.request('E', job.takeUnsent())
+    if (reply[0] !== 'T') return
+    model.release(job.options.idle)
+    return { text: reply.slice(1).trim(), backend: (await model.ready()).backend }
+  } catch {
+    return
+  }
 }
 
 export const voice = {
@@ -214,6 +331,7 @@ export const voice = {
       child.stdin.write(options.device + '\n')
       child.stdout.on('data', (chunk: Buffer) => job.append(chunk))
       job.timeout = setTimeout(() => child.kill(), 120_000)
+      job.streaming = preview(job).catch(() => { job.stream = undefined })
     } catch (error) {
       if (active === job) cancel()
       throw error
@@ -225,7 +343,7 @@ export const voice = {
     if (!active || !child || child.exitCode !== null || child.killed || child.signalCode !== null) throw new Error(micError)
     const level = active.peak
     active.peak = 0
-    return level
+    return { level, ...active.preview }
   },
 
   async stop() {
@@ -248,24 +366,23 @@ export const voice = {
       }
       if (active !== job || recorder.exitCode !== 0) throw new Error(micError)
       if (job.bytes < 6400 || job.bytes > maxBytes) throw new Error('Record between 0.1 and 120 seconds of audio.')
+      const streamed = await finishStream(job)
+      if (active !== job) throw new Error('Cancelled.')
+      if (streamed) return streamed
       const pcm = Buffer.concat(job.chunks, job.bytes - job.bytes % 4)
       job.chunks.length = 0
-      const { backend, language, idle } = job.options
-      const reuseCpu = engine?.automatic && engine.alive && engine.mode === 'cpu' && engine.path === job.path && engine.language === language
-      const modes: ('cpu' | 'gpu')[] = backend !== 'auto' ? [backend] : reuseCpu ? ['cpu'] : ['gpu', 'cpu']
+      const { backend, idle } = job.options
+      const modes = modesFor(job)
       for (const mode of modes) {
-        if (mode === 'gpu' && !existsSync(helper(true)) && backend === 'auto') continue
-        if (!engine?.alive || engine.mode !== mode || engine.path !== job.path || engine.language !== language) {
-          engine?.close()
-          engine = new Inference(mode, job.path, language, backend === 'auto')
-        }
+        if (mode === job.failed && mode !== modes.at(-1)) continue
+        const model = engineFor(job, mode)
         try {
-          const result = await engine.run(pcm, idle)
+          const result = await model.run(pcm, idle)
           if (active !== job) throw new Error('Cancelled.')
           return result
         } catch (error) {
           if (active !== job) throw error
-          engine.close()
+          model.close()
           if (mode === 'cpu' || backend !== 'auto') throw error
         }
       }
