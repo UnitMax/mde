@@ -769,12 +769,13 @@ export function attachSubagentReports(messages: readonly ChatMessage[], unreport
 
 /**
  * OpenCode wraps a subagent's answer in a `<subagent …>` tag carrying its internal session ID (`<task …>` with the
- * answer in `<task_result>`, before the rename); only the answer is shown.
+ * answer in `<task_result>`, before the rename), and the report of one that ran in the background in
+ * `<background-result kind="subagent" …>`; only the answer is shown.
  */
 export function subagentResult(output: string): string {
   return output
-    .replace(/^\s*<(?:subagent|task)\b[^>]*>\s*(?:<task_result>\s*)?/i, '')
-    .replace(/\s*(?:<\/task_result>\s*)?<\/(?:subagent|task)>\s*$/i, '')
+    .replace(/^\s*<(?:subagent|task|background-result)\b[^>]*>\s*(?:<task_result>\s*)?/i, '')
+    .replace(/\s*(?:<\/task_result>\s*)?<\/(?:subagent|task|background-result)>\s*$/i, '')
     .trim()
 }
 

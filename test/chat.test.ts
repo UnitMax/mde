@@ -338,6 +338,9 @@ describe('subagent calls', () => {
   it('drops the wrapper tag around a subagent answer', () => {
     expect(subagentResult('<subagent sessionID="ses_x" state="completed">\n**Found** it\n</subagent>')).toBe('**Found** it')
     expect(subagentResult('Plain answer')).toBe('Plain answer')
+    // The report of a subagent that ran in the background, as OpenCode sends it.
+    expect(subagentResult('<background-result kind="subagent" sessionID="ses_x" state="completed" description="Write a haiku">\nGlass towers hum low\nWi-Fi sings at dawn\n</background-result>'))
+      .toBe('Glass towers hum low\nWi-Fi sings at dawn')
   })
 
   it('reads the older `task` tool as a subagent too', () => {
