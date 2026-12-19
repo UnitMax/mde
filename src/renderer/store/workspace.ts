@@ -92,8 +92,8 @@ interface WorkspaceState {
   fileTreeCollapsed: boolean
   /** File open in the viewer per session, relative to the session root. */
   openFiles: Record<string, string>
-  /** Retained paths in tab order. An ordinary preview outside this list occupies the last slot. */
-  fileTabs: Record<string, string[]>
+  /** The replaceable preview belongs to the root, independently of which tab is active. */
+  fileTabs: Record<string, { paths: string[]; preview: string | null }>
   /** The Inbox roots whose open file stands beside the conversation instead of over it. */
   besideFiles: Record<string, true>
   ready: boolean
@@ -277,12 +277,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   openFile: (rootId, path, beside, retain = beside === true) =>
     set((state) => {
       const current = state.openFiles[rootId]
-      const pinned = current === undefined ? [] : state.fileTabs[rootId] ?? []
-      // Middle-click keeps both the previous preview and the newly opened file.
-      const paths = retain || pinned.includes(path) ? [...new Set([...pinned, ...(current ? [current] : []), path])] : pinned
+      const tabs = current === undefined ? undefined : state.fileTabs[rootId]
+      const paths = tabs?.paths ?? (current ? [current] : [])
+      const preview = tabs ? tabs.preview : current ?? null
+      const existing = paths.includes(path)
+      // Selecting a tab only changes focus. Opening a new retained tab keeps the previous preview too.
+      const next = existing ? paths : [...paths.filter(item => retain || item !== preview), path]
+      const nextPreview = existing ? (retain && preview === path ? null : preview) : (retain ? null : path)
       return {
         openFiles: { ...state.openFiles, [rootId]: path },
-        fileTabs: { ...state.fileTabs, [rootId]: paths },
+        fileTabs: { ...state.fileTabs, [rootId]: { paths: next, preview: nextPreview } },
         ...(beside === undefined ? {} : { besideFiles: withBeside(state.besideFiles, rootId, beside) }),
       }
     }),
@@ -297,9 +301,14 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       const openFiles = { ...state.openFiles }
       const fileTabs = { ...state.fileTabs }
       if (path !== undefined) {
-        const paths = fileTabs[rootId] ?? []
+        const tabs = fileTabs[rootId]
+        if (!tabs && current !== path) return {}
+        const paths = tabs?.paths ?? [current]
         const remaining = paths.filter(item => item !== path)
-        fileTabs[rootId] = remaining
+        fileTabs[rootId] = {
+          paths: remaining,
+          preview: tabs && tabs.preview !== path ? tabs.preview : null,
+        }
         if (path !== current) return { fileTabs }
         if (remaining.length) {
           openFiles[rootId] = remaining[paths.indexOf(path)] ?? remaining[remaining.length - 1]!

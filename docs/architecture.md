@@ -3023,7 +3023,8 @@ markers do not count, and the labels of Mermaid diagrams are found), while the s
 marks only the matches in view (`lib/code-find.ts`). CodeMirror's own search panel stays in the read-only
 `CodeViewer`s that have no such bar (the OpenCode config source).
 Middle-click in the Files tree retains both the current file and the new file in tabs for that root.
-Ordinary clicks reuse a preview slot. Selecting a retained tab keeps the previous preview available.
+Ordinary clicks reuse one preview slot per root. Selecting another open file leaves that slot
+unchanged, so the next ordinary click on a new file replaces the same preview even when it is in the background.
 The tab strip appears with two or more files. Click a tab to switch, or close it with its × or a
 middle-click. Tabs live in memory only. Only the active file is rendered and it is read again on selection.
 The preview header matches the Files sidebar title height. Markdown width and source wrapping are

@@ -138,9 +138,9 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
     [requestedRoot?.terminalId, requestedRoot?.directory, session.id]
   )
   const rootId = fileRootKey(root)
-  const pinned = useWorkspace(state => state.fileTabs[rootId])
+  const tabs = useWorkspace(state => state.fileTabs[rootId])
   const closeFile = useWorkspace(state => state.closeFile)
-  const paths = useMemo(() => pinned?.includes(path) ? pinned : [...(pinned ?? []), path], [pinned, path])
+  const paths = useMemo(() => tabs?.paths ?? [path], [tabs, path])
   const closeActive = () => paths.length > 1 ? closeFile(rootId, path) : onClose()
   const terminalReady = useWorkspace((state) => !root.terminalId || (state.statuses[root.terminalId] ?? 'none') !== 'none')
   const [state, setState] = useState<LoadState>({ status: 'loading' })

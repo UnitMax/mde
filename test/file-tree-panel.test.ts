@@ -416,7 +416,7 @@ describe('FileTreePanel', () => {
       await middleClick(treeItem(container, 'src/index.ts'))
       await middleClick(treeItem(container, 'README.md'))
       const state = useWorkspace.getState()
-      expect(state.fileTabs[session.id]).toEqual(['README.md', 'src/index.ts'])
+      expect(state.fileTabs[session.id]?.paths).toEqual(['README.md', 'src/index.ts'])
       expect(state.openFiles[session.id]).toBe('README.md')
       expect(state.besideFiles[session.id]).toBe(true)
     })
@@ -466,7 +466,7 @@ describe('FileTreePanel', () => {
       treeItem(container, 'README.md').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
     })
     const key = fileRootKey({ terminalId: 'pane-1', directory: '/home/me/current' })
-    expect(useWorkspace.getState().fileTabs[key]).toEqual(['README.md'])
+    expect(useWorkspace.getState().fileTabs[key]?.paths).toEqual(['README.md'])
     expect(useWorkspace.getState().besideFiles).toEqual({})
     await act(async () => {
       treeItem(container, 'README.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 2 }))

@@ -511,13 +511,10 @@ describe('FileViewer', () => {
     localStorage.clear()
   })
 
-  it('switches tabs, remembers source mode and closes individual previews before the viewer', async () => {
+  async function renderTabs() {
     read.mockImplementation(async ({ path }: { path: string }) => file({ path, content: '# Hi' }))
     const files = useWorkspace.getState()
     const id = session.id
-    files.openFile(id, 'a/readme.md', true)
-    files.openFile(id, 'b/readme.md', true)
-    files.openFile(id, 'notes.txt', true)
     function Host() {
       const path = useWorkspace(state => state.openFiles[id])
       return path ? createElement(FileViewer, {
@@ -533,6 +530,33 @@ describe('FileViewer', () => {
     roots.push(root)
     await act(async () => root.render(createElement(Host)))
     const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+    return { container, button }
+  }
+
+  it('reuses the preview slot after selecting a retained tab', async () => {
+    const files = useWorkspace.getState()
+    const id = session.id
+    files.openFile(id, 'lorem.txt', true)
+    files.openFile(id, 'mandelbrot.py')
+    const { container, button } = await renderTabs()
+    const paths = () => Array.from(container.querySelectorAll('[aria-label="Open files"] [aria-pressed]'),
+      item => item.getAttribute('aria-label'))
+    await act(async () => files.openFile(id, 'life.py'))
+    expect(paths()).toEqual(['lorem.txt', 'life.py'])
+    await act(async () => button('lorem.txt').click())
+    expect(paths()).toEqual(['lorem.txt', 'life.py'])
+    await act(async () => files.openFile(id, 'mandelbrot.py'))
+    expect(paths()).toEqual(['lorem.txt', 'mandelbrot.py'])
+    await act(async () => files.closeFile(id))
+  })
+
+  it('switches tabs, remembers source mode and closes individual previews before the viewer', async () => {
+    const files = useWorkspace.getState()
+    const id = session.id
+    files.openFile(id, 'a/readme.md', true)
+    files.openFile(id, 'b/readme.md', true)
+    files.openFile(id, 'notes.txt', true)
+    const { container, button } = await renderTabs()
     await act(async () => button('a/readme.md').click())
     expect(button('a/readme.md').getAttribute('aria-pressed')).toBe('true')
     await act(async () => container.querySelectorAll<HTMLButtonElement>('[aria-label="Markdown view"] button')[1]!.click())
