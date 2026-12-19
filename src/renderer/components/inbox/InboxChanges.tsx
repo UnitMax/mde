@@ -20,6 +20,7 @@ import { useInboxSavedPermissions, useSavedPermissionCount } from '@/store/inbox
 import { InboxSidebarMenu, InboxSidebarMenuButton } from './InboxSidebarMenu'
 import { InboxActivityBar, SIDEBAR_TAB_LABELS, tabsFor, type SidebarTab } from './InboxActivityBar'
 import { useInboxView } from '@/store/inbox-view'
+import { panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
 import { parseUnifiedDiff } from '@/lib/diff'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
@@ -667,6 +668,8 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
   const graphOpen = useInboxChanges((s) => s.graphThreadId !== null)
   const thread = useWorkspace((s) => (threadId ? s.inboxThreads.find((item) => item.id === threadId) : undefined))
   const saved = useSavedPermissionCount(threadId)
+  // In a window too narrow for it, the panel steps aside and the icons stay (see store/inbox-room.ts).
+  const squeezed = useInboxRoom(panelSqueezedOut)
   const tabs = tabsFor(threadId, saved, browserEnabled)
   // Changes, Tools and Permissions belong to a thread. Without one, they are not offered and Files shows in their place.
   const tab = tabs.includes(stored) ? stored : 'files'
@@ -687,8 +690,8 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
     if (collapsed) return <InboxSidebarMenuButton threadId={threadId} />
     return <InboxSidebarMenu session={session} {...(threadId ? { threadId } : {})} />
   }
-  const bar = <InboxActivityBar threadId={threadId} tabs={tabs} tab={tab} collapsed={collapsed} saved={saved} />
-  if (collapsed) return bar
+  const bar = <InboxActivityBar threadId={threadId} tabs={tabs} tab={tab} collapsed={collapsed || squeezed} saved={saved} />
+  if (collapsed || squeezed) return bar
   return (
     <>
       <InboxSidebarFrame>

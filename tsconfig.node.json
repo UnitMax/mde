@@ -199,6 +199,7 @@
     "src/renderer/lib/inbox-composer-focus.ts",
     "src/renderer/store/inbox-changes.ts",
     "src/renderer/store/inbox-view.ts",
+    "src/renderer/store/inbox-room.ts",
     "src/renderer/store/subagent-nav.ts",
     "src/renderer/store/inbox-terminal.ts",
     "src/renderer/store/inbox-floating-terminal.ts",

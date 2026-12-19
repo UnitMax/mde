@@ -6,6 +6,7 @@ import { useInboxView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
+import { panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
 
 export const SIDEBAR_TABS = ['files', 'changes', 'tools', 'permissions', 'terminal', 'browser'] as const
 export type SidebarTab = (typeof SIDEBAR_TABS)[number]
@@ -60,10 +61,12 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed, saved }: {
       workspace.toggleFileTree()
       return
     }
+    // Put away for want of room, it opens anyway when asked for, until the window has room again.
+    if (panelSqueezedOut(useInboxRoom.getState())) useInboxRoom.getState().force()
     // A view chosen with the pointer hands the keyboard to the terminal; one chosen with the keyboard keeps it.
     if (next === 'terminal' && pointer) focusInboxTerminalWhenShown()
     useInboxChanges.getState().setTab(next)
-    if (collapsed) workspace.toggleFileTree()
+    if (workspace.fileTreeCollapsed) workspace.toggleFileTree()
   }
 
   return (

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { PictureInPicture2, Plus, Settings2, Terminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AddSessionDialog } from '@/components/AddSessionDialog'
@@ -76,7 +76,7 @@ import { useInboxTerminal } from '@/store/inbox-terminal'
 import { useInboxChanges } from '@/store/inbox-changes'
 import { useSessionGitGraph } from '@/store/session-git-graph'
 import { focusInboxComposerWhenReady, requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
-import { INBOX_CONVERSATION_MIN_WIDTH } from '@/lib/inbox-settings'
+import { conversationMinWidth, panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
 
 type RuntimeLayouts = Record<string, Record<string, SessionTerminalLayout>>
 
@@ -799,6 +799,35 @@ export function App(): JSX.Element {
   }, [filePickerAvailable])
   /** The conversation area, which a floating terminal over it gives up when something opens there. */
   const mainRef = useRef<HTMLElement>(null)
+  // The Inbox in a narrow window (see store/inbox-room.ts): the row's width less its fixed icon columns decides
+  // whether the right sidebar's panel fits and how narrow the conversation may get.
+  const threadListHidden = useInboxView((s) => s.threadListHidden)
+  const sidebarFloating = useInboxView((s) => s.sidebarFloating)
+  const fileTreeCollapsed = useWorkspace((s) => s.fileTreeCollapsed)
+  const inboxRoom = useInboxRoom()
+  const inboxPanelShown = !fileTreeCollapsed && !sidebarFloating && !panelSqueezedOut(inboxRoom)
+  useLayoutEffect(() => {
+    const main = mainRef.current
+    const row = main?.parentElement
+    if (activeWorkspaceView !== 'inbox' || !main || !row) return
+    const measure = (): void => {
+      let fixed = 0
+      for (const child of Array.from(row.children)) {
+        if (child === main || child.matches('[data-testid="sidebar"], [data-testid="inbox-sidebar-frame"]')) continue
+        if (['absolute', 'fixed'].includes(getComputedStyle(child).position)) continue
+        fixed += child.getBoundingClientRect().width
+      }
+      useInboxRoom.getState().measure(row.clientWidth - fixed, !threadListHidden)
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const resize = new ResizeObserver(measure)
+    resize.observe(row)
+    // A column coming or going (the activity bar, a file opened beside the thread list) changes what is fixed.
+    const columns = new MutationObserver(measure)
+    columns.observe(row, { childList: true })
+    return () => { resize.disconnect(); columns.disconnect() }
+  }, [activeWorkspaceView, threadListHidden])
   /** The Inbox's conversation area: the `<main>` column above the terminal's bottom panel, which overlays cover. */
   const inboxAreaRef = useRef<HTMLDivElement>(null)
 
@@ -889,7 +918,7 @@ export function App(): JSX.Element {
           ref={mainRef}
           className={cn('relative h-full min-w-0 flex-1', activeWorkspaceView === 'inbox' && 'flex flex-col')}
           // The Inbox's sidebars shrink before the conversation gets narrower than this.
-          style={activeWorkspaceView === 'inbox' ? { minWidth: INBOX_CONVERSATION_MIN_WIDTH } : undefined}
+          style={activeWorkspaceView === 'inbox' ? { minWidth: conversationMinWidth(inboxRoom, inboxPanelShown) } : undefined}
         >
           {!ready ? null : activeWorkspaceView === 'inbox' ? (
             <>

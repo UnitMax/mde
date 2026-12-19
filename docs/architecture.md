@@ -566,7 +566,12 @@ list is hidden it has no handle, and peeks out at the width it was given. On scr
 CSS alone: the conversation has a 480 px `min-width` and the sidebars shrink, down to their minimums, when the
 window is too narrow for the widths they were given. Each sidebar measures the room it has only to stop a drag.
 When those measurements also capped the sidebars' widths, the two took turns growing into the room the other had
-just given up, and at some window widths the layout flipped between two states on every frame.
+just given up, and at some window widths the layout flipped between two states on every frame. A window too
+narrow for both sidebars at their minimums beside a 480 px conversation puts the right sidebar's panel away and
+keeps its icon column (the saved state is untouched); clicking an icon opens it anyway until the window has room
+again, and only then, or when even the thread list at its minimum leaves less than 480 px, does the conversation get
+narrower, so nothing is cut off at the window's edge (`store/inbox-room.ts`, measured in `App.tsx` from the row's
+width less its fixed icon columns, never from the sidebars' drawn widths).
 
 While hidden, the list can be shown for a moment from the window's left edge, like a hidden Dock
 (`components/inbox/thread-list-peek.ts`): a 6 px strip along the left of the area under the title bar shows it after
