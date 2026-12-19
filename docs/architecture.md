@@ -2422,7 +2422,8 @@ menus) is not affected.
 **Time worked.** A finished turn opens with a line saying how long the agent worked on it (`TurnDuration`,
 `ChatTurnTime.tsx`), such as `Worked for 1m 30s`, right under the message that began it, as Codex places it.
 The line is plain muted text over a hairline that sets the answer apart (in plain Compact it also opens the
-turn; see **Shut turns**). While the turn is still going, the same line in the same place reads
+turn; see **Shut turns**). Both headers use a thin top border in a 1px slot so Chromium draws a single
+device pixel even at fractional display scales such as 175%. While the turn is still going, the same line reads
 `Working for 1m 30s`, counting up every second (`WorkingFor`), and when the turn ends it becomes the finished
 line. A turn in progress whose first message is not loaded has its line at the end of the conversation
 (`openStart` in `turnStats` is the message it goes under). A turn is a user message with everything after it up to the next user message

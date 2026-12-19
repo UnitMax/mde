@@ -8,6 +8,12 @@ import { cn } from '@/lib/utils'
 import type { TurnStats } from '@/lib/chat'
 import { turnFolds, type RenderBlock, type TurnFolds } from '@/lib/chat-tools'
 
+function TurnDivider(): JSX.Element {
+  // Keep the 1px layout slot. Chromium snaps a thin positive border to a whole device pixel,
+  // while a filled 1px box can alternate between one and two pixels at 175% scaling.
+  return <div aria-hidden className="mt-2 h-px border-t-[0.25px] border-line" />
+}
+
 function Dot(): JSX.Element {
   return (
     <span aria-hidden className="shrink-0 opacity-60">
@@ -79,7 +85,7 @@ export function TurnDuration({
       ) : (
         <div className="flex flex-wrap items-center gap-x-1.5 text-[13px] leading-6 text-fg-muted">{words}</div>
       )}
-      <div aria-hidden className="mt-2 h-px bg-line" />
+      <TurnDivider />
     </div>
   )
 }
@@ -96,7 +102,7 @@ export function WorkingFor({ since }: { since: number | null }): JSX.Element {
           Working for <ElapsedTime since={since} className="tabular-nums" />
         </span>
       </div>
-      <div aria-hidden className="mt-2 h-px bg-line" />
+      <TurnDivider />
     </div>
   )
 }

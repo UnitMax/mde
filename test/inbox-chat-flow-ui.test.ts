@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { ChatMessageView } from '../src/renderer/components/inbox/ChatMessageView'
-import { TurnDuration } from '../src/renderer/components/inbox/ChatTurnTime'
+import { TurnDuration, WorkingFor } from '../src/renderer/components/inbox/ChatTurnTime'
 import type { ChatMessage, ChatPart } from '../src/shared/types'
 
 const MODEL = { id: 'free-1', providerId: 'opencode' }
@@ -61,6 +61,19 @@ describe('the spacing flow of the conversation', () => {
     const message = host.querySelector('[data-chat-message="a2"]')
     expect(message!.children).toHaveLength(1)
     expect(flow(message)).toEqual(['text', 'text', false])
+  })
+
+  it('uses the same thin border in the reserved divider space during and after a turn', () => {
+    draw(createElement('div', null,
+      createElement(WorkingFor, { since: null }),
+      createElement(TurnDuration, { ms: 5000 }),
+    ))
+    for (const id of ['chat-working', 'chat-turn-duration']) {
+      const divider = host.querySelector(`[data-testid="${id}"]`)?.lastElementChild
+      expect(divider?.classList.contains('h-px')).toBe(true)
+      expect(divider?.classList.contains('border-t-[0.25px]')).toBe(true)
+      expect(divider?.classList.contains('bg-line')).toBe(false)
+    }
   })
 
   it('places the person’s message and the line that opens a finished turn', () => {
