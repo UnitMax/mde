@@ -188,8 +188,6 @@ const validPayloads = {
   [IpcChannels.terminalReadAnswer]: { requestId: 'r1', reading: { title: 'Dev server', directory: null, running: true, totalLines: 2, text: 'a\tb\nc' } },
   [IpcChannels.opencodeConfigPreview]: { kind: 'native', draft: configDraft },
   [IpcChannels.opencodeConfigSave]: { kind: 'wsl', distro: 'Ubuntu-24.04', draft: configDraft, revision: 'a'.repeat(64) },
-  [IpcChannels.windowModeGet]: undefined,
-  [IpcChannels.windowModeSet]: { mode: 'mini' },
   [IpcChannels.windowChromeSet]: { color: '#10141b', symbolColor: '#7b8698' },
   [IpcChannels.attentionUpdate]: { indicator: { tone: 'failed', count: 2 }, flash: 'brief' },
   [IpcChannels.attentionBeep]: undefined,
@@ -624,8 +622,6 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.sessionsCreate, { ...validPayloads[IpcChannels.sessionsCreate], kind: 'remote' })
     rejects(IpcChannels.sessionsUpdate, { id: 'session', patch: { color: 'anything' } })
     rejects(IpcChannels.sessionsUpdate, { id: 'session', patch: { icon: 'anything' } })
-    rejects(IpcChannels.windowModeSet, { mode: 'fullscreen' })
-    rejects(IpcChannels.windowModeSet, { mode: undefined })
     for (const color of ['red', 'rgb(0,0,0)', 'url(x)', '#12', '#12345', '#1234567', '#gggggg', '10141b', '#10141b;', ' #10141b', '']) {
       rejects(IpcChannels.windowChromeSet, { color, symbolColor: '#ffffff' })
       rejects(IpcChannels.windowChromeSet, { color: '#ffffff', symbolColor: color })

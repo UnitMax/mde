@@ -119,7 +119,6 @@ function registerForTest(
     security,
     { terminalInfo, ensure, savedDirectory, restart, dispose: vi.fn() } as never,
     {} as never,
-    {} as never,
     { chat: { fileRoot: inboxFileRoot }, recorder: {} } as never
   )
 }
@@ -373,7 +372,7 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
     const chat = { removeDraft: vi.fn(), removeAsides: vi.fn() }
     const manager = { exists: vi.fn(async () => true), remove: vi.fn(async () => undefined), list: async () => [{ sandboxId }] }
     electronMock.handlers.clear()
-    registerIpcHandlers(security, {} as never, {} as never, {} as never, { recorder, chat, sandboxes: { manager } } as never)
+    registerIpcHandlers(security, {} as never, {} as never, { recorder, chat, sandboxes: { manager } } as never)
     return { manager, recorder, chat }
   }
 
@@ -883,7 +882,6 @@ describe('Files tree folder IPC', () => {
     registerIpcHandlers(
       security,
       { terminalInfo, ensure: vi.fn(), savedDirectory: vi.fn(), restart: vi.fn(), dispose: vi.fn(), rememberDirectory } as never,
-      {} as never,
       {} as never,
       { chat: { fileRoot: inboxFileRoot }, recorder: {} } as never
     )

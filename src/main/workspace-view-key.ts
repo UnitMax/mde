@@ -22,8 +22,8 @@ function viewFor(input: WorkspaceViewKeyInput): WorkspaceViewName | undefined {
 
 /**
  * What a key press means for the title bar's sections. F6, F7 and F8 open Sessions, To Do and the Inbox from anywhere
- * in the window, a terminal or a page of the MDE browser included, while the renderer says the full window is on screen
- * (not the mini window). A held key is swallowed ('ignore') so its repeats never reach a shell.
+ * in the window, a terminal or a page of the MDE browser included, once the renderer is ready.
+ * A held key is swallowed ('ignore') so its repeats never reach a shell.
  */
 export function getWorkspaceViewKeyAction(input: WorkspaceViewKeyInput, active: boolean): WorkspaceViewKeyAction | null {
   if (

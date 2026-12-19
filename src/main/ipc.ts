@@ -52,7 +52,6 @@ import {
   type RemoveSessionTabRequest,
   type ResizePtyRequest,
   type ResolvePathRequest,
-  type SetWindowModeRequest,
   type WindowChromeColors,
   type TerminalPalette,
   type PtyDropResult,
@@ -86,7 +85,6 @@ import type {
   TodoTask,
   Session,
   PtyStatus,
-  WindowMode,
   InboxAddFolderRequest,
   InboxComposerState,
   InboxFolder,
@@ -179,7 +177,6 @@ import type { WslResourceMonitor } from './wsl/resources'
 import type { TaskbarAttentionRequest } from '@shared/taskbar-attention'
 import type { InboxChatService } from './inbox/chat'
 import type { OpenCodeConfigService } from './opencode/config'
-import type { MiniWindowController } from './mini-window'
 import type { TitleBarController } from './window-chrome'
 import { createAppInfo } from '@shared/app-info'
 import { isWslAvailable, listDistros, runWslCommand } from './wsl/distros'
@@ -421,7 +418,6 @@ function canOpenSessionInVsCode(session: Session): boolean {
 export function registerIpcHandlers(
   security: IpcSecurityContext,
   ptyManager: PtyManager,
-  miniWindow: MiniWindowController,
   titleBar: TitleBarController,
   inbox: {
     recorder: InboxRecorder
@@ -922,12 +918,6 @@ export function registerIpcHandlers(
   handle<ChatThreadRequest, void>(IpcChannels.chatUnsubscribe, (req) => chat.unsubscribe(req.threadId))
   handle<ChatSubagentRequest, void>(IpcChannels.chatWatchSubagent, (req) => chat.watchSubagent(req.threadId, req.sessionId))
   handle<ChatSubagentRequest, void>(IpcChannels.chatUnwatchSubagent, (req) => chat.unwatchSubagent(req.threadId, req.sessionId))
-
-  handle<void, WindowMode>(IpcChannels.windowModeGet, () => miniWindow.mode)
-  handle<SetWindowModeRequest, WindowMode>(IpcChannels.windowModeSet, (req) => {
-    miniWindow.set(req.mode)
-    return miniWindow.mode
-  })
 
   handle<WindowChromeColors, void>(IpcChannels.windowChromeSet, (req) => titleBar.setColors(req))
 

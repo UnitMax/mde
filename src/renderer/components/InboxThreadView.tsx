@@ -24,8 +24,8 @@ function ThreadArea({ page = false, children }: { page?: boolean; children: Reac
 function useInboxHistoryKeys(): void {
   useEffect(() => {
     const inInbox = (): boolean => {
-      const { activeWorkspaceView, windowMode } = useWorkspace.getState()
-      return activeWorkspaceView === 'inbox' && windowMode === 'normal'
+      const { activeWorkspaceView } = useWorkspace.getState()
+      return activeWorkspaceView === 'inbox'
     }
     const onKeyDown = (event: KeyboardEvent): void => {
       const mac = useWorkspace.getState().platform?.platform === 'darwin'

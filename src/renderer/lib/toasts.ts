@@ -9,13 +9,8 @@ export const TOAST_URGENT_DURATION_MS = 10_000
 /** A thread that appears this long after it was made is one loaded from disk, not one an agent just started. */
 const FRESH_THREAD_MS = 2 * 60 * 1000
 
-/**
- * Shows a toast unless they are turned off. The mini window has no room for them, and it lists the threads
- * already, so nothing is shown (or saved for later) while MDE is in it.
- */
 export function notify(toast: ToastInput): void {
   if (!getAlertSettings().toasts) return
-  if (useWorkspace.getState().windowMode !== 'normal') return
   useToasts.getState().show(toast)
 }
 

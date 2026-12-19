@@ -14,7 +14,7 @@ describe('getWorkspaceViewKeyAction', () => {
     expect(getWorkspaceViewKeyAction({ ...key, key: 'Unidentified', code: 'F8' }, true)).toBe('inbox')
   })
 
-  it('leaves the keys alone while the full window is not on screen', () => {
+  it('leaves the keys alone until the renderer is ready', () => {
     expect(getWorkspaceViewKeyAction(key, false)).toBeNull()
   })
 

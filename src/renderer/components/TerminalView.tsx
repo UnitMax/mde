@@ -50,7 +50,6 @@ import {
 import { pastePromptReasons } from '@/terminal/paste-review'
 import { terminalMenuOnRightClick } from '@/terminal/clipboard'
 import { terminalSizeAction } from '@/terminal/terminal-compat'
-import { viewportSettle } from '@/terminal/viewport-settle'
 import {
   getTerminalSettings,
   subscribeTerminalSettings,
@@ -341,10 +340,6 @@ export function TerminalSurface({
 
     const syncSize = (): void => {
       if (cancelled || launchFailed) return
-      // Measured before the window has settled, the host can be a sliver, and fitting it would
-      // shrink the live PTY and its TUI to a few columns and straight back.
-      if (!viewportSettle.isSettled()) return
-
       const action = terminalSizeAction(fitSession(terminal), ensured, previousSize, forceResize)
       if (action.type === 'wait') {
         if (!ensured && retry === undefined) {
@@ -414,7 +409,6 @@ export function TerminalSurface({
     scheduleSizeSyncRef.current = scheduleSizeSync
     observer.observe(host)
     window.addEventListener('resize', onWindowResize)
-    const stopWaitingForViewport = viewportSettle.onSettled(() => scheduleSizeSync())
     const frame = requestAnimationFrame(syncSize)
 
     return () => {
@@ -425,7 +419,6 @@ export function TerminalSurface({
       window.clearTimeout(retry)
       observer.disconnect()
       window.removeEventListener('resize', onWindowResize)
-      stopWaitingForViewport()
       // Detach only: the process, its scrollback and its cursor all stay alive.
       detachSession(pane.terminalId)
     }

@@ -13,7 +13,6 @@ import { getWorkspaceNavigation, WORKSPACE_NAVIGATION_STORAGE_KEY } from '../src
 describe('renderer workspace event bridge', () => {
   const navigationStorage = new Map<string, string>()
   const directoryListeners: Array<(update: { terminalId: string; directory: string | null }) => void> = []
-  const windowModeListeners: Array<(mode: 'normal' | 'mini') => void> = []
   const inboxListeners: Array<(thread: InboxThread) => void> = []
   const api = {
     inbox: {
@@ -78,20 +77,10 @@ describe('renderer workspace event bridge', () => {
       available: vi.fn(async () => false),
       distros: vi.fn(async () => [])
     },
-    windowMode: {
-      get: vi.fn(async (): Promise<'normal' | 'mini'> => 'normal'),
-      set: vi.fn(async ({ mode }: { mode: 'normal' | 'mini' }) => mode),
-      onChanged: vi.fn((listener: (mode: 'normal' | 'mini') => void) => {
-        windowModeListeners.push(listener)
-        return vi.fn()
-      })
-    },
-
   }
 
   beforeEach(() => {
     directoryListeners.length = 0
-    windowModeListeners.length = 0
     vi.stubGlobal('window', { api })
     navigationStorage.clear()
     vi.stubGlobal('localStorage', {
@@ -106,7 +95,6 @@ describe('renderer workspace event bridge', () => {
       selectedSessionId: null,
       selectedTodoProjectId: null,
       activeWorkspaceView: 'sessions',
-      windowMode: 'normal',
       inboxThreads: [],
       selectedInboxThreadId: null,
       settingsDialog: { open: false, section: 'appearance' },
@@ -116,9 +104,6 @@ describe('renderer workspace event bridge', () => {
     api.inbox.setRead.mockClear()
     api.inbox.setArchived.mockClear()
     api.inbox.remove.mockClear()
-    api.windowMode.get.mockClear()
-    api.windowMode.set.mockClear()
-    api.windowMode.onChanged.mockClear()
     api.pty.onExit.mockClear()
     api.sessions.create.mockReset()
     api.sessions.duplicate.mockReset()
@@ -455,12 +440,7 @@ describe('renderer workspace event bridge', () => {
 
     expect(api.pty.onExit).toHaveBeenCalledTimes(1)
     expect(api.pty.onDirectory).toHaveBeenCalledTimes(1)
-    expect(api.windowMode.onChanged).toHaveBeenCalledTimes(1)
     expect(api.inbox.onChanged).toHaveBeenCalledTimes(1)
-    windowModeListeners[0]?.('mini')
-    expect(useWorkspace.getState().windowMode).toBe('mini')
-    windowModeListeners[0]?.('normal')
-    expect(useWorkspace.getState().windowMode).toBe('normal')
     expect(useWorkspace.getState().terminalDirectories).toEqual({
       'session-1:snapshot': '/home/me/snapshot'
     })
@@ -476,21 +456,6 @@ describe('renderer workspace event bridge', () => {
     })
   })
 
-  it('adopts a window mode that is already active when the renderer starts', async () => {
-    api.windowMode.get.mockResolvedValueOnce('mini')
-    await useWorkspace.getState().init()
-    expect(useWorkspace.getState().windowMode).toBe('mini')
-  })
-
-  it('requests a window mode from the main process and adopts its answer', async () => {
-    await useWorkspace.getState().setWindowMode('mini')
-    expect(api.windowMode.set).toHaveBeenCalledWith({ mode: 'mini' })
-    expect(useWorkspace.getState().windowMode).toBe('mini')
-
-    api.windowMode.set.mockResolvedValueOnce('mini')
-    await useWorkspace.getState().setWindowMode('normal')
-    expect(useWorkspace.getState().windowMode).toBe('mini')
-  })
   const inboxThread = (overrides: Partial<InboxThread> = {}): InboxThread => ({
     id: 'ses_one',
     title: 'Fix login',
@@ -637,19 +602,6 @@ describe('renderer workspace event bridge', () => {
       await new Promise((resolve) => setTimeout(resolve, 5))
       expect(readCalls(true)).toBe(0)
       expect(useWorkspace.getState().inboxCues).toEqual({})
-    })
-
-    it('keeps new activity unread while only the mini Inbox is visible', async () => {
-      useWorkspace.setState({ windowMode: 'mini' })
-      useWorkspace.getState().upsertInboxThread(inboxThread({ lastActivityAt: 300, readAt: 200 }))
-      useWorkspace.getState().markOpenInboxThreadSeen()
-      expect(readCalls(true)).toBe(0)
-      expect(thread().readAt).toBe(200)
-      expect(useWorkspace.getState().inboxCues).toEqual({})
-
-      useWorkspace.setState({ windowMode: 'normal' })
-      useWorkspace.getState().selectInboxThread('ses_one')
-      await vi.waitFor(() => expect(thread().readAt).toBe(300))
     })
 
     it('keeps a thread marked unread by hand unread, until it is opened again or acted in', async () => {

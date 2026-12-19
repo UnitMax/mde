@@ -1,8 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { PictureInPicture2, Plus, Settings2, Terminal } from 'lucide-react'
+import { Plus, Settings2, Terminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AddSessionDialog } from '@/components/AddSessionDialog'
-import { MiniInboxWindow } from '@/components/MiniInboxWindow'
 import { FileTreePanel } from '@/components/FileTreePanel'
 import { FileViewer } from '@/components/FileViewer'
 import { cn } from '@/lib/utils'
@@ -104,9 +103,7 @@ export function App(): JSX.Element {
   const sessions = useWorkspace((state) => state.sessions)
   const todoProjects = useWorkspace((state) => state.todoProjects)
   const todoTasks = useWorkspace((state) => state.todoTasks)
-  const windowMode = useWorkspace((state) => state.windowMode)
   const fancyBackground = useFancyBackgroundOn()
-  const setWindowMode = useWorkspace((state) => state.setWindowMode)
   const selectedSessionId = useWorkspace((state) => state.selectedSessionId)
   const openFiles = useWorkspace((state) => state.openFiles)
   const openFileAction = useWorkspace((state) => state.openFile)
@@ -700,7 +697,7 @@ export function App(): JSX.Element {
   // the main process catches the key. Pressed in the box, it goes to the terminal instead, while one is on screen. What lies over the conversation (a file, a diff, a Git graph) is closed so the
   // box can be seen; an open dialog keeps the keyboard.
   const inboxRootId = inboxRoot?.id ?? null
-  const composerKeyActive = ready && activeWorkspaceView === 'inbox' && windowMode !== 'mini' && !inboxLock
+  const composerKeyActive = ready && activeWorkspaceView === 'inbox' && !inboxLock
   useEffect(() => {
     if (!composerKeyActive) return
     const api = window.api.inboxComposerKey
@@ -736,9 +733,8 @@ export function App(): JSX.Element {
   // main process catches them so a terminal or a browser page never sees them. The view that had the keyboard is gone,
   // so it goes where typing belongs in the new one: the session's terminal, or the Inbox's message box. An open dialog
   // keeps the keyboard and the view.
-  const viewKeyActive = ready && windowMode !== 'mini'
   useEffect(() => {
-    if (!viewKeyActive) return
+    if (!ready) return
     const api = window.api.workspaceViewKey
     void api.setActive(true)
     let stopFocus: (() => void) | undefined
@@ -772,7 +768,7 @@ export function App(): JSX.Element {
       stopFocus?.()
       void api.setActive(false)
     }
-  }, [viewKeyActive])
+  }, [ready])
   useEffect(() => {
     if (!filePickerAvailable) return
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -857,25 +853,6 @@ export function App(): JSX.Element {
   const terminalFileRootId = terminalFileRoot ? fileRootKey(terminalFileRoot) : null
   const openFilePath = terminalFileRootId ? openFiles[terminalFileRootId] : undefined
 
-  // The main process has already shrunk the window. Terminals are not mounted here,
-  // so nothing resizes their PTYs; they stay alive and reattach when restored.
-  if (windowMode === 'mini') {
-    return (
-      <MiniInboxWindow
-        threads={inboxThreads}
-        folders={inboxFolders}
-        onRestore={() => void setWindowMode('normal')}
-        onOpenThread={(threadId) => {
-          void setWindowMode('normal').then(() => {
-            if (useWorkspace.getState().inboxThreads.some((thread) => thread.id === threadId)) {
-              useWorkspace.getState().selectInboxThread(threadId)
-            }
-          })
-        }}
-      />
-    )
-  }
-
   return (
     // Isolated, so the fancy background (a negative z-index) lands above this color and below every panel.
     <div className="relative isolate flex h-full w-full flex-col overflow-hidden bg-bg" data-fancy-bg={fancyBackground || undefined}>
@@ -886,14 +863,6 @@ export function App(): JSX.Element {
         navigation={<WorkspaceNavigation />}
       >
         {resourceMeter && isWindows && <WslResourceMeter />}
-        <TitleBarButton
-          data-testid="mini-window-open"
-          onClick={() => void setWindowMode('mini')}
-          title="Mini Inbox window (F12)"
-          aria-label="Open the mini Inbox window"
-        >
-          <PictureInPicture2 className="h-3.5 w-3.5" />
-        </TitleBarButton>
         <TitleBarButton
           data-testid="settings-open"
           onClick={() => openSettings()}

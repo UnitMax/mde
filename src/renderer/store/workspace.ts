@@ -15,11 +15,9 @@ import type {
   Session,
   SessionColor,
   SessionIcon,
-  WindowMode
 } from '@shared/types'
 import { fileRootTerminalId } from '@/lib/file-root'
 import { disposeSession } from '@/terminal/sessions'
-import { viewportSettle } from '@/terminal/viewport-settle'
 import { isInboxThreadUnread } from '@/lib/inbox'
 import { getWorkspaceNavigation, saveWorkspaceNavigation, type WorkspaceView } from '@/lib/workspace-navigation'
 
@@ -88,8 +86,6 @@ interface WorkspaceState {
   /** `returnTo`: the Settings section that opened the editor, which closing it opens again. */
   opencodeConfigDialog: { open: boolean; returnTo?: SettingsSection }
   platform: PlatformInfo | null
-  /** Owned by the main process, which resizes the window; mirrored here to pick the UI. */
-  windowMode: WindowMode
   wslAvailable: boolean
   distros: Distro[]
   sidebarCollapsed: boolean
@@ -167,7 +163,6 @@ interface WorkspaceState {
   forgetInboxThreads: (ids: string[]) => void
   /** Applies a thread pushed by the main process. */
   upsertInboxThread: (thread: InboxThread) => void
-  setWindowMode: (mode: WindowMode) => Promise<void>
   refreshDistros: () => Promise<void>
 }
 
@@ -187,7 +182,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   settingsDialog: { open: false, section: 'appearance' },
   opencodeConfigDialog: { open: false },
   platform: null,
-  windowMode: 'normal',
   wslAvailable: false,
   distros: [],
   sidebarCollapsed: false,
@@ -204,7 +198,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       window.api.pty.onExit((info) => get().noteExit(info))
       window.api.pty.onDirectory((update) => get().setTerminalDirectory(update))
       window.api.inbox.onChanged((thread) => get().upsertInboxThread(thread))
-      window.api.windowMode.onChanged((windowMode) => set({ windowMode }))
     }
 
     const [
@@ -213,7 +206,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       statuses,
       directories,
       wslAvailable,
-      windowMode,
       inboxThreads
     ] = await Promise.all([
       window.api.platform.info(),
@@ -221,8 +213,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       window.api.pty.statuses(),
       window.api.pty.directories(),
       window.api.wsl.available(),
-      // A renderer reload can happen while the window is still in mini mode.
-      window.api.windowMode.get(),
       // A local file read; the inbox must never hold up the rest of the workspace.
       window.api.inbox.list().catch(() => [] as InboxThread[])
     ])
@@ -233,7 +223,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const currentInboxThreads = get().inboxThreads.reduce(withInboxThread, sortInboxThreads(inboxThreads))
     set({
       platform,
-      windowMode,
       todoProjects,
       todoTasks,
       sessions,
@@ -537,8 +526,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   markOpenInboxThreadSeen: () => {
-    const { activeWorkspaceView, windowMode, selectedInboxThreadId, inboxThreads } = get()
-    if (windowMode !== 'normal' || activeWorkspaceView !== 'inbox' || !selectedInboxThreadId) return
+    const { activeWorkspaceView, selectedInboxThreadId, inboxThreads } = get()
+    if (activeWorkspaceView !== 'inbox' || !selectedInboxThreadId) return
     const thread = inboxThreads.find((item) => item.id === selectedInboxThreadId)
     if (thread && isInboxThreadUnread(thread)) void get().setInboxThreadRead(thread.id, true)
   },
@@ -586,7 +575,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (
       previous &&
       thread.lastActivityAt > previous.lastActivityAt &&
-      state.windowMode === 'normal' &&
       state.activeWorkspaceView === 'inbox' &&
       state.selectedInboxThreadId === thread.id &&
       isInboxThreadUnread(thread) &&
@@ -597,20 +585,13 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     }
   },
 
-  setWindowMode: async (mode) => {
-    set({ windowMode: await window.api.windowMode.set({ mode }) })
-  },
-
   refreshDistros: async () => {
     const distros = await window.api.wsl.distros()
     set({ distros })
   }
 }))
 
-// The terminals are mounted as soon as the mode flips, which can be before the window has
-// finished growing back. Their sizing waits for the viewport to stop changing.
 useWorkspace.subscribe((state, previous) => {
-  if (previous.windowMode === 'mini' && state.windowMode === 'normal') viewportSettle.begin()
   if (state.ready && (
     !previous.ready ||
     state.activeWorkspaceView !== previous.activeWorkspaceView ||

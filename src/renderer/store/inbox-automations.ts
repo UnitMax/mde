@@ -31,7 +31,7 @@ export const useInboxAutomations = create<InboxAutomationsStore>((set, get) => {
     manager: { open: false },
 
     load: async () => {
-      // A window without the Inbox's bridge (the mini window, a test page) has none to show.
+      // A window without the Inbox's bridge (such as a test page) has none to show.
       if (!window.api?.automations) return
       if (!following) {
         following = true

@@ -134,7 +134,7 @@ export interface MdeBrowserOptions {
   /** The browser changed; carries all of it. */
   send: (state: BrowserState) => void
   /**
-   * Keys MDE handles whichever page has the keyboard (the floating terminal's and the mini window's); true when it
+   * Keys MDE handles whichever page has the keyboard. True when it
    * took the key, which the page then does not get.
    */
   windowKey?: (input: Input) => boolean

@@ -68,7 +68,7 @@ describe('the Inbox terminal over IPC', () => {
     ptyManager.ensure.mockClear()
     // On Windows the terminal is a shell in a WSL distro, which it looks up.
     vi.mocked(listDistros).mockResolvedValue([{ name: 'Ubuntu', state: 'Running', version: 2, isDefault: true }])
-    registerIpcHandlers(security, ptyManager as never, {} as never, {} as never, {} as never)
+    registerIpcHandlers(security, ptyManager as never, {} as never, {} as never)
   })
 
   it('starts a shell for the reserved session ID in the home directory, without consulting the workspace', async () => {
@@ -110,7 +110,7 @@ describe('Inbox terminal panes in a sandbox', () => {
     electronMock.handlers.clear()
     vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
     pty.terminalInfo.mockReturnValue(null)
-    registerIpcHandlers(security, pty as never, {} as never, {} as never, { sandboxes: { manager } } as never)
+    registerIpcHandlers(security, pty as never, {} as never, { sandboxes: { manager } } as never)
   })
   afterEach(() => vi.restoreAllMocks())
 
@@ -164,7 +164,7 @@ describe('choosing the sidebar terminal WSL distribution', () => {
     pty.savedDirectory.mockReset()
     pty.terminalInfo.mockReset()
     pty.statuses.mockReturnValue({})
-    registerIpcHandlers(security, pty as never, {} as never, {} as never, {} as never)
+    registerIpcHandlers(security, pty as never, {} as never, {} as never)
   })
   afterEach(() => vi.restoreAllMocks())
 
@@ -251,7 +251,7 @@ describe('Inbox terminal panes agents open', () => {
     terminals = new AgentTerminals(folder)
     // The window main asks is the trusted sender itself.
     Object.assign(security.getWebContents()!, { send })
-    registerIpcHandlers(security, pty as never, {} as never, {} as never, { agentTerminals: terminals } as never)
+    registerIpcHandlers(security, pty as never, {} as never, { agentTerminals: terminals } as never)
   })
   afterEach(async () => {
     vi.restoreAllMocks()

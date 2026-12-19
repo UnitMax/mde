@@ -44,18 +44,13 @@ export function startToasts(): () => void {
     }
   })
 
-  // Turning them off takes away the ones on screen too; so does going to the mini window.
   const settingsChanged = (): void => {
     if (!getAlertSettings().toasts) useToasts.getState().clear()
   }
-  const unsubscribeMode = useWorkspace.subscribe((state, previousState) => {
-    if (state.windowMode !== previousState.windowMode && state.windowMode !== 'normal') useToasts.getState().clear()
-  })
   window.addEventListener(ALERT_SETTINGS_CHANGE_EVENT, settingsChanged)
 
   return () => {
     unsubscribe()
-    unsubscribeMode()
     window.removeEventListener(ALERT_SETTINGS_CHANGE_EVENT, settingsChanged)
   }
 }

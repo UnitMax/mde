@@ -6,7 +6,7 @@ import { testLayout } from './helpers/terminal-layout'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { InboxThread, Session } from '../src/shared/types'
+import type { Session } from '../src/shared/types'
 import { App } from '../src/renderer/App'
 import { useWorkspace } from '../src/renderer/store/workspace'
 
@@ -29,7 +29,6 @@ vi.mock('../src/renderer/components/TerminalGitInfo', () => ({ TerminalGitInfo: 
 function stubApi(): unknown {
   const answers: Record<string, unknown> = {
     'pty.ensure': 'running',
-    'windowMode.set': 'normal',
     'files.list': { entries: [], truncated: false },
     'files.read': { path: 'README.md', content: '# Notes\n', size: 8, binary: false, tooLarge: false }
   }
@@ -92,7 +91,6 @@ describe('switching sessions with a file open', () => {
       sessions: [alpha, beta],
       selectedSessionId: 'alpha',
       activeWorkspaceView: 'sessions',
-      windowMode: 'normal',
       inboxThreads: [],
       selectedInboxThreadId: null,
       openFiles: { [fileRootKey({ terminalId: terminalIdForPane('alpha', 'alpha-tab', 'pane-1'), directory: '/workspace/alpha' })]: 'README.md' },
@@ -205,27 +203,6 @@ describe('switching sessions with a file open', () => {
     expect(listFiles).not.toHaveBeenCalled()
   })
 
-  it('opens an Inbox thread from F12 without selecting a Sessions terminal', async () => {
-    const thread: InboxThread = {
-      id: 'ses_inbox', title: 'Inbox conversation', directory: '/workspace/inbox', target: { kind: 'native' },
-      folderId: 'fld_inbox', branch: 'main', status: 'working', createdAt: 1, lastActivityAt: 1, readAt: 1, archived: false,
-    }
-    useWorkspace.setState({
-      windowMode: 'mini',
-      inboxThreads: [thread],
-    })
-    const container = await render()
-    const rows = container.querySelectorAll<HTMLButtonElement>('[data-testid="mini-inbox-row"]')
-    expect(rows).toHaveLength(1)
-    expect(rows[0]?.textContent).toContain('Inbox conversation')
-    expect(paneCount()).toBe(0)
-
-    await act(async () => rows[0]?.click())
-    expect(useWorkspace.getState().windowMode).toBe('normal')
-    expect(useWorkspace.getState().activeWorkspaceView).toBe('inbox')
-    expect(useWorkspace.getState().selectedInboxThreadId).toBe(thread.id)
-    expect(useWorkspace.getState().selectedSessionId).toBe('alpha')
-  })
   it('follows pane selection and directory reports, with previews scoped to each root', async () => {
     const first = terminalIdForPane('alpha', 'alpha-tab', 'pane-1')
     const second = terminalIdForPane('alpha', 'alpha-tab', 'pane-2')

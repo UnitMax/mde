@@ -139,7 +139,7 @@ describe('startAlerts', () => {
   beforeEach(() => {
     focused = false
     vi.spyOn(document, 'hasFocus').mockImplementation(() => focused)
-    useWorkspace.setState({ inboxThreads: [thread()], windowMode: 'normal', activeWorkspaceView: 'inbox', selectedInboxThreadId: null })
+    useWorkspace.setState({ inboxThreads: [thread()], activeWorkspaceView: 'inbox', selectedInboxThreadId: null })
     saveAlertSettings({ ...DEFAULT_ALERT_SETTINGS, flash: 'brief' })
     stop = startAlerts()
   })

@@ -128,9 +128,9 @@ remembered. Missing, malformed or unavailable storage defaults to Sessions. No e
 or Inbox records are changed to store this preference.
 
 F6, F7 and F8 open Sessions, To Do and the Inbox, and each title bar button shows its key as a small keycap. Like F9
-to F12 they are caught in the main process (`src/main/workspace-view-key.ts`, `before-input-event` of the window and of
-MDE browser pages), so terminals and browser pages never see them, while the renderer says the full window is on screen
-(`workspace-view-key:active`; not in the mini window), and sent to it as `workspace-view:select`. A held key is
+to F11 they are caught in the main process (`src/main/workspace-view-key.ts`, `before-input-event` of the window and of
+MDE browser pages), so terminals and browser pages never see them, while the renderer says it is ready
+(`workspace-view-key:active`), and sent to it as `workspace-view:select`. A held key is
 swallowed. An open dialog ignores the key. The view that had the keyboard is gone, so the keyboard goes where typing
 belongs in the new one: the selected session's focused terminal (not while a file viewer covers it), or the Inbox
 message box (`focusInboxComposerWhenReady`, which waits a few frames for the box to mount). F2 stays the rename key and
@@ -242,7 +242,7 @@ reduced-motion setting nothing animates: each canvas draws one still picture.
   digits, or digits and letters where the fonts cannot draw katakana, with a glowing head, a band of light sweeping down
   and a packet of light running along the lower edge). A thread that is both unread and working shows the storm. The
   working effect also shows in the Working section, since it uses the same row. A row draws only while on screen
-  (`IntersectionObserver`), so a long list costs what the visible rows cost. The mini Inbox window has no effects.
+  (`IntersectionObserver`), so a long list costs what the visible rows cost.
 - **Terminal lightning** (`TerminalStrike` in every `TerminalPane`, drawn by `fancy/terminal-strike.ts`): each time a
   command is entered in a terminal, two or three forked bolts crack down through the whole pane a moment apart, the
   pane flashes faintly, a current races round its border and sparks fly where the bolts land; it is over in under a
@@ -263,7 +263,7 @@ that is not on screen.
 
 The Settings dialog is a single dialog mounted by `App` (`src/renderer/components/SettingsDialog.tsx`)
 and opened through the workspace store's `openSettings(section)`, so any view can open it at a
-given section. The Settings button in the title bar, next to the mini Inbox button, opens it at Appearance and is available in every mode.
+given section. The Settings button in the title bar opens it at Appearance and is available in every mode.
 
 It is a large window (up to 72 × 46 rem, inside the MDE window): a sidebar with a search field and the sections in
 three groups (General: Appearance, Notifications, Keyboard shortcuts; Workspace: Inbox, Terminal, Browser; Agents:
@@ -543,7 +543,7 @@ only where something is going on or wanted, and then in the time's place at the 
 tooltip, and comes back once the thread is done); a finished thread back from a snooze still says "Woke up". A
 snoozed thread shows when it comes back there instead. A thread with an unsent message in its box has a pen among the
 marks at the end of the project line. A status
-mark is one of: Needs input or Needs permission, Done, Failed, or Working. The mark (`StatusMark`, `.status-mark` in `index.css`, also used in the thread header, the mini Inbox and for the Draft mark) is a glyph and a label with no box around them, so that a long list stays calm. The glyph tells the states apart without the color: a spinner while working, a beating dot where the person is wanted (still under reduced motion), a check for Done, a cross for Failed. "Needs" is the strongest (the state's color, heavier type), Failed is in its color, Done the quietest (a green check and a muted label) and Working the neutral one with an accent spinner. The label is the state's color mixed toward the text color, so it reads on dark and light themes; `test/status-mark.test.ts` holds every theme to a readable label and a visible glyph. Threads
+mark is one of: Needs input or Needs permission, Done, Failed, or Working. The mark (`StatusMark`, `.status-mark` in `index.css`, also used in the thread header and for the Draft mark) is a glyph and a label with no box around them, so that a long list stays calm. The glyph tells the states apart without the color: a spinner while working, a beating dot where the person is wanted (still under reduced motion), a check for Done, a cross for Failed. "Needs" is the strongest (the state's color, heavier type), Failed is in its color, Done the quietest (a green check and a muted label) and Working the neutral one with an accent spinner. The label is the state's color mixed toward the text color, so it reads on dark and light themes; `test/status-mark.test.ts` holds every theme to a readable label and a visible glyph. Threads
 with activity you have not opened are bold with a dot, and the tab shows how many there are. The
 list can be searched by title, folder, branch and model, and filtered to All, Unread or Parked (see **Toolbar** below).
 Unread includes threads waiting for an answer or permission even after they have been opened, until
@@ -585,7 +585,7 @@ elsewhere), and at once when a thread, a draft or a new thread is opened. Menus 
 Nothing is saved: the list stays hidden until the button shows it.
 
 F9 puts the keyboard in the message box from anywhere in the
-Inbox, with the caret where it was left. Like F11 and F12 it is caught in the main process (`src/main/composer-key.ts`,
+Inbox, with the caret where it was left. Like F11 it is caught in the main process (`src/main/composer-key.ts`,
 `before-input-event` of the window and of MDE browser pages), so terminals and browser pages never see it, and only
 while the renderer says the Inbox is on screen (`inbox-composer-key:active`); elsewhere F9 reaches the page as usual.
 Before the box gets the keyboard, a file, diff or Git graph lying over the conversation is closed; an open dialog keeps
@@ -863,7 +863,7 @@ address field, which takes `localhost:3000` without a scheme; the ⋯ menu has D
 Open in system browser, Allowed hosts… (Settings → Browser) and Clear browsing data. Right-clicking a page gives
 Back, Forward, Reload, copy and paste, Inspect element, and for a link Open link in system browser and Copy link
 address. F5 or Ctrl+R reloads, Alt+Left and Alt+Right go back and forward, Ctrl+Shift+I toggles the developer tools,
-and F11 and F12 keep working while a page has the keyboard.
+and F11 keeps working while a page has the keyboard.
 
 **History.** The browser keeps the pages its tabs opened (`src/main/browser-history.ts`, `BrowserHistory`): each
 http(s) address once, newest first, with its last title and time, up to 500, in `<userData>/browser-history.json`.
@@ -1149,7 +1149,7 @@ attached files are refused), and a worktree automation keeps only the base branc
 branch of its own (`mde/<id>`).
 
 The main process owns them (`InboxAutomations` in `src/main/inbox/automations.ts`, stored in
-`inbox-automations.json`, at most 100) and runs them, so they run with the window in mini mode too, but only
+`inbox-automations.json`, at most 100) and runs them only
 while MDE is open. A timer looks at most every minute (`AUTOMATION_CHECK_MS`; timers do not count sleep, and
 the clock can change), first 5 seconds after the start, and again when the computer wakes (`powerMonitor`
 `resume`). Each automation holds `nextRunAt`. When that has passed, `followingAutomationRun` moves it to the
@@ -1330,7 +1330,7 @@ against the first parent, capped at 64 KiB like an uncommitted file's. **Fetch**
 Right-click a thread and choose **Rename thread** to set a custom Inbox name, or
 **Clear custom name** to restore its current OpenCode title. The optional `customTitle`
 is saved in `inbox.json` through `inbox:set-custom-title`. It overrides the title in the
-Inbox list, header and mini inbox; search matches both names. OpenCode title updates
+Inbox list and header; search matches both names. OpenCode title updates
 continue independently, including title regeneration. Setting or clearing the custom
 name preserves activity, unread status, pinning and parking and sends nothing to OpenCode.
 
@@ -1381,8 +1381,8 @@ the humps of a camel-cased name such as "OpenCode" → "OC", or else the first t
 one picked from the name (`inboxFolderHue`), so both follow a rename; one to three letters or digits and
 one of the nine tints can be set instead. It is stored on the folder as `icon` (`{ kind: 'symbol', id, color? }`,
 `{ kind: 'emoji', emoji }` or `{ kind: 'monogram', text?, color? }`) and shown in place of the plain folder picture on each thread row in the
-Inbox sidebar (with the project's name, so a rename is seen there), on draft rows, on the mini Inbox
-window's group headings, in the new-thread page's heading and project menu. A worktree thread or draft
+Inbox sidebar (with the project's name, so a rename is seen there), on draft rows, and
+in the new-thread page's heading and project menu. A worktree thread or draft
 takes the picture of the project it was cut from. There are no image files: nothing is read from disk
 or fetched, an emoji or monogram is only ever drawn as text, and a stored icon that does not validate is dropped
 when `inbox.json` is read, leaving the plain folder.
@@ -1409,7 +1409,7 @@ While the terminal is not in the sidebar, the activity bar keeps its Terminal ic
 
 **Bottom panel.** The terminal can also sit in a panel along the bottom of the conversation, like an editor's bottom panel: the header's switch puts it there from any place. Only the terminal can go there; the other sidebar tabs stay in the sidebar. The panel sits inside the conversation's `<main>` column, below the conversation area (`components/inbox/BottomTerminal.tsx`, mounted in `App.tsx`), so the thread list and the right-hand sidebar keep their full height, and what opens over the conversation (a Git graph, a diff, a file) covers only the area above it. Its top edge drags it taller or shorter (arrow keys, Home and End work on it, a double-click resets it to 300 px); it is never shorter than 120 px and never so tall that the conversation above gets under 200 px, and a height set in a taller window is kept but shown only as tall as this one allows. The placement (`sidebar`, `bottom` or `floating`) and the height are kept with the floating window's state in `mde.inbox-floating-terminal`; the older `floating: true` is read as floating. Unlike the floating window, the panel covers nothing, so it opens as it was left: shown (without taking the keyboard) unless it was hidden with F11 or its Hide button, which is kept as `bottomHidden`. While it is there, new panes from the Files tree or an agent split to the right, as in the floating window.
 
-F11 shows and hides the terminal wherever it is: the floating window, the bottom panel, or the sidebar opened on its Terminal view (taking the keyboard as it shows). Like F12 it is caught in the main process (`before-input-event`, `src/main/floating-terminal-key.ts`) so it works whichever pane has the keyboard and the shell never receives it, and a held key is swallowed. The renderer tells the main process through `floating-terminal:active` while the Inbox is open (and the main process forgets it when the page reloads); outside the Inbox, F11 keeps the default of putting the window in full screen. The press comes back as the `floating-terminal:toggle` event.
+F11 shows and hides the terminal wherever it is: the floating window, the bottom panel, or the sidebar opened on its Terminal view (taking the keyboard as it shows). It is caught in the main process (`before-input-event`, `src/main/floating-terminal-key.ts`) so it works whichever pane has the keyboard and the shell never receives it, and a held key is swallowed. The renderer tells the main process through `floating-terminal:active` while the Inbox is open (and the main process forgets it when the page reloads); outside the Inbox, F11 keeps the default of putting the window in full screen. The press comes back as the `floating-terminal:toggle` event.
 
 On Windows, Settings → Terminal → Inbox sidebar terminal chooses an installed WSL distribution or follows the
 Windows default. The choice is kept in `localStorage` (`mde.inbox-terminal-distro`, absent for default)
@@ -2684,9 +2684,9 @@ read that service's server list again.
 ### Window chrome
 
 The OS title bar is hidden (`titleBarStyle: 'hidden'`) and the renderer draws its own bar,
-`TitleBar`, across the top of the window in both the full and the mini view. It is the window's drag
-handle (`-webkit-app-region: drag`; buttons inside it opt out with `app-no-drag`). The full window
-places workspace navigation beside the title, and the mini window and settings buttons on the right.
+`TitleBar`, across the top of the window. It is the window's drag
+handle (`-webkit-app-region: drag`; buttons inside it opt out with `app-no-drag`). The title bar
+places workspace navigation beside the title, and the Settings button on the right.
 The Sessions sidebar has a collapse toggle beside New session; To Do and Inbox always use the full
 sidebar. On Windows and Linux the OS still draws the minimize, maximize
 and close buttons over the right edge (Electron's Window Controls Overlay), so snap layouts and
@@ -2823,38 +2823,10 @@ view, in the sidebar's Terminal tab or the floating window, and focuses that pan
 newer news takes the place of its older toast; at most four are on screen and the oldest goes first. A toast stays
 6 s, or 10 s for Failed, a question, a permission, a command to approve or a failed action. A 2 px bar at its foot shows the time left
 (a CSS animation whose `animationend` dismisses it); it stops while the pointer or keyboard is on the toasts and while
-MDE is not the focused window, so news is not missed by looking away. Esc or the X dismisses one. Nothing is shown
-while MDE is in the mini window, and going into it clears them. The pure rules are in `lib/toasts.ts`, the list in
+MDE is not the focused window, so news is not missed by looking away. Esc or the X dismisses one.
+The pure rules are in `lib/toasts.ts`, the list in
 `store/toasts.ts` and the cards in `components/Toaster.tsx` (mounted in `App`); the setting is the `toasts` field of
 `mde.alert-settings`.
-
-### Mini Inbox window
-
-F12 shrinks the main window into a small always-on-top list of Inbox threads, with a status summary
-and a restore button; F12 again restores the full window. The list is the Inbox sidebar's: one list,
-pinned threads first and then the latest activity, not grouped by project. Each row has the title
-(bold while unread, a pin for a pinned thread), the project's icon and name with the branch, how long
-ago the thread was active (the date is its tooltip) and its status. It shows the
-threads using the same titles, branch names, unread state and API-driven status as the Inbox. Parked
-threads are hidden. Threads whose folder was removed are labelled with the directory name, and
-worktrees with the original repository name. It uses Inbox metadata independently of workspace sessions and terminal layouts. New activity stays unread while only the mini Inbox is
-visible. It is the
-same `BrowserWindow` and renderer, not a second window, so the IPC sender policy is unchanged and
-every terminal keeps running. The main process (`src/main/mini-window.ts`) owns the geometry: it
-catches F12 in `before-input-event` while MDE is focused (there is no global hotkey, and the key
-never reaches the terminal), remembers the previous bounds and maximized or fullscreen state in
-memory, lowers the minimum size, and sets always-on-top. It then tells the renderer the new mode
-over `window-mode:changed`, and `App` renders `MiniInboxWindow` instead of the sidebar and
-terminals. Unmounting the terminals also stops their resize observers, so shrinking the window
-never reflows a running TUI; they reattach and refit on restore. The mode event can reach the
-renderer before the window has finished growing, so terminals hold off measuring until the
-viewport has been quiet for 150 ms (`src/renderer/terminal/viewport-settle.ts`); otherwise a
-live TUI would be shrunk to a few columns and straight back, leaving it half repainted. Clicking a thread restores the
-full window and opens that conversation in the Inbox, marking it read through the normal Inbox
-selection action. The mini window uses the same title bar as the full window,
-with its title, thread count and restore button in it, and is not maximizable on Windows and macOS
-(Linux has no such control). Its position is remembered only until MDE quits and nothing about it is
-written to disk.
 
 ### To Do projects
 
@@ -3185,7 +3157,7 @@ Executable and starts again as `opencode`; set it there if you had changed it.
 ### Removed OpenCode status integration
 
 MDE no longer installs or runs an OpenCode status plugin, tracks terminal agents, or requests
-Dock/taskbar attention and sound. Inbox status and the mini Inbox use the OpenCode API.
+Dock/taskbar attention and sound. Inbox status uses the OpenCode API.
 Previously installed `plugins/mde-status/` directories (or the older `plugins/mde-status.js` file)
 can be removed from each target's OpenCode configuration after closing old MDE terminals.
 The unused `opencode-tui.json` and `opencode-notifications.json` files in MDE's user-data directory
@@ -3195,7 +3167,7 @@ automatically; workspace and Inbox data are unchanged.
 ### Removing previously installed Codex hooks
 
 Codex hook reporting has been removed, and so has the terminal launcher that started Codex (see
-**Removed terminal launcher** above). The mini Inbox uses Inbox threads and their API events.
+**Removed terminal launcher** above).
 
 Previously installed hooks are not removed automatically. Restart MDE after upgrading; new
 terminals no longer receive the `MDE_CODEX_STATUS_*` environment variables, so the old MDE hook

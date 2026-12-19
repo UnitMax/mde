@@ -24,7 +24,6 @@ describe('getFloatingTerminalAction', () => {
     ['Shift', { shift: true }],
     ['Alt', { alt: true }],
     ['Meta', { meta: true }],
-    ['F12, which is the mini window', { key: 'F12', code: 'F12' }],
     ['a letter', { key: 'f', code: 'KeyF' }],
   ])('ignores %s', (_name, change) => {
     expect(getFloatingTerminalAction({ ...key, ...change }, true)).toBeNull()

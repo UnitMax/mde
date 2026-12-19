@@ -25,7 +25,7 @@ beforeEach(() => {
   localStorage.clear()
   resetAlertSettingsCache()
   useToasts.setState({ toasts: [] })
-  useWorkspace.setState({ windowMode: 'normal', ready: true, inboxThreads: [], selectedInboxThreadId: null, activeWorkspaceView: 'sessions' })
+  useWorkspace.setState({ ready: true, inboxThreads: [], selectedInboxThreadId: null, activeWorkspaceView: 'sessions' })
   useInboxChat.setState({ folders: [{ id: 'fld_app', name: 'app' } as never] })
   vi.stubGlobal('api', { inbox: { setRead: vi.fn(async () => null) } })
 })
@@ -106,15 +106,11 @@ describe('which thread changes are news', () => {
 })
 
 describe('notify', () => {
-  it('shows nothing when toasts are turned off or MDE is in the mini window', () => {
+  it('shows nothing when toasts are turned off', () => {
     saveAlertSettings({ ...getAlertSettings(), toasts: false })
     notify(news())
     expect(useToasts.getState().toasts).toEqual([])
     saveAlertSettings({ ...getAlertSettings(), toasts: true })
-    useWorkspace.setState({ windowMode: 'mini' })
-    notify(news())
-    expect(useToasts.getState().toasts).toEqual([])
-    useWorkspace.setState({ windowMode: 'normal' })
     notify(news())
     expect(useToasts.getState().toasts).toHaveLength(1)
   })
@@ -185,13 +181,9 @@ describe('the toast controller', () => {
     expect(useToasts.getState().toasts.map((toast) => toast.id)).toEqual([id])
   })
 
-  it('takes the toasts away when they are turned off or MDE goes to the mini window', () => {
+  it('takes the toasts away when they are turned off', () => {
     notify(news())
     saveAlertSettings({ ...getAlertSettings(), toasts: false })
-    expect(useToasts.getState().toasts).toEqual([])
-    saveAlertSettings({ ...getAlertSettings(), toasts: true })
-    notify(news())
-    useWorkspace.setState({ windowMode: 'mini' })
     expect(useToasts.getState().toasts).toEqual([])
   })
 })

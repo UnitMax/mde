@@ -35,7 +35,6 @@ import type {
   PtyExitInfo,
   PtySize,
   PtyStatus,
-  WindowMode,
   InboxAddFolderRequest,
   InboxComposerState,
   InboxFolder,
@@ -297,15 +296,13 @@ export const IpcChannels = {
   terminalReferenceForget: 'terminal-reference:forget',
   terminalReadAnswer: 'terminal-read:answer',
 
-  windowModeGet: 'window-mode:get',
-  windowModeSet: 'window-mode:set',
   windowChromeSet: 'window-chrome:set',
   attentionUpdate: 'attention:update',
   attentionBeep: 'attention:beep',
   floatingTerminalActive: 'floating-terminal:active',
   /** The Inbox is on screen (or no longer is), so F9 should put the keyboard in its message box. */
   inboxComposerKeyActive: 'inbox-composer-key:active',
-  /** The full window is on screen (or no longer is), so F6, F7 and F8 should open its sections. */
+  /** The renderer is ready, so F6, F7 and F8 should open its sections. */
   workspaceViewKeyActive: 'workspace-view-key:active',
   fileViewerOpen: 'file-viewer:open',
 
@@ -349,7 +346,6 @@ export const IpcEvents = {
   sandboxChanged: 'sandbox:changed',
   /** The automations changed: one was saved, removed, paused, or ran. Carries all of them. */
   automationsChanged: 'automations:changed',
-  windowModeChanged: 'window-mode:changed',
   floatingTerminalToggle: 'floating-terminal:toggle',
   /** F9 was pressed while the Inbox is on screen: put the keyboard in the message box. */
   inboxComposerFocus: 'inbox-composer:focus',
@@ -547,10 +543,6 @@ export interface RendererDropPtyFilesRequest {
 export interface UpdatePtyPaletteRequest {
   terminalId: string
   palette: TerminalPalette
-}
-
-export interface SetWindowModeRequest {
-  mode: WindowMode
 }
 
 /** Hex colors for the native window buttons, so they blend into the custom title bar. */
@@ -906,11 +898,6 @@ export interface RendererApi {
     onRead(listener: (request: TerminalReadRequest) => void): () => void
     answer(req: TerminalReadAnswer): Promise<void>
   }
-  windowMode: {
-    get(): Promise<WindowMode>
-    set(req: SetWindowModeRequest): Promise<WindowMode>
-    onChanged(listener: (mode: WindowMode) => void): () => void
-  }
   windowChrome: {
     set(req: WindowChromeColors): Promise<void>
   }
@@ -941,7 +928,7 @@ export interface RendererApi {
     onSidebarToggle(listener: () => void): () => void
   }
   workspaceViewKey: {
-    /** Says whether the full window is on screen, so the main process hands F6, F7 and F8 to it instead of letting them through. */
+    /** Says whether the renderer is ready, so the main process hands F6, F7 and F8 to it instead of letting them through. */
     setActive(active: boolean): Promise<void>
     /** F6, F7 or F8 was pressed while it is: open that section. */
     onSelect(listener: (view: WorkspaceViewName) => void): () => void

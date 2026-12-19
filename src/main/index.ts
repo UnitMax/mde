@@ -1,12 +1,11 @@
 import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, nativeImage, nativeTheme, powerMonitor, safeStorage, session, shell } from 'electron'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { IpcEvents } from '@shared/ipc'
 import { registerIpcHandlers } from './ipc'
 import { rendererEntryUrl } from './ipc-security'
-import { getMiniWindowAction, MiniWindowController } from './mini-window'
 import { TitleBarController } from './window-chrome'
 import { TaskbarAttention } from './taskbar-attention'
 import { FloatingTerminalKey } from './floating-terminal-key'
@@ -66,18 +65,6 @@ let quitPrepared = false
 const inboxEnabled = (): boolean => process.platform === 'darwin' || process.platform === 'win32'
 const rendererUrl = rendererEntryUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
 
-// Shrinks this window into the always-on-top Inbox list; the screen module is only
-// touched when F12 is pressed, which is always after `ready`.
-const miniWindow = new MiniWindowController({
-  getWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
-  workAreaFor: (bounds) => screen.getDisplayMatching(bounds).workArea,
-  onChange: (mode) => {
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send(IpcEvents.windowModeChanged, mode)
-    }
-  }
-})
-
 const titleBar = new TitleBarController({
   platform: process.platform,
   getWindow: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow : null),
@@ -89,7 +76,7 @@ const titleBar = new TitleBarController({
 /** Whether F11 belongs to the Inbox's terminal; the renderer says so while the Inbox is open. */
 const floatingTerminalKey = new FloatingTerminalKey()
 const composerKey = new ComposerKey()
-/** Whether F6, F7 and F8 open the title bar's sections; the renderer says so while the full window shows them. */
+/** Whether F6, F7 and F8 open the title bar's sections; the renderer says so when it is ready. */
 const workspaceViewKey = new WorkspaceViewKey()
 const fileViewerKey = new FileViewerKey()
 /** Reads WSL's CPU and memory while the renderer shows the title bar meter. */
@@ -126,15 +113,10 @@ const ptyManager = new PtyManager({
   }
 }, terminalDirectories, () => app.getLocale())
 /**
- * The mini window's key (F12), the floating terminal's (F11), the Inbox message box's (F9) and sidebar's (F10), and the
+ * The floating terminal's (F11), the Inbox message box's (F9) and sidebar's (F10), and the
  * section keys (F6 Sessions, F7 To Do, F8 Inbox), which work whichever page has the keyboard: the window's, or a page of the MDE browser. True when the key was taken.
  */
 function windowKey(input: Electron.Input): boolean {
-  const miniWindowAction = getMiniWindowAction(input)
-  if (miniWindowAction) {
-    if (miniWindowAction === 'toggle') miniWindow.toggle()
-    return true
-  }
   const floatingTerminalAction = floatingTerminalKey.action(input)
   if (floatingTerminalAction) {
     if (floatingTerminalAction === 'toggle') mainWindow?.webContents.send(IpcEvents.floatingTerminalToggle)
@@ -195,7 +177,6 @@ function createWindow(): void {
   mainWindow.on('closed', () => {
     taskbarAttention.dispose()
     wslResources.dispose()
-    miniWindow.reset()
     browser?.dispose()
     mainWindow = null
   })
@@ -218,8 +199,6 @@ function createWindow(): void {
   // Nor a browser panel, so no page is left over a window that is loading again.
   mainWindow.webContents.on('did-start-loading', () => browser?.setBounds(null))
   mainWindow.webContents.on('before-input-event', (event, input) => {
-    // Handled here rather than in the renderer so it works from every pane and
-    // dialog, and so the terminal never receives F12's escape sequence.
     if (windowKey(input)) {
       event.preventDefault()
       return
@@ -474,7 +453,6 @@ if (bridgeLaunch) {
     registerIpcHandlers(
       { getWebContents: () => mainWindow?.webContents ?? null, rendererUrl },
       ptyManager,
-      miniWindow,
       titleBar,
       { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
       taskbarAttention,

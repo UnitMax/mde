@@ -62,7 +62,6 @@ export function getKeyboardShortcutGroups(
           note: platform === 'darwin' ? 'On a Mac keyboard, hold Fn unless F-keys are set to work as standard function keys.' : undefined
         },
         { id: 'session-switcher-open', keys: [`${primaryModifier}+O`], description: 'Switch to another session; in the Inbox, to another thread (archived and snoozed ones too when you type).' },
-        { id: 'mini-window-toggle', keys: ['F12'], description: 'Shrink MDE into the always-on-top mini Inbox window, and back.' },
         {
           id: 'inbox-floating-terminal',
           keys: ['F11'],

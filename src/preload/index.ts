@@ -11,7 +11,6 @@ import type {
   PtyDataChunk,
   PtyDirectoryUpdate,
   PtyExitInfo,
-  WindowMode
 } from '@shared/types'
 
 function subscribe<T>(channel: string, listener: (payload: T) => void): () => void {
@@ -259,11 +258,6 @@ const api: RendererApi = {
     forget: (req) => ipcRenderer.invoke(IpcChannels.terminalReferenceForget, req),
     onRead: (listener) => subscribe<TerminalReadRequest>(IpcEvents.terminalRead, listener),
     answer: (req) => ipcRenderer.invoke(IpcChannels.terminalReadAnswer, req)
-  },
-  windowMode: {
-    get: () => ipcRenderer.invoke(IpcChannels.windowModeGet),
-    set: (req) => ipcRenderer.invoke(IpcChannels.windowModeSet, req),
-    onChanged: (listener) => subscribe<WindowMode>(IpcEvents.windowModeChanged, listener)
   },
   windowChrome: {
     set: (req) => ipcRenderer.invoke(IpcChannels.windowChromeSet, req)

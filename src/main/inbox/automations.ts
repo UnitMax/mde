@@ -129,7 +129,7 @@ export function parseAutomations(raw: string): InboxAutomation[] {
 
 /**
  * The automations of the Inbox: prompts that start a new thread on a schedule. They are kept in one file, and a
- * timer in the main process runs what is due, so they run with the window in the mini mode or behind others too.
+ * timer in the main process runs what is due, so they run when the window is behind others too.
  *
  * A run that was due while MDE was closed, or while the computer slept, is made up once when MDE is back: the
  * time of the next run is moved past now BEFORE the thread is started and saved with it, so however many runs

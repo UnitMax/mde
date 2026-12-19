@@ -50,7 +50,7 @@ describe('OpenCode configuration over IPC', () => {
     vi.mocked(listDistros).mockReset().mockResolvedValue([
       { name: 'Ubuntu-24.04', state: 'Running', version: 2, isDefault: true },
     ])
-    registerIpcHandlers(security, {} as never, {} as never, {} as never, { openCodeConfig } as never)
+    registerIpcHandlers(security, {} as never, {} as never, { openCodeConfig } as never)
   })
 
   afterEach(() => {

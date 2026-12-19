@@ -525,7 +525,7 @@ describe('Inbox thread history', () => {
   })
 
   it('answers Alt+Left and Alt+Right, but not in a terminal', async () => {
-    useWorkspace.setState({ platform: { platform: 'linux', isWindows: false }, windowMode: 'normal' })
+    useWorkspace.setState({ platform: { platform: 'linux', isWindows: false } })
     await render()
     await act(async () => useWorkspace.getState().selectInboxThread('ses_two'))
     const terminal = document.createElement('div')
@@ -540,7 +540,6 @@ describe('Inbox thread history', () => {
   })
 
   it('goes up and down a subagent trail first with the mouse\'s side buttons, then through threads', async () => {
-    useWorkspace.setState({ windowMode: 'normal' })
     const crumb = (sessionId: string, label: string) => ({ sessionId, label, title: null })
     const mouse = (button: 3 | 4): Promise<void> => act(async () => { window.dispatchEvent(new MouseEvent('mouseup', { button, bubbles: true })) })
     const trail = (): string[] => (useSubagentNav.getState().stacks.ses_two ?? []).map((item) => item.sessionId)

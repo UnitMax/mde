@@ -164,8 +164,7 @@ signature for local builds. Distribution with Developer ID signing and
 notarization requires overriding `mac.identity` and supplying release credentials
 and configuration. The Mac
 package includes only the rebuilt PTY binding and spawn helper outside `app.asar`,
-with compiler debug paths stripped before signing. Native Mac terminals support
-the F12 mini Inbox window.
+with compiler debug paths stripped before signing.
 WSL-specific actions remain Windows-only.
 
 Cross-building for Windows from Linux is not supported; build on Windows, or from WSL with
