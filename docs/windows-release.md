@@ -130,6 +130,17 @@ the license checks, type checks, application compilation, and package audit.
 After the audit succeeds, the command prints the path to `mde.exe` using `%TEMP%` or `%MDE_WINDOWS_BUILD_DIR%`.
 The staging `dist` is still emptied first, including any ZIP from an earlier run.
 
+Repeat builds keep Windows TypeScript's incremental data in staging. When WSL uses
+Docker, Go reuses its compiler cache under `node_modules/.cache/sandbox-proxy-go`
+in the checkout. The proxy still builds for both architectures on every run.
+
+Windows `--dir` builds reuse CPU and GPU voice helpers separately. Each cached
+executable is checked against its stored digest and the current native sources,
+CMake configuration, build script and tool settings. GPU builds also track the
+Vulkan SDK path and timestamps of the shader compiler and import library. The
+ZIP build always runs CMake. After an in-place compiler upgrade, use
+`--dir --force-deps` once to clear the Windows native build cache.
+
 To also reinstall the cached Windows dependencies, add `--force-deps`; the flags
 can appear in either order. On native Windows, use `npm run build:win:dir`.
 For a release, use the default ZIP build and verify the extracted archive below.

@@ -1,6 +1,7 @@
 const { execFileSync, spawnSync } = require('node:child_process')
 const { join } = require('node:path')
-const { existsSync, rmSync } = require('node:fs')
+const { createHash } = require('node:crypto')
+const { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = require('node:fs')
 
 // A regular cmd.exe launched from WSL has no Visual Studio developer PATH.
 function findCmake() {
@@ -38,6 +39,44 @@ function windowsVulkanSdk(inherited, readSaved = savedWindowsSdkPaths) {
   return readSaved().trim().split(/\r?\n/).find(valid)
 }
 
+// Only Windows development builds bypass CMake. Keep the verified copy outside
+// resources so every package still starts with an empty voice directory.
+function cachedWindowsVoice({ source, build, destination, mode, executable, env }, compile) {
+  const sdk = mode === 'gpu' ? env.VULKAN_SDK : undefined
+  const tools = [executable]
+  if (sdk) tools.push(join(sdk, 'Bin', 'glslc.exe'), join(sdk, 'Lib', 'vulkan-1.lib'))
+  const hash = createHash('sha256')
+  hash.update(JSON.stringify([
+    mode, process.arch, tools.map(path => [path, statSync(path).mtimeMs]),
+    env.CMAKE_GENERATOR, env.CMAKE_GENERATOR_PLATFORM, env.CMAKE_GENERATOR_TOOLSET,
+    env.CC, env.CXX, env.CFLAGS, env.CXXFLAGS, env.CL, env.VCToolsVersion, env.WindowsSDKVersion,
+  ]))
+  hash.update(readFileSync(__filename))
+  for (const name of readdirSync(source, { recursive: true }).sort()) {
+    const path = join(source, name)
+    if (statSync(path).isFile()) {
+      hash.update(JSON.stringify(name))
+      hash.update(createHash('sha256').update(readFileSync(path)).digest())
+    }
+  }
+  const key = hash.digest('hex')
+  const stamp = join(build, 'local-voice.sha256')
+  const cached = join(build, 'local-voice.exe')
+  const signature = () => key + ':' + createHash('sha256').update(readFileSync(cached)).digest('hex')
+  const output = join(destination, 'voice.exe')
+  if (existsSync(stamp) && existsSync(cached) && readFileSync(stamp, 'utf8') === signature()) {
+    mkdirSync(destination, { recursive: true })
+    copyFileSync(cached, output)
+    console.log('Reusing Windows voice helper:', mode)
+    return
+  }
+
+  rmSync(stamp, { force: true })
+  compile()
+  copyFileSync(output, cached)
+  writeFileSync(stamp, signature())
+}
+
 // Run as an electron-builder hook or independently for local development.
 module.exports = async function buildVoice(context) {
   if (context && context.electronPlatformName !== process.platform) {
@@ -64,13 +103,22 @@ module.exports = async function buildVoice(context) {
   for (const mode of ['cpu', 'gpu']) {
     if (mode === 'gpu' && (missingSdk || process.env.MDE_VOICE_CPU_ONLY === '1')) break
     const build = join('node_modules', '.cache', 'voice', process.platform, mode)
-    cmake('-S', 'native/voice', '-B', build, '-DCMAKE_BUILD_TYPE=Release',
-      '-DTRANSCRIBE_METAL=' + (mac && mode === 'gpu' ? 'ON' : 'OFF'),
-      '-DTRANSCRIBE_VULKAN=' + (!mac && mode === 'gpu' ? 'ON' : 'OFF'))
-    // Serialize MSBuild projects while /MP6 parallelizes compilation within each one.
-    cmake('--build', build, '--config', 'Release', '--target', 'voice', '--parallel', process.platform === 'win32' ? '1' : '6')
-    cmake('--install', build, '--config', 'Release', '--prefix', join(destination, mode), '--component', 'Voice')
+    const prefix = join(destination, mode)
+    const compile = () => {
+      cmake('-S', 'native/voice', '-B', build, '-DCMAKE_BUILD_TYPE=Release',
+        '-DTRANSCRIBE_METAL=' + (mac && mode === 'gpu' ? 'ON' : 'OFF'),
+        '-DTRANSCRIBE_VULKAN=' + (!mac && mode === 'gpu' ? 'ON' : 'OFF'))
+      // Serialize MSBuild projects while /MP6 parallelizes compilation within each one.
+      cmake('--build', build, '--config', 'Release', '--target', 'voice', '--parallel', process.platform === 'win32' ? '1' : '6')
+      cmake('--install', build, '--config', 'Release', '--prefix', prefix, '--component', 'Voice')
+    }
+    if (localWindows) {
+      cachedWindowsVoice({ source: join('native', 'voice'), build, destination: prefix, mode, executable, env }, compile)
+    } else {
+      compile()
+    }
   }
 }
+module.exports.cachedWindowsVoice = cachedWindowsVoice
 module.exports.windowsVulkanSdk = windowsVulkanSdk
 if (require.main === module) module.exports()
