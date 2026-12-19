@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { DRAFT_TEXT_LIMIT } from '../src/main/inbox/drafts'
 import { CHAT_TEXT_MAX_LENGTH } from '../src/main/inbox/chat'
 import {
-  addQuote,
-  joinQuotes,
-  leadingQuotes,
+  joinPairs,
+  leadingPairs,
   MESSAGE_TEXT_LIMIT,
   quoteBlock,
   quoteLines,
   splitQuotes,
   tidySelection,
+  type QuotePair,
 } from '../src/renderer/lib/chat-quote'
 import { promptLabel } from '../src/renderer/lib/chat-timeline'
 
@@ -40,97 +40,92 @@ describe('quoteBlock', () => {
   })
 })
 
-describe('addQuote', () => {
-  it('adds the selection, tidied, after the quotes there are', () => {
-    expect(addQuote([], '  first  \n\n\n\nsecond\n')).toEqual(['  first\n\nsecond'])
-    expect(addQuote(['one'], 'two')).toEqual(['one', 'two'])
-  })
-
-  it('gives the same list back for a selection with nothing in it, or one that is quoted already', () => {
-    const quotes = ['one']
-    expect(addQuote(quotes, ' \n\t ')).toBe(quotes)
-    expect(addQuote(quotes, 'one  ')).toBe(quotes)
-  })
-
-  it('knows the limit the main process holds messages and drafts to', () => {
+describe('the limit', () => {
+  it('is the one the main process holds messages and drafts to', () => {
     expect(MESSAGE_TEXT_LIMIT).toBe(DRAFT_TEXT_LIMIT)
     expect(MESSAGE_TEXT_LIMIT).toBe(CHAT_TEXT_MAX_LENGTH)
   })
 })
 
-describe('joinQuotes', () => {
-  it('writes the quotes as block quotes ahead of the text, a blank line between each', () => {
-    expect(joinQuotes(['one\ntwo', 'three'], 'Why?')).toBe('> one\n> two\n\n> three\n\nWhy?')
+describe('joinPairs', () => {
+  it('writes each quote as a block quote with its answer after it, then the rest after a rule', () => {
+    expect(joinPairs([{ quote: 'one\ntwo', note: 'First answer' }, { quote: 'three', note: '' }], 'Why?'))
+      .toBe('> one\n> two\n\nFirst answer\n\n> three\n\n---\n\nWhy?')
   })
 
   it('keeps a blank line inside a quote as an empty quoted line', () => {
-    expect(joinQuotes(['one\n\ntwo'], '')).toBe('> one\n>\n> two')
+    expect(joinPairs([{ quote: 'one\n\ntwo', note: '' }], '')).toBe('> one\n>\n> two')
   })
 
-  it('is the text when there are no quotes, and only the quotes when there is no text', () => {
-    expect(joinQuotes([], '  as typed \n')).toBe('  as typed \n')
-    expect(joinQuotes([], '')).toBe('')
-    expect(joinQuotes(['only'], '')).toBe('> only')
+  it('is the text when there are no quotes, and has no rule when there is no text', () => {
+    expect(joinPairs([], '  as typed \n')).toBe('  as typed \n')
+    expect(joinPairs([], '')).toBe('')
+    expect(joinPairs([{ quote: 'only', note: 'answer' }], '')).toBe('> only\n\nanswer')
   })
 
-  it('leaves out a quote with nothing in it', () => {
-    expect(joinQuotes([' ', 'real'], 'x')).toBe('> real\n\nx')
+  it('leaves out a quote with nothing in it, with its answer, and the blank lines around an answer', () => {
+    expect(joinPairs([{ quote: ' ', note: 'lost' }, { quote: 'real', note: '\n\n  kept  \n\n' }], 'x')).toBe('> real\n\n  kept\n\n---\n\nx')
   })
 })
 
-describe('leadingQuotes', () => {
-  it('takes the quotes a message starts with, each as the text it quotes, and leaves what was written', () => {
-    expect(leadingQuotes('> one\n> two\n\n> three\n\nWhy?')).toEqual({ quotes: ['one\ntwo', 'three'], body: 'Why?' })
+describe('leadingPairs', () => {
+  it('takes the quotes a message starts with, each with the answer after it, and what follows the rule', () => {
+    expect(leadingPairs('> one\n> two\n\nFirst answer\n\n> three\n\n---\n\nWhy?')).toEqual({
+      pairs: [{ quote: 'one\ntwo', note: 'First answer' }, { quote: 'three', note: '' }],
+      body: 'Why?',
+    })
+  })
+
+  it('reads text after the last quote with no rule as the answer to it', () => {
+    expect(leadingPairs('> one\n\n> two\n\nWhy?')).toEqual({ pairs: [{ quote: 'one', note: '' }, { quote: 'two', note: 'Why?' }], body: '' })
+    expect(leadingPairs('> quoted\nwritten')).toEqual({ pairs: [{ quote: 'quoted', note: 'written' }], body: '' })
   })
 
   it('is the text as it is for a message that does not start with a quote', () => {
-    expect(leadingQuotes('Why?\n\n> not leading')).toEqual({ quotes: [], body: 'Why?\n\n> not leading' })
-    expect(leadingQuotes('')).toEqual({ quotes: [], body: '' })
-    expect(leadingQuotes('\n> after a blank line')).toEqual({ quotes: [], body: '\n> after a blank line' })
+    expect(leadingPairs('Why?\n\n> not leading')).toEqual({ pairs: [], body: 'Why?\n\n> not leading' })
+    expect(leadingPairs('')).toEqual({ pairs: [], body: '' })
+    expect(leadingPairs('\n> after a blank line')).toEqual({ pairs: [], body: '\n> after a blank line' })
   })
 
-  it('stops at the first line that is not quoted, and keeps the quotes after it in the text', () => {
-    expect(leadingQuotes('> one\n\nsay\n\n> later')).toEqual({ quotes: ['one'], body: 'say\n\n> later' })
-  })
-
-  it('takes text right after a quote, with no blank line, as the text', () => {
-    expect(leadingQuotes('> quoted\nwritten')).toEqual({ quotes: ['quoted'], body: 'written' })
-  })
-
-  it('has only quotes and no text when the message is only quotes', () => {
-    expect(leadingQuotes('> a\n\n> b')).toEqual({ quotes: ['a', 'b'], body: '' })
-    expect(leadingQuotes('> a\n\n\n')).toEqual({ quotes: ['a'], body: '' })
+  it('takes a later quote, after an answer, as a quote of its own', () => {
+    expect(leadingPairs('> one\n\nsay\n\n> later')).toEqual({ pairs: [{ quote: 'one', note: 'say' }, { quote: 'later', note: '' }], body: '' })
   })
 
   it('keeps an empty quoted line inside its quote and removes one level of quoting only', () => {
-    expect(leadingQuotes('>\n> a\n>\n> > inner\n>')).toEqual({ quotes: ['a\n\n> inner'], body: '' })
+    expect(leadingPairs('>\n> a\n>\n> > inner\n>')).toEqual({ pairs: [{ quote: 'a\n\n> inner', note: '' }], body: '' })
   })
 
-  it('does not take a quote mark in a code fence', () => {
+  it('does not take a quote mark, or a rule, in a code fence', () => {
     const text = '```\n> code\n```'
-    expect(leadingQuotes(text)).toEqual({ quotes: [], body: text })
+    expect(leadingPairs(text)).toEqual({ pairs: [], body: text })
+    expect(leadingPairs('> q\n\n```\n---\n```\n\n---\n\nbody')).toEqual({ pairs: [{ quote: 'q', note: '```\n---\n```' }], body: 'body' })
+  })
+
+  it('keeps a later rule in the body, and an answer to an empty quote with the answer before', () => {
+    expect(leadingPairs('> q\n\n---\n\none\n\n---\n\ntwo')).toEqual({ pairs: [{ quote: 'q', note: '' }], body: 'one\n\n---\n\ntwo' })
+    expect(leadingPairs('> q\n\nfirst\n\n>\n\nmore')).toEqual({ pairs: [{ quote: 'q', note: 'first\n\nmore' }], body: '' })
   })
 
   it('has no quote for a message of only an empty one', () => {
-    expect(leadingQuotes('>')).toEqual({ quotes: [], body: '' })
+    expect(leadingPairs('>')).toEqual({ pairs: [], body: '>' })
   })
 
-  it('gives a text that is the end of the message, so that a place in it can be moved by the length taken', () => {
-    const text = '> one\n\n> two\n\nWhy is that?'
-    const { body } = leadingQuotes(text)
+  it('gives a body that is the end of the message, so that a place in it can be moved by the length taken', () => {
+    const text = '> one\n\nanswer\n\n---\n\nWhy is that?'
+    const { body } = leadingPairs(text)
     expect(text.endsWith(body)).toBe(true)
-    expect(text.length - body.length).toBe('> one\n\n> two\n\n'.length)
+    expect(text.length - body.length).toBe('> one\n\nanswer\n\n---\n\n'.length)
   })
 
-  it('reads back what joinQuotes wrote', () => {
-    for (const [quotes, body] of [
-      [['first\n\nsecond'], 'Why?'],
-      [['a', 'b\nc'], 'Look\n\nat this'],
-      [['only'], ''],
+  it('reads back what joinPairs wrote', () => {
+    const cases: [QuotePair[], string][] = [
+      [[{ quote: 'first\n\nsecond', note: 'yes\n\nand this' }], 'Why?'],
+      [[{ quote: 'a', note: '' }, { quote: 'b\nc', note: 'answer' }], 'Look\n\nat this'],
+      [[{ quote: 'a', note: '' }, { quote: 'b', note: 'only the last is answered' }], ''],
+      [[{ quote: 'only', note: '' }], ''],
       [[], 'plain'],
-    ] as const) {
-      expect(leadingQuotes(joinQuotes(quotes, body))).toEqual({ quotes, body })
-    }
+    ]
+    for (const [pairs, body] of cases) expect(leadingPairs(joinPairs(pairs, body))).toEqual({ pairs, body })
   })
 })
 
@@ -226,11 +221,12 @@ describe('splitQuotes', () => {
     expect(splitQuotes('>')).toEqual([])
   })
 
-  it('reads back what joinQuotes wrote', () => {
-    expect(splitQuotes(joinQuotes(['first\n\nsecond', 'third'], 'Why?'))).toEqual([
+  it('reads back what joinPairs wrote, with the answers and the rule as text', () => {
+    expect(splitQuotes(joinPairs([{ quote: 'first\n\nsecond', note: 'yes' }, { quote: 'third', note: '' }], 'Why?'))).toEqual([
       { kind: 'quote', text: 'first\n\nsecond' },
+      { kind: 'text', text: 'yes' },
       { kind: 'quote', text: 'third' },
-      { kind: 'text', text: 'Why?' },
+      { kind: 'text', text: '---\n\nWhy?' },
     ])
   })
 })

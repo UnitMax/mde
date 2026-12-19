@@ -356,6 +356,8 @@ export interface ChatInputHandle {
   insertNewline: () => void
   /** Whether any text in the box is selected. */
   hasSelection: () => boolean
+  /** Where the caret is in the text, or null with no box. */
+  caret: () => number | null
   /**
    * Puts text in as one word, where the point is (a drop) or else at the caret, with a space on either side when
    * the text around it needs one, and gives the box the focus. False when the box takes no text now.
@@ -557,6 +559,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       view.dispatch(view.state.replaceSelection('\n'), { scrollIntoView: true, userEvent: 'input' })
     },
     hasSelection: () => viewRef.current?.state.selection.ranges.some((range) => !range.empty) ?? false,
+    caret: () => viewRef.current?.state.selection.main.head ?? null,
     insertWord: (text, point) => {
       const view = viewRef.current
       if (!view || view.state.readOnly) return false

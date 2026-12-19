@@ -1,5 +1,5 @@
-import { memo, useMemo, useState } from 'react'
-import { BookOpen, ChevronRight, CircleAlert, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
+import { createContext, memo, useContext, useMemo, useState } from 'react'
+import { BookOpen, ChevronRight, CircleAlert, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
 import type { ChatFileMention, ChatMessage, ChatModel } from '@shared/types'
 import { ActivityGroup, NoteRow, ThoughtRow } from '@/components/inbox/ChatActivity'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
@@ -9,7 +9,7 @@ import { ToolCallView } from '@/components/inbox/ChatTools'
 import { ActivityRow, CopyButton, flowAttrs, Surface, type FlowKind } from '@/components/inbox/chat-ui'
 import { formatTokens, messageBlocks } from '@/lib/chat'
 import type { RenderBlock } from '@/lib/chat-tools'
-import { splitQuotes } from '@/lib/chat-quote'
+import { leadingPairs, splitQuotes } from '@/lib/chat-quote'
 import { splitMentions, type MentionPart } from '@/lib/file-mentions'
 import { splitTerminalReferences, type TerminalReferenceToken } from '@shared/terminal-references'
 import { TerminalReferenceChip } from '@/components/inbox/TerminalReferenceChip'
@@ -35,9 +35,54 @@ function MentionedText({ text, mentions }: { text: string; mentions: readonly Ch
   )
 }
 
+/**
+ * Scrolls the conversation to where a quote of a sent message was taken from: the last place before that message
+ * where its text is drawn. Given by the conversation; without it a quote offers no way there.
+ */
+export const QuoteRevealContext = createContext<((text: string, before: string) => void) | null>(null)
+
+/**
+ * A message that starts with quotes, as the message box wrote it: each quote, numbered, with the answer written to
+ * it under it, then what was written to the whole message, after a line.
+ */
+function QuotePairsText({ pairs, body, messageId, mentions }: {
+  pairs: readonly { quote: string; note: string }[]
+  body: string
+  messageId?: string
+  mentions: readonly ChatFileMention[]
+}): JSX.Element {
+  const reveal = useContext(QuoteRevealContext)
+  return (
+    <div data-chat-searchable data-testid="chat-quote-pairs-sent">
+      {pairs.map((pair, index) => (
+        <div key={index} data-testid="chat-sent-pair" className="mb-2.5 last:mb-0">
+          <ChatQuoteCard
+            text={pair.quote}
+            index={index}
+            onReveal={reveal && messageId ? () => reveal(pair.quote, messageId) : undefined}
+          />
+          {pair.note && (
+            <div className="flex gap-2 pl-2 pt-0.5" data-testid="chat-sent-note">
+              <CornerDownRight aria-hidden className="mt-[6px] h-3.5 w-4 shrink-0 text-fg-subtle" />
+              <span className="block min-w-0"><MentionedText text={pair.note} mentions={mentions} /></span>
+            </div>
+          )}
+        </div>
+      ))}
+      {body && (
+        <div data-testid="chat-sent-body" className="mt-2.5 border-t border-[color-mix(in_oklab,var(--color-fg)_10%,transparent)] pt-2">
+          <MentionedText text={body} mentions={mentions} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** What the person wrote, with the quotes in it set apart from the rest of the text. */
-function BubbleText({ text, mentions = NO_MENTIONS }: { text: string; mentions?: readonly ChatFileMention[] }): JSX.Element {
+function BubbleText({ text, mentions = NO_MENTIONS, messageId }: { text: string; mentions?: readonly ChatFileMention[]; messageId?: string }): JSX.Element {
+  const paired = useMemo(() => leadingPairs(text), [text])
   const segments = useMemo(() => splitQuotes(text), [text])
+  if (paired.pairs.length > 0) return <QuotePairsText pairs={paired.pairs} body={paired.body} messageId={messageId} mentions={mentions} />
   const [only] = segments
   // Without a quote, or with only an empty one, the text is shown as it is.
   // What the person wrote is what the search looks through; the files and skills around it are not text of theirs.
@@ -78,7 +123,7 @@ export function UserBubble({ message, pending = false }: { message: Extract<Chat
           <span className="truncate">{skill.name}</span>
         </span>)}
       </div> : null}
-      <BubbleText text={message.text} mentions={message.mentions} />
+      <BubbleText text={message.text} mentions={message.mentions} messageId={message.id} />
     </div>
   )
 }

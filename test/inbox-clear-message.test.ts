@@ -38,7 +38,7 @@ describe('Ctrl+C in the message box', () => {
 
   it('with nothing selected clears the text, the quotes and the attached files', async () => {
     const { container, box, request, current } = await setup({
-      text: '> a quoted line\n\nmy message',
+      text: '> a quoted line\n\n---\n\nmy message',
       attachments: [file('att_1'), file('att_2')] as ChatDraft['attachments'],
     })
     expect(container.querySelector('[data-testid="chat-quotes"]')).not.toBeNull()

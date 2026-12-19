@@ -124,7 +124,7 @@ export function ChatQuoteButton({
           type="button"
           data-testid="chat-quote-button"
           aria-label="Quote the selected text"
-          title="Quote in your message"
+          title="Quote in your message (Q)"
           // The selection must still be there when the click arrives, and the box must be left to take the focus.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
@@ -137,6 +137,7 @@ export function ChatQuoteButton({
         >
           <Quote aria-hidden className="h-3.5 w-3.5 text-accent" />
           Quote
+          <kbd aria-hidden className="ml-0.5 rounded border border-line-strong px-1 font-sans text-[10.5px] leading-[15px] text-fg-subtle">Q</kbd>
         </button>
       )}
     </div>

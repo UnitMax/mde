@@ -1,10 +1,11 @@
 /**
- * Quoting in a chat. A quote is text of the conversation that rides along with a message. Written down it is
- * a Markdown block quote (`> ` before each line), and that is how it is kept in the draft, how it is sent (the
- * agent reads an ordinary quote), and how a sent message holds it. The message box shows the quotes at the
- * start of the draft as cards of their own and leaves them out of the text being typed; the conversation shows
- * the quotes of a sent message as cards too. All of it reads quotes with the functions below, so they agree on
- * what a quote is.
+ * Quoting in a chat. A quote is text of the conversation that rides along with a message, with what the person
+ * answers to it. Written down it is a Markdown block quote (`> ` before each line) with the answer after it, and
+ * what is written to the whole message comes last, after a rule (`joinPairs`). That is how it is kept in the
+ * draft, how it is sent (the agent reads ordinary quotes and text), and how a sent message holds it. The message
+ * box shows the quotes at the start of the draft as cards of their own, each with a line for its answer, and
+ * leaves them out of the text being typed; the conversation shows the quotes of a sent message as cards too. All
+ * of it reads quotes with the functions below, so they agree on what a quote is.
  */
 
 import { cleanPromptText, PROMPT_TEXT_LIMIT } from '@shared/prompt-text'
@@ -32,42 +33,83 @@ export function quoteBlock(selection: string): string | null {
 /** The longest message the main process takes, and the longest draft it keeps. */
 export const MESSAGE_TEXT_LIMIT = PROMPT_TEXT_LIMIT
 
-/**
- * The quotes with one more: the selection as it is tidied. The same list comes back when there is nothing in
- * the selection to quote, or when it is quoted already.
- */
-export function addQuote(quotes: readonly string[], selection: string): readonly string[] {
-  const text = tidySelection(selection)
-  return !text.trim() || quotes.includes(text) ? quotes : [...quotes, text]
-}
-
-/** The message as it is kept and sent: the quotes as block quotes, then what was written, a blank line between each. */
-export function joinQuotes(quotes: readonly string[], body: string): string {
-  const blocks = quotes.flatMap((quote) => quoteBlock(quote) ?? [])
-  return (body ? [...blocks, body] : blocks).join('\n\n')
+/** A quote with what was answered to it, as the message box keeps them: the answer may be empty. */
+export interface QuotePair {
+  quote: string
+  note: string
 }
 
 /**
- * The reverse of `joinQuotes`: the quotes a message starts with, each a run of quoted lines (up to the blank
- * line after it), and what is left, from the first line that is neither quoted nor blank. A message that does
- * not start with a quote has none. `body` is always the end of `text`, so a place in `text` can be moved into
- * it by taking away the difference in length.
+ * The line that sets what is written to the whole message apart from the answer to the last quote, in a message
+ * that starts with quotes. A Markdown rule, so the agent reads it as the break it is.
  */
-export function leadingQuotes(text: string): { quotes: string[]; body: string } {
+export const QUOTE_BODY_SEPARATOR = '---'
+
+/** An answer as it is kept: without the blank lines and the spaces at its ends. */
+function tidyNote(note: string): string {
+  return note.replace(/^(?:[ \t]*\n)+/, '').trimEnd()
+}
+
+/**
+ * The message as it is kept and sent when each quote may have an answer: each quote as a block quote with its
+ * answer after it, then, after a rule, what was written to the whole message. A blank line between each.
+ * Without quotes it is what was written, unchanged.
+ */
+export function joinPairs(pairs: readonly QuotePair[], body: string): string {
+  const blocks: string[] = []
+  for (const pair of pairs) {
+    const block = quoteBlock(pair.quote)
+    if (block === null) continue
+    blocks.push(block)
+    const note = tidyNote(pair.note)
+    if (note.trim()) blocks.push(note)
+  }
+  if (!body) return blocks.join('\n\n')
+  return blocks.length ? [...blocks, QUOTE_BODY_SEPARATOR, body].join('\n\n') : body
+}
+
+/**
+ * The reverse of `joinPairs`: the quotes a message starts with, each with the text written after it up to the
+ * next quote (its answer), and what follows the rule after the last answer. Text after the last quote with no
+ * rule is that quote's answer, so a message written as quotes and then text reads as an answer to the last
+ * quote. A message that does not start with a quote has none, and is all body. `body` is always the end of
+ * `text`, so a place in `text` can be moved into it by taking away the difference in length.
+ */
+export function leadingPairs(text: string): { pairs: QuotePair[]; body: string } {
   const lines = scan(text)
-  const quotes: string[] = []
+  if (!lines[0] || lines[0].markEnd === null) return { pairs: [], body: text }
+  const pairs: QuotePair[] = []
   let index = 0
-  while (index < lines.length && lines[index]!.markEnd !== null) {
+  while (index < lines.length) {
     const run: string[] = []
     for (; index < lines.length && lines[index]!.markEnd !== null; index += 1) {
       const line = lines[index]!
       run.push(line.text.slice(line.markEnd! - line.from))
     }
     const quote = run.join('\n').replace(/^\n+/, '').replace(/\n+$/, '')
-    if (quote.trim()) quotes.push(quote)
-    while (index < lines.length && lines[index]!.markEnd === null && !lines[index]!.text.trim()) index += 1
+    const written: string[] = []
+    let rule = -1
+    for (; index < lines.length && lines[index]!.markEnd === null; index += 1) {
+      const line = lines[index]!
+      if (!line.code && line.text.trim() === QUOTE_BODY_SEPARATOR) {
+        rule = index
+        break
+      }
+      written.push(line.text)
+    }
+    const note = tidyNote(written.join('\n'))
+    if (quote.trim()) pairs.push({ quote, note })
+    else if (note && pairs.length > 0) {
+      // An empty quote has nothing to answer: what follows it goes on with the answer before.
+      const last = pairs[pairs.length - 1]!
+      last.note = last.note ? `${last.note}\n\n${note}` : note
+    }
+    if (rule >= 0) {
+      const body = lines.slice(rule + 1).map((line) => line.text).join('\n').replace(/^\n+/, '')
+      return pairs.length > 0 ? { pairs, body } : { pairs: [], body: text }
+    }
   }
-  return { quotes, body: index === 0 ? text : lines.slice(index).map((line) => line.text).join('\n') }
+  return pairs.length > 0 ? { pairs, body: '' } : { pairs: [], body: text }
 }
 
 /** Up to three spaces, then the `>` and one space after it if there is one. */
@@ -80,6 +122,8 @@ interface ScannedLine {
   to: number
   /** Where the quote mark ends, for a line that is quoted. */
   markEnd: number | null
+  /** Whether the line is code: a fence of a fenced code block or a line inside one. */
+  code: boolean
 }
 
 /**
@@ -93,15 +137,19 @@ function scan(text: string): ScannedLine[] {
   for (const line of text.split('\n')) {
     const to = from + line.length
     let markEnd: number | null = null
+    let code = fence !== null
     if (fence) {
       const close = FENCE.exec(line)
       if (close && close[1]![0] === fence[0] && close[1]!.length >= fence.length && !line.slice(close[0].length).trim()) fence = null
     } else {
       const mark = QUOTE_MARK.exec(line)
       if (mark) markEnd = from + mark[0].length
-      else fence = FENCE.exec(line)?.[1] ?? null
+      else {
+        fence = FENCE.exec(line)?.[1] ?? null
+        code = fence !== null
+      }
     }
-    lines.push({ text: line, from, to, markEnd })
+    lines.push({ text: line, from, to, markEnd, code })
     from = to + 1
   }
   return lines

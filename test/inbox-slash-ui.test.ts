@@ -245,7 +245,7 @@ describe('running a command', () => {
     await vi.waitFor(() => expect(container.querySelectorAll('[data-testid="chat-quote"]')).toHaveLength(1))
     await type(box, '/btw why?')
     await press(box, 'Enter')
-    expect(ask.run).toHaveBeenCalledWith('> the hashes are trimmed\n\nwhy?')
+    expect(ask.run).toHaveBeenCalledWith('> the hashes are trimmed\n\n---\n\nwhy?')
     expect(container.querySelector('[data-testid="chat-quote"]')).toBeNull()
     expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ action: 'text', text: '' }))
   })

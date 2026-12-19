@@ -1562,38 +1562,72 @@ collapses or scrolls out of view, and steps aside while a right-click menu is op
 take the selection or the focus, and it clears the selection once the quote is asked for. The menu's item
 attaches the quote after the menu has closed, so that the box is free to take the focus.
 
-A quote is attached to the message like a file, not typed into it: it shows as a card above the box
-(`ChatQuoteCard`), and the box stays free for what the person writes, however much was quoted. A card
-is an accent bar beside the quoted text (a bar of its own, so it stays straight against the rounded
-corners), cut to two lines (with an ellipsis), with a chevron to open all of a long quote (up to a height,
-then it scrolls) and an X to take it off the message. A click on the text of a long quote opens or shuts it
-too, unless the click ends a selection. Shut, a long quote's lines run on (`white-space: normal`) so that the
-preview is full lines rather than ending at the first line break; the text itself is unchanged. Whether a quote is long
-is measured, since it depends on the width: a single line that wraps past two lines is long too. Taking
-a card off, or attaching one, gives the focus back to the box. The cards scroll inside a fixed height when
-there are many, and the one just added is brought into view. The same quote is not attached twice. The
-text of the selection is its plain text, tidied (`lib/chat-quote.ts`): no space at the ends of lines, no
-blank lines around it, and no run of more than one blank line. While the draft is still loading or a
-send is under way, a quote waits for the box, since a send empties it; one that would take the message
-past the 100,000 characters the main process accepts is refused with a message under the box. A message
-may be sent with quotes alone.
+A quote is attached to the message like a file, not typed into it, and each quote has its own answer: it
+shows as a card above the box (`ChatQuotePairs`), the quote (`ChatQuoteCard`) with a line for the answer to
+it under it, and the box stays free for what goes to the whole message (its placeholder becomes "Anything else
+to add…"). Quoting puts the caret on the new quote's answer line, so selecting, quoting and answering is one
+motion; **Q** with text selected in the conversation quotes it as the button does (not while typing, and only
+for a selection in this conversation). An answer may stay empty: the quote is then sent as a plain quote.
+Each quote has a number and a colour by its place (`QUOTE_COLORS` in `lib/chat-quote-marks.ts`, five, then
+again), and the card says where it came from ("Reply · 14:32", "Your message", "Terminal") when that is
+known. A quote card is the number beside the quoted text, cut to two lines (with an ellipsis), with a
+chevron to open all of a long quote (up to a height, then it scrolls), and, on hover or while its answer has
+the focus, a handle to drag it elsewhere in the list, an arrow that shows where it came from and an X to take
+it off. A click on the text of a long quote opens or shuts it too, unless the click ends a selection. Shut, a
+long quote's lines run on (`white-space: normal`) so that the preview is full lines rather than ending at the
+first line break; the text itself is unchanged. Whether a quote is long is measured, since it depends on the
+width. With two quotes or more a line above them counts them ("3 quotes · 2 answered") and offers **Fold**
+and **Clear all**; with more than three, or after **Fold**, the cards fold to one line each (quote → answer,
+or "No answer"), except the one whose answer is being written, which folds too once the caret goes to the
+box; a click on a folded card opens it with the caret in its answer. The cards scroll inside a height
+when there are many, and the one being answered is brought into view.
+
+The answer lines are plain text fields that grow with what is written. **Tab** and **Shift+Tab** go to the
+next and the previous answer (Tab from the last goes on to the box), **Up** at the start and **Down** at the
+end of an answer do the same, **Up** at the very start of the box goes back to the last answer, **Backspace**
+in an empty answer goes back to the one before, **Alt+Up** and **Alt+Down** move the quote, **Escape** goes to
+the box, and **Enter** sends the message as from the box (Shift+Enter for a new line). Taking a card off
+gives the focus to the answer before it when the caret was in its answer, else to the box. The same quote is
+not attached twice; quoting it again puts the caret in its answer. The text of the selection is its plain
+text, tidied (`lib/chat-quote.ts`): no space at the ends of lines, no blank lines around it, and no run of
+more than one blank line. While the draft is still loading or a send is under way, a quote waits for the
+box, since a send empties it; one that would take the message past the 100,000 characters the main process
+accepts is refused with a message under the box. A message may be sent with quotes alone.
+
+While quotes are attached, the conversation marks where each came from (`ChatQuoteMarks`): the text in the
+quote's colour (the Custom Highlight API, `::highlight(chat-quote-N)` in `chat-find.css`) with its number
+at the end of it, like a footnote mark. The place is found by the characters of the quote alone, spaces
+and line breaks left out, since the selection and the drawn text differ in those (`findQuoteRange`), in
+the message it was selected in when that is known (at the same place in it: which of the places of those
+words the selection was, `quoteOccurrence`, is kept with the quote, since a reply can say the same thing
+twice) and else the newest place; the cards that show quotes are
+looked in only when the text is nowhere else. The places are looked for again (at most every 150 ms) when
+the conversation is drawn again, and the numbers follow it as it scrolls. The arrow on a card scrolls the
+conversation to the place and flashes it (`chat-quote-flash`); a quote of a message that is not drawn yet
+draws that message first.
 
 Written down, a quote is a Markdown block quote: `> ` before each line and a bare `>` for a blank line.
-The draft is kept, and the message is sent, as the quotes written that way, each followed by a blank
-line, and then the text (`joinQuotes`), so the agent reads ordinary Markdown quotes and no main-process
-or IPC change is involved. When the draft is read again (the box opening, a revert or a fork adding text
-to it, Up recalling the last message) the quotes at its start become cards again and the rest is the text
-(`leadingQuotes`); a place in the draft, such as where the caret goes, is moved by the length of what
-was taken. Up does not recall over quotes that are attached. A quote that is not at the start of the text,
-or a `>` typed by hand, stays in the text, and the box draws lines that start with `>` (up to three spaces
-in, not in a code fence) with a bar and muted text; a line without the mark is not part of the quote, so a
-new line (Shift+Enter) ends it. One scanner in `lib/chat-quote.ts` decides what is a quote for all of this.
+The draft is kept, and the message is sent, as each quote written that way with its answer after it, a
+blank line between each, and then, after a rule (`---`), what was written to the whole message
+(`joinPairs`), so the agent reads ordinary Markdown and no main-process or IPC change is involved. When the
+draft is read again (the box opening, a revert or a fork adding text to it, Up recalling the last message)
+the quotes at its start become cards again, each with the text after it up to the next quote as its
+answer, and what follows the rule is the text (`leadingPairs`); text after the last quote with no rule is
+that quote's answer. A place in the draft, such as where the caret goes, is moved by the length of what was
+taken. A quote that is not at the start of the text, or a `>` typed by hand, stays in the text, and the box
+draws lines that start with `>` (up to three spaces in, not in a code fence) with a bar and muted text; a
+line without the mark is not part of the quote, so a new line (Shift+Enter) ends it. One scanner in
+`lib/chat-quote.ts` decides what is a quote for all of this. Commands that take the quotes (`/btw`) take
+them with their answers, written the same way.
 
-In the conversation, the quotes of a sent message are shown as quote cards among the text, without
-their marks and in the same style (on a darker ground and without the border, so it is not a box in the
-bubble's box), cut to three lines, with the same chevron and click on the text to open a long one. **Copy message as Markdown** still copies the message as written, marks included, and the prompt
-timeline names a message by what was written, not by what it quoted. There is no keyboard shortcut for
-quoting, so the shortcut list has no entry for it.
+In the conversation, a sent message that starts with quotes shows each quote as a numbered card with its
+answer under it, then a line and what was written to the whole message (`QuotePairsText` in
+`ChatMessageView`); a quote's arrow, on hover, scrolls to where its text is in the conversation before
+that message and flashes it. Quotes elsewhere in a message are shown as quote cards among the text. Sent
+quote cards are on a darker ground and without the border (so they are not a box in the bubble's box), cut
+to three lines, with the same chevron and click on the text to open a long one. **Copy message as Markdown**
+still copies the message as written, marks included, and the prompt timeline names a message by what was
+written, not by what it quoted. Q, and the keys of the answers, are in the shortcut list.
 
 **Git worktrees for threads.** The strip under the new-thread composer (`ComposerBar`) always holds the
 schedule chip (**Run once**, see Automations). When the folder is a Git repository it also chooses where the thread runs

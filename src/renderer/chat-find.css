@@ -10,3 +10,18 @@
   background-color: var(--color-accent);
   color: var(--color-bg);
 }
+
+/*
+ * Where each quote attached to the message box came from, in the quote's colour (QUOTE_COLORS in lib/chat-quote-marks.ts),
+ * and the flash of a place jumped to from a quote.
+ */
+::highlight(chat-quote-1) { background-color: color-mix(in srgb, #5b8cff 18%, transparent); text-decoration: underline 1.5px color-mix(in srgb, #5b8cff 75%, transparent); text-underline-offset: 3px; }
+::highlight(chat-quote-2) { background-color: color-mix(in srgb, #c084fc 18%, transparent); text-decoration: underline 1.5px color-mix(in srgb, #c084fc 75%, transparent); text-underline-offset: 3px; }
+::highlight(chat-quote-3) { background-color: color-mix(in srgb, #34d399 16%, transparent); text-decoration: underline 1.5px color-mix(in srgb, #34d399 75%, transparent); text-underline-offset: 3px; }
+::highlight(chat-quote-4) { background-color: color-mix(in srgb, #f59e0b 16%, transparent); text-decoration: underline 1.5px color-mix(in srgb, #f59e0b 75%, transparent); text-underline-offset: 3px; }
+::highlight(chat-quote-5) { background-color: color-mix(in srgb, #f472b6 16%, transparent); text-decoration: underline 1.5px color-mix(in srgb, #f472b6 75%, transparent); text-underline-offset: 3px; }
+
+::highlight(chat-quote-flash) {
+  background-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
+  color: inherit;
+}

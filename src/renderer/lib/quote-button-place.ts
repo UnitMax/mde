@@ -1,5 +1,5 @@
 /** The size of the Quote button, which the place for it is worked out from. */
-export const QUOTE_BUTTON_WIDTH = 84
+export const QUOTE_BUTTON_WIDTH = 104
 export const QUOTE_BUTTON_HEIGHT = 28
 
 /** Between the selection and the button. */

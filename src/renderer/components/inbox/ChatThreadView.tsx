@@ -12,9 +12,11 @@ import { McpChip } from '@/components/inbox/McpChip'
 import { PermissionModePicker } from '@/components/inbox/PermissionModePicker'
 import { useSandboxReviewerProblem } from '@/components/inbox/sandbox-reviewer'
 import { ChatFileSourceContext, McpServerNamesContext, ReviewedCallsContext } from '@/components/inbox/mcp-context'
-import { ChatMessageView } from '@/components/inbox/ChatMessageView'
+import { ChatMessageView, QuoteRevealContext } from '@/components/inbox/ChatMessageView'
 import { ChatPendingView } from '@/components/inbox/ChatPendingView'
 import { ChatQuoteButton } from '@/components/inbox/ChatQuoteButton'
+import { ChatQuoteMarks } from '@/components/inbox/ChatQuoteMarks'
+import type { DraftQuote, QuoteSource } from '@/components/inbox/ChatQuotePairs'
 import { PermissionCard } from '@/components/inbox/ChatRequestCards'
 import { QuestionCard } from '@/components/inbox/ChatQuestionCard'
 import { ChatRevertBanner } from '@/components/inbox/ChatRevertBanner'
@@ -29,6 +31,9 @@ import { SandboxChip, SandboxQuestions } from '@/components/inbox/SandboxChip'
 import { SandboxStoppedState, useSandboxGate } from '@/components/inbox/SandboxStopped'
 import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
 import { registerThreadInput } from '@/lib/inbox-thread-input'
+import { selectedTextIn } from '@/lib/chat-menu'
+import { quoteBlock, tidySelection } from '@/lib/chat-quote'
+import { findQuoteRange, flashQuoteSource, quoteOccurrence, quoteSearchElements } from '@/lib/chat-quote-marks'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
 import { scrollBehavior, TIMELINE_MIN_PROMPTS, timelineEntries } from '@/lib/chat-timeline'
 import { compactPlans, type RenderBlock } from '@/lib/chat-tools'
@@ -143,10 +148,49 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     clearFindRequest()
     setFind((current) => ({ query: findRequest.query, signal: (current?.signal ?? 0) + 1, ...(findRequest.messageId ? { target: findRequest.messageId } : {}) }))
   }, [findRequest, clearFindRequest, thread.id])
-  // Text selected in the conversation goes into the message box as a quote, from the button by the selection or the right-click menu.
-  const quote = useCallback((text: string) => composer.current?.quote(text), [])
+  // Text selected in the conversation goes into the message box as a quote, from the button by the selection, the
+  // right-click menu or the Q key. The message it was selected in is kept with it: the card says where it came
+  // from, and the conversation marks the place.
+  const messagesRef = useRef<readonly ChatMessage[]>([])
+  const selectionSource = useCallback((text: string): QuoteSource | undefined => {
+    const selection = window.getSelection()
+    const transcript = scrollRef.current
+    if (!selection || selection.isCollapsed || !transcript?.contains(selection.anchorNode)) return undefined
+    if (tidySelection(selectedTextIn(selection, transcript)) !== tidySelection(text)) return undefined
+    const anchor = selection.anchorNode instanceof Element ? selection.anchorNode : selection.anchorNode?.parentElement
+    const element = anchor?.closest<HTMLElement>('[data-chat-message]')
+    const id = element?.dataset.chatMessage
+    const message = id ? messagesRef.current.find((item) => item.id === id) : undefined
+    if (!element || !id || !message) return undefined
+    const occurrence = selection.rangeCount > 0 ? quoteOccurrence(element, selection.getRangeAt(0), text) : undefined
+    const what = message.kind === 'user' ? 'Your message' : message.kind === 'assistant' ? 'Reply' : 'Note'
+    const time = message.time > 0 ? new Date(message.time).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''
+    return { messageId: id, label: time ? `${what} · ${time}` : what, ...(occurrence !== undefined ? { occurrence } : {}) }
+  }, [])
+  const quote = useCallback((text: string) => composer.current?.quote(text, selectionSource(text)), [selectionSource])
   // Text sent from the Inbox terminal's right-click menu arrives the same way.
-  useEffect(() => registerThreadInput(thread.id, quote), [thread.id, quote])
+  useEffect(() => registerThreadInput(thread.id, (text) => composer.current?.quote(text, { label: 'Terminal' })), [thread.id])
+  // The quotes in the message box, whose places the conversation marks.
+  const [draftQuotes, setDraftQuotes] = useState<readonly DraftQuote[]>([])
+  // Q with text selected in the conversation quotes it, as the button by the selection does.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      if (event.key !== 'q' && event.key !== 'Q') return
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented) return
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .xterm, [role="dialog"], [role="menu"]')) return
+      const transcript = scrollRef.current
+      const selection = window.getSelection()
+      if (!transcript || !selection || selection.isCollapsed) return
+      const text = selectedTextIn(selection, transcript)
+      if (quoteBlock(text) === null) return
+      event.preventDefault()
+      quote(text)
+      selection.removeAllRanges()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [quote])
   const stickRef = useRef(true)
   // Where the end was when the view was last at it: how far down the view was, and how tall the conversation. A
   // conversation taller than that, with the view no higher, has grown since and was not scrolled away from.
@@ -249,6 +293,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     () => (unreported.size > 0 ? attachSubagentReports(reported, unreported) : reported),
     [reported, unreported],
   )
+  messagesRef.current = messages
   // The Subagents list and counts, outside the conversation, say "No answer" for the same subagents.
   useEffect(() => useSubagentUnreported.getState().set(thread.id, unreported), [thread.id, unreported])
 
@@ -374,6 +419,35 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     stickRef.current = last - top < STICK_THRESHOLD_PX
     scroller.scrollTo({ top, behavior: scrollBehavior() })
   }, [first, messages])
+  // A quote's card asked for where it came from: the conversation scrolls to it, and it flashes. A quote of the
+  // message box looks in the message it was taken from (drawn first when it is not), else the newest place it is
+  // found; a quote of a sent message looks back from that message.
+  const stopFlash = useRef<() => void>(() => undefined)
+  useEffect(() => () => stopFlash.current(), [])
+  const revealQuote = useCallback((text: string, where: { messageId?: string; occurrence?: number; before?: string }) => {
+    const scroller = scrollRef.current
+    if (!scroller) return
+    const elements = quoteSearchElements(scroller, where)
+    const drawnSource = where.messageId && elements.some((element) => element.dataset.chatMessage === where.messageId)
+    if (where.messageId && !drawnSource && messages.some((message) => message.id === where.messageId)) {
+      jumpToPrompt(where.messageId)
+      return
+    }
+    const range = findQuoteRange(elements, text, !drawnSource, drawnSource ? where.occurrence : undefined)
+    if (!range) return
+    const box = range.getBoundingClientRect()
+    const view = scroller.getBoundingClientRect()
+    const wanted = scroller.scrollTop + box.top - view.top - Math.max(JUMP_MARGIN_PX, (view.height - box.height) / 3)
+    const top = Math.min(Math.max(wanted, 0), scroller.scrollHeight - scroller.clientHeight)
+    if (Math.abs(top - scroller.scrollTop) >= 1) {
+      stickRef.current = scroller.scrollHeight - scroller.clientHeight - top < STICK_THRESHOLD_PX
+      scroller.scrollTo({ top, behavior: scrollBehavior() })
+    }
+    stopFlash.current()
+    stopFlash.current = flashQuoteSource(range)
+  }, [jumpToPrompt, messages])
+  const revealDraftQuote = useCallback((draft: DraftQuote) => revealQuote(draft.text, draft.source?.messageId ? { messageId: draft.source.messageId, occurrence: draft.source.occurrence } : {}), [revealQuote])
+  const revealSentQuote = useCallback((text: string, before: string) => revealQuote(text, { before }), [revealQuote])
   // Messages were added above: the one that was topmost stays where it was, or the view stays at the end it was
   // following. Then, while what is drawn does not fill the pane twice over (a compact conversation folds many
   // messages into one line), more is drawn, so that there is always something above to scroll to.
@@ -601,6 +675,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     <McpServerNamesContext.Provider value={mcpNames}>
     <ReviewedCallsContext.Provider value={requests?.reviewedCalls}>
     <SubagentOpenContext.Provider value={openSubagent}>
+    <QuoteRevealContext.Provider value={revealSentQuote}>
     <div
       ref={rootRef}
       className="@container flex min-h-0 flex-1 flex-col"
@@ -719,6 +794,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
       </div>
       </ChatTranscriptMenu>
       <ChatTimeline entries={prompts} scrollRef={scrollRef} onJump={jumpToPrompt} />
+      <ChatQuoteMarks transcriptRef={scrollRef} contentRef={contentRef} quotes={draftQuotes} redraw={messages} />
       <ChatQuoteButton transcriptRef={scrollRef} onQuote={quote} />
       {away && <ChatScrollToBottom onClick={scrollToBottom} />}
       {find && (
@@ -773,6 +849,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           commands={commands}
           suggestion={suggestion}
           onDismissSuggestion={() => dismissSuggestion(thread.id)}
+          onQuotesChange={setDraftQuotes}
+          onRevealQuote={revealDraftQuote}
           onEscape={() => {
             if (!aside) return false
             closeAside()
@@ -819,6 +897,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
         }}
       />
     </div>
+    </QuoteRevealContext.Provider>
     </SubagentOpenContext.Provider>
     </ReviewedCallsContext.Provider>
     </McpServerNamesContext.Provider>

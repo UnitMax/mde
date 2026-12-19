@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ForwardedRef, type ReactNode } from 'react'
+import { forwardRef, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ForwardedRef, type ReactNode } from 'react'
 import { Mic, Paperclip, PenLine, X, File as FileIcon, Folder, Bot, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
 import { readFileTreeDrop, isFileDrop } from '@/terminal/drop'
 import { TERMINAL_DROP_ATTRIBUTE, TERMINAL_DROP_EVENT, type TerminalDropDetail } from '@/terminal/reference-drag'
@@ -7,7 +7,7 @@ import { useInboxChat } from '@/store/inbox-chat'
 import type { ChatDelivery, ChatDraft, ChatDraftChoice, ChatDraftKey, ChatDraftRequest, ChatAgent, ChatFileEntry, ChatSkill, OpenCodeModelRef } from '@shared/types'
 import { fileMentionTokens, fileTriggerAt } from '@shared/file-mentions'
 import { skillMentions, skillTriggerAt } from '@shared/skills'
-import { addQuote, joinQuotes, leadingQuotes, MESSAGE_TEXT_LIMIT } from '@/lib/chat-quote'
+import { joinPairs, leadingPairs, MESSAGE_TEXT_LIMIT, tidySelection, type QuotePair } from '@/lib/chat-quote'
 import { applyFile, describeFile, enterFolder } from '@/lib/file-mentions'
 import { applySkill, filterSkills } from '@/lib/skills'
 import { applyCommand, filterCommands, parseInvocation, slashTriggerAt, type SlashCommand, type SlashInvocation } from '@/lib/slash-commands'
@@ -21,7 +21,7 @@ import { CompletionPicker, type CompletionItem } from '@/components/inbox/Comple
 import { ContextMeter, type ContextCompact } from '@/components/inbox/ContextMeter'
 import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
 import { onInboxComposerFocusRequest } from '@/lib/inbox-composer-focus'
-import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
+import { ChatQuotePairs, type DraftQuote, type QuoteSource } from '@/components/inbox/ChatQuotePairs'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
 import { preferences, registerComposer, state as dictation, stop as stopDictation, toggle } from '@/voice/dictation'
 import { VoiceCapsule, VoiceStopPill } from '@/voice/VoiceUi'
@@ -284,6 +284,10 @@ export interface ChatComposerProps {
   suggestion?: string | null
   /** Escape in the empty box put the suggestion away. */
   onDismissSuggestion?: () => void
+  /** The quotes attached to the message changed: the conversation marks where they came from. */
+  onQuotesChange?: (quotes: readonly DraftQuote[]) => void
+  /** A quote's card asked to be shown where it came from. */
+  onRevealQuote?: (quote: DraftQuote) => void
 }
 
 /** What the page around the box can ask of it. */
@@ -292,15 +296,9 @@ export interface ChatComposerHandle {
    * Attaches text from the conversation to the message as a quote, and gives the box the focus. While the
    * draft is still loading or a send is under way, the quote waits for the box to be ready for it.
    */
-  quote: (text: string) => void
+  quote: (text: string, source?: QuoteSource) => void
   /** Whether nothing is typed, quoted or attached, as a suggestion needs before it is worth asking for. */
   isBlank: () => boolean
-}
-
-/** A quote attached to the message; the id keeps a card's state with it when another is taken off. */
-interface Quote {
-  id: number
-  text: string
 }
 
 /** The prompt box with model and agent pickers and a round send (or stop) button. */
@@ -337,24 +335,57 @@ export const ChatComposer = forwardRef(function ChatComposer({
   terminalDrops = true,
   suggestion = null,
   onDismissSuggestion,
+  onQuotesChange,
+  onRevealQuote,
 }: ChatComposerProps, ref: ForwardedRef<ChatComposerHandle>): JSX.Element {
   // A box that cannot be used yet takes nothing, as a disabled one.
   const disabled = disabledProp || unavailable !== undefined
-  // What is typed. The quotes attached to the message are kept apart from it, as cards above the box, and are
-  // joined to it as block quotes where the draft is kept and where the message is sent.
+  // What is typed. The quotes attached to the message are kept apart from it, as cards above the box, each with
+  // the answer written to it, and are joined to it as block quotes where the draft is kept and where the message
+  // is sent (`joinPairs`).
   const [text, setText] = useState('')
-  const [quotes, setQuotes] = useState<Quote[]>([])
+  const [quotes, setQuotes] = useState<DraftQuote[]>([])
   const quoteIds = useRef(0)
-  // The cards scroll when there are many; a quote just added is brought into view, a draft just loaded starts at the top.
   const quotesRegion = useRef<HTMLDivElement>(null)
-  const revealQuote = useRef(false)
+  const asQuotes = (pairs: readonly QuotePair[]): DraftQuote[] => pairs.map((pair) => ({ id: (quoteIds.current += 1), text: pair.quote, note: pair.note }))
+  const pairsOf = (attached: readonly DraftQuote[]): QuotePair[] => attached.map((quote) => ({ quote: quote.text, note: quote.note }))
+  // The quote whose answer was written in last: it stays open when the rest fold.
+  const [activeQuote, setActiveQuote] = useState<number | null>(null)
+  // The answers' fields, and the one to give the focus to once it is drawn (a folded card opens first).
+  const noteFields = useRef(new Map<number, HTMLTextAreaElement>())
+  const registerNote = useCallback((id: number, element: HTMLTextAreaElement | null) => {
+    if (element) noteFields.current.set(id, element)
+    else noteFields.current.delete(id)
+  }, [])
+  const pendingNote = useRef<{ id: number; at: 'start' | 'end' } | null>(null)
+  // Drawn again for each ask, so that the focus moves even when the answer asked for is the active one already.
+  const [, setNoteAsk] = useState(0)
+  const focusNote = (id: number, at: 'start' | 'end' = 'end'): void => {
+    pendingNote.current = { id, at }
+    setActiveQuote(id)
+    setNoteAsk((count) => count + 1)
+  }
   useLayoutEffect(() => {
-    const region = quotesRegion.current
-    if (!revealQuote.current || !region) return
-    revealQuote.current = false
-    region.scrollTop = region.scrollHeight
-  }, [quotes])
-  const asQuotes = (texts: readonly string[]): Quote[] => texts.map((quote) => ({ id: (quoteIds.current += 1), text: quote }))
+    const wanted = pendingNote.current
+    if (!wanted) return
+    if (!quotes.some((quote) => quote.id === wanted.id)) {
+      pendingNote.current = null
+      return
+    }
+    const field = noteFields.current.get(wanted.id)
+    if (!field || field.disabled) return
+    pendingNote.current = null
+    field.focus()
+    const at = wanted.at === 'start' ? 0 : field.value.length
+    field.setSelectionRange(at, at)
+    field.closest('[data-testid="chat-quote-pair"]')?.scrollIntoView?.({ block: 'nearest' })
+  })
+  // The conversation marks where the quotes came from, which does not change as their answers are written: it is
+  // told only when the quotes themselves change, not at every key typed in an answer.
+  const quotesKey = quotes.map((quote) => `${quote.id}:${quote.source?.messageId ?? ''}:${quote.source?.occurrence ?? ''}`).join(',')
+  const quotesNow = useRef(quotes)
+  quotesNow.current = quotes
+  useEffect(() => { onQuotesChange?.(quotesNow.current) }, [quotesKey, onQuotesChange])
   const [draft, setDraft] = useState<ChatDraft>({ text: '', revision: 0, attachments: [] })
   const [loaded, setLoaded] = useState(!draftKey)
   const [adding, setAdding] = useState(false)
@@ -388,7 +419,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
   // Takes the draft as it was kept: the quotes it starts with become cards and the rest is the text. Gives how
   // much of the start was taken, which moves a place in the draft to the same place in the text.
   const applyDraft = (value: ChatDraft): number => {
-    const { quotes: found, body } = leadingQuotes(value.text)
+    const { pairs: found, body } = leadingPairs(value.text)
     setDraft(value)
     setQuotes(asQuotes(found))
     setText(body)
@@ -657,13 +688,13 @@ export const ChatComposer = forwardRef(function ChatComposer({
   // Text after a command that takes none: Enter says so instead of running it.
   const strayArgument = Boolean(invocation && !invocation.command.argument && invocation.args)
 
-  // How much of the message the attached quotes take (with the blank line after them); the box takes the rest.
-  const quotesLength = quotes.length ? joinQuotes(quotes.map((quote) => quote.text), '').length + 2 : 0
+  // How much of the message the attached quotes and their answers take (with the rule after them); the box takes the rest.
+  const quotesLength = quotes.length ? joinPairs(pairsOf(quotes), ' ').length - 1 : 0
 
   // Keeps the text with the quotes attached to it, as the draft.
-  const persist = (next: string, attached: readonly Quote[] = quotes): void => {
+  const persist = (next: string, attached: readonly DraftQuote[] = quotes): void => {
     if (draftKey) {
-      const kept = joinQuotes(attached.map((quote) => quote.text), next)
+      const kept = joinPairs(pairsOf(attached), next)
       // The main process would refuse it; the box says so when it is sent.
       if (kept.length > MESSAGE_TEXT_LIMIT) return
       void mutate({ key: draftKey, action: 'text', text: kept }).catch((reason) => setError(ipcErrorMessage(reason, 'Could not save the draft.')))
@@ -672,26 +703,62 @@ export const ChatComposer = forwardRef(function ChatComposer({
   // A quote is attached once the draft is in the box and no send is under way: a send empties the box when it
   // ends, and a quote attached before then would go with it.
   const boxReady = loaded && !sending && !disabled
-  const waitingQuotes = useRef<string[]>([])
-  const attachQuotes = (selections: readonly string[]): void => {
-    const texts = selections.reduce<readonly string[]>(addQuote, quotes.map((quote) => quote.text))
-    if (texts.length > quotes.length) {
-      if (joinQuotes(texts, text).length > MESSAGE_TEXT_LIMIT) {
-        setError('That is too much text to attach as a quote.')
-      } else {
-        const next = [...quotes, ...asQuotes(texts.slice(quotes.length))]
-        revealQuote.current = true
-        setQuotes(next)
-        persist(text, next)
+  const waitingQuotes = useRef<{ text: string; source?: QuoteSource }[]>([])
+  // Each new quote goes at the end, and the caret goes to the line for its answer; a quote attached already is not
+  // attached again, and the caret goes to its answer instead.
+  const attachQuotes = (selections: readonly { text: string; source?: QuoteSource }[]): void => {
+    const next = [...quotes]
+    let answer: number | null = null
+    for (const selection of selections) {
+      const tidy = tidySelection(selection.text)
+      if (!tidy.trim()) continue
+      const existing = next.find((quote) => quote.text === tidy)
+      if (existing) {
+        answer = existing.id
+        continue
       }
+      const quote: DraftQuote = { id: (quoteIds.current += 1), text: tidy, note: '', ...(selection.source ? { source: selection.source } : {}) }
+      next.push(quote)
+      answer = quote.id
     }
-    messageRef.current?.focus()
+    if (next.length > quotes.length) {
+      if (joinPairs(pairsOf(next), text).length > MESSAGE_TEXT_LIMIT) {
+        setError('That is too much text to attach as a quote.')
+        messageRef.current?.focus()
+        return
+      }
+      setQuotes(next)
+      persist(text, next)
+    }
+    if (answer !== null) focusNote(answer)
+    else messageRef.current?.focus()
+  }
+  const changeNote = (id: number, note: string): void => {
+    const next = quotes.map((quote) => (quote.id === id ? { ...quote, note } : quote))
+    if (joinPairs(pairsOf(next), text).length > MESSAGE_TEXT_LIMIT) {
+      setError(TOO_LONG)
+      return
+    }
+    resetHistory()
+    setQuotes(next)
+    persist(text, next)
+  }
+  const moveQuote = (id: number, to: number): void => {
+    const from = quotes.findIndex((quote) => quote.id === id)
+    const place = Math.max(0, Math.min(to, quotes.length - 1))
+    if (from < 0 || place === from) return
+    const next = [...quotes]
+    const [moved] = next.splice(from, 1)
+    next.splice(place, 0, moved!)
+    setQuotes(next)
+    persist(text, next)
   }
   useImperativeHandle(ref, () => ({
-    quote: (selection) => {
+    quote: (selection, source) => {
       if (disabled) return
-      if (boxReady) attachQuotes([selection])
-      else waitingQuotes.current.push(selection)
+      const item = { text: selection, ...(source ? { source } : {}) }
+      if (boxReady) attachQuotes([item])
+      else waitingQuotes.current.push(item)
     },
     isBlank: () => blank,
   }))
@@ -718,9 +785,19 @@ export const ChatComposer = forwardRef(function ChatComposer({
     })().catch((reason) => setError(ipcErrorMessage(reason, 'Could not remove the attached files.')))
   }
   const removeQuote = (id: number): void => {
+    const index = quotes.findIndex((quote) => quote.id === id)
     const next = quotes.filter((quote) => quote.id !== id)
     setQuotes(next)
     persist(text, next)
+    // The caret was in this quote's answer: it goes to the answer before, or to the box.
+    const wasIn = document.activeElement === noteFields.current.get(id)
+    const before = next[Math.min(Math.max(index - 1, 0), next.length - 1)]
+    if (wasIn && before) focusNote(before.id)
+    else messageRef.current?.focus()
+  }
+  const clearQuotes = (): void => {
+    setQuotes([])
+    persist(text, [])
     messageRef.current?.focus()
   }
   // Where the caret goes once the chosen skill is in the box. This is a ref applied right after the
@@ -788,7 +865,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       return
     }
     const attached = command.takesQuotes && args ? quotes : []
-    const argument = attached.length ? joinQuotes(attached.map((quote) => quote.text), args) : args
+    const argument = attached.length ? joinPairs(pairsOf(attached), args) : args
     if (argument.length > MESSAGE_TEXT_LIMIT) {
       setError(TOO_LONG)
       return
@@ -842,7 +919,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
 
   // A recalled message comes back as it was: its quotes are cards again, and the rest is the text.
   const recallText = (full: string): void => {
-    const { quotes: found, body } = leadingQuotes(full)
+    const { pairs: found, body } = leadingPairs(full)
     const attached = asQuotes(found)
     pendingCaret.current = body.length
     setQuotes(attached)
@@ -885,7 +962,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     setSending(true)
     setError(null)
     try {
-      const message = joinQuotes(quotes.map((quote) => quote.text), text)
+      const message = joinPairs(pairsOf(quotes), text)
       if (message.length > MESSAGE_TEXT_LIMIT) throw new Error(TOO_LONG)
       let value: ChatDraft | undefined
       if (draftKey) {
@@ -989,6 +1066,13 @@ export const ChatComposer = forwardRef(function ChatComposer({
       event.stopPropagation()
       return
     }
+    // Up from the very start of the box goes to the answer to the last quote.
+    if (event.key === 'ArrowUp' && quotes.length > 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
+      messageRef.current?.caret() === 0 && !messageRef.current.hasSelection()) {
+      event.preventDefault()
+      focusNote(quotes[quotes.length - 1]!.id)
+      return
+    }
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
       recallMessage(event)
       if (event.defaultPrevented) return
@@ -1002,6 +1086,73 @@ export const ChatComposer = forwardRef(function ChatComposer({
       event.preventDefault()
       if (voiceActive) void sendDictation()
       else if (invocation) void runCommand(invocation)
+      else void send()
+    }
+  }
+
+  // The keys in a quote's answer: Tab, Shift+Tab and the arrows at its ends go from one answer to the next and on
+  // to the box; Backspace in an empty answer goes back to the one before; Alt+Up and Alt+Down move the quote;
+  // Enter sends the message as from the box.
+  const onNoteKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>, quote: DraftQuote): void => {
+    if (event.nativeEvent.isComposing) return
+    const field = event.currentTarget
+    const index = quotes.findIndex((item) => item.id === quote.id)
+    const previous = quotes[index - 1]
+    const next = quotes[index + 1]
+    const bare = !event.ctrlKey && !event.metaKey && !event.altKey
+    const collapsed = field.selectionStart === field.selectionEnd
+    if (event.key === 'Tab' && bare) {
+      event.preventDefault()
+      if (event.shiftKey) {
+        if (previous) focusNote(previous.id)
+      } else if (next) focusNote(next.id)
+      else messageRef.current?.focus()
+      return
+    }
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault()
+      moveQuote(quote.id, index + (event.key === 'ArrowUp' ? -1 : 1))
+      return
+    }
+    if (bare && !event.shiftKey && collapsed) {
+      if (event.key === 'ArrowUp' && field.selectionStart === 0 && previous) {
+        event.preventDefault()
+        focusNote(previous.id)
+        return
+      }
+      if (event.key === 'ArrowDown' && field.selectionEnd === field.value.length) {
+        event.preventDefault()
+        if (next) focusNote(next.id, 'start')
+        else messageRef.current?.focus(0)
+        return
+      }
+      if (event.key === 'Backspace' && field.value === '' && previous) {
+        event.preventDefault()
+        focusNote(previous.id)
+        return
+      }
+    }
+    if (event.key === 'Escape' && bare && !event.shiftKey) {
+      event.preventDefault()
+      event.stopPropagation()
+      messageRef.current?.focus()
+      return
+    }
+    if (onSaveDraft && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's') {
+      event.preventDefault()
+      if (canSave) onSaveDraft()
+      return
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
+      if (event.ctrlKey || event.metaKey) {
+        if (allowBackgroundSend && (event.ctrlKey || mac)) {
+          event.preventDefault()
+          void send(true)
+        }
+        return
+      }
+      event.preventDefault()
+      if (invocation) void runCommand(invocation)
       else void send()
     }
   }
@@ -1041,6 +1192,8 @@ export const ChatComposer = forwardRef(function ChatComposer({
       <div
         ref={composerRef}
         data-testid="chat-composer"
+        // Writing in the box, not in a quote's answer: no answer is being written, so a folded list folds them all.
+        onFocus={(event) => { if (event.target instanceof Element && event.target.closest('[data-testid="chat-input"]')) setActiveQuote(null) }}
         {...(terminalDrops ? { [TERMINAL_DROP_ATTRIBUTE]: '' } : {})}
         onDragOver={(event) => { if (isFileDrop(event.dataTransfer)) { event.preventDefault(); setDragging(true) } }}
         onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false) }}
@@ -1101,11 +1254,21 @@ export const ChatComposer = forwardRef(function ChatComposer({
         </div>}
         {adding && <p role="status" className="px-4 pt-2 text-xs text-fg-muted">Adding attachments…</p>}
         {quotes.length > 0 && (
-          <div ref={quotesRegion} role="group" aria-label="Quotes" data-testid="chat-quotes" className="flex max-h-44 flex-col gap-1.5 overflow-y-auto px-3 pt-3">
-            {quotes.map((quote) => (
-              <ChatQuoteCard key={quote.id} text={quote.text} disabled={sending} onRemove={() => removeQuote(quote.id)} />
-            ))}
-          </div>
+          <ChatQuotePairs
+            quotes={quotes}
+            active={activeQuote}
+            disabled={sending}
+            regionRef={quotesRegion}
+            registerNote={registerNote}
+            onNoteChange={changeNote}
+            onNoteKeyDown={onNoteKeyDown}
+            onFocusNote={setActiveQuote}
+            onOpen={(id) => focusNote(id)}
+            onRemove={removeQuote}
+            onReveal={onRevealQuote}
+            onMove={moveQuote}
+            onClear={clearQuotes}
+          />
         )}
         <ChatInput
           key={draftKey}
@@ -1113,7 +1276,8 @@ export const ChatComposer = forwardRef(function ChatComposer({
           autoFocus={autoFocus}
           value={text}
           disabled={disabled || sending || !loaded}
-          placeholder={placeholder}
+          // With quotes attached, the box is for what goes to the whole message; each quote has its own answer.
+          placeholder={quotes.length > 0 ? 'Anything else to add…' : placeholder}
           suggestion={ghost}
           dictation={voiceInline ? voicePreview : null}
           onTakeSuggestion={() => {

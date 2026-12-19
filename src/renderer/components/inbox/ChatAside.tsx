@@ -3,7 +3,7 @@ import { AlertTriangle, Check, ChevronLeft, ChevronRight, Copy, LoaderCircle, Re
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
-import { leadingQuotes } from '@/lib/chat-quote'
+import { leadingPairs } from '@/lib/chat-quote'
 import type { ChatAside as Aside } from '@/store/inbox-aside'
 
 /** How long the Copy button says it has copied. */
@@ -43,8 +43,14 @@ export function ChatAside({
   onRetry: () => void
 }): JSX.Element {
   const [copied, setCopied] = useState(false)
-  // A question about a quoted passage was sent with the passage in front of it, as block quotes.
-  const asked = useMemo(() => leadingQuotes(aside.question), [aside.question])
+  // A question about quoted passages was sent with the passages in front of it, as block quotes, each with what was
+  // answered to it. Text after the last quote with nothing to set it apart is the question itself.
+  const asked = useMemo(() => {
+    const { pairs, body } = leadingPairs(aside.question)
+    const last = pairs[pairs.length - 1]
+    if (body || !last?.note) return { pairs, body }
+    return { pairs: [...pairs.slice(0, -1), { ...last, note: '' }], body: last.note }
+  }, [aside.question])
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useEffect(() => () => clearTimeout(timer.current), [])
   // Another question is another answer to copy.
@@ -110,9 +116,14 @@ export function ChatAside({
           </button>
         </div>
       </header>
-      {asked.quotes.length > 0 && (
+      {asked.pairs.length > 0 && (
         <div data-testid="chat-aside-quotes" className="flex max-h-32 flex-col gap-1.5 overflow-y-auto px-3.5 pt-2 text-[12.5px] text-fg-muted">
-          {asked.quotes.map((quote, index) => <ChatQuoteCard key={index} text={quote} />)}
+          {asked.pairs.map((pair, index) => (
+            <div key={index}>
+              <ChatQuoteCard text={pair.quote} index={asked.pairs.length > 1 ? index : undefined} />
+              {pair.note && <p className="whitespace-pre-wrap break-words pl-7 pt-0.5 text-fg-muted">↳ {pair.note}</p>}
+            </div>
+          ))}
         </div>
       )}
 

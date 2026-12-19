@@ -121,6 +121,8 @@ function blankSpace(view: HTMLElement): HTMLElement {
   return blank
 }
 const box = (view: HTMLElement): string => messageInput(view).state.doc.toString()
+/** The fields for the answers to the quotes attached to the message, in order. */
+const notes = (view: HTMLElement): HTMLTextAreaElement[] => Array.from(view.querySelectorAll<HTMLTextAreaElement>('[data-testid="chat-quote-note"]'))
 
 /** Selects the text of an element and clicks the Quote button that shows for it. */
 async function quote(element: Element): Promise<void> {
@@ -160,7 +162,8 @@ describe('the Quote button by a selection', () => {
     expect(quoteButton()).toBeNull()
     await select(paragraph(view))
     await vi.waitFor(() => expect(quoteButton()).not.toBeNull())
-    expect(quoteButton()!.textContent).toBe('Quote')
+    expect(quoteButton()!.textContent).toBe('QuoteQ')
+    expect(quoteButton()!.querySelector('kbd')!.textContent).toBe('Q')
   })
 
   it('goes away with the selection', async () => {
@@ -208,7 +211,7 @@ describe('the Quote button by a selection', () => {
 })
 
 describe('attaching a quote', () => {
-  it('shows the selected text as a card above the box and leaves the box free for what you write', async () => {
+  it('shows the selected text as a card above the box, with the caret on the line for the answer to it', async () => {
     const view = await render()
     await select(paragraph(view))
     await vi.waitFor(() => expect(quoteButton()).not.toBeNull())
@@ -220,7 +223,7 @@ describe('attaching a quote', () => {
 
     expect(cards(view)).toEqual(['The token is checked twice.'])
     expect(box(view)).toBe('')
-    expect(messageInput(view).hasFocus).toBe(true)
+    expect(document.activeElement).toBe(notes(view)[0])
     expect(window.getSelection()!.isCollapsed).toBe(true)
     await vi.waitFor(() => expect(quoteButton()).toBeNull())
     // It is part of the draft, which is kept as a block quote ahead of the text.
@@ -239,31 +242,31 @@ describe('attaching a quote', () => {
     await setMessageText(messageInput(view), 'Why is this?')
     await quote(paragraph(view))
     expect(box(view)).toBe('Why is this?')
-    expect(kept()).toBe('> The token is checked twice.\n\nWhy is this?')
+    // What is written to the whole message comes after a rule, so it is not read as the answer to the last quote.
+    expect(kept()).toBe('> The token is checked twice.\n\n---\n\nWhy is this?')
 
     await quote(view.querySelector('[data-chat-message="msg_1"]')!)
     expect(cards(view)).toEqual(['The token is checked twice.', 'Fix the login'])
-    expect(kept()).toBe('> The token is checked twice.\n\n> Fix the login\n\nWhy is this?')
+    expect(kept()).toBe('> The token is checked twice.\n\n> Fix the login\n\n---\n\nWhy is this?')
 
     // Typing goes on keeping them together.
     await setMessageText(messageInput(view), 'Why is this so?')
-    expect(kept()).toBe('> The token is checked twice.\n\n> Fix the login\n\nWhy is this so?')
+    expect(kept()).toBe('> The token is checked twice.\n\n> Fix the login\n\n---\n\nWhy is this so?')
   })
 
   it('brings a card just added into view when there are many, but not for a draft just loaded', async () => {
-    // The page has no layout; the region is made to be 500 tall inside a view, to see where it is scrolled to.
-    const heights = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(function (this: HTMLElement) {
-      return this.dataset.testid === 'chat-quotes' ? 500 : 0
-    })
+    const shown: Element[] = []
+    const scrollIntoView = vi.fn(function (this: Element) { shown.push(this) })
+    Object.defineProperty(Element.prototype, 'scrollIntoView', { value: scrollIntoView, configurable: true, writable: true })
     draft = async (req) => ({ text: req.action === 'load' ? '> kept one\n\n> kept two' : (req.text ?? ''), revision: 1, attachments: [] })
     const view = await render()
     await vi.waitFor(() => expect(cards(view)).toEqual(['kept one', 'kept two']))
-    const region = view.querySelector<HTMLElement>('[data-testid="chat-quotes"]')!
-    expect(region.scrollTop).toBe(0)
+    expect(scrollIntoView).not.toHaveBeenCalled()
     await quote(paragraph(view))
     expect(cards(view)).toHaveLength(3)
-    expect(region.scrollTop).toBe(500)
-    heights.mockRestore()
+    const pairs = view.querySelectorAll('[data-testid="chat-quote-pair"]')
+    expect(shown.at(-1)).toBe(pairs[2])
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView
   })
 
   it('does not attach the same text twice', async () => {
@@ -282,7 +285,7 @@ describe('attaching a quote', () => {
     expect(first.getAttribute('aria-label')).toBe('Remove quote')
     await act(async () => first.click())
     expect(cards(view)).toEqual(['Fix the login'])
-    expect(kept()).toBe('> Fix the login\n\nWhy is this?')
+    expect(kept()).toBe('> Fix the login\n\n---\n\nWhy is this?')
     expect(messageInput(view).hasFocus).toBe(true)
 
     await act(async () => view.querySelector<HTMLElement>('[data-testid="chat-quote-remove"]')!.click())
@@ -323,16 +326,25 @@ describe('attaching a quote', () => {
     await act(async () => release({ text: 'Saved earlier', revision: 3, attachments: [] }))
     await vi.waitFor(() => expect(cards(container)).toEqual(['The token is checked twice.']))
     expect(box(container)).toBe('Saved earlier')
-    expect(kept()).toBe('> The token is checked twice.\n\nSaved earlier')
+    expect(kept()).toBe('> The token is checked twice.\n\n---\n\nSaved earlier')
   })
 })
 
 describe('quotes in a draft', () => {
-  it('come back as cards when the draft is loaded, leaving the rest as the text', async () => {
-    draft = async (req) => ({ text: req.action === 'load' ? '> kept one\n\n> kept two\n\nand some text' : (req.text ?? ''), revision: 1, attachments: [] })
+  it('come back as cards when the draft is loaded, each with its answer, leaving what follows the rule as the text', async () => {
+    draft = async (req) => ({ text: req.action === 'load' ? '> kept one\n\nanswer one\n\n> kept two\n\n---\n\nand some text' : (req.text ?? ''), revision: 1, attachments: [] })
     const view = await render()
     await vi.waitFor(() => expect(cards(view)).toEqual(['kept one', 'kept two']))
+    expect(notes(view).map((note) => note.value)).toEqual(['answer one', ''])
     expect(box(view)).toBe('and some text')
+  })
+
+  it('read text after the last quote, with no rule before it, as the answer to that quote', async () => {
+    draft = async (req) => ({ text: req.action === 'load' ? '> kept one\n\nand some text' : (req.text ?? ''), revision: 1, attachments: [] })
+    const view = await render()
+    await vi.waitFor(() => expect(cards(view)).toEqual(['kept one']))
+    expect(notes(view).map((note) => note.value)).toEqual(['and some text'])
+    expect(box(view)).toBe('')
   })
 
   it('leave a quote that is not at the start in the text, where the box marks it as a quote', async () => {
@@ -392,9 +404,9 @@ describe('quotes in a draft', () => {
 
   it('put the caret in the text when a message is added to the draft from outside, such as by a revert', async () => {
     const view = await render()
-    draft = async (req) => ({ text: req.action === 'load' ? '> q\n\nHello world' : (req.text ?? ''), revision: 2, attachments: [] })
+    draft = async (req) => ({ text: req.action === 'load' ? '> q\n\n---\n\nHello world' : (req.text ?? ''), revision: 2, attachments: [] })
     // The caret is where the added text ends, counted in the draft, quotes included.
-    await act(async () => { useInboxChat.setState({ draftReloads: { ses_one: { id: 1, caret: '> q\n\nHello'.length } } }) })
+    await act(async () => { useInboxChat.setState({ draftReloads: { ses_one: { id: 1, caret: '> q\n\n---\n\nHello'.length } } }) })
     await vi.waitFor(() => expect(cards(view)).toEqual(['q']))
     expect(box(view)).toBe('Hello world')
     await vi.waitFor(() => expect(messageInput(view).state.selection.main.head).toBe('Hello'.length))
@@ -413,7 +425,7 @@ describe('sending with quotes', () => {
     await setMessageText(messageInput(view), 'Why is that?')
     await pressMessageKey(messageInput(view), 'Enter')
     await vi.waitFor(() => expect(api.chat.send).toHaveBeenCalledTimes(1))
-    expect(api.chat.send.mock.calls[0]![0]).toMatchObject({ threadId: 'ses_one', text: '> The token is checked twice.\n\nWhy is that?' })
+    expect(api.chat.send.mock.calls[0]![0]).toMatchObject({ threadId: 'ses_one', text: '> The token is checked twice.\n\n---\n\nWhy is that?' })
     await vi.waitFor(() => expect(cards(view)).toEqual([]))
     expect(box(view)).toBe('')
   })
@@ -453,18 +465,22 @@ describe('sending with quotes', () => {
     await vi.waitFor(() => expect(box(view)).toBe('first line  \n\n\n\nsecond line'))
     await pressMessageKey(messageInput(view), 'ArrowUp')
     await vi.waitFor(() => expect(cards(view)).toEqual([LONG_QUOTE]))
-    expect(box(view)).toBe('and this too')
+    // Text after the quote with no rule before it is the answer to it.
+    expect(notes(view).map((note) => note.value)).toEqual(['and this too'])
+    expect(box(view)).toBe('')
     expect(kept()).toBe(`${LONG_QUOTE.replace(/^/gm, '> ')}\n\nand this too`)
   })
 
-  it('does not recall a message while quotes are attached to an empty box', async () => {
+  it('does not recall a message while quotes are attached to an empty box, but goes up to the last answer', async () => {
     const view = await render()
     await ready(view)
     await quote(paragraph(view))
+    messageInput(view).focus()
     await pressMessageKey(messageInput(view), 'ArrowUp')
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(cards(view)).toEqual(['The token is checked twice.'])
     expect(box(view)).toBe('')
+    expect(document.activeElement).toBe(notes(view)[0])
   })
 })
 
@@ -479,7 +495,7 @@ describe('Quote in the right-click menu', () => {
 
     await act(async () => items().find((item) => item.textContent?.trim() === 'Quote')!.click())
     await vi.waitFor(() => expect(cards(view)).toEqual(['The token is checked twice.']))
-    await vi.waitFor(() => expect(messageInput(view).hasFocus).toBe(true))
+    await vi.waitFor(() => expect(document.activeElement).toBe(notes(view)[0]))
   })
 
   it('is not offered for a selection of only blank space, which has nothing to quote', async () => {
@@ -618,5 +634,213 @@ describe('text sent from the Inbox terminal', () => {
     await vi.waitFor(() => expect(cards(container)).toEqual(['sent before']))
     sendTextToNewThread('sent after')
     await vi.waitFor(() => expect(cards(container)).toEqual(['sent before', 'sent after']))
+  })
+})
+
+/** Types into a field the way React sees typing: the value changes, then an input event. */
+async function typeInto(field: HTMLTextAreaElement, value: string): Promise<void> {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, value)
+    field.dispatchEvent(new Event('input', { bubbles: true }))
+  })
+}
+
+async function keyIn(target: Element, key: string, init: KeyboardEventInit = {}): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })
+  await act(async () => { target.dispatchEvent(event) })
+  return event
+}
+
+/** Paints of the Custom Highlight API, which happy-dom lacks: each name with the text of its ranges. */
+function stubHighlights(): Map<string, string[]> {
+  const painted = new Map<string, string[]>()
+  // happy-dom's CSS takes no new properties, so it is stood in for (only `escape` of it is used elsewhere).
+  vi.stubGlobal('CSS', {
+    escape: (value: string) => value,
+    highlights: { set: (name: string, value: { ranges: Range[] }) => painted.set(name, value.ranges.map((range) => range.toString())), delete: (name: string) => painted.delete(name) },
+  })
+  vi.stubGlobal('Highlight', class { ranges: Range[]; constructor(...ranges: Range[]) { this.ranges = ranges } })
+  return painted
+}
+
+describe('answering each quote', () => {
+  const ready = async (view: HTMLElement): Promise<void> => {
+    await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-model-picker"]')?.textContent).toContain('Flint Free'))
+  }
+
+  it('keeps each answer after its quote in the draft, and sends them that way', async () => {
+    const view = await render()
+    await ready(view)
+    await quote(paragraph(view))
+    await typeInto(notes(view)[0]!, 'Only once, please.')
+    expect(kept()).toBe('> The token is checked twice.\n\nOnly once, please.')
+
+    await quote(view.querySelector('[data-chat-message="msg_1"]')!)
+    expect(document.activeElement).toBe(notes(view)[1])
+    await setMessageText(messageInput(view), 'Thanks')
+    expect(kept()).toBe('> The token is checked twice.\n\nOnly once, please.\n\n> Fix the login\n\n---\n\nThanks')
+    expect(view.querySelector('[data-testid="chat-quotes-head"]')!.textContent).toContain('2 quotes')
+    expect(view.querySelector('[data-testid="chat-quotes-answered"]')!.textContent).toBe('1 answered')
+
+    // Enter in an answer sends the message, as from the box.
+    await keyIn(notes(view)[1]!, 'Enter')
+    await vi.waitFor(() => expect(api.chat.send).toHaveBeenCalledTimes(1))
+    expect(api.chat.send.mock.calls[0]![0]).toMatchObject({ text: '> The token is checked twice.\n\nOnly once, please.\n\n> Fix the login\n\n---\n\nThanks' })
+    await vi.waitFor(() => expect(cards(view)).toEqual([]))
+  })
+
+  it('goes from answer to answer with Tab, Shift+Tab, the arrows at the ends and Backspace in an empty one', async () => {
+    const view = await render()
+    await quote(paragraph(view))
+    await quote(view.querySelector('[data-chat-message="msg_1"]')!)
+    const [first, second] = notes(view)
+
+    await keyIn(second!, 'Tab', { shiftKey: true })
+    expect(document.activeElement).toBe(first)
+    await keyIn(first!, 'Tab')
+    expect(document.activeElement).toBe(second)
+    // Tab from the last answer goes on to the message.
+    await keyIn(second!, 'Tab')
+    expect(messageInput(view).hasFocus).toBe(true)
+
+    // Backspace in an empty answer goes back to the one before; Down at the end of one goes to the next.
+    second!.focus()
+    await keyIn(second!, 'Backspace')
+    expect(document.activeElement).toBe(first)
+    await keyIn(first!, 'ArrowDown')
+    expect(document.activeElement).toBe(second)
+    await keyIn(second!, 'ArrowUp')
+    expect(document.activeElement).toBe(first)
+  })
+
+  it('moves a quote with Alt+Up and Alt+Down, its answer and the focus with it', async () => {
+    const view = await render()
+    await quote(paragraph(view))
+    await typeInto(notes(view)[0]!, 'answer one')
+    await quote(view.querySelector('[data-chat-message="msg_1"]')!)
+    await keyIn(notes(view)[1]!, 'ArrowUp', { altKey: true })
+    expect(cards(view)).toEqual(['Fix the login', 'The token is checked twice.'])
+    expect(notes(view).map((note) => note.value)).toEqual(['', 'answer one'])
+    expect(document.activeElement).toBe(notes(view)[0])
+    expect(kept()).toBe('> Fix the login\n\n> The token is checked twice.\n\nanswer one')
+    expect(Array.from(view.querySelectorAll('[data-testid="chat-quotes"] [data-testid="chat-quote-number"]'), (number) => number.textContent)).toEqual(['1', '2'])
+  })
+
+  it('folds the quotes not being answered to one line each when there are more than three, and opens one on a click', async () => {
+    draft = async (req) => ({ text: req.action === 'load' ? '> one\n\nfirst\n\n> two\n\n> three\n\n> four' : (req.text ?? ''), revision: 1, attachments: [] })
+    const view = await render()
+    await vi.waitFor(() => expect(view.querySelectorAll('[data-testid="chat-quote-folded"]')).toHaveLength(4))
+    const folded = Array.from(view.querySelectorAll<HTMLElement>('[data-testid="chat-quote-folded"]'))
+    expect(folded[0]!.textContent).toContain('first')
+    expect(folded[1]!.textContent).toContain('No answer')
+    await act(async () => folded[2]!.click())
+    expect(notes(view)).toHaveLength(1)
+    expect(document.activeElement).toBe(notes(view)[0])
+    expect(view.querySelector('[data-quote-id] textarea')!.getAttribute('aria-label')).toBe('Answer to quote 3')
+
+    // Writing in the box, no answer is being written: all of them fold.
+    messageInput(view).focus()
+    await vi.waitFor(() => expect(notes(view)).toHaveLength(0))
+
+    await act(async () => view.querySelector<HTMLElement>('[data-testid="chat-quotes-fold"]')!.click())
+    expect(notes(view)).toHaveLength(4)
+    await act(async () => view.querySelector<HTMLElement>('[data-testid="chat-quotes-clear"]')!.click())
+    expect(cards(view)).toEqual([])
+    expect(kept()).toBe('')
+  })
+
+  it('folds all but the answer being written with Fold, and that one too once the box is written in', async () => {
+    const view = await render()
+    await quote(paragraph(view))
+    await quote(view.querySelector('[data-chat-message="msg_1"]')!)
+    expect(document.activeElement).toBe(notes(view)[1])
+    await act(async () => view.querySelector<HTMLElement>('[data-testid="chat-quotes-fold"]')!.click())
+    expect(view.querySelectorAll('[data-testid="chat-quote-folded"]')).toHaveLength(1)
+    expect(notes(view)).toHaveLength(1)
+    await keyIn(notes(view)[0]!, 'Tab')
+    await vi.waitFor(() => expect(view.querySelectorAll('[data-testid="chat-quote-folded"]')).toHaveLength(2))
+  })
+
+  it('says where a quote was taken from', async () => {
+    const view = await render()
+    await quote(paragraph(view))
+    expect(view.querySelector('[data-testid="chat-quotes"] [data-testid="chat-quote-source"]')!.textContent).toMatch(/^Reply · /)
+    sendTextToThread('ses_one', 'from the terminal')
+    await vi.waitFor(() => expect(cards(view)).toHaveLength(2))
+    expect(Array.from(view.querySelectorAll('[data-testid="chat-quotes"] [data-testid="chat-quote-source"]'), (label) => label.textContent).at(-1)).toBe('Terminal')
+  })
+
+  it('marks where each quote came from in the conversation, in its colour', async () => {
+    const painted = stubHighlights()
+    try {
+      const view = await render()
+      await quote(paragraph(view))
+      await vi.waitFor(() => expect(painted.get('chat-quote-1')).toEqual(['The token is checked twice.']))
+      // Text of a message around a quote card is found outside the card, and a quote of a quote inside it.
+      await quote(view.querySelector('[data-chat-message="msg_3"] [data-testid="chat-quote-text"]')!)
+      await vi.waitFor(() => expect(painted.get('chat-quote-2')).toEqual(['checked twice']))
+      await act(async () => view.querySelector<HTMLElement>('[data-testid="chat-quotes-clear"]')!.click())
+      await vi.waitFor(() => expect(painted.has('chat-quote-1')).toBe(false))
+    } finally {
+      vi.unstubAllGlobals()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+      vi.stubGlobal('api', api)
+    }
+  })
+})
+
+describe('the Q key', () => {
+  it('quotes the text selected in the conversation, and puts the caret on the line for the answer', async () => {
+    const view = await render()
+    await select(paragraph(view))
+    const event = await keyIn(document.body, 'q')
+    expect(event.defaultPrevented).toBe(true)
+    expect(cards(view)).toEqual(['The token is checked twice.'])
+    expect(document.activeElement).toBe(notes(view)[0])
+    expect(window.getSelection()!.isCollapsed).toBe(true)
+  })
+
+  it('is only a letter while typing, or with nothing selected in the conversation', async () => {
+    const view = await render()
+    const event = await keyIn(document.body, 'q')
+    expect(event.defaultPrevented).toBe(false)
+    await quote(paragraph(view))
+    await select(view.querySelector('[data-chat-message="msg_1"]')!)
+    notes(view)[0]!.focus()
+    const typed = await keyIn(notes(view)[0]!, 'q')
+    expect(typed.defaultPrevented).toBe(false)
+    expect(cards(view)).toEqual(['The token is checked twice.'])
+  })
+})
+
+describe('a sent message with answered quotes', () => {
+  const sent: ChatMessage = { kind: 'user', id: 'msg_6', time: 6, text: '> The token is checked twice.\n\nWhy twice?\n\n> Fix the login\n\n---\n\nThanks' }
+
+  it('shows each answer under its numbered quote, and the rest after a line', async () => {
+    page = { messages: [...conversation, sent], older: null, running: false }
+    const view = await render()
+    const bubble = view.querySelector('[data-chat-message="msg_6"]')!
+    const pairs = bubble.querySelectorAll('[data-testid="chat-sent-pair"]')
+    expect(pairs).toHaveLength(2)
+    expect(pairs[0]!.querySelector('[data-testid="chat-quote-number"]')!.textContent).toBe('1')
+    expect(pairs[0]!.querySelector('[data-testid="chat-sent-note"]')!.textContent).toBe('Why twice?')
+    expect(pairs[1]!.querySelector('[data-testid="chat-sent-note"]')).toBeNull()
+    expect(bubble.querySelector('[data-testid="chat-sent-body"]')!.textContent).toBe('Thanks')
+    expect(bubble.textContent).not.toContain('---')
+  })
+
+  it('jumps to where a quote was taken from, before the message, and flashes it', async () => {
+    const painted = stubHighlights()
+    try {
+      page = { messages: [...conversation, sent], older: null, running: false }
+      const view = await render()
+      const reveal = view.querySelector<HTMLElement>('[data-chat-message="msg_6"] [data-testid="chat-quote-reveal"]')!
+      await act(async () => reveal.click())
+      expect(painted.get('chat-quote-flash')).toEqual(['The token is checked twice.'])
+    } finally {
+      vi.unstubAllGlobals()
+      vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+      vi.stubGlobal('api', api)
+    }
   })
 })
