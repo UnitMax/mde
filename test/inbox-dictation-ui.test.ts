@@ -98,3 +98,15 @@ it('shows only the stop button until the model has loaded', async () => {
   expect(find('voice-capsule')).toBeNull()
   expect(find('chat-dictation')).toBeNull()
 })
+
+it('replaces the waveform with a single progress indicator while transcribing', async () => {
+  level = { level: 0.5, streams: false, committed: '', tentative: '' }
+  const { find } = await setup()
+  await vi.waitFor(() => expect(find('voice-waveform')).not.toBeNull())
+  voice.stop.mockReturnValueOnce(new Promise(() => {}))
+  await act(async () => (find('voice-stop') as HTMLButtonElement).click())
+  const capsule = find('voice-capsule')!
+  expect(find('voice-waveform')).toBeNull()
+  expect(capsule.querySelector('svg')?.nextElementSibling?.textContent).toBe('Transcribing…')
+  expect(capsule.querySelector('button[aria-label="Discard dictation"]')).not.toBeNull()
+})

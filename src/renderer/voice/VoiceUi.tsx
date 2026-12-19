@@ -59,11 +59,7 @@ function Transcribing(): JSX.Element {
   return (
     <>
       <LoaderCircle aria-hidden className="h-3.5 w-3.5 shrink-0 text-accent motion-safe:animate-spin" />
-      <span aria-hidden className="relative flex h-8 items-center gap-[2.5px]">
-        {Array.from({ length: LEVEL_HISTORY }, (_, i) => <span key={i} className="h-[3px] w-[3px] rounded-full bg-fg-subtle/60" />)}
-        <span className="voice-sweep absolute inset-x-0 top-[14px] h-[3px] rounded-full" />
-      </span>
-      <span className="pr-1 text-[12.5px] text-fg-muted">Transcribing…</span>
+      <span className="flex h-8 items-center pr-1 text-[12.5px] text-fg-muted">Transcribing…</span>
     </>
   )
 }
