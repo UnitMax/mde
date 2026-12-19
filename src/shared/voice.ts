@@ -1,3 +1,6 @@
+// Longest recording; the native helper enforces the same bound (native/voice/main.cpp).
+export const maxRecordingSeconds = 300
+
 export interface VoiceOptions {
   device: string
   backend: 'auto' | 'cpu' | 'gpu'

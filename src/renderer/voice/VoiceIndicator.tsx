@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Mic, Square, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { maxRecordingSeconds } from '@shared/voice'
 import { cancel, insert, plainText, state, stop } from './dictation'
 
 export function VoiceIndicator() {
@@ -26,8 +27,8 @@ export function VoiceIndicator() {
     const interval = setInterval(async () => {
       const elapsed = Math.floor((Date.now() - start) / 1000)
       setSeconds(elapsed)
-      // A hidden window's timers can run as rarely as once a second; stop well before the helper's two-minute cutoff.
-      if (elapsed >= 118) return void stop()
+      // A hidden window's timers can run as rarely as once a second; stop well before the helper's cutoff.
+      if (elapsed >= maxRecordingSeconds - 2) return void stop()
       try {
         const { level: peak, committed, tentative } = await window.api.voice.level()
         if (disposed) return

@@ -60,7 +60,7 @@ Click the microphone in an Inbox message box or press **Ctrl+Shift+M** in a mess
 Repeat to stop, or press Escape to discard. Recording continues while MDE is minimized or another
 application is in front; in hold-to-record mode, switching away stops and transcribes it.
 With a GPU, models that stream (such as Parakeet Unified English) show the words while you speak.
-Recordings stop automatically just before two minutes. Review terminal text before clicking Paste.
+Recordings stop automatically just before five minutes. Review terminal text before clicking Paste.
 Settings offers a second shortcut, hold-to-record mode, input selection and hardware preferences.
 **Hardware acceleration** shows whether the build includes GPU support, whether a compatible device
 was detected and the backend used for the last successful transcription in this session.

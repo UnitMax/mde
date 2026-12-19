@@ -117,7 +117,7 @@ int main(int argc, char** argv) {
   std::vector<float> pcm;
   while (std::cin.read(reinterpret_cast<char*>(header), sizeof(header))) {
     const uint32_t kind = header[0], samples = header[1];
-    if (samples > 16000 * 120 || ((kind == 'R' || kind == 'F') && !samples)) return 3;
+    if (samples > 16000 * 300 || ((kind == 'R' || kind == 'F') && !samples)) return 3;
     pcm.resize(samples);
     if (samples && !std::cin.read(reinterpret_cast<char*>(pcm.data()), samples * sizeof(float))) return 3;
     if (kind == 'R') {

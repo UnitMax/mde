@@ -33,3 +33,9 @@ describe('local model import', () => {
     expect(() => assertIpcPayload(IpcChannels.voiceModel, '/model')).toThrow()
   })
 })
+
+it('keeps the native helper on the same recording limit as the app', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const { maxRecordingSeconds } = await import('../src/shared/voice')
+  expect(await readFile('native/voice/main.cpp', 'utf8')).toContain(`samples > 16000 * ${maxRecordingSeconds} `)
+})

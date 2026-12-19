@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream, existsSync, promises as fs } from 'node:fs'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
-import type { VoiceGpuStatus, VoiceOptions } from '@shared/voice'
+import { maxRecordingSeconds, type VoiceGpuStatus, type VoiceOptions } from '@shared/voice'
 
 const helper = (gpu = false): string => join(
   app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
@@ -14,7 +14,7 @@ const helper = (gpu = false): string => join(
 const settings = (): string => join(app.getPath('userData'), 'voice-model.json')
 const micError = 'Cannot record. Check microphone permissions and the selected input.'
 const modelError = 'Cannot load this model. Import a compatible local GGUF or Whisper BIN file.'
-const maxBytes = 120 * 16000 * 4
+const maxBytes = maxRecordingSeconds * 16000 * 4
 
 export async function checkVoiceModel(path: string): Promise<void> {
   if (!isAbsolute(path) || /[\r\n\0]/.test(path)) throw new Error(modelError)
@@ -129,7 +129,7 @@ class Inference {
   // Keep the model loaded while a recording or transcription needs it.
   hold(): void {
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.close(), 180_000)
+    this.timer = setTimeout(() => this.close(), (maxRecordingSeconds + 60) * 1000)
   }
 
   release(idle: VoiceOptions['idle']): void {
@@ -330,7 +330,7 @@ export const voice = {
       const child = job.child = launch('capture')
       child.stdin.write(options.device + '\n')
       child.stdout.on('data', (chunk: Buffer) => job.append(chunk))
-      job.timeout = setTimeout(() => child.kill(), 120_000)
+      job.timeout = setTimeout(() => child.kill(), maxRecordingSeconds * 1000)
       job.streaming = preview(job).catch(() => { job.stream = undefined })
     } catch (error) {
       if (active === job) cancel()
@@ -365,7 +365,7 @@ export const voice = {
         })
       }
       if (active !== job || recorder.exitCode !== 0) throw new Error(micError)
-      if (job.bytes < 6400 || job.bytes > maxBytes) throw new Error('Record between 0.1 and 120 seconds of audio.')
+      if (job.bytes < 6400 || job.bytes > maxBytes) throw new Error(`Record between 0.1 and ${maxRecordingSeconds} seconds of audio.`)
       const streamed = await finishStream(job)
       if (active !== job) throw new Error('Cancelled.')
       if (streamed) return streamed
