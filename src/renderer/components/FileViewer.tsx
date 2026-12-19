@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
   Code,
@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import type { FileReadResponse, Session } from '@shared/types'
 import type { FileRoot } from '@shared/ipc'
+import { fileRootKey } from '@/lib/file-root'
 import { useWorkspace } from '@/store/workspace'
 import { Button } from '@/components/ui/button'
 import { CodeViewer } from '@/components/CodeViewer'
@@ -78,6 +79,57 @@ export function escapeClosesViewer(event: KeyboardEvent, root: HTMLElement | nul
   return !(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement || (active instanceof HTMLElement && active.isContentEditable))
 }
 
+function PreviewTabs({ paths, active, select, close }: {
+  paths: string[]
+  active: string
+  select: (path: string) => void
+  close: (path: string) => void
+}): JSX.Element {
+  const selected = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    selected.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [active, paths.length])
+
+  const names = paths.map(path => path.split('/').pop()!)
+  return (
+    <div role="group" aria-label="Open files"
+      className="flex shrink-0 gap-1 overflow-x-auto border-b border-line bg-panel px-2 py-1 [scrollbar-width:none]"
+      onWheel={event => {
+        if (!event.deltaX && !event.ctrlKey) event.currentTarget.scrollLeft += event.deltaY
+      }}>
+      {paths.map((path, index) => {
+        const name = names[index]!
+        const duplicate = names.indexOf(name) !== names.lastIndexOf(name)
+        const current = path === active
+        return (
+          <div key={path} ref={current ? selected : undefined}
+            className={cn('group flex h-7 shrink-0 items-center rounded-md pr-0.5 text-xs',
+              current ? 'bg-accent/15 text-fg ring-1 ring-inset ring-accent/30' : 'text-fg-muted hover:bg-hover hover:text-fg')}
+            onMouseDown={event => { if (event.button === 1) event.preventDefault() }}
+            onAuxClick={event => {
+              if (event.button !== 1) return
+              event.preventDefault()
+              close(path)
+            }}>
+            <button type="button" aria-pressed={current} aria-label={path} title={path}
+              className="flex h-full cursor-pointer items-center gap-1.5 rounded pl-2 pr-1"
+              onClick={() => select(path)}>
+              <FileText aria-hidden className={cn('size-3.5', current && 'text-accent')} />
+              <span className="max-w-40 truncate">{name}</span>
+              {duplicate && path !== name && <span className="max-w-24 truncate text-[11px] text-fg-subtle">{path.slice(0, -name.length - 1)}</span>}
+            </button>
+            <button type="button" aria-label={`Close ${path}`} title={`Close ${path}`} onClick={() => close(path)}
+              className={cn('grid size-5 cursor-pointer place-items-center rounded hover:bg-active hover:text-fg',
+                !current && 'opacity-50 group-hover:opacity-100 focus-visible:opacity-100')}>
+              <X aria-hidden className="size-3" />
+            </button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onClose, beside = false, onPlace }: FileViewerProps): JSX.Element {
   const root = useMemo<FileRoot>(
     () => requestedRoot?.terminalId
@@ -85,9 +137,29 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
       : { sessionId: session.id },
     [requestedRoot?.terminalId, requestedRoot?.directory, session.id]
   )
+  const rootId = fileRootKey(root)
+  const pinned = useWorkspace(state => state.fileTabs[rootId])
+  const closeFile = useWorkspace(state => state.closeFile)
+  const paths = useMemo(() => pinned?.includes(path) ? pinned : [...(pinned ?? []), path], [pinned, path])
+  const closeActive = () => paths.length > 1 ? closeFile(rootId, path) : onClose()
   const terminalReady = useWorkspace((state) => !root.terminalId || (state.statuses[root.terminalId] ?? 'none') !== 'none')
   const [state, setState] = useState<LoadState>({ status: 'loading' })
+  const positions = useRef(new Map<string, { top: number; left: number }>())
+  const sourceTabs = useRef(new Set<string>())
   const [showSource, setShowSource] = useState(false)
+  const chooseSource = (source: boolean) => {
+    if (source) sourceTabs.current.add(path)
+    else sourceTabs.current.delete(path)
+    setShowSource(source)
+  }
+  useEffect(() => {
+    for (const key of positions.current.keys()) {
+      if (!paths.includes(key)) positions.current.delete(key)
+    }
+    for (const key of sourceTabs.current) {
+      if (!paths.includes(key)) sourceTabs.current.delete(key)
+    }
+  }, [paths])
   const [previewWidth, setPreviewWidth] = useState<MarkdownPreviewWidth>(getMarkdownPreviewWidth)
   const [wrap, setWrap] = useState(getCodeWrap)
   const requestSequence = useRef(0)
@@ -115,7 +187,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
   // Escape and Ctrl+W (Cmd+W) close the viewer. The main process takes Ctrl+W before the window menu would close the
   // window, while it knows a viewer is open.
   const closeRef = useRef(onClose)
-  closeRef.current = onClose
+  closeRef.current = closeActive
   const besideRef = useRef(beside)
   besideRef.current = beside
   useEffect(() => {
@@ -155,13 +227,28 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
     }
   }, [path, root, terminalReady])
 
-  useEffect(() => {
-    setShowSource(false)
+  useLayoutEffect(() => {
+    setShowSource(sourceTabs.current.has(path))
     void load()
     return () => {
       requestSequence.current += 1
     }
   }, [load])
+
+  // Only the active editor is mounted. Restore its viewport once CodeMirror or Markdown has laid out.
+  useEffect(() => {
+    if (state.status !== 'ready' || state.file.path !== path) return
+    const saved = positions.current.get(path)
+    if (!saved) return
+    const frame = requestAnimationFrame(() => {
+      const scroller = rootRef.current?.querySelector<HTMLElement>('.markdown-preview, .cm-scroller')
+      if (scroller) {
+        scroller.scrollTop = saved.top
+        scroller.scrollLeft = saved.left
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [state, path])
 
   // Take focus from the terminal underneath so keys land in the viewer.
   useEffect(() => {
@@ -283,7 +370,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
               size="sm"
               className={cn('h-6 gap-1 px-2 text-[11px]', !showSource && 'bg-active text-fg')}
               aria-pressed={!showSource}
-              onClick={() => setShowSource(false)}
+              onClick={() => chooseSource(false)}
             >
               <Eye className="h-3 w-3" />
               Preview
@@ -293,7 +380,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
               size="sm"
               className={cn('h-6 gap-1 px-2 text-[11px]', showSource && 'bg-active text-fg')}
               aria-pressed={showSource}
-              onClick={() => setShowSource(true)}
+              onClick={() => chooseSource(true)}
             >
               <Code className="h-3 w-3" />
               Source
@@ -327,14 +414,22 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
           variant="ghost"
           size="icon-sm"
           className="shrink-0"
-          onClick={onClose}
+          onClick={closeActive}
           title="Close file"
           aria-label="Close file"
         >
           <X className="h-3.5 w-3.5" />
         </Button>
       </div>
-      <div className="relative min-h-0 flex-1">
+      {paths.length > 1 && (
+        <PreviewTabs paths={paths} active={path} select={onOpenFile} close={target => closeFile(rootId, target)} />
+      )}
+      <div className="relative min-h-0 flex-1" onScrollCapture={event => {
+        const node = event.target
+        if (node instanceof HTMLElement && node.matches('.markdown-preview, .cm-scroller')) {
+          positions.current.set(path, { top: node.scrollTop, left: node.scrollLeft })
+        }
+      }}>
         {body}
         {find && (
           <FileFindBar

@@ -173,7 +173,7 @@ export function getKeyboardShortcutGroups(
       shortcuts: [
         { id: 'file-tree-ends', keys: ['Home', 'End'], description: 'Move to the first or last visible entry in the Files tree.' },
         { id: 'find-in-view', keys: [`${primaryModifier}+F`], description: 'Search the open file, or the tasks of the open To Do project.' },
-        { id: 'file-viewer-close', keys: ['Esc', `${primaryModifier}+W`], description: 'Close the file viewer. Esc in a text field or a terminal stays theirs, and a file beside the Inbox chat closes on Esc only from inside it; with no file open, Ctrl+W closes the window.' },
+        { id: 'file-viewer-close', keys: ['Esc', `${primaryModifier}+W`], description: 'Close the active file tab, or the viewer on the last tab. Esc in a text field or a terminal stays theirs, and a file beside the Inbox chat closes on Esc only from inside it; with no file open, Ctrl+W closes the window.' },
         { id: 'todo-new-task', keys: [`${primaryModifier}+N`], description: 'Open the new-task dialog in a To Do project.' },
         { id: 'todo-save-task', keys: ['Enter', `${primaryModifier}+Enter`], description: 'Save the task: Enter in its title, Ctrl+Enter in its description.' }
       ]

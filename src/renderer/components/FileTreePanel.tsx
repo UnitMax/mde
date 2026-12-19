@@ -367,14 +367,14 @@ function FileTree({
               if (isDirectory) setDirectoryExpanded(row.path, !row.expanded)
               else if (rootId) openFile(rootId, row.path)
             }}
-            // The middle button opens a file beside the conversation; held down, it would start scrolling instead.
+            // The middle button retains the file in a tab; held down, it would start scrolling instead.
             onMouseDown={(event) => {
-              if (event.button === 1 && openBeside && !isDirectory) event.preventDefault()
+              if (event.button === 1 && rootId && !isDirectory) event.preventDefault()
             }}
             onAuxClick={(event) => {
-              if (event.button !== 1 || !openBeside || isDirectory) return
+              if (event.button !== 1 || !rootId || isDirectory) return
               event.preventDefault()
-              openBeside(row.path)
+              openFile(rootId, row.path, browseOnly || undefined, true)
             }}
             onKeyDown={(event) => onRowKeyDown(event, row)}
           >

@@ -511,6 +511,46 @@ describe('FileViewer', () => {
     localStorage.clear()
   })
 
+  it('switches tabs, remembers source mode and closes individual previews before the viewer', async () => {
+    read.mockImplementation(async ({ path }: { path: string }) => file({ path, content: '# Hi' }))
+    const files = useWorkspace.getState()
+    const id = session.id
+    files.openFile(id, 'a/readme.md', true)
+    files.openFile(id, 'b/readme.md', true)
+    files.openFile(id, 'notes.txt', true)
+    function Host() {
+      const path = useWorkspace(state => state.openFiles[id])
+      return path ? createElement(FileViewer, {
+        session, path, beside: true,
+        onOpenFile: next => files.openFile(id, next),
+        onClose: () => files.closeFile(id),
+      }) : null
+    }
+    const container = document.createElement('div')
+    containers.push(container)
+    document.body.append(container)
+    const root = createRoot(container)
+    roots.push(root)
+    await act(async () => root.render(createElement(Host)))
+    const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!
+    await act(async () => button('a/readme.md').click())
+    expect(button('a/readme.md').getAttribute('aria-pressed')).toBe('true')
+    await act(async () => container.querySelectorAll<HTMLButtonElement>('[aria-label="Markdown view"] button')[1]!.click())
+    await act(async () => button('b/readme.md').click())
+    expect(container.querySelector('[aria-label="Wrap long lines"]')).toBeNull()
+    await act(async () => button('a/readme.md').click())
+    expect(button('Wrap long lines')).toBeTruthy()
+    await act(async () => button('Close notes.txt').click())
+    expect(useWorkspace.getState().openFiles[id]).toBe('a/readme.md')
+    await act(async () => closeListener?.())
+    expect(useWorkspace.getState().openFiles[id]).toBe('b/readme.md')
+    expect(container.querySelector('[aria-label="Open files"]')).toBeNull()
+    await act(async () => button('Close file').click())
+    expect(useWorkspace.getState().fileTabs[id]).toBeUndefined()
+    expect(useWorkspace.getState().besideFiles[id]).toBeUndefined()
+    expect(container.querySelector('[data-testid="file-viewer"]')).toBeNull()
+  })
+
   it('moves beside the chat and back only where the host offers it', async () => {
     read.mockResolvedValue(file({ path: 'a.txt', content: 'one', size: 3 }))
     const plain = await renderViewer('a.txt')

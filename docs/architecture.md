@@ -3022,7 +3022,14 @@ preview searches the drawn text and paints it with the Custom Highlight API, lik
 markers do not count, and the labels of Mermaid diagrams are found), while the source view searches CodeMirror's whole document, lines not drawn included, and
 marks only the matches in view (`lib/code-find.ts`). CodeMirror's own search panel stays in the read-only
 `CodeViewer`s that have no such bar (the OpenCode config source).
-Escape closes the viewer when the search bar or a dialog or menu does not take it first, and not while a text
+Middle-click in the Files tree retains both the current file and the new file in tabs for that root.
+Ordinary clicks reuse a preview slot. Selecting a retained tab keeps the previous preview available.
+The tab strip appears with two or more files. Click a tab to switch, or close it with its × or a
+middle-click. Tabs live in memory only. Only the active file is rendered and it is read again on selection.
+The preview header matches the Files sidebar title height. Markdown width and source wrapping are
+to the left of Preview and Source, keeping the view switch in place.
+
+Escape closes the active tab (the viewer on the last tab) when the search bar or a dialog or menu does not take it first, and not while a text
 field or a terminal outside the viewer has the focus. Ctrl+W (Cmd+W) closes it too. The window menu would close the
 window on that key before the page sees it, so the viewer tells the main process while it is open
 (`file-viewer:open`), and the main process then takes the key in `before-input-event` and sends `file-viewer:close`
@@ -3034,7 +3041,7 @@ right-click menu on a file offers **Open** and **Open beside the chat**. Where t
 root (`besideFiles` in the workspace store, beside `openFiles`): opening another file from the tree, a chip or
 Ctrl+P keeps it there, and closing it forgets it, so the next plain click opens over the conversation again. Beside
 the chat the viewer is a column at the right of the conversation area (`components/inbox/BesideFilePane.tsx`), its
-header as tall as the thread's; dragging the column's left edge (or the arrow keys, Home and End on it; a
+header as tall as the Files sidebar's; dragging the column's left edge (or the arrow keys, Home and End on it; a
 double-click resets it) sets its share of the area, between 20% and 80%, kept in `localStorage`
 (`mde.inbox-beside-file-share`), and neither side gets narrower than 280 px while the area has room for both. The
 conversation stays mounted in the same place either way. The floating sidebar card lies over the file column

@@ -92,6 +92,8 @@ interface WorkspaceState {
   fileTreeCollapsed: boolean
   /** File open in the viewer per session, relative to the session root. */
   openFiles: Record<string, string>
+  /** Retained paths in tab order. An ordinary preview outside this list occupies the last slot. */
+  fileTabs: Record<string, string[]>
   /** The Inbox roots whose open file stands beside the conversation instead of over it. */
   besideFiles: Record<string, true>
   ready: boolean
@@ -106,10 +108,10 @@ interface WorkspaceState {
    * Shows a file in the viewer. `beside` puts it next to the Inbox conversation (true) or over it (false); left out,
    * the viewer keeps the place it has, and a viewer that was closed opens over the conversation.
    */
-  openFile: (rootId: string, path: string, beside?: boolean) => void
+  openFile: (rootId: string, path: string, beside?: boolean, retain?: boolean) => void
   /** Moves the open file beside the Inbox conversation or back over it. */
   placeFile: (rootId: string, beside: boolean) => void
-  closeFile: (rootId: string) => void
+  closeFile: (rootId: string, path?: string) => void
 
   addTodoProject: (input: NewTodoProject) => Promise<TodoProject>
   renameTodoProject: (id: string, name: string) => Promise<void>
@@ -187,6 +189,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   sidebarCollapsed: false,
   fileTreeCollapsed: false,
   openFiles: {},
+  fileTabs: {},
   besideFiles: {},
   ready: false,
 
@@ -271,21 +274,41 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
   toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   toggleFileTree: () => set((state) => ({ fileTreeCollapsed: !state.fileTreeCollapsed })),
-  openFile: (rootId, path, beside) =>
-    set((state) => ({
-      openFiles: { ...state.openFiles, [rootId]: path },
-      ...(beside === undefined || beside === Boolean(state.besideFiles[rootId]) ? {} : { besideFiles: withBeside(state.besideFiles, rootId, beside) }),
-    })),
+  openFile: (rootId, path, beside, retain = beside === true) =>
+    set((state) => {
+      const current = state.openFiles[rootId]
+      const pinned = current === undefined ? [] : state.fileTabs[rootId] ?? []
+      // Middle-click keeps both the previous preview and the newly opened file.
+      const paths = retain || pinned.includes(path) ? [...new Set([...pinned, ...(current ? [current] : []), path])] : pinned
+      return {
+        openFiles: { ...state.openFiles, [rootId]: path },
+        fileTabs: { ...state.fileTabs, [rootId]: paths },
+        ...(beside === undefined ? {} : { besideFiles: withBeside(state.besideFiles, rootId, beside) }),
+      }
+    }),
   placeFile: (rootId, beside) =>
     set((state) => rootId in state.openFiles && beside !== Boolean(state.besideFiles[rootId])
       ? { besideFiles: withBeside(state.besideFiles, rootId, beside) }
       : {}),
-  closeFile: (rootId) =>
+  closeFile: (rootId, path) =>
     set((state) => {
-      if (!(rootId in state.openFiles)) return {}
+      const current = state.openFiles[rootId]
+      if (current === undefined) return {}
       const openFiles = { ...state.openFiles }
+      const fileTabs = { ...state.fileTabs }
+      if (path !== undefined) {
+        const paths = fileTabs[rootId] ?? []
+        const remaining = paths.filter(item => item !== path)
+        fileTabs[rootId] = remaining
+        if (path !== current) return { fileTabs }
+        if (remaining.length) {
+          openFiles[rootId] = remaining[paths.indexOf(path)] ?? remaining[remaining.length - 1]!
+          return { openFiles, fileTabs }
+        }
+      }
       delete openFiles[rootId]
-      return { openFiles, besideFiles: withBeside(state.besideFiles, rootId, false) }
+      delete fileTabs[rootId]
+      return { openFiles, fileTabs, besideFiles: withBeside(state.besideFiles, rootId, false) }
     }),
 
   addTodoProject: async (input) => {
@@ -457,11 +480,16 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       Object.keys(terminalDirectories).filter((runtimeId) => belongsToSession(runtimeId, id)).forEach((runtimeId) => delete terminalDirectories[runtimeId])
       Object.keys(exits).filter((runtimeId) => belongsToSession(runtimeId, id)).forEach((runtimeId) => delete exits[runtimeId])
       const openFiles = { ...state.openFiles }
+      const fileTabs = { ...state.fileTabs }
       Object.keys(openFiles)
         .filter((key) => belongsToSession(fileRootTerminalId(key) ?? key, id))
-        .forEach((key) => delete openFiles[key])
+        .forEach((key) => {
+          delete openFiles[key]
+          delete fileTabs[key]
+        })
       return {
         openFiles,
+        fileTabs,
         sessions: state.sessions.filter((session) => session.id !== id),
         selectedSessionId: state.selectedSessionId === id ? null : state.selectedSessionId,
         statuses,
@@ -474,6 +502,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   setStatus: (id, status) =>
     set((state) => ({
       statuses: { ...state.statuses, [id]: status },
+      fileTabs: status === 'none'
+        ? Object.fromEntries(Object.entries(state.fileTabs).filter(([key]) => fileRootTerminalId(key) !== id))
+        : state.fileTabs,
       openFiles: status === 'none'
         ? Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => fileRootTerminalId(key) !== id))
         : state.openFiles,

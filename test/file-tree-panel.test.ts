@@ -409,6 +409,18 @@ describe('FileTreePanel', () => {
 
     beforeEach(() => useWorkspace.setState({ openFiles: {}, besideFiles: {} }))
 
+    it('keeps middle-clicked paths in order and reselects an existing preview', async () => {
+      const container = await inboxRender()
+      await middleClick(treeItem(container, 'README.md'))
+      await act(async () => treeItem(container, 'src').click())
+      await middleClick(treeItem(container, 'src/index.ts'))
+      await middleClick(treeItem(container, 'README.md'))
+      const state = useWorkspace.getState()
+      expect(state.fileTabs[session.id]).toEqual(['README.md', 'src/index.ts'])
+      expect(state.openFiles[session.id]).toBe('README.md')
+      expect(state.besideFiles[session.id]).toBe(true)
+    })
+
     it('opens a middle-clicked file beside the chat, and a plain click keeps it there', async () => {
       const container = await inboxRender()
       await middleClick(treeItem(container, 'src'))
@@ -447,13 +459,15 @@ describe('FileTreePanel', () => {
     })
   })
 
-  it('opens nothing beside a terminal: a middle click does nothing and the menu has no such item', async () => {
+  it('retains a middle-clicked terminal file without offering chat placement', async () => {
     useWorkspace.setState({ openFiles: {}, besideFiles: {} })
     const container = await renderPanel(session, { terminalId: 'pane-1', directory: '/home/me/current' })
     await act(async () => {
       treeItem(container, 'README.md').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
     })
-    expect(useWorkspace.getState().openFiles).toEqual({})
+    const key = fileRootKey({ terminalId: 'pane-1', directory: '/home/me/current' })
+    expect(useWorkspace.getState().fileTabs[key]).toEqual(['README.md'])
+    expect(useWorkspace.getState().besideFiles).toEqual({})
     await act(async () => {
       treeItem(container, 'README.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 2 }))
     })
