@@ -13,6 +13,7 @@ import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useInboxTerminal } from '@/store/inbox-terminal'
 import type { FilesListRequest } from '@shared/ipc'
 import { InboxSidebarFrame } from './InboxSidebarFrame'
+import { InboxSubagents } from './InboxSubagents'
 import { InboxToolCalls } from './InboxToolCalls'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { InboxBrowser } from './InboxBrowser'
@@ -467,7 +468,7 @@ function SidebarPanel({ tab, testId, header, footer, onKeyDown, bodyClassName, c
       {header ?? (
         <div className={SIDEBAR_TITLE_ROW}>
           <h2 className={SIDEBAR_TITLE_TEXT}>{SIDEBAR_TAB_LABELS[tab]}</h2>
-          {(tab === 'changes' || tab === 'tools') && <UnpinButton view={tab} />}
+          {(tab === 'changes' || tab === 'tools' || tab === 'subagents') && <UnpinButton view={tab} />}
         </div>
       )}
       <div
@@ -747,6 +748,7 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
         {gone && (tab === 'files' || tab === 'changes') && <DeletedWorktreeAside tab={tab} {...(thread?.worktree?.branch ? { branch: thread.worktree.branch } : {})} />}
         {!gone && tab === 'changes' && threadId && <ChangesAside threadId={threadId} />}
         {tab === 'tools' && thread && <SidebarPanel tab="tools" testId="inbox-tools-panel"><InboxToolCalls thread={thread} /></SidebarPanel>}
+        {tab === 'subagents' && thread && <SidebarPanel tab="subagents" testId="inbox-subagents-panel"><InboxSubagents thread={thread} /></SidebarPanel>}
         {tab === 'terminal' && <TerminalAside />}
         {tab === 'browser' && <SidebarPanel tab="browser" testId="inbox-browser-panel"><InboxBrowser /></SidebarPanel>}
       </InboxSidebarFrame>

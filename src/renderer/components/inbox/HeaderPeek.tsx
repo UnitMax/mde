@@ -1,14 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { FileDiff, Pin, Wrench, X } from 'lucide-react'
+import { FileDiff, Pin, Split, Wrench, X } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { ChangesPeekBody } from './InboxChanges'
+import { InboxSubagents } from './InboxSubagents'
 import { InboxToolCalls } from './InboxToolCalls'
 import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 
-const PEEK_LABELS: Record<InboxPinnableView, string> = { changes: 'Changes', tools: 'Tool calls' }
+const PEEK_LABELS: Record<InboxPinnableView, string> = { changes: 'Changes', tools: 'Tool calls', subagents: 'Subagents' }
+const PEEK_ICONS = { changes: FileDiff, tools: Wrench, subagents: Split } as const
 /** Kept this far from the window's bottom edge. */
 const BOTTOM_MARGIN = 16
 /** Past this, the list scrolls inside the card: a peek is a glance, and the sidebar is there for long reviews. */
@@ -25,7 +27,7 @@ export function pinInboxView(view: InboxPinnableView): void {
 }
 
 /**
- * The peek card under the thread header's counts: the thread's changes or its tool calls, to check on at a glance
+ * The peek card under the thread header's counts: the thread's changes, its tool calls or its subagents, to check on at a glance
  * without changing the layout. It drops from the count it came from (its caret points there), another count swaps it,
  * and Escape or a click anywhere else closes it. Pin moves the view into the right-hand sidebar for good.
  *
@@ -101,7 +103,7 @@ export function HeaderPeek({ thread }: { thread: InboxThread }): JSX.Element | n
   }, [open, peek])
 
   if (!open) return null
-  const Icon = peek === 'changes' ? FileDiff : Wrench
+  const Icon = PEEK_ICONS[peek]
   const label = PEEK_LABELS[peek]
   // It takes what its list needs, up to a limit, and the list scrolls within past that.
   const style: CSSProperties = place ? { maxHeight: Math.min(MAX_HEIGHT, place.maxHeight) } : { visibility: 'hidden' }
@@ -147,9 +149,9 @@ export function HeaderPeek({ thread }: { thread: InboxThread }): JSX.Element | n
         </span>
       </div>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-b-2xl border-t border-line">
-        {peek === 'changes'
-          ? <ChangesPeekBody threadId={thread.id} onClose={close} />
-          : <InboxToolCalls thread={thread} />}
+        {peek === 'changes' && <ChangesPeekBody threadId={thread.id} onClose={close} />}
+        {peek === 'tools' && <InboxToolCalls thread={thread} />}
+        {peek === 'subagents' && <InboxSubagents thread={thread} onOpened={close} />}
       </div>
     </div>
   )

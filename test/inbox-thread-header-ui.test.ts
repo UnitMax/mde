@@ -101,6 +101,7 @@ beforeEach(() => {
     fileTreeCollapsed: false,
   })
   useInboxHistory.setState({ back: [], forward: [] })
+  useSubagentNav.setState({ stacks: {}, ahead: null })
   useInboxView.setState({ pinned: [], peek: null })
   container = document.createElement('div')
   document.body.append(container)
@@ -355,6 +356,42 @@ describe('Inbox thread header', () => {
     expect(peek()).toBeNull()
     await act(async () => count.click())
     await act(async () => count.click())
+    expect(peek()).toBeNull()
+  })
+
+  it('counts the subagents, spinning while one works, and opens one from the peek as its row would', async () => {
+    const sub = (id: string, extra: Record<string, unknown> = {}) => ({
+      kind: 'tool' as const, id, name: 'subagent', status: 'completed', input: JSON.stringify({ agent: 'explore', description: `Look at ${id}`, prompt: 'Read it.' }),
+      output: `<subagent sessionID="ses_${id}" state="completed">\nAll **good**.\n</subagent>`, subagent: { sessionId: `ses_${id}` }, durationMs: 3000, ...extra,
+    })
+    vi.mocked(window.api.chat.messages).mockResolvedValue({
+      messages: [{ kind: 'assistant', id: 'm1', time: 1, agent: 'build', completed: false, parts: [sub('a'), sub('b', { status: 'running', output: undefined, startedAt: Date.now() })] }],
+      older: null,
+      running: true,
+    } as never)
+    useWorkspace.setState({ fileTreeCollapsed: true })
+    await render()
+    const count = await vi.waitFor(() => {
+      const found = header().querySelector<HTMLButtonElement>('[data-testid="inbox-thread-subagents-count"]')
+      expect(found).not.toBeNull()
+      return found!
+    })
+    expect(count.textContent).toBe('2')
+    expect(count.getAttribute('aria-label')).toBe('2 subagents, 1 working')
+    expect(count.hasAttribute('data-active')).toBe(true)
+    expect(count.querySelector('.animate-spin')).not.toBeNull()
+    await act(async () => count.click())
+    expect(peek()?.getAttribute('data-peek')).toBe('subagents')
+    const rows = Array.from(peek()!.querySelectorAll<HTMLButtonElement>('[data-subagent-row]'))
+    // The one at work first, under its own heading.
+    expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual(['inbox-subagent-b', 'inbox-subagent-a'])
+    expect(peek()!.textContent).toContain('Working1')
+    expect(rows[1]!.textContent).toContain('Look at a')
+    expect(rows[1]!.textContent).toContain('Explore subagent')
+    expect(rows[1]!.querySelector('[data-testid="inbox-subagent-preview"]')!.textContent).toBe('All good.')
+    expect(rows[1]!.className).toContain('cursor-pointer')
+    await act(async () => rows[1]!.click())
+    expect(useSubagentNav.getState().stacks['ses_one']).toEqual([{ sessionId: 'ses_a', label: 'Explore subagent', title: 'Look at a' }])
     expect(peek()).toBeNull()
   })
 

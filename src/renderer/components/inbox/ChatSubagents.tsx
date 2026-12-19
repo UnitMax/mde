@@ -7,6 +7,7 @@ import { ProviderMark } from '@/components/inbox/ProviderMark'
 import { ActivityRow } from '@/components/inbox/chat-ui'
 import { formatDuration } from '@/lib/duration'
 import { findModel, modelKey, modelName, subagentAnswer, subagentDuration, subagentInfo, type SubagentInfo } from '@/lib/chat'
+import { subagentLabel } from '@/lib/subagent-list'
 import { cn } from '@/lib/utils'
 import { SubagentOpenContext } from '@/store/subagent-nav'
 
@@ -22,11 +23,7 @@ const ROW_STATUS: Record<SubagentInfo['state'], ChatToolStatus> = {
   unreported: 'completed',
 }
 
-/** The kind of subagent and that it is one: OpenCode's agent name alone ("general") does not say it is a subagent. */
-export function subagentLabel(agent: string | null): string {
-  if (!agent) return 'Subagent'
-  return `${agent.charAt(0).toUpperCase()}${agent.slice(1)} subagent`
-}
+export { subagentLabel } from '@/lib/subagent-list'
 
 /** A task as one plain line: the model writes it for the model, with Markdown code marks and line breaks. */
 function taskLine(task: string): string {

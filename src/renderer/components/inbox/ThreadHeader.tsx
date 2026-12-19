@@ -29,6 +29,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  Split,
   Wrench,
   type LucideIcon,
 } from 'lucide-react'
@@ -59,6 +60,7 @@ import {
   sessionDate,
 } from '@/lib/inbox'
 import { worktreeKey } from '@/lib/inbox-worktrees'
+import { subagentTally } from '@/lib/subagent-list'
 import { toolTally } from '@/lib/tool-review'
 import { notifyActionError, openThreadFromToast, threadDisplayTitle } from '@/lib/toasts'
 import { cn } from '@/lib/utils'
@@ -231,6 +233,38 @@ function ToolsButton({ threadId }: { threadId: string }): JSX.Element | null {
   )
 }
 
+/**
+ * How many subagents the agent started in the thread, opening the list of them in a peek (or pinned, in the sidebar).
+ * While one works its mark spins, so work going on out of sight shows from anywhere in the thread.
+ */
+function SubagentsButton({ threadId }: { threadId: string }): JSX.Element | null {
+  const messages = useInboxChat((state) => state.threads[threadId]?.messages)
+  const tally = useMemo(() => subagentTally(messages ?? []), [messages])
+  const { shown, toggle } = useCountTarget('subagents')
+  if (tally.all === 0) return null
+  const count = `${tally.all} ${tally.all === 1 ? 'subagent' : 'subagents'}`
+  const detail = `${count}${tally.active > 0 ? `, ${tally.active} working` : ''}${tally.failed > 0 ? `, ${tally.failed} failed` : ''}`
+  return (
+    <button
+      type="button"
+      data-testid="inbox-thread-subagents-count"
+      data-peek-anchor="subagents"
+      data-active={tally.active > 0 ? '' : undefined}
+      aria-pressed={shown}
+      aria-label={detail}
+      title={`${detail}. ${shown ? 'Hide' : 'Show'} the subagents.`}
+      onClick={toggle}
+      className={cn(COUNT_BUTTON, 'font-medium text-fg-muted hover:text-fg', shown && 'bg-active text-fg hover:bg-active')}
+    >
+      {tally.active > 0
+        ? <LoaderCircle aria-hidden className="h-3.5 w-3.5 animate-spin text-accent motion-reduce:animate-none" />
+        : <Split aria-hidden className="h-3.5 w-3.5" />}
+      {compactCount(tally.all)}
+      {tally.failed > 0 && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />}
+    </button>
+  )
+}
+
 /** The line between the counts and the tools, while there is a count. */
 function CountsSeparator({ threadId }: { threadId: string }): JSX.Element | null {
   const changes = useInboxChanges((state) => state.entries[inboxChangesKey(threadId)]?.value)
@@ -385,6 +419,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
         <div className="soft-card flex h-[2.125rem] shrink-0 items-center rounded-[10px] border bg-elevated px-[3px]" data-testid="inbox-thread-tools">
           <ChangesButton threadId={thread.id} />
           <ToolsButton threadId={thread.id} />
+          <SubagentsButton threadId={thread.id} />
           <CountsSeparator threadId={thread.id} />
           <Button variant="ghost" size="icon" aria-label="Find in the thread" title="Find in the thread" data-testid="inbox-thread-find" className="text-fg-muted" onClick={find}>
             <Search className="h-3.5 w-3.5" />

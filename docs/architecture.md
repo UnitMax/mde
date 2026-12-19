@@ -786,11 +786,11 @@ saying why it takes a while.
 
 The right-hand sidebar is laid out like VS Code's: a 44 px column of icons along the window's right edge (the
 activity bar, `components/inbox/InboxActivityBar.tsx`) chooses the view shown in the resizable panel beside it.
-The sidebar holds what is worked in: Files, Terminal and Browser (offered as described for each). Changes and Tools,
-which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
+The sidebar holds what is worked in: Files, Terminal and Browser (offered as described for each). Changes, Tools and
+Subagents, which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
 sidebar only when pinned there: after a line, each marked with a small pin, in the order pinned. Being a column, it
 takes no more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and
-its count (changed files, tool calls), is in its tooltip and accessible name; the count is also a small mark on the
+its count (changed files, tool calls, subagents), is in its tooltip and accessible name; the count is also a small mark on the
 icon's corner. Choosing the view already shown hides the sidebar, leaving only the bar, and choosing any view opens it
 again on that view. The views form a vertical `tablist` where Up, Down, Home and End switch views.
 The Show/Hide button sits at the bottom of the activity bar, outside the tab list. It follows the panel's actual
@@ -801,16 +801,27 @@ with a line under it, the buttons at the same right edge), so switching views ne
 buttons, when it has any, in a footer of the same height
 (`SidebarFooter`, 36 px): Git graph and Refresh for Changes. Files has only Refresh, a quiet icon beside its title, so
 it needs no footer; Terminal's title row is the terminal's own header in that row's shape, without its icon (see
-**Where the terminal is**); Tools and
+**Where the terminal is**); Tools, Subagents and
 Browser have none. A pinned view's title has **Unpin**, which sends it back to being a peek and
 opens that peek, so it is plain where it went.
 
 ### Header peeks
 
-The counts in the thread header's tool cluster (the changes' `+a −d`, the wrench with the number of tool calls) open
-a peek card under it (`components/inbox/HeaderPeek.tsx`) instead of changing the layout: the changes (the files, each
-opening its diff over the conversation, which closes the peek; the branch with Refresh and **Graph**) or the tool
-calls (the same list as the Tools view, `InboxToolCalls`). Its caret points at the count it came from; another count
+The counts in the thread header's tool cluster (the changes' `+a −d`, the wrench with the number of tool calls, the
+branch mark with the number of subagents) open a peek card under it (`components/inbox/HeaderPeek.tsx`) instead of
+changing the layout: the changes (the files, each opening its diff over the conversation, which closes the peek; the
+branch with Refresh and **Graph**), the tool calls (the same list as the Tools view, `InboxToolCalls`) or the
+subagents (the same list as the Subagents view, `InboxSubagents`).
+
+The subagents count shows only in a thread that started one. While one works its mark is a spinner, so work going on
+out of sight shows from anywhere in the thread; a red dot says one failed. The list (`lib/subagent-list.ts`, which
+folds background reports in as the conversation does) puts those at work first under **Working**, then the rest,
+newest first, under **Finished**. A row says what the subagent was asked (its title, else the task's first words), how
+long it has worked or worked, the kind of subagent, the provider's mark and the model, a state word when it did not end
+as usual (Starting, Failed, Stopped, No answer), and two lines of plain text: the answer, the task while it works
+(without the words of its title again), or what went wrong. A click opens the subagent's conversation as its row in the
+conversation does (from the thread, whatever subagent is open), closes the peek, and marks that row while it is open.
+Up, Down, Home and End move between the rows. A subagent OpenCode has not started yet cannot be opened. Its caret points at the count it came from; another count
 swaps it, the same count closes it, and so do Escape (from the card, its count or nothing focused, so the message
 box and the terminal keep their Escape) and a press anywhere else but a menu opened from it. Opened, it takes the
 keyboard, and Escape gives it back to the count. It takes the height its list needs, up to 560 px and

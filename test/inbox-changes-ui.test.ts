@@ -15,6 +15,7 @@ import { useInboxRoom } from '../src/renderer/store/inbox-room'
 import { useInboxChanges, inboxChangesKey } from '../src/renderer/store/inbox-changes'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
+import { useSubagentNav } from '../src/renderer/store/subagent-nav'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useInboxMcp } from '../src/renderer/store/inbox-mcp'
 import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
@@ -874,6 +875,43 @@ describe('Tools tab', () => {
     await sidebar()
     expect(container.querySelector('[data-testid="inbox-tools-empty"]')?.textContent).toContain('No tool calls yet')
     expect(container.querySelector('[data-testid="inbox-sidebar-count-tools"]')).toBeNull()
+  })
+})
+
+describe('Subagents tab', () => {
+  const seed = (parts: ChatPart[]): void => {
+    useInboxChat.setState({ threads: { [thread.id]: { messages: [{ kind: 'assistant', id: 'msg_2', time: 2, agent: 'build', model: { id: 'm', providerId: 'p' }, completed: true, parts }], older: null, running: false, loading: false, loadingOlder: false, error: null, requests: { permissions: [], forms: [] }, live: [], usage: null, revert: null, notice: null, pending: [], compactionHeld: false, goal: null } } })
+  }
+  afterEach(() => {
+    useInboxChat.setState({ threads: {} })
+    useInboxView.setState({ pinned: ['changes', 'tools'] })
+    useSubagentNav.setState({ stacks: {}, ahead: null })
+  })
+
+  it('pinned, counts the subagents on the bar and opens one from its row', async () => {
+    useInboxView.setState({ pinned: ['subagents'] })
+    seed([{ kind: 'tool', id: 's1', name: 'subagent', status: 'completed', input: JSON.stringify({ agent: 'general', description: 'Write a haiku', prompt: 'A haiku.' }), output: 'Silent server hums', subagent: { sessionId: 'ses_s1' }, durationMs: 2000 }])
+    await sidebar()
+    expect(container.querySelector('[data-testid="inbox-sidebar-count-subagents"]')?.textContent).toBe('1')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-sidebar-tab-subagents"]')!.click())
+    const panel = container.querySelector('[data-testid="inbox-subagents-panel"]')!
+    expect(panel.textContent).toContain('Subagents')
+    const row = panel.querySelector<HTMLButtonElement>('[data-testid="inbox-subagent-s1"]')!
+    expect(row.textContent).toContain('Write a haiku')
+    expect(row.textContent).toContain('General subagent')
+    expect(row.textContent).toContain('2s')
+    await act(async () => row.click())
+    expect(useSubagentNav.getState().stacks[thread.id]?.map((crumb) => crumb.sessionId)).toEqual(['ses_s1'])
+    // The open one is marked in the list.
+    expect(row.getAttribute('aria-current')).toBe('true')
+  })
+
+  it('says when there are none yet', async () => {
+    useInboxView.setState({ pinned: ['subagents'] })
+    useInboxChanges.setState({ tab: 'subagents' })
+    seed([{ kind: 'text', text: 'Hi' }])
+    await sidebar()
+    expect(container.querySelector('[data-testid="inbox-subagents-list"]')?.textContent).toContain('No subagents in this thread yet')
   })
 })
 
