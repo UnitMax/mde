@@ -33,7 +33,7 @@ export async function checkVoiceModel(path: string): Promise<void> {
 // Pinned LFS object IDs of the suggested files. Other filenames are allowed
 // for private conversions and still have to load in the speech engine.
 const checksums = new Map([
-  ['parakeet-tdt-0.6b-v3-q8_0.gguf', '5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7'],
+  ['parakeet-unified-en-0.6b-q8_0.gguf', '4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795'],
   ['qwen3-asr-0.6b-q8_0.gguf', 'f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8'],
   ['ggml-large-v3-turbo.bin', '1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69'],
   ['ggml-small.bin', '1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b'],

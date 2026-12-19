@@ -51,8 +51,8 @@ to the user’s home directory if their saved folder is unavailable.
 ## Local voice dictation
 
 In **Settings → Voice**, choose **Import local file**, select a trusted speech model and enable
-dictation. Start with [Parakeet v3 Q8_0](https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/tree/main)
-for English and German. Settings also links to Whisper and Qwen3 ASR. You can transfer a compatible
+dictation. Start with [Parakeet Unified English Q8_0](https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/tree/main)
+for English. For other languages, Settings also links to Whisper and Qwen3 ASR. You can transfer a compatible
 file offline. MDE reads the selected file in place. **Forget** removes the reference and leaves the
 file alone. No account, model download service or CUDA installation is required.
 

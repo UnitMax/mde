@@ -1147,6 +1147,6 @@ helper with a two-minute recording limit. Chromium permissions remain denied, in
 pages. The trusted application renderer can request recording while focused and receives peak levels
 and text. The helper is a separate process running with the user's permissions, without a sandbox.
 Import only trusted weights. Import checks the format and loads the file in the CPU worker.
-For the suggested Parakeet v3 and Qwen3 ASR Q8_0, Whisper Small and Large v3 Turbo filenames, it
+For the suggested Parakeet Unified English and Qwen3 ASR Q8_0, Whisper Small and Large v3 Turbo filenames, it
 also checks the published SHA-256 digest at import. Other filenames and later replacements are
 outside this digest check. Protect the file against modification after import.

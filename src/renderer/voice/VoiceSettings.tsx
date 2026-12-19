@@ -7,7 +7,7 @@ import { SettingRow, SettingsGroup, SettingsPage, useSettingVisible } from '@/co
 import { cancel, preferences, state } from './dictation'
 
 const models = [
-  ['Parakeet v3 Q8_0 · CC BY 4.0', 'handy-computer/parakeet-tdt-0.6b-v3-gguf'],
+  ['Parakeet Unified English Q8_0 · NVIDIA Open Model License', 'handy-computer/parakeet-unified-en-0.6b-gguf'],
   ['Whisper Small / Turbo · MIT', 'ggerganov/whisper.cpp'],
   ['Qwen3 ASR Q8_0 · Apache 2.0', 'handy-computer/Qwen3-ASR-0.6B-gguf'],
 ]
