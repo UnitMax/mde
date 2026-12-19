@@ -90,9 +90,11 @@ export function InboxThreadView(): JSX.Element {
       {trail && trail.length > 0 && (
         <ThreadArea><SubagentView key={trail[trail.length - 1]!.sessionId} thread={thread} trail={trail} /></ThreadArea>
       )}
-      {/* The header floats over the top of the conversation, which starts below it and scrolls on beneath it. */}
+      {/* The header floats over the top of the conversation, which starts below it and scrolls on beneath it. Its
+          peeks open above what floats over the conversation, such as the find bar; isolated, so what opens over the
+          whole area (a diff, the Git graph) still covers the header. */}
       <div
-        className={cn('relative flex min-h-0 flex-1 flex-col', trail && trail.length > 0 && 'hidden')}
+        className={cn('relative isolate flex min-h-0 flex-1 flex-col', trail && trail.length > 0 && 'hidden')}
         style={{ '--thread-header-space': THREAD_HEADER_SPACE } as CSSProperties}
       >
         <ThreadHeader thread={thread} />

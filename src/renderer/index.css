@@ -221,24 +221,19 @@
    * The open thread's header floats over the top of the conversation: the ground fades in behind it so that text
    * scrolling up goes out of sight under the capsule instead of running into it.
    */
+  /*
+   * One unbroken fade from the page color to clear, so content scrolling under the header is not cut by a band where
+   * two gradients meet.
+   */
   .thread-header {
     background: linear-gradient(
       to bottom,
       var(--color-bg) 0%,
-      var(--color-bg) 70%,
+      var(--color-bg) 62%,
+      color-mix(in srgb, var(--color-bg) 70%, transparent) 78%,
+      color-mix(in srgb, var(--color-bg) 30%, transparent) 90%,
       color-mix(in srgb, var(--color-bg) 0%, transparent) 100%
     );
-  }
-
-  /* A short tail below the header, so the fade does not end on a line. */
-  .thread-header::after {
-    content: '';
-    pointer-events: none;
-    position: absolute;
-    inset-inline: 0;
-    top: 100%;
-    height: 0.75rem;
-    background: linear-gradient(to bottom, color-mix(in srgb, var(--color-bg) 55%, transparent), transparent);
   }
 
   /*

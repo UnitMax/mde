@@ -337,7 +337,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
 
   return (
     <header
-      className="thread-header @container/thread pointer-events-none absolute inset-x-0 top-0 z-10 grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 pl-3 pr-3"
+      className="thread-header @container/thread pointer-events-none absolute inset-x-0 top-0 z-30 grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 pl-3 pr-3"
       style={{ height: THREAD_HEADER_SPACE }}
       data-testid="inbox-thread-view"
     >
