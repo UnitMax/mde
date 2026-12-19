@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { ArrowRight, Bot, Check, CornerDownLeft, LoaderCircle, MessageCircleQuestion, PencilLine } from 'lucide-react'
+import { ArrowRight, Bot, Check, LoaderCircle, MessageCircleQuestion, PencilLine } from 'lucide-react'
 import type { ChatForm, ChatFormField, ChatFormValue } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import {
@@ -14,10 +14,23 @@ import {
   type FormOthers,
 } from '@/lib/chat'
 import { ipcErrorMessage } from '@/lib/ipc-error'
+import { useWorkspace } from '@/store/workspace'
 import { cn } from '@/lib/utils'
 
 /** Number keys pick the first nine options. */
 const KEYED_OPTIONS = 9
+
+/** A key the open question card answers from anywhere: an option's number, or on to the next question / send. */
+export type QuestionShortcut = number | 'next'
+
+/** Ctrl+1–9 and Ctrl+Enter (Cmd on a Mac); null for any other key. */
+export function questionShortcut(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, mac: boolean): QuestionShortcut | null {
+  if (event.altKey || event.shiftKey) return null
+  if (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return null
+  if (event.key === 'Enter') return 'next'
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1] ?? (/^[1-9]$/.test(event.key) ? event.key : undefined)
+  return digit ? Number(digit) : null
+}
 
 /** A choice of the open question: an option, or Yes and No for a yes/no question. */
 interface Choice {
@@ -81,6 +94,29 @@ export function QuestionCard({
   const card = useRef<HTMLElement>(null)
   // Set when the card itself moved to another question, so the keyboard follows; never taken from elsewhere.
   const follow = useRef(false)
+  const mac = useWorkspace((state) => state.platform?.platform === 'darwin')
+  // The latest answer to Ctrl+1–9 and Ctrl+Enter, which work wherever the keyboard is (the message box above all).
+  const shortcut = useRef<(key: QuestionShortcut, inside: boolean) => boolean>(() => false)
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const key = questionShortcut(event, mac)
+      const element = card.current
+      if (key === null || event.defaultPrevented || !element || element.closest('.hidden, [hidden]')) return
+      // A terminal, dialog or menu keeps its keys (a terminal's Ctrl+Enter is a newline).
+      const target = event.target instanceof Element ? event.target : null
+      if (target?.closest('.xterm, [role="dialog"], [role="menu"], [role="listbox"]')) return
+      // With several cards open, the first one on screen answers.
+      const first = Array.from(document.querySelectorAll<HTMLElement>('[data-question-card]')).find((item) => !item.closest('.hidden, [hidden]'))
+      if (first !== element) return
+      if (shortcut.current(key, element.contains(target))) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [mac])
 
   const fields = form.fields
   const single = fields.length === 1
@@ -137,10 +173,10 @@ export function QuestionCard({
   }
 
   /** Enter: on to the next unanswered question, or send once none is left. */
-  const advance = (from: number): void => {
+  const advance = (from: number, keyboard = true): void => {
     const next = nextUnanswered(answered, from)
     if (next === null || single) void submit()
-    else goTo(next)
+    else goTo(next, keyboard)
   }
 
   const setValue = (field: ChatFormField, value: FormDraft[string]): void => {
@@ -148,7 +184,7 @@ export function QuestionCard({
     setDraft((current) => ({ ...current, [field.key]: value }))
   }
 
-  const choose = (index: number, choice: Choice): void => {
+  const choose = (index: number, choice: Choice, keyboard = true): void => {
     const field = fields[index]!
     if (field.type === 'multiselect') {
       const chosen = Array.isArray(draft[field.key]) ? draft[field.key] as string[] : []
@@ -162,34 +198,41 @@ export function QuestionCard({
     if (single) return
     // One choice answers the question: fold it and open the next one still unanswered.
     const after = answered.map((value, position) => value || position === index)
-    goTo(nextUnanswered(after, index))
+    goTo(nextUnanswered(after, index), keyboard)
   }
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
-    if (shown === null || event.altKey || event.ctrlKey || event.metaKey || sending) return
+  /** Picks option `number` of the open question; the number after the options goes to the typed line. */
+  const pick = (number: number, inside: boolean): boolean => {
+    if (shown === null || sending) return false
     const field = fields[shown]!
-    const target = event.target as HTMLElement
-    const typing = target instanceof HTMLInputElement
-    if (event.key === 'Enter' && !event.shiftKey) {
-      // Buttons outside the open question (Change, Send) keep their own Enter.
-      if (!typing && !target.closest(`[data-question-body="${shown}"]`)) return
-      event.preventDefault()
-      advance(shown)
-      return
-    }
-    if (typing || !/^[1-9]$/.test(event.key)) return
-    const number = Number(event.key)
     const choices = choicesOf(field)
     if (number <= Math.min(choices.length, KEYED_OPTIONS)) {
-      event.preventDefault()
-      choose(shown, choices[number - 1]!)
-      if (field.type === 'multiselect' || single) {
+      // From the message box the keyboard stays where it is; inside the card it follows the open question.
+      choose(shown, choices[number - 1]!, inside)
+      if (inside && (field.type === 'multiselect' || single)) {
         card.current?.querySelector<HTMLElement>(`[data-question-body="${shown}"] [data-choice="${number - 1}"]`)?.focus()
       }
-    } else if (number === choices.length + 1 && offersOther(field)) {
-      event.preventDefault()
-      card.current?.querySelector<HTMLInputElement>(`[data-question-body="${shown}"] input`)?.focus()
+      return true
     }
+    if (number === choices.length + 1 && offersOther(field)) {
+      card.current?.querySelector<HTMLInputElement>(`[data-question-body="${shown}"] input`)?.focus()
+      return true
+    }
+    return false
+  }
+  shortcut.current = (key, inside) => {
+    if (sending) return false
+    if (key !== 'next') return pick(key, inside)
+    // Ctrl+Enter: on to the next question; with every question folded, send.
+    if (shown === null) void submit()
+    else advance(shown, inside)
+    return true
+  }
+
+  // The card has one set of keys, Ctrl+1–9 and Ctrl+Enter, wherever the keyboard is. Plain Enter in a typed answer
+  // must not send the form as a browser form would.
+  const onKeyDown = (event: React.KeyboardEvent<HTMLElement>): void => {
+    if (event.key === 'Enter' && event.target instanceof HTMLInputElement && !event.ctrlKey && !event.metaKey) event.preventDefault()
   }
 
   const count = single ? 'Question' : `${fields.length} questions`
@@ -243,9 +286,8 @@ export function QuestionCard({
                     />
                     {!single && (field.type === 'multiselect' || typedOnly(field) || (others[field.key] ?? '').trim() !== '') && (
                       <div className="mt-1 flex justify-end">
-                        <Button type="button" size="sm" variant="secondary" onClick={() => advance(index)} data-testid="chat-question-next">
+                        <Button type="button" size="sm" variant="secondary" className="cursor-pointer" onClick={() => advance(index)} data-testid="chat-question-next">
                           {nextUnanswered(answered.map((value, position) => value || position === index), index) === null ? 'Done' : 'Next'}
-                          <CornerDownLeft className="h-3.5 w-3.5 text-fg-subtle" />
                         </Button>
                       </div>
                     )}
@@ -259,7 +301,7 @@ export function QuestionCard({
                 <button
                   type="button"
                   onClick={() => goTo(index)}
-                  className="group flex w-full min-w-0 items-center gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-hover/60"
+                  className="group flex w-full min-w-0 cursor-pointer items-center gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-hover/60"
                   aria-label={answered[index] ? `${words.name ?? words.question}: ${summary}. Change` : `Question ${index + 1}: ${words.question}`}
                 >
                   <Step state={answered[index] ? 'answered' : 'waiting'} number={index + 1} />
@@ -286,12 +328,18 @@ export function QuestionCard({
           ) : (
             <p className="flex items-center gap-2.5 text-[11.5px] text-fg-subtle" data-testid="chat-question-keys">
               {shown !== null && choicesOf(fields[shown]!).length > 0 && (
-                <span className="flex items-center gap-1"><Key>1</Key>–<Key>{Math.min(choicesOf(fields[shown]!).length, KEYED_OPTIONS)}</Key> pick</span>
+                <span className="flex items-center gap-1">
+                  <Key>{mac ? '⌘' : 'Ctrl'}</Key>+
+                  <Key>1</Key>–<Key>{Math.min(choicesOf(fields[shown]!).length, KEYED_OPTIONS)}</Key> pick
+                </span>
               )}
-              <span className="flex items-center gap-1"><Key>↵</Key>{!single && done < fields.length ? 'next' : 'send'}</span>
+              <span className="flex items-center gap-1">
+                <Key>{mac ? '⌘' : 'Ctrl'}</Key>+
+                <Key>↵</Key>{shown !== null && !single && done < fields.length ? 'next' : 'send'}
+              </span>
             </p>
           )}
-          <Button type="submit" size="sm" className="ml-auto h-8 px-3 text-[12.5px]" disabled={sending}>
+          <Button type="submit" size="sm" className="ml-auto h-8 cursor-pointer px-3 text-[12.5px]" disabled={sending}>
             {sending ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : null}
             {single ? 'Send answer' : 'Send answers'}
             {!sending && (single || done === fields.length) && <ArrowRight className="h-3.5 w-3.5" />}
@@ -324,6 +372,7 @@ function QuestionFrame({
   return (
     <section
       ref={cardRef}
+      data-question-card
       data-testid={testId}
       data-subagent={form.subagent?.sessionId}
       aria-label={from ? `${from}: ${title}` : title}
@@ -422,7 +471,7 @@ function OpenQuestion({
             data-testid={`chat-option-${choice.key}`}
             onClick={() => onChoose(choice)}
             className={cn(
-              'flex w-full items-center gap-3 rounded-[10px] border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
+              'flex w-full cursor-pointer items-center gap-3 rounded-[10px] border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40',
               on ? 'border-accent bg-accent/[0.07]' : 'border-line bg-elevated hover:border-line-strong hover:bg-hover/50',
             )}
           >

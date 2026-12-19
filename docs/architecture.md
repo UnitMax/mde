@@ -1710,8 +1710,13 @@ question with field types MDE cannot show asks you to answer it in a terminal. A
 choices as numbered rows (label, description, a radio or checkbox; an option labelled "(Recommended)" gets a tag) and
 a "Something else" line when it takes free text; answered ones fold to one line with the answer and Change; the rest
 wait as one-liners. Picking one choice folds the question and opens the next unanswered one; a multi-select or typed
-answer moves on with Next or Enter. Keys 1–9 pick, the next number goes to the typed line, and Enter moves on, or sends
-once every question is answered (focus goes to Send then). A typed answer lives apart from the options, so typed words
+answer moves on with Next or Enter. Ctrl+1–9 (Cmd on a Mac) pick, and
+Ctrl+Enter moves on, or sends once every question is answered; these are the card's only keys, the same wherever the
+keyboard is, the message box included, and they do not move the keyboard (a window listener in the capture phase;
+terminals, dialogs and menus keep the keys, a card hidden under a subagent's view does not answer, and with several
+cards the first on screen does). The number after the options goes to the typed line. Plain Enter in a typed answer
+does nothing, so it cannot send the form. Ctrl+Enter is listed with the new-thread page's background start, which
+never shows a question card. A typed answer lives apart from the options, so typed words
 that read like an option stay a typed answer. Send answers works at any time; a question with options that is still
 unanswered is opened with a message instead. A lone question stays open and sends with Send answer. A subagent's requests and questions are shown the same way, marked with the
 subagent that asks: OpenCode files them under the subagent's own session, so MDE also reads the directory's pending

@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatForm, ChatFormValue } from '@shared/types'
-import { QuestionCard } from '../src/renderer/components/inbox/ChatQuestionCard'
+import { QuestionCard, questionShortcut } from '../src/renderer/components/inbox/ChatQuestionCard'
 
 let container: HTMLDivElement
 let root: Root
@@ -42,8 +42,12 @@ const form: ChatForm = {
 const question = (index: number): HTMLElement => container.querySelector<HTMLElement>(`[data-question="${index}"]`)!
 const state = (index: number): string | null => question(index).getAttribute('data-state')
 const click = async (element: Element): Promise<void> => act(async () => (element as HTMLElement).click())
-const press = async (target: Element, key: string): Promise<void> =>
-  act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })) })
+/** A key pressed on `target`, with Ctrl unless `plain`; says whether the card took it. */
+const press = async (target: Element, key: string, plain = false): Promise<boolean> => {
+  const event = new KeyboardEvent('keydown', { key, code: key === 'Enter' ? 'Enter' : `Digit${key}`, ctrlKey: !plain, bubbles: true, cancelable: true })
+  await act(async () => { target.dispatchEvent(event) })
+  return event.defaultPrevented
+}
 const type = async (input: HTMLInputElement, value: string): Promise<void> => act(async () => {
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
   input.dispatchEvent(new Event('input', { bubbles: true }))
@@ -107,9 +111,13 @@ describe('question card', () => {
     expect(state(2)).toBe('open')
   })
 
-  it('answers with number keys and Enter, and sends once every question is answered', async () => {
+  it('answers with Ctrl and number keys and Ctrl+Enter inside the card too, and sends once every question is answered', async () => {
     const onReply = await render()
     const first = container.querySelector('[data-testid="chat-option-Markdown"]')!
+    // One set of keys: plain numbers and Enter do nothing, even inside the card.
+    expect(await press(first, '2', true)).toBe(false)
+    expect(await press(first, 'Enter', true)).toBe(false)
+    expect(state(0)).toBe('open')
     await press(first, '2')
     expect(state(0)).toBe('answered')
     const tools = container.querySelector('[data-testid="chat-option-Tools"]')!
@@ -122,8 +130,77 @@ describe('question card', () => {
     await press(container.querySelector('[data-testid="chat-option-Ask"]')!, '3')
     expect(document.activeElement).toBe(question(2).querySelector('input'))
     await type(question(2).querySelector('input')!, 'exports/')
+    // Plain Enter in a typed answer does not send the form.
+    expect(await press(question(2).querySelector('input')!, 'Enter', true)).toBe(true)
+    expect(onReply).not.toHaveBeenCalled()
     await press(question(2).querySelector('input')!, 'Enter')
     expect(onReply).toHaveBeenCalledWith({ q0: 'JSON', q1: ['Tools', 'Reasoning'], q2: 'exports/' })
+  })
+
+  it('picks with Ctrl+1–9 and goes on with Ctrl+Enter from the message box without taking the keyboard', async () => {
+    const onReply = await render()
+    const box = document.createElement('textarea')
+    document.body.append(box)
+    box.focus()
+    const ctrl = async (key: string, target: Element = box): Promise<KeyboardEvent> => {
+      const event = new KeyboardEvent('keydown', { key, code: `Digit${key}`, ctrlKey: true, bubbles: true, cancelable: true })
+      await act(async () => { target.dispatchEvent(event) })
+      return event
+    }
+    expect(container.querySelector('[data-testid="chat-question-keys"]')?.textContent).toContain('Ctrl')
+    expect((await ctrl('2')).defaultPrevented).toBe(true)
+    expect([state(0), state(1)]).toEqual(['answered', 'open'])
+    expect(question(0).textContent).toContain('JSON')
+    expect(document.activeElement).toBe(box)
+    await ctrl('1')
+    expect(question(1).querySelectorAll('[aria-checked="true"]')).toHaveLength(1)
+    expect(document.activeElement).toBe(box)
+    // The number after the options goes to the typed line.
+    await ctrl('3')
+    expect(document.activeElement).toBe(question(1).querySelector('input'))
+    // A number with no option is left alone, and terminals keep their keys.
+    expect((await ctrl('7')).defaultPrevented).toBe(false)
+    const terminal = document.createElement('div')
+    terminal.className = 'xterm'
+    document.body.append(terminal)
+    expect((await ctrl('1', terminal)).defaultPrevented).toBe(false)
+    // A card hidden under a subagent's view does not answer.
+    container.classList.add('hidden')
+    expect((await ctrl('2')).defaultPrevented).toBe(false)
+    container.classList.remove('hidden')
+    // Ctrl+Enter goes on from the message box, keeping the keyboard there, and sends once all are answered.
+    await act(async () => box.focus())
+    const enter = async (target: Element = box): Promise<KeyboardEvent> => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })
+      await act(async () => { target.dispatchEvent(event) })
+      return event
+    }
+    expect(container.querySelector('[data-testid="chat-question-keys"]')?.textContent).toContain('Ctrl+↵next')
+    expect((await enter()).defaultPrevented).toBe(true)
+    expect([state(1), state(2)]).toEqual(['answered', 'open'])
+    expect(document.activeElement).toBe(box)
+    await ctrl('1')
+    expect(state(2)).toBe('answered')
+    expect(container.querySelector('[data-testid="chat-question-keys"]')?.textContent).toContain('Ctrl+↵send')
+    await enter()
+    expect(onReply).toHaveBeenCalledWith({ q0: 'JSON', q1: ['Tools'], q2: 'Ask' })
+    box.remove()
+    terminal.remove()
+  })
+
+  it('reads Ctrl+1–9 and Ctrl+Enter, and Cmd on a Mac', () => {
+    const key = (init: Partial<KeyboardEvent>) => ({ key: '1', code: 'Digit1', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...init })
+    expect(questionShortcut(key({ ctrlKey: true }), false)).toBe(1)
+    expect(questionShortcut(key({ ctrlKey: true, code: 'Numpad4', key: '4' }), false)).toBe(4)
+    expect(questionShortcut(key({ ctrlKey: true, shiftKey: true, key: '!' }), false)).toBeNull()
+    expect(questionShortcut(key({}), false)).toBeNull()
+    expect(questionShortcut(key({ ctrlKey: true, key: '0', code: 'Digit0' }), false)).toBeNull()
+    expect(questionShortcut(key({ metaKey: true }), true)).toBe(1)
+    expect(questionShortcut(key({ ctrlKey: true }), true)).toBeNull()
+    expect(questionShortcut(key({ ctrlKey: true, key: 'Enter', code: 'Enter' }), false)).toBe('next')
+    expect(questionShortcut(key({ metaKey: true, key: 'Enter', code: 'NumpadEnter' }), true)).toBe('next')
+    expect(questionShortcut(key({ key: 'Enter', code: 'Enter' }), false)).toBeNull()
+    expect(questionShortcut(key({ ctrlKey: true, shiftKey: true, key: 'Enter', code: 'Enter' }), false)).toBeNull()
   })
 
   it('shows a lone question open, with Send answer and who asked', async () => {

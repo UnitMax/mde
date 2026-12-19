@@ -94,7 +94,7 @@ export function getKeyboardShortcutGroups(
         {
           id: 'inbox-send-background',
           keys: platform === 'darwin' ? ['Cmd+Enter', 'Ctrl+Enter'] : ['Ctrl+Enter'],
-          description: 'On the new-thread page, start the thread in the background and keep the page open.'
+          description: 'On the new-thread page, start the thread in the background and keep the page open. In a thread with an agent\'s question card, go on to the next question, or send the answers once all are answered.'
         },
         { id: 'inbox-cycle-agent', keys: ['Shift+Tab'], description: 'Cycle through the available agents in the message box.' },
         { id: 'inbox-newline', keys: ['Shift+Enter', 'Ctrl+J'], description: 'Insert a newline in the message box.' },
@@ -102,8 +102,7 @@ export function getKeyboardShortcutGroups(
         { id: 'inbox-clear-message', keys: ['Ctrl+C'], description: 'With nothing selected in the message box, clear it: the text, the quotes and the attached files.' },
         { id: 'inbox-take-suggestion', keys: ['Tab'], description: 'Take the suggested next message shown in the empty message box; Esc puts it away.' },
         { id: 'inbox-skill-picker', keys: ['$'], description: 'Start a word with $ to pick a skill.' },
-        { id: 'inbox-question-pick', keys: ['1–9'], description: 'In an agent\'s question card, pick an option; the number after the options goes to the line for your own answer.' },
-        { id: 'inbox-question-next', keys: ['Enter'], description: 'In an agent\'s question card, go on to the next unanswered question, or send the answers once all are answered.' },
+        { id: 'inbox-question-pick', keys: [`${primaryModifier}+1–9`], description: 'Pick an option of the open question in an agent\'s question card, wherever the keyboard is; the number after the options goes to the line for your own answer.' },
         { id: 'inbox-slash-picker', keys: ['/'], description: 'Start a message with / to pick a command: /btw, /fork, /compact, /goal.' },
         {
           id: 'inbox-multi-select',
