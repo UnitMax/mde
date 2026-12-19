@@ -12,6 +12,7 @@ import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxFind } from '../src/renderer/store/inbox-find'
 import { useInboxHistory } from '../src/renderer/store/inbox-history'
+import { useSubagentNav } from '../src/renderer/store/subagent-nav'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useInboxSavedPermissions } from '../src/renderer/store/inbox-saved-permissions'
 import { useToasts } from '../src/renderer/store/toasts'
@@ -536,6 +537,44 @@ describe('Inbox thread history', () => {
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
     await act(async () => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true })))
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_two')
+  })
+
+  it('goes up and down a subagent trail first with the mouse\'s side buttons, then through threads', async () => {
+    useWorkspace.setState({ windowMode: 'normal' })
+    const crumb = (sessionId: string, label: string) => ({ sessionId, label, title: null })
+    const mouse = (button: 3 | 4): Promise<void> => act(async () => { window.dispatchEvent(new MouseEvent('mouseup', { button, bubbles: true })) })
+    const trail = (): string[] => (useSubagentNav.getState().stacks.ses_two ?? []).map((item) => item.sessionId)
+    await render()
+    await act(async () => useWorkspace.getState().selectInboxThread('ses_two'))
+    await act(async () => useSubagentNav.getState().open('ses_two', crumb('ses_child', 'General subagent')))
+    await act(async () => useSubagentNav.getState().open('ses_two', crumb('ses_grandchild', 'Explore subagent')))
+    // The subagent's own header, with Back enabled to go up the trail.
+    const header = container.querySelector<HTMLElement>('[data-testid="subagent-view-header"]')!
+    expect(header.querySelector<HTMLButtonElement>('[aria-label="Back"]')?.disabled).toBe(false)
+    expect(header.querySelector<HTMLButtonElement>('[aria-label="Back"]')?.title).toBe('Back to General subagent (Esc, ⌘[)')
+    expect(header.querySelector('[data-testid="subagent-read-only-badge"]')).not.toBeNull()
+
+    await mouse(3)
+    expect(trail()).toEqual(['ses_child'])
+    await mouse(3)
+    expect(trail()).toEqual([])
+    expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_two')
+    // Forward opens again what Back left, the nearest first.
+    expect(byLabel('Forward')?.disabled).toBe(false)
+    await mouse(4)
+    expect(trail()).toEqual(['ses_child'])
+    await mouse(4)
+    expect(trail()).toEqual(['ses_child', 'ses_grandchild'])
+    // Up to the thread, and Back from there walks to the thread opened before.
+    await mouse(3)
+    await mouse(3)
+    await mouse(3)
+    expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
+    // What was gone back from belongs to its thread: Forward now walks threads.
+    await mouse(4)
+    expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_two')
+    expect(trail()).toEqual([])
+    useSubagentNav.setState({ stacks: {}, ahead: null })
   })
 
   it('skips a thread removed from the Inbox since', async () => {

@@ -1170,6 +1170,100 @@ describe('Inbox conversation', () => {
     }
   })
 
+  it('goes back from a subagent to where its row was clicked, in the thread and in a subagent', async () => {
+    // happy-dom has no layout: the observers and sizes the views read are driven by hand here.
+    const observers: { callback: ResizeObserverCallback; targets: Element[] }[] = []
+    const Original = globalThis.ResizeObserver
+    globalThis.ResizeObserver = class {
+      private entry: { callback: ResizeObserverCallback; targets: Element[] }
+      constructor(callback: ResizeObserverCallback) { this.entry = { callback, targets: [] }; observers.push(this.entry) }
+      observe(target: Element): void { this.entry.targets.push(target) }
+      unobserve(): void {}
+      disconnect(): void { this.entry.targets = [] }
+    } as unknown as typeof ResizeObserver
+    const resized = (target: Element): Promise<void> => act(async () => {
+      for (const entry of observers) if (entry.targets.includes(target)) entry.callback([], {} as ResizeObserver)
+    })
+    /** Gives an element a size and a scroll place the test sets, as a browser would lay it out. */
+    const geometry = (element: HTMLElement, box: { client: number; height: number; top: number }) => {
+      Object.defineProperty(element, 'clientHeight', { configurable: true, get: () => box.client })
+      Object.defineProperty(element, 'scrollHeight', { configurable: true, get: () => box.height })
+      Object.defineProperty(element, 'scrollTop', { configurable: true, get: () => box.top, set: (value: number) => { box.top = value } })
+      return box
+    }
+    const call = (id: string, session: string, agent: string, description: string) => ({
+      kind: 'tool' as const, id, name: 'subagent', status: 'completed' as const, output: 'Done.',
+      input: JSON.stringify({ agent, description, prompt: 'Work.' }), subagent: { sessionId: session },
+    })
+    const pages: Record<string, ChatMessagesPage> = {
+      ses_one: { running: false, older: null, messages: [
+        { kind: 'assistant', id: 'msg_2', time: 2, agent: 'build', model: options.defaultModel!, completed: true, parts: [call('call_1', 'ses_child', 'general', 'Write a haiku')] },
+      ] },
+      ses_child: { running: false, older: null, messages: [
+        { kind: 'assistant', id: 'msg_c2', time: 4, agent: 'general', model: options.defaultModel!, completed: true, parts: [
+          { kind: 'text', text: 'Still pond holds the sky' },
+          call('call_2', 'ses_grandchild', 'explore', 'Count syllables'),
+        ] },
+      ] },
+      ses_grandchild: { running: false, older: null, messages: [{ kind: 'user', id: 'msg_g1', time: 5, text: 'Count the syllables.' }] },
+    }
+    api.chat.messages.mockImplementation((async (request: { sessionId?: string }) => pages[request.sessionId ?? 'ses_one']!) as never)
+    const chat = api.chat as typeof api.chat & { watchSubagent?: unknown; unwatchSubagent?: unknown }
+    chat.watchSubagent = vi.fn(async () => undefined)
+    chat.unwatchSubagent = vi.fn(async () => undefined)
+    try {
+      const view = await render()
+      await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-subagent-call_1"]')).not.toBeNull())
+      const transcript = view.querySelector<HTMLElement>('[data-testid="chat-transcript"]')!
+      const content = transcript.firstElementChild!
+      const box = geometry(transcript, { client: 500, height: 3000, top: 0 })
+      await resized(transcript)
+      // Scrolled up to the subagent's row, away from the end.
+      box.top = 1200
+      await act(async () => { transcript.dispatchEvent(new Event('scroll')) })
+      await act(async () => view.querySelector<HTMLElement>('[data-testid="chat-subagent-call_1"] button')!.click())
+      await vi.waitFor(() => expect(view.querySelector('[data-testid="subagent-view"]')?.textContent).toContain('Still pond holds the sky'))
+
+      // Hidden under the subagent, the thread has no size, and the browser forgets where it was scrolled to.
+      Object.assign(box, { client: 0, height: 0, top: 0 })
+      await resized(content)
+      await resized(transcript)
+
+      // Within the subagent, scrolled to its own subagent's row, which opens deeper down the trail.
+      const inner = view.querySelector<HTMLElement>('[data-testid="subagent-transcript"]')!
+      const innerBox = geometry(inner, { client: 400, height: 2000, top: 300 })
+      await act(async () => { inner.dispatchEvent(new Event('scroll')) })
+      await act(async () => view.querySelector<HTMLElement>('[data-testid="chat-subagent-call_2"] button')!.click())
+      await vi.waitFor(() => expect(view.querySelector('[data-testid="subagent-view"]')?.textContent).toContain('Count the syllables.'))
+      expect(innerBox.top).toBe(300)
+
+      // Back up one level: the subagent's view is drawn anew, and opens where it was left, not at its end.
+      const placed: number[] = []
+      const setter = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTop') ?? Object.getOwnPropertyDescriptor(Element.prototype, 'scrollTop')
+      const spy = vi.spyOn(HTMLElement.prototype, 'scrollTop', 'set').mockImplementation(function (this: HTMLElement, value: number) {
+        if (this.dataset.testid === 'subagent-transcript') placed.push(value)
+        setter?.set?.call(this, value)
+      })
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
+      await vi.waitFor(() => expect(view.querySelector('[data-testid="subagent-trail-current"]')?.textContent).toBe('General subagent: Write a haiku'))
+      spy.mockRestore()
+      expect(placed).toEqual([300])
+
+      // Back to the thread: shown again, it is put back where the row was clicked, not at the end.
+      await act(async () => view.querySelector<HTMLElement>('[data-testid="subagent-trail-thread"]')!.click())
+      Object.assign(box, { client: 500, height: 3000, top: 0 })
+      await resized(content)
+      await resized(transcript)
+      expect(box.top).toBe(1200)
+    } finally {
+      globalThis.ResizeObserver = Original
+      api.chat.messages.mockImplementation(async () => page)
+      useSubagentNav.setState({ stacks: {} })
+      delete chat.watchSubagent
+      delete chat.unwatchSubagent
+    }
+  })
+
   it('shows raw model IDs when unlisted and leaves unavailable subagent models explicit', async () => {
     page = {
       running: true, older: null,

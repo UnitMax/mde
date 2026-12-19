@@ -116,8 +116,11 @@ function originBadge(thread: InboxThread): { icon: LucideIcon; label: string } |
   return null
 }
 
-/** Back and Forward through the threads opened in the Inbox. */
-function HistoryButtons(): JSX.Element {
+/**
+ * Back and Forward through the threads opened in the Inbox, and in a subagent's view up its trail and down it again
+ * (`backTitle` then names where Back goes).
+ */
+export function HistoryButtons({ backTitle }: { backTitle?: string }): JSX.Element {
   const available = useInboxHistoryAvailable()
   const mac = useWorkspace((state) => state.platform?.platform === 'darwin')
   const back = mac ? '⌘[' : 'Alt+Left'
@@ -128,7 +131,7 @@ function HistoryButtons(): JSX.Element {
         variant="ghost"
         size="icon"
         aria-label="Back"
-        title={`Back to the thread opened before (${back})`}
+        title={backTitle ? `${backTitle} (Esc, ${back})` : `Back to the thread opened before (${back})`}
         data-testid="inbox-history-back"
         disabled={!available.back}
         className="text-fg-subtle hover:text-fg disabled:opacity-35"
@@ -242,7 +245,7 @@ function compactCount(value: number): string {
 }
 
 /** Opens the folder in the file manager; where MDE can hand it to VS Code, a chevron beside it adds that choice. */
-function OpenButton({ thread }: { thread: InboxThread }): JSX.Element {
+export function OpenButton({ thread }: { thread: InboxThread }): JSX.Element {
   const wsl = thread.target.kind === 'wsl' ? thread.target.distro : undefined
   const kind = thread.target.kind === 'wsl' ? 'wsl' : 'native'
   const { canOpenInVsCode, openInVsCode, reveal } = useOpenFolder({ inboxId: thread.id }, kind, wsl)
