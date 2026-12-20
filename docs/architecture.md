@@ -1276,7 +1276,9 @@ their lines, and Refresh and **Git graph** (which opens the graph on the same fi
 left; and the chosen file's current diff in the graph's diff panel beside them, with the file's place (`2 / 9`) and
 buttons to the previous and next. Up and Down in the files, or Ctrl+Up and Ctrl+Down in the diff (where the keys go
 when the review opens), go from file to file; Escape closes it, as does opening a file from the tree or leaving the
-thread. Patch previews are capped at 64 KiB and marked when shortened.
+thread. One list is enough on screen: while the Changes view is pinned and showing in the sidebar, the review leaves
+out its own list and the diff takes the width, and the sidebar's list steps through the review instead (moving in it
+shows that file's diff, and the keys stay in the list). Patch previews are capped at 64 KiB and marked when shortened.
 Binary files have no text preview. The only thing persisted is the thread-list switch above.
 The file tree keeps its open folders while Changes is showing.
 

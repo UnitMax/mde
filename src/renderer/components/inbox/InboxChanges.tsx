@@ -102,7 +102,12 @@ export function ChangesView({ threadId, state, fill = false, autoFocus = false, 
           testId="inbox-changes-list"
           itemTestId="inbox-changes-file"
           listRef={listRef}
-          onActive={setActive}
+          onActive={(path) => {
+            setActive(path)
+            // While this thread's review is open, the list is what steps through it (the review then has no list of
+            // its own beside the sidebar's): the diff follows the choice, and the keys stay here.
+            if (reviewed !== null) useInboxChanges.getState().openFile(threadId, path)
+          }}
           onOpen={open}
         />
         {hidden > 0 && <p className="px-1 py-1.5 text-[11px] text-fg-subtle">and {fileCountLabel(hidden)} more not shown</p>}
@@ -654,6 +659,13 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
   const treeFile = useWorkspace((s) => s.openFiles[threadId])
   const files = state?.value?.available ? state.value.files : undefined
   const file = selected?.threadId === threadId ? files?.find((f) => f.path === selected.path) : undefined
+  // The same list pinned in the sidebar and showing there: one list on screen is enough, and that one steps through the
+  // review. Otherwise (the review opened from the peek or the thread list) the review lists the files itself.
+  const changesPinned = useInboxView((s) => s.pinned.includes('changes'))
+  const changesTab = useInboxChanges((s) => s.tab === 'changes')
+  const sidebarHidden = useWorkspace((s) => s.fileTreeCollapsed)
+  const squeezed = useInboxRoom(panelSqueezedOut)
+  const sidebarList = changesPinned && changesTab && !sidebarHidden && !squeezed
   const [family, setFamily] = useState(() => getTerminalSettings().codeFamily)
   const listRef = useRef<HTMLDivElement>(null)
   const diffRef = useRef<HTMLDivElement>(null)
@@ -757,8 +769,8 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
           </div>
         </div>
       </div>
-      <div className="flex min-h-0 flex-1 pt-[52px]">
-        <div className="flex w-[min(340px,34%)] shrink-0 flex-col">
+      <div className={cn('flex min-h-0 flex-1 pt-[52px]', sidebarList && 'pl-2')}>
+        {!sidebarList && <div className="flex w-[min(340px,34%)] shrink-0 flex-col">
           <p className="shrink-0 px-4 pb-1 pt-2 text-[11.5px] font-medium text-fg-subtle">Changed files</p>
           <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
             <FileList
@@ -771,7 +783,7 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
               onOpen={() => diffRef.current?.focus()}
             />
           </div>
-        </div>
+        </div>}
         <DiffPanel
           identity={threadId}
           label="Uncommitted"
@@ -788,7 +800,7 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
           hints={(
             <>
               <span className="flex items-center gap-1"><Kbd>Ctrl+↑</Kbd><Kbd>Ctrl+↓</Kbd> previous / next file</span>
-              <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> in the list: other file</span>
+              <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> {sidebarList ? 'in the sidebar' : 'in the list'}: other file</span>
               <span className="flex items-center gap-1"><Kbd>Esc</Kbd> back to the conversation</span>
             </>
           )}

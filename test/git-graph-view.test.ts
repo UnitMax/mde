@@ -366,6 +366,8 @@ describe('Changes and the Git graph, as one', () => {
   })
 
   it('steps through the files in the review page from its list or its diff, and closes with Escape', async () => {
+    // Not pinned: the review lists the files itself.
+    useInboxView.setState({ pinned: [] })
     await render()
     await settle()
     await act(async () => useInboxChanges.getState().openFile(thread.id, 'src/a.ts'))
@@ -377,6 +379,22 @@ describe('Changes and the Git graph, as one', () => {
     expect(review()?.dataset.path).toBe('src/a.ts')
     await key(review()!, 'Escape')
     expect(review()).toBeNull()
+  })
+
+  it('leaves the list to the sidebar when Changes is pinned there, and the sidebar’s list steps through the review', async () => {
+    await render()
+    await settle()
+    await act(async () => useInboxChanges.getState().openFile(thread.id, 'src/a.ts'))
+    expect(review()).not.toBeNull()
+    expect(review()!.querySelector('[data-testid="inbox-review-files"]')).toBeNull()
+    const list = container.querySelector<HTMLElement>('[data-testid="inbox-changes-panel"] [data-testid="inbox-changes-list"]')!
+    expect(list.querySelector('[aria-selected="true"]')?.getAttribute('data-path')).toBe('src/a.ts')
+    await key(list, 'ArrowDown')
+    expect(review()?.dataset.path).toBe('new.ts')
+    expect(inboxChangeDiff).toHaveBeenLastCalledWith({ threadId: thread.id, path: 'new.ts' })
+    // With the sidebar hidden, the review lists the files again.
+    await act(async () => useWorkspace.setState({ fileTreeCollapsed: true }))
+    expect(review()!.querySelector('[data-testid="inbox-review-files"]')).not.toBeNull()
   })
 
   it('opens the Git graph from the Changes view on the uncommitted changes, and from the review on the same file', async () => {
