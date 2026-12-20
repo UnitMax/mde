@@ -1230,14 +1230,15 @@ the main process.
 
 ### Inbox changes
 
-The Git changes in a thread's checkout show up in two places, both as the same view: its
-branch, the files and lines added and removed, and the list of changed files. Choosing a file
-reviews its diff.
+The Git changes in a thread's checkout show up in three places, all as one view (`ChangesView`), built of the Git
+graph's own parts (`components/inbox/git-ui.tsx`, shared with the graph): the branch with the number of files and the
+lines added and removed; the files as the graph's panel lists them (status, name, folder, counts and a small bar of
+added and removed lines; Up and Down choose one, Enter or Right, or a click, reviews its diff); and a foot that says
+what they are compared with (*Uncommitted, against HEAD*, the full note in its tooltip), Refresh and **Git graph**,
+which opens the graph on these same uncommitted changes (the dashed row chosen, with its panel).
 
-- **The Changes tab** in the right-hand sidebar, beside Files, Tools and Terminal, for the thread that is open.
-  It is always available, and it shows the number of changed files, so the open thread's
-  changes are read while the sidebar is open. A new thread, which has no changes yet, does not
-  offer it.
+- **The Changes peek** under the thread header's count, and **the Changes view pinned** into the right-hand sidebar
+  (see **Header peeks**). A new thread, which has no changes yet, does not offer it.
 - **The thread list**, under each thread: a line with the number of files and the lines added
   and removed. Resting the pointer on it (or pressing Enter, or clicking, which keeps it open)
   lists the changed files in a popover beside the sidebar. A checkout with no changes, or
@@ -1269,13 +1270,17 @@ prioritizes the open popover or tab. Routine refreshes keep the last successful 
 and open diff visible; a failed refresh marks cached results stale and shows the error.
 Git errors never alter read flags or activity order. The popover lists at most 200 files.
 
-Choosing a file loads its current Git diff in a read-only review above the conversation,
-in the style of a file opened from the tree; Escape closes it, as does opening a file from
-the tree or leaving the thread. Patch previews are capped at 64 KiB and marked when shortened.
+Choosing a file opens the **review** over the conversation, laid out as the Git graph is (`InboxChangeViewer`): the
+app's floating header with **← Conversation** (Esc), a capsule with the branch and how many files are uncommitted with
+their lines, and Refresh and **Git graph** (which opens the graph on the same file's diff); the changed files on the
+left; and the chosen file's current diff in the graph's diff panel beside them, with the file's place (`2 / 9`) and
+buttons to the previous and next. Up and Down in the files, or Ctrl+Up and Ctrl+Down in the diff (where the keys go
+when the review opens), go from file to file; Escape closes it, as does opening a file from the tree or leaving the
+thread. Patch previews are capped at 64 KiB and marked when shortened.
 Binary files have no text preview. The only thing persisted is the thread-list switch above.
 The file tree keeps its open folders while Changes is showing.
 
-**Git graph.** The Changes tab's footer has a **Git graph** button, and **Ctrl+Shift+G** (Cmd+Shift+G on a Mac; not
+**Git graph.** The Changes view's foot has a **Git graph** button, and **Ctrl+Shift+G** (Cmd+Shift+G on a Mac; not
 in a terminal) shows and hides it too. It lays the history of the thread's checkout over the conversation
 (`GitGraphView`), in the place of a diff review: a file opened for review, or from the tree, closes it, and opening it
 closes them. Leaving the thread closes it.

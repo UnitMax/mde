@@ -7,7 +7,7 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
   focusInboxTerminalWhenShown: vi.fn(),
 }))
 import { commitBodyParagraphs, fitRefChips, GitGraphView, refChipWidth, refChips } from '../src/renderer/components/inbox/GitGraphView'
-import { InboxSidebar } from '../src/renderer/components/inbox/InboxChanges'
+import { InboxChangeViewer, InboxSidebar } from '../src/renderer/components/inbox/InboxChanges'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useWorkspace } from '../src/renderer/store/workspace'
@@ -43,6 +43,7 @@ const gitGraph = vi.fn(async (): Promise<InboxGitGraph> => graph)
 const gitCommit = vi.fn(async (): Promise<InboxGitCommitDetails> => details)
 const gitFetch = vi.fn(async () => ({ remotes: ['origin'] }))
 const commitDiff = vi.fn(async () => ({ path: 'src/a.ts', diff: '@@ -1 +1,2 @@\n-old\n+new\n+more', binary: false, truncated: false }))
+const inboxChangeDiff = vi.fn(async ({ path }: { path: string }) => ({ path, diff: '@@ -1 +1 @@\n-before\n+after', binary: false, truncated: false }))
 const changeDiff = vi.fn(async () => ({ path: 'src/a.ts', diff: '@@ -1 +1 @@\n-was\n+is', binary: false, truncated: false }))
 let root: Root
 let container: HTMLDivElement
@@ -54,14 +55,15 @@ const click = (element: Element | null): Promise<void> => act(async () => { (ele
 const render = (): Promise<void> => act(async () => {
   root.render(createElement(Fragment, null,
     createElement(InboxSidebar, { session, threadId: thread.id }),
-    createElement(GitGraphView, { threadId: thread.id })))
+    createElement(GitGraphView, { threadId: thread.id }),
+    createElement(InboxChangeViewer, { threadId: thread.id })))
 })
 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('IntersectionObserver', undefined)
   vi.stubGlobal('api', {
-    inbox: { changes: vi.fn(async () => changes), changeDiff: vi.fn(), setRead: vi.fn(async () => null) },
+    inbox: { changes: vi.fn(async () => changes), changeDiff: inboxChangeDiff, setRead: vi.fn(async () => null) },
     git: { graph: gitGraph, commit: gitCommit, fetch: gitFetch, commitDiff, changeDiff, changes: vi.fn(async () => changes) },
     files: { list: vi.fn(async ({ path }: { path: string }) => ({ path, truncated: false, entries: [] })) },
     clipboard: { writeText: vi.fn(async () => undefined) },
@@ -341,6 +343,58 @@ describe('Git graph view', () => {
     useInboxChanges.getState().openGraph(thread.id)
     await render()
     expect(view()?.textContent).toContain('This folder is not a Git repository.')
+  })
+})
+
+describe('Changes and the Git graph, as one', () => {
+  const key = (target: Element, k: string, init: KeyboardEventInit = {}): Promise<void> =>
+    act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init })) })
+  const review = (): HTMLElement | null => container.querySelector('[data-testid="inbox-change-viewer"]')
+  const settle = (): Promise<void> => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
+
+  it('lists the changes with the graph’s rows and keys, and opens a file in the review page', async () => {
+    await render()
+    await settle()
+    const list = container.querySelector<HTMLElement>('[data-testid="inbox-changes-panel"] [data-testid="inbox-changes-list"]')!
+    expect(Array.from(list.querySelectorAll<HTMLElement>('[data-testid="inbox-changes-file"]'), (row) => row.dataset.path)).toEqual(['src/a.ts', 'new.ts'])
+    await key(list, 'ArrowDown')
+    await key(list, 'ArrowDown')
+    await key(list, 'Enter')
+    expect(useInboxChanges.getState().selectedPath).toEqual({ threadId: thread.id, path: 'new.ts' })
+    expect(review()?.dataset.path).toBe('new.ts')
+    expect(inboxChangeDiff).toHaveBeenLastCalledWith({ threadId: thread.id, path: 'new.ts' })
+  })
+
+  it('steps through the files in the review page from its list or its diff, and closes with Escape', async () => {
+    await render()
+    await settle()
+    await act(async () => useInboxChanges.getState().openFile(thread.id, 'src/a.ts'))
+    expect(review()).not.toBeNull()
+    expect(review()!.querySelector('[data-testid="git-graph-diff-position"]')?.textContent).toBe('1 / 2')
+    await key(review()!.querySelector('[data-testid="git-graph-diff-body"]')!, 'ArrowDown', { ctrlKey: true })
+    expect(review()?.dataset.path).toBe('new.ts')
+    await key(review()!.querySelector('[data-testid="inbox-review-files"]')!, 'ArrowUp')
+    expect(review()?.dataset.path).toBe('src/a.ts')
+    await key(review()!, 'Escape')
+    expect(review()).toBeNull()
+  })
+
+  it('opens the Git graph from the Changes view on the uncommitted changes, and from the review on the same file', async () => {
+    await render()
+    await settle()
+    await act(async () => container.querySelector<HTMLElement>('[data-testid="inbox-git-graph-button"]')!.click())
+    await settle()
+    expect(view()?.dataset.level).toBe('details')
+    expect(row('working-tree').getAttribute('aria-selected')).toBe('true')
+    expect(container.querySelector('[data-testid="git-graph-working"]')).not.toBeNull()
+    expect(useInboxChanges.getState().graphFocus).toBeNull()
+    await act(async () => useInboxChanges.getState().closeGraph())
+    await act(async () => useInboxChanges.getState().openFile(thread.id, 'new.ts'))
+    await act(async () => container.querySelector<HTMLElement>('[data-testid="inbox-review-graph"]')!.click())
+    await settle()
+    expect(review()).toBeNull()
+    expect(view()?.dataset.level).toBe('diff')
+    expect(changeDiff).toHaveBeenLastCalledWith({ threadId: thread.id, path: 'new.ts' })
   })
 })
 

@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
 import {
-  AlertCircle, ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp,
+  AlertCircle, ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, ChevronUp,
   Cloud, CloudDownload, Copy, Crosshair, Filter, FolderGit2, GitBranch, GitCommitHorizontal, LoaderCircle, Search,
   SlidersHorizontal, Tag, X,
 } from 'lucide-react'
 import type {
-  GitChangeStatus, GitGraphCommit, GitGraphRef, GitGraphScope, GitRootRequest, InboxChangeDiff, InboxChangesResponse,
+  GitGraphCommit, GitGraphRef, GitGraphScope, GitRootRequest, InboxChangesResponse,
   InboxGitCommitDetails, InboxGitGraph,
 } from '@shared/types'
 import { cn } from '@/lib/utils'
@@ -14,7 +14,7 @@ import { authorInitials, compactCommitTime, layoutGitGraph, relativeCommitTime, 
 import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useWorkspace } from '@/store/workspace'
 import { codeViewerFontFamily, getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
-import { ChangeCounts, ChangeDiffBody, StatusMark } from './InboxChanges'
+import { ChangeCounts, DiffPanel, FileList, Hints, Kbd, PanelCard, panelButton, panelHeader, type PanelFile } from './git-ui'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem,
   DropdownMenuSeparator, DropdownMenuSwitchItem, DropdownMenuTrigger,
@@ -304,25 +304,6 @@ interface GraphState {
   error?: string
 }
 
-/** A file of a commit or of the uncommitted changes, as the panel lists it. */
-interface PanelFile {
-  path: string
-  from?: string
-  status: GitChangeStatus
-  additions: number
-  deletions: number
-  binary?: boolean
-}
-
-function Kbd({ children }: { children: ReactNode }): JSX.Element {
-  return <kbd className="inline-flex h-[17px] min-w-[17px] items-center justify-center rounded border border-line-strong px-1 font-sans text-[10.5px] leading-none text-fg-muted">{children}</kbd>
-}
-
-/** The small key hints at the foot of a panel. */
-function Hints({ children }: { children: ReactNode }): JSX.Element {
-  return <div className="flex h-9 shrink-0 items-center gap-3 overflow-hidden whitespace-nowrap border-t border-line px-3 text-[11.5px] text-fg-subtle">{children}</div>
-}
-
 /** A tool in the header's cluster: an icon, and a label where one helps. */
 const tool = cn(
   'flex h-7 shrink-0 items-center gap-1.5 rounded-md text-[12.5px] text-fg-muted outline-none transition-colors',
@@ -468,110 +449,6 @@ function ShowMenu({ scope, onScope, threads, onThreads, columns, onColumns }: {
         </DropdownMenuSwitchItem>
       </DropdownMenuContent>
     </DropdownMenu>
-  )
-}
-
-/** A panel beside the list: a card like the rest of the app's, with a header, a body and key hints. */
-function PanelCard({ label, testId, children }: { label: string; testId: string; children: ReactNode }): JSX.Element {
-  return (
-    <aside
-      aria-label={label}
-      data-testid={testId}
-      className="soft-card mb-2 mr-2 mt-1 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-elevated"
-    >
-      {children}
-    </aside>
-  )
-}
-
-const panelHeader = 'flex h-11 shrink-0 items-center gap-2 border-b border-line pl-3 pr-1.5'
-const panelButton = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-subtle outline-none transition-colors hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent/60 disabled:pointer-events-none disabled:opacity-40'
-
-/** Five little blocks, green for the share of added lines and red for the removed. */
-function ChangeBar({ additions, deletions }: { additions: number; deletions: number }): JSX.Element | null {
-  const total = additions + deletions
-  if (total === 0) return null
-  const green = Math.round((additions / total) * 5)
-  return (
-    <span aria-hidden className="flex shrink-0 gap-[2px]">
-      {Array.from({ length: 5 }, (_, index) => <span key={index} className={cn('h-2 w-[5px] rounded-[1px]', index < green ? 'bg-ok/80' : 'bg-danger/80')} />)}
-    </span>
-  )
-}
-
-/**
- * The files of a commit or of the uncommitted changes, as one list the keys walk: Up and Down choose a file, Enter
- * or Right opens its diff.
- */
-function FileList({ files, active, testId, itemTestId, listRef, onActive, onOpen, onBack }: {
-  files: readonly PanelFile[]
-  active: string | null
-  testId: string
-  itemTestId: string
-  listRef: RefObject<HTMLDivElement>
-  onActive: (path: string) => void
-  onOpen: (path: string) => void
-  onBack: () => void
-}): JSX.Element {
-  const index = active === null ? -1 : files.findIndex((file) => file.path === active)
-  useEffect(() => {
-    if (index < 0) return
-    listRef.current?.querySelector<HTMLElement>(`[data-index="${index}"]`)?.scrollIntoView?.({ block: 'nearest' })
-  }, [index, listRef])
-  return (
-    <div
-      ref={listRef}
-      tabIndex={0}
-      role="listbox"
-      aria-label="Files"
-      aria-activedescendant={index >= 0 ? `git-graph-file-${index}` : undefined}
-      data-testid={testId}
-      className="-mx-1 flex flex-col rounded-lg outline-none"
-      // Coming to the list with none chosen chooses the first, so the keys have something to act on.
-      onFocus={(event) => { if (event.target === event.currentTarget && index < 0 && files[0]) onActive(files[0].path) }}
-      onKeyDown={(event) => {
-        if (event.ctrlKey || event.metaKey || event.altKey) return
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault()
-          event.stopPropagation()
-          const next = Math.max(0, Math.min(files.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
-          if (files[next]) onActive(files[next]!.path)
-        } else if ((event.key === 'Enter' || event.key === 'ArrowRight') && files[index]) {
-          event.preventDefault()
-          event.stopPropagation()
-          onOpen(files[index]!.path)
-        } else if (event.key === 'ArrowLeft') {
-          event.preventDefault()
-          event.stopPropagation()
-          onBack()
-        }
-      }}
-    >
-      {files.map((file, at) => {
-        const slash = file.path.lastIndexOf('/') + 1
-        return (
-          <div
-            key={file.path}
-            id={`git-graph-file-${at}`}
-            role="option"
-            aria-selected={at === index}
-            data-index={at}
-            data-testid={itemTestId}
-            title={`${file.from ? `${file.from} → ${file.path}` : file.path}\nOpen the diff`}
-            onClick={() => onOpen(file.path)}
-            className={cn('flex h-7 min-w-0 cursor-default items-center gap-2.5 rounded-md px-2 text-[12.5px]', at === index ? 'bg-active' : 'hover:bg-hover')}
-          >
-            <StatusMark status={file.status} />
-            <span className="min-w-0 flex-1 truncate">
-              <span className="text-fg">{file.path.slice(slash)}</span>
-              {slash > 0 && <span className="ml-2 text-[11.5px] text-fg-subtle">{file.path.slice(0, slash)}</span>}
-            </span>
-            <span className="inbox-code-font shrink-0 text-[11px]"><ChangeCounts additions={file.additions} deletions={file.deletions} binary={file.binary} /></span>
-            <ChangeBar additions={file.additions} deletions={file.deletions} />
-          </div>
-        )
-      })}
-    </div>
   )
 }
 
@@ -794,80 +671,6 @@ function WorkingPanel({ value, activeFile, filesRef, onActiveFile, onOpenFile, o
   )
 }
 
-/**
- * One file's diff in the place of the panel, wide, with the way back to the commit and the commit's other files
- * a step away (Ctrl+Up, Ctrl+Down).
- */
-function DiffPanel({ identity, label, note, file, position, readDiff, reloadKey, diffRef, onStepFile, onBack, onClose }: {
-  identity: string
-  /** The commit's short hash, or "Uncommitted". */
-  label: string
-  note: string
-  file: PanelFile
-  position: { index: number; count: number }
-  readDiff: (path: string) => Promise<InboxChangeDiff>
-  reloadKey?: unknown
-  diffRef: RefObject<HTMLDivElement>
-  onStepFile: (by: -1 | 1) => void
-  onBack: () => void
-  onClose: () => void
-}): JSX.Element {
-  const slash = file.path.lastIndexOf('/') + 1
-  return (
-    <PanelCard label={`Diff of ${file.path}`} testId="git-graph-diff">
-      <div className={panelHeader}>
-        <button type="button" className={panelButton} title="Back to the commit (Esc)" aria-label="Back to the commit" onClick={onBack}>
-          <ChevronLeft className="h-4 w-4" />
-        </button>
-        <span className="inbox-code-font shrink-0 text-[12px] text-fg-muted">{label}</span>
-        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden />
-        <span className="min-w-0 truncate text-[12.5px]" title={file.path}>
-          {slash > 0 && <span className="text-fg-subtle">{file.path.slice(0, slash)}</span>}
-          <span className="font-medium text-fg">{file.path.slice(slash)}</span>
-        </span>
-        <StatusMark status={file.status} />
-        <span className="inbox-code-font shrink-0 text-[11.5px]"><ChangeCounts additions={file.additions} deletions={file.deletions} binary={file.binary} /></span>
-        <span className="flex-1" />
-        <span className="flex shrink-0 items-center text-[12px] tabular-nums text-fg-muted">
-          <button type="button" className={panelButton} disabled={position.index <= 0} title="Previous file (Ctrl+Up)" aria-label="Previous file" onClick={() => onStepFile(-1)}>
-            <ChevronLeft className="h-4 w-4" />
-          </button>
-          <span data-testid="git-graph-diff-position">{position.index + 1} / {position.count}</span>
-          <button type="button" className={panelButton} disabled={position.index >= position.count - 1} title="Next file (Ctrl+Down)" aria-label="Next file" onClick={() => onStepFile(1)}>
-            <ChevronRight className="h-4 w-4" />
-          </button>
-        </span>
-        <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line-strong" />
-        <button type="button" className={panelButton} title="Close the panel" aria-label="Close the diff" onClick={onClose}>
-          <X className="h-4 w-4" />
-        </button>
-      </div>
-      <p className="shrink-0 border-b border-line px-4 py-1.5 text-[11.5px] text-fg-subtle">{note}</p>
-      <div
-        ref={diffRef}
-        tabIndex={0}
-        data-testid="git-graph-diff-body"
-        data-path={file.path}
-        className="min-h-0 flex-1 overflow-auto outline-none"
-        onKeyDown={(event) => {
-          if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
-            event.preventDefault()
-            event.stopPropagation()
-            onStepFile(event.key === 'ArrowUp' ? -1 : 1)
-          }
-        }}
-      >
-        <ChangeDiffBody identity={identity} file={file} reloadKey={reloadKey} readDiff={readDiff} />
-      </div>
-      <Hints>
-        <span className="flex items-center gap-1"><Kbd>Ctrl+↑</Kbd><Kbd>Ctrl+↓</Kbd> previous / next file</span>
-        <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> in the list: other commit, same file</span>
-        <span className="flex items-center gap-1"><Kbd>Esc</Kbd> back to the commit</span>
-      </Hints>
-    </PanelCard>
-  )
-}
-
 /** The find bar under the header: like the conversation's, with a switch that hides the commits that do not match. */
 function FindBar({ query, onQuery, position, count, only, onOnly, onStep, onClose, inputRef }: {
   query: string
@@ -945,6 +748,12 @@ export interface GitGraphPanelProps {
    * checkouts and at which commit; without it, threads are not read at all.
    */
   onOpenThread?: (threadId: string) => void
+  /**
+   * Where to open, once: on the uncommitted changes (the dashed row's panel), on the diff of `path` when one is named.
+   * `onFocusTaken` says it was done (or could not be: the checkout has no uncommitted changes).
+   */
+  focus?: { path?: string } | null
+  onFocusTaken?: () => void
 }
 
 /** Whether a key is Ctrl+Shift+G (Cmd+Shift+G on a Mac), which shows and hides the graph. */
@@ -962,6 +771,7 @@ export function GitGraphView({ threadId }: { threadId: string }): JSX.Element | 
   const treeFile = useWorkspace((s) => s.openFiles[threadId])
   const changes = useInboxChanges((s) => s.entries[inboxChangesKey(threadId)]?.value)
   const mac = useWorkspace((s) => s.platform?.platform === 'darwin')
+  const focus = useInboxChanges((s) => (s.graphFocus?.threadId === threadId ? s.graphFocus : null))
   const source = useMemo(() => ({ threadId }), [threadId])
   useEffect(() => {
     if (open && treeFile !== undefined) useInboxChanges.getState().closeGraph()
@@ -996,6 +806,8 @@ export function GitGraphView({ threadId }: { threadId: string }): JSX.Element | 
         useInboxChanges.getState().closeGraph()
         if (id !== threadId) useWorkspace.getState().selectInboxThread(id)
       }}
+      focus={focus}
+      onFocusTaken={() => useInboxChanges.getState().clearGraphFocus()}
       workingCount={changes?.available ? changes.fileCount : 0}
       // A commit made in the thread changes the working tree, which the Changes watcher notices.
       refreshKey={changes ? JSON.stringify([changes.branch, changes.fileCount, changes.additions, changes.deletions]) : undefined}
@@ -1014,7 +826,7 @@ type Panel = { level: 'details' } | { level: 'diff'; path: string }
  * It is one stack of levels, and Escape (or Left) always goes back exactly one: the diff to the commit, the
  * commit to the list, the list back to what the graph was opened from. Each level keeps its place.
  */
-export function GitGraphPanel({ open, identity, source, onClose, backLabel = 'Back', workingCount, refreshKey, onOpenThread }: GitGraphPanelProps): JSX.Element | null {
+export function GitGraphPanel({ open, identity, source, onClose, backLabel = 'Back', workingCount, refreshKey, onOpenThread, focus, onFocusTaken }: GitGraphPanelProps): JSX.Element | null {
   const [scope, setScope] = useState<GitGraphScope>(storedScope)
   const [columns, setColumns] = useState(storedColumns)
   const [limit, setLimit] = useState(GRAPH_PAGE)
@@ -1274,6 +1086,23 @@ export function GitGraphPanel({ open, identity, source, onClose, backLabel = 'Ba
     target.focus()
   })
   void focusAsk
+
+  // Opened on the uncommitted changes (from the Changes views): the dashed row is chosen with its panel, or one file's
+  // diff, once the graph has been read.
+  useEffect(() => {
+    if (!open || !focus || !state.value) return
+    if (working) {
+      setSelected(WORKING)
+      if (focus.path) {
+        setActiveFile(focus.path)
+        setPanel({ level: 'diff', path: focus.path })
+      } else {
+        setPanel({ level: 'details' })
+      }
+      focusLevel(focus.path ? 'diff' : 'files')
+    }
+    onFocusTaken?.()
+  }, [open, focus, state.value, working, focusLevel, onFocusTaken])
 
   if (!open) return null
   const close = onClose

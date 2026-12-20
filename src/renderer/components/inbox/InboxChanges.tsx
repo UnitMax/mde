@@ -1,12 +1,11 @@
 import { explorerCache } from '@/lib/file-tree-cache'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertCircle, FileDiff, FolderX, GitBranch, GitGraph, LoaderCircle, PinOff, RefreshCw, X } from 'lucide-react'
-import type { GitChangeStatus, InboxChangeDiff, InboxChangedFile, InboxChangesResponse, DirectoryContext } from '@shared/types'
+import { AlertCircle, ArrowLeft, FileDiff, FolderX, GitBranch, GitGraph, LoaderCircle, PinOff, RefreshCw } from 'lucide-react'
+import type { DirectoryContext } from '@shared/types'
 import { Button } from '@/components/ui/button'
-import { SidebarFooter } from '@/components/ui/sidebar-footer'
 import { FileTreePanel } from '@/components/FileTreePanel'
-import { DiffBody } from './ChatFileChange'
+import { ChangeCounts, ChangeDiffBody, DiffPanel, FileList, Kbd, panelButton, StatusMark } from './git-ui'
 import { TerminalHeader } from './TerminalHeader'
 import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
 import { focusInboxTerminalWhenShown, InboxTerminal } from './InboxTerminal'
@@ -22,12 +21,12 @@ import { useInboxSavedPermissions } from '@/store/inbox-saved-permissions'
 import { InboxActivityBar, SIDEBAR_TAB_LABELS, tabsFor, type SidebarTab } from './InboxActivityBar'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
-import { parseUnifiedDiff } from '@/lib/diff'
-import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
 import { useInboxChanges, inboxChangesKey, type ChangesState } from '@/store/inbox-changes'
 import { useWorkspace } from '@/store/workspace'
 import { codeViewerFontFamily, getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
+
+export { ChangeCounts, ChangeDiffBody, StatusMark }
 
 export const GIT_CHANGES_NOTE = 'Uncommitted changes against HEAD, including staged, unstaged, and untracked files.'
 
@@ -39,80 +38,10 @@ const CLOSE_DELAY_MS = 140
 const POPOVER_GAP = 10
 const POPOVER_MARGIN = 12
 
-const STATUS: Record<GitChangeStatus, { mark: string; label: string; tone: string }> = {
-  added: { mark: 'A', label: 'Added', tone: 'bg-ok/15 text-ok' },
-  untracked: { mark: 'U', label: 'Untracked', tone: 'bg-ok/15 text-ok' },
-  modified: { mark: 'M', label: 'Modified', tone: 'bg-warn/15 text-warn' },
-  'type-changed': { mark: 'T', label: 'Type changed', tone: 'bg-warn/15 text-warn' },
-  renamed: { mark: 'R', label: 'Renamed', tone: 'bg-accent/15 text-accent' },
-  copied: { mark: 'C', label: 'Copied', tone: 'bg-accent/15 text-accent' },
-  deleted: { mark: 'D', label: 'Deleted', tone: 'bg-danger/15 text-danger' },
-  unmerged: { mark: '!', label: 'Conflicted', tone: 'bg-danger/15 text-danger' },
-}
-
 function fileCountLabel(count: number): string {
   return `${count} ${count === 1 ? 'file' : 'files'}`
 }
 
-function splitPath(path: string): { directory: string; name: string } {
-  const slash = path.lastIndexOf('/') + 1
-  return { directory: path.slice(0, slash), name: path.slice(slash) }
-}
-
-export function StatusMark({ status }: { status: GitChangeStatus }): JSX.Element {
-  const { mark, label, tone } = STATUS[status]
-  return (
-    <span
-      role="img"
-      aria-label={label}
-      title={label}
-      className={cn('flex h-4 w-4 shrink-0 items-center justify-center rounded text-[10px] font-semibold leading-none', tone)}
-    >
-      {mark}
-    </span>
-  )
-}
-
-/** `+12 −3`; a side with nothing on it is left out, and a binary file has no line counts to give. */
-export function ChangeCounts({ additions, deletions, binary = false }: { additions: number; deletions: number; binary?: boolean }): JSX.Element | null {
-  if (binary) return <span className="shrink-0 text-fg-subtle">binary</span>
-  if (additions === 0 && deletions === 0) return null
-  return (
-    <span className="flex shrink-0 items-center gap-1.5 tabular-nums">
-      {additions > 0 && <span className="text-ok">+{additions}</span>}
-      {deletions > 0 && <span className="text-danger">−{deletions}</span>}
-    </span>
-  )
-}
-
-function ChangedFileItem({ file, selected, onOpen }: { file: InboxChangedFile; selected: boolean; onOpen: (path: string) => void }): JSX.Element {
-  const { directory, name } = splitPath(file.path)
-  const counts = file.binary ? 'binary' : `${file.additions} additions, ${file.deletions} deletions`
-  return (
-    <button
-      type="button"
-      title={file.path}
-      aria-label={`${file.path}, ${STATUS[file.status].label}, ${counts}`}
-      data-testid="inbox-changes-file"
-      data-changes-item
-      aria-current={selected || undefined}
-      onClick={() => onOpen(file.path)}
-      className={cn(
-        'flex w-full min-w-0 items-center gap-2 rounded px-2 py-1 text-left transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:-outline-offset-2',
-        selected && 'bg-active'
-      )}
-    >
-      <StatusMark status={file.status} />
-      <span className="inbox-code-font min-w-0 flex-1 truncate text-[11.5px]">
-        <span className="text-fg">{name}</span>
-        {directory && <span className="ml-1.5 text-fg-subtle">{directory}</span>}
-      </span>
-      <span className="inbox-code-font text-[11px]">
-        <ChangeCounts additions={file.additions} deletions={file.deletions} binary={file.binary} />
-      </span>
-    </button>
-  )
-}
 
 function ListMessage({ children, role }: { children: string; role?: 'status' }): JSX.Element {
   return (
@@ -123,70 +52,124 @@ function ListMessage({ children, role }: { children: string; role?: 'status' }):
   )
 }
 
-function ChangesList({ value, state, fill, threadId, onOpen }: { value?: InboxChangesResponse; state: ChangesState; fill: boolean; threadId: string; onOpen: (path: string) => void }): JSX.Element | null {
-  const selectedPath = useInboxChanges((s) => s.selectedPath)
-  if (!value) return state.error ? null : <ListMessage role="status">Loading changes…</ListMessage>
-  if (!value.available) return <ListMessage>{value.reason ?? 'Git changes are not available here.'}</ListMessage>
-  if (value.fileCount === 0) return <ListMessage>No uncommitted changes.</ListMessage>
-  if (!value.files) return <ListMessage role="status">Loading changes…</ListMessage>
-  const shown = value.files.slice(0, CHANGES_LIST_LIMIT)
-  const hidden = value.files.length - shown.length
-  return (
-    <div className={cn('min-h-0 flex-1 overflow-y-auto p-1', !fill && 'max-h-[22rem]')}>
-      {shown.map((file) => (
-        <ChangedFileItem key={file.path} file={file} selected={selectedPath?.threadId === threadId && selectedPath.path === file.path} onOpen={onOpen} />
-      ))}
-      {hidden > 0 && <p className="px-2 py-1.5 text-[11px] text-fg-subtle">and {fileCountLabel(hidden)} more not shown</p>}
-    </div>
-  )
-}
-
 /**
- * The changes in a thread's checkout: its branch and totals, the files, and what is being compared. Both the
- * popover under a thread and the sidebar's Changes tab show it; `fill` lets the list take the height it is given.
+ * The changes in a thread's checkout, the same wherever they are shown (the header's peek, the pinned sidebar panel,
+ * the thread list's popover), and built of the Git graph's parts: the branch with the totals, the files as the graph's
+ * panel lists them (Up and Down choose one, Enter or Right, or a click, reviews its diff), and at the foot what they
+ * are compared with, Refresh, and the Git graph, which opens on these same uncommitted changes.
  */
-function ChangesDetails({ threadId, state, fill = false, onOpened }: { threadId: string; state: ChangesState; fill?: boolean; onOpened?: () => void }): JSX.Element {
-  const value = state.value
+export function ChangesView({ threadId, state, fill = false, autoFocus = false, graphTestId = 'inbox-git-graph-button', onLeave }: {
+  threadId: string
+  state: ChangesState | undefined
+  /** Take the height given, instead of a list of at most about 22rem. */
+  fill?: boolean
+  /** The keys go to the list as soon as it is shown (a popover opened from the keyboard). */
+  autoFocus?: boolean
+  graphTestId?: string
+  /** What shows the view closes when a diff or the graph is opened (a peek, a popover). */
+  onLeave?: () => void
+}): JSX.Element {
+  const selectedPath = useInboxChanges((s) => s.selectedPath)
+  const graphOpen = useInboxChanges((s) => s.graphThreadId === threadId)
+  const listRef = useRef<HTMLDivElement>(null)
+  const reviewed = selectedPath?.threadId === threadId ? selectedPath.path : null
+  const [active, setActive] = useState<string | null>(reviewed)
+  useEffect(() => { if (reviewed) setActive(reviewed) }, [reviewed])
+  const value = state?.value
   const available = value?.available ? value : undefined
+  const files = available?.files
+  useEffect(() => {
+    if (autoFocus && files?.length) listRef.current?.focus()
+  }, [autoFocus, Boolean(files?.length)])
+  const shown = files?.slice(0, CHANGES_LIST_LIMIT)
+  const hidden = files && shown ? files.length - shown.length : 0
+  const open = (path: string): void => {
+    onLeave?.()
+    useInboxChanges.getState().openFile(threadId, path)
+  }
+  let list: JSX.Element
+  if (!state || (!value && !state.error)) list = <ListMessage role="status">Loading changes…</ListMessage>
+  else if (!value) list = <></>
+  else if (!value.available) list = <ListMessage>{value.reason ?? 'Git changes are not available here.'}</ListMessage>
+  else if (value.fileCount === 0) list = <ListMessage>No uncommitted changes.</ListMessage>
+  else if (!shown) list = <ListMessage role="status">Loading changes…</ListMessage>
+  else {
+    list = (
+      <>
+        <FileList
+          files={shown}
+          active={active}
+          testId="inbox-changes-list"
+          itemTestId="inbox-changes-file"
+          listRef={listRef}
+          onActive={setActive}
+          onOpen={open}
+        />
+        {hidden > 0 && <p className="px-1 py-1.5 text-[11px] text-fg-subtle">and {fileCountLabel(hidden)} more not shown</p>}
+      </>
+    )
+  }
   return (
-    <>
-      <div className="flex shrink-0 items-start gap-3 border-b border-line px-3 py-2.5">
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-[12.5px] font-medium text-fg">
-            <GitBranch className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden />
-            <span className="min-w-0 truncate" title={available?.branch ?? undefined}>
-              {available ? available.branch ?? 'Detached HEAD' : 'Git changes'}
-            </span>
-          </p>
-          {available && <p className="mt-0.5 text-[11px] text-fg-subtle">{fileCountLabel(available.fileCount)} changed</p>}
-        </div>
-        {available && (
-          <span className="inbox-code-font pt-px text-[12px]">
-            <ChangeCounts additions={available.additions} deletions={available.deletions} />
-          </span>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="inbox-changes-view">
+      <div className="flex shrink-0 items-center gap-2 px-3.5 pb-1.5 pt-2.5 text-[12.5px]">
+        <GitBranch className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+        <span className="min-w-0 truncate font-medium text-fg" title={available?.branch ?? undefined}>
+          {available ? available.branch ?? 'Detached HEAD' : 'Git changes'}
+        </span>
+        {available && available.fileCount > 0 && (
+          <>
+            <span className="shrink-0 text-fg-subtle">· {fileCountLabel(available.fileCount)}</span>
+            <span className="inbox-code-font ml-auto shrink-0 text-[11.5px]"><ChangeCounts additions={available.additions} deletions={available.deletions} /></span>
+          </>
         )}
       </div>
-      {state.error && (
-        <p role="alert" className="flex shrink-0 items-start gap-1.5 border-b border-line bg-danger/10 px-3 py-2 text-[11.5px] leading-snug text-danger">
+      {state?.error && (
+        <p role="alert" className="mx-3 mb-1.5 flex shrink-0 items-start gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[11.5px] leading-snug text-danger">
           <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
           <span>{state.error}{state.stale ? ' Showing the last result.' : ''}</span>
         </p>
       )}
-      <ChangesList
-        value={value}
-        state={state}
-        fill={fill}
-        threadId={threadId}
-        onOpen={(path) => {
-          onOpened?.()
-          useInboxChanges.getState().openFile(threadId, path)
-        }}
-      />
-      <p className="shrink-0 border-t border-line px-3 py-2 text-[11px] leading-snug text-fg-subtle">
-        {GIT_CHANGES_NOTE}
-        {available?.uncounted ? ` Line counts leave out ${fileCountLabel(available.uncounted)} that Git does not track.` : ''}
-      </p>
-    </>
+      <div className={cn('min-h-0 flex-1 overflow-y-auto px-3 pb-2', !fill && 'max-h-[22rem]')}>{list}</div>
+      <div className="flex h-10 shrink-0 items-center gap-1 border-t border-line pl-3.5 pr-1.5 text-[11.5px] text-fg-subtle">
+        <span
+          className="min-w-0 flex-1 truncate"
+          title={`${GIT_CHANGES_NOTE}${available?.uncounted ? ` Line counts leave out ${fileCountLabel(available.uncounted)} that Git does not track.` : ''}`}
+        >
+          Uncommitted, against HEAD
+        </span>
+        <button
+          type="button"
+          className={panelButton}
+          title="Refresh changes"
+          aria-label="Refresh changes"
+          disabled={state?.loading}
+          onClick={() => void useInboxChanges.getState().load(threadId, true, true)}
+        >
+          <RefreshCw className={cn('h-3.5 w-3.5', state?.loading && state.value && 'motion-safe:animate-spin')} />
+        </button>
+        {(available || graphOpen) && (
+          <button
+            type="button"
+            data-testid={graphTestId}
+            aria-pressed={graphOpen}
+            title={graphOpen ? 'Close the Git graph (Ctrl+Shift+G)' : 'Open these changes in the Git graph (Ctrl+Shift+G)'}
+            onClick={() => {
+              const store = useInboxChanges.getState()
+              if (graphOpen) { store.closeGraph(); return }
+              onLeave?.()
+              store.openGraph(threadId, { working: true })
+            }}
+            className={cn(
+              'flex h-7 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] text-fg-muted outline-none transition-colors',
+              'hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent/60 aria-pressed:bg-active aria-pressed:text-fg',
+            )}
+          >
+            <GitGraph className="h-3.5 w-3.5" />
+            Git graph
+          </button>
+        )}
+      </div>
+    </div>
   )
 }
 
@@ -274,19 +257,6 @@ function Popover({
     </div>,
     document.body
   )
-}
-
-/** Arrow keys walk the changed files; the list is otherwise ordinary buttons. */
-function walkItems(event: ReactKeyboardEvent<HTMLElement>): void {
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Home' && event.key !== 'End') return
-  const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-changes-item]'))
-  if (!items.length) return
-  event.preventDefault()
-  const at = items.indexOf(document.activeElement as HTMLElement)
-  const next = event.key === 'Home' ? 0
-    : event.key === 'End' ? items.length - 1
-      : event.key === 'ArrowDown' ? Math.min(items.length - 1, at + 1) : Math.max(0, at <= 0 ? 0 : at - 1)
-  items[next]?.focus()
 }
 
 type OpenMode = 'closed' | 'hover' | 'pinned'
@@ -441,9 +411,9 @@ export function InboxChangesBadge({ threadId }: { threadId: string }): JSX.Eleme
           focusOnOpen={mode === 'pinned' && keyboardOpen.current}
           onPointerEnter={hold}
           onPointerLeave={leave}
-          onKeyDown={walkItems}
+          onKeyDown={() => undefined}
         >
-          <ChangesDetails threadId={threadId} state={state} onOpened={() => setMode('closed')} />
+          <ChangesView threadId={threadId} state={state} autoFocus={mode === 'pinned' && keyboardOpen.current} graphTestId="inbox-popover-graph" onLeave={() => setMode('closed')} />
         </Popover>
       )}
     </div>
@@ -512,8 +482,8 @@ function UnpinButton({ view }: { view: InboxPinnableView }): JSX.Element {
 }
 
 /**
- * The Changes peek's body, under the thread header's count: the changed files, each opening its diff (which closes the
- * peek, as the diff opens over the conversation), and the branch with its Git graph.
+ * The Changes peek's body, under the thread header's count: the Changes view, which closes the peek when it opens a
+ * diff or the Git graph (both open over the conversation).
  */
 export function ChangesPeekBody({ threadId, onClose }: { threadId: string; onClose: () => void }): JSX.Element {
   const state = useInboxChanges((s) => s.entries[inboxChangesKey(threadId)])
@@ -522,61 +492,9 @@ export function ChangesPeekBody({ threadId, onClose }: { threadId: string; onClo
     void useInboxChanges.getState().load(threadId, true, true)
     return stop
   }, [threadId])
-  if (!state) return <ListMessage role="status">Loading changes…</ListMessage>
-  const available = state.value?.available ? state.value : undefined
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="inbox-peek-changes-body" onKeyDown={walkItems}>
-      {state.error && (
-        <p role="alert" className="flex items-start gap-1.5 border-b border-line bg-danger/10 px-3 py-2 text-[11.5px] leading-snug text-danger">
-          <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span>{state.error}{state.stale ? ' Showing the last result.' : ''}</span>
-        </p>
-      )}
-      <ChangesList
-        value={state.value}
-        state={state}
-        fill
-        threadId={threadId}
-        onOpen={(path) => {
-          onClose()
-          useInboxChanges.getState().openFile(threadId, path)
-        }}
-      />
-      <div className="flex shrink-0 items-center gap-1.5 border-t border-line py-1.5 pl-3 pr-1.5 text-[12px] text-fg-muted">
-        <GitBranch aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
-        <span className="min-w-0 truncate" title={GIT_CHANGES_NOTE}>
-          {available ? available.branch ?? 'Detached HEAD' : 'Uncommitted'}
-          <span className="text-fg-subtle"> · uncommitted, against HEAD</span>
-        </span>
-        <span className="ml-auto" />
-        <Button
-          variant="ghost"
-          size="sm"
-          className="h-6 shrink-0 px-1.5"
-          title="Refresh changes"
-          aria-label="Refresh changes"
-          disabled={state.loading}
-          onClick={() => void useInboxChanges.getState().load(threadId, true, true)}
-        >
-          <RefreshCw className="h-3.5 w-3.5" />
-        </Button>
-        {available && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-6 shrink-0 gap-1.5 px-2"
-            title="Show every commit, branch and tag in a graph"
-            data-testid="inbox-peek-graph"
-            onClick={() => {
-              onClose()
-              useInboxChanges.getState().openGraph(threadId)
-            }}
-          >
-            <GitGraph className="h-3.5 w-3.5" />
-            Graph
-          </Button>
-        )}
-      </div>
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="inbox-peek-changes-body">
+      <ChangesView threadId={threadId} state={state} fill graphTestId="inbox-peek-graph" onLeave={onClose} />
     </div>
   )
 }
@@ -590,57 +508,17 @@ export function showInboxTerminal(focus: boolean): void {
   useInboxFloatingTerminal.getState().show()
 }
 
-/** The Changes view: the same as the popover, in the sidebar, for the thread that is open. */
+/** The Changes view pinned in the sidebar, for the thread that is open: the same as the peek's. */
 function ChangesAside({ threadId }: { threadId: string }): JSX.Element {
   const state = useInboxChanges((s) => s.entries[inboxChangesKey(threadId)])
-  const graphOpen = useInboxChanges((s) => s.graphThreadId === threadId)
   useEffect(() => {
     const stop = useInboxChanges.getState().watch(threadId, true)
     void useInboxChanges.getState().load(threadId, true, true)
     return stop
   }, [threadId])
   return (
-    <SidebarPanel
-      tab="changes"
-      testId="inbox-changes-panel"
-      onKeyDown={walkItems}
-      footer={
-        <SidebarFooter>
-          <Button
-            variant="ghost"
-            size="sm"
-            title={graphOpen ? 'Close the Git graph' : 'Show every commit, branch and tag in a graph'}
-            aria-pressed={graphOpen}
-            data-testid="inbox-git-graph-button"
-            className={cn(graphOpen && 'bg-active text-fg')}
-            onClick={() => {
-              const store = useInboxChanges.getState()
-              if (graphOpen) store.closeGraph()
-              else store.openGraph(threadId)
-            }}
-          >
-            <GitGraph className="h-3.5 w-3.5" />
-            Git graph
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            title="Refresh changes"
-            aria-label="Refresh changes"
-            disabled={state?.loading}
-            onClick={() => void useInboxChanges.getState().load(threadId, true, true)}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Refresh
-          </Button>
-        </SidebarFooter>
-      }
-    >
-      {state ? (
-        <ChangesDetails threadId={threadId} state={state} fill />
-      ) : (
-        <ListMessage role="status">Loading changes…</ListMessage>
-      )}
+    <SidebarPanel tab="changes" testId="inbox-changes-panel">
+      <ChangesView threadId={threadId} state={state} fill />
     </SidebarPanel>
   )
 }
@@ -762,36 +640,24 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
   )
 }
 
-function PathCrumbs({ path }: { path: string }): JSX.Element {
-  const segments = path.split('/')
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1 text-[12px]" title={path}>
-      {segments.map((segment, index) => (
-        <span key={index} className="flex min-w-0 items-center gap-1">
-          {index > 0 && <span className="text-fg-subtle">/</span>}
-          <span className={cn('truncate', index === segments.length - 1 ? 'font-medium text-fg' : 'text-fg-muted')}>{segment}</span>
-        </span>
-      ))}
-    </div>
-  )
-}
 
-function ViewerMessage({ children, tone = 'muted', role }: { children: string; tone?: 'muted' | 'danger'; role?: 'status' | 'alert' }): JSX.Element {
-  return (
-    <p role={role} className={cn('flex items-center justify-center gap-2 p-6 text-center text-xs', tone === 'danger' ? 'text-danger' : 'text-fg-muted')}>
-      {tone === 'danger' && <AlertCircle className="h-4 w-4 shrink-0" aria-hidden />}
-      {children}
-    </p>
-  )
-}
-
-/** A read-only review of one changed file's diff, laid over the conversation like a file opened from the tree. */
+/**
+ * The review of the thread's uncommitted changes, laid over the conversation like the Git graph and built the same way:
+ * the app's floating header (back to the conversation, the branch and the totals, Refresh and the Git graph), the
+ * changed files on the left, and the chosen file's diff in a panel beside them. Up and Down in the files, or Ctrl+Up
+ * and Ctrl+Down in the diff, go from file to file; Escape goes back to the conversation.
+ */
 export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Element | null {
   const selected = useInboxChanges((s) => s.selectedPath)
   const state = useInboxChanges((s) => s.entries[inboxChangesKey(threadId)])
   // A file opened from the tree lands beneath this review; it takes over.
   const treeFile = useWorkspace((s) => s.openFiles[threadId])
-  const file = selected?.threadId === threadId ? state?.value?.files?.find((f) => f.path === selected.path) : undefined
+  const files = state?.value?.available ? state.value.files : undefined
+  const file = selected?.threadId === threadId ? files?.find((f) => f.path === selected.path) : undefined
+  const [family, setFamily] = useState(() => getTerminalSettings().codeFamily)
+  const listRef = useRef<HTMLDivElement>(null)
+  const diffRef = useRef<HTMLDivElement>(null)
+  useEffect(() => subscribeTerminalSettings(() => setFamily(getTerminalSettings().codeFamily)), [])
   useEffect(() => {
     if (treeFile !== undefined) useInboxChanges.getState().closeFile()
   }, [treeFile])
@@ -799,147 +665,142 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
   useEffect(() => () => {
     if (useInboxChanges.getState().selectedPath?.threadId === threadId) useInboxChanges.getState().closeFile()
   }, [threadId])
-  const readDiff = useCallback((path: string) => window.api.inbox.changeDiff({ threadId, path }), [threadId])
-  if (!file) return null
-  const checkout = state?.value?.available ? state.value : undefined
-  return (
-    <ChangeDiffViewer
-      identity={threadId}
-      file={file}
-      branch={checkout ? checkout.branch : undefined}
-      stale={state?.stale}
-      reloadKey={state?.value}
-      readDiff={readDiff}
-      // Closing goes back to the Git graph when the file was chosen there.
-      onClose={() => useInboxChanges.getState().closeFile(true)}
-    />
-  )
-}
-
-/**
- * One file's diff, read with `readDiff` for the checkout the caller names, again whenever `reloadKey` changes; a
- * failed read keeps the last diff shown under the error. Only the body: the caller draws the frame around it.
- */
-export function ChangeDiffBody({ identity, file, reloadKey, readDiff }: {
-  /** The thread, terminal or commit: another one starts without the previous diff. */
-  identity: string
-  file: Pick<InboxChangedFile, 'path' | 'additions' | 'deletions' | 'binary'>
-  reloadKey?: unknown
-  readDiff: (path: string) => Promise<InboxChangeDiff>
-}): JSX.Element {
-  const [preview, setPreview] = useState<{ identity: string; path: string; value?: InboxChangeDiff; error?: string } | null>(null)
+  // The review keeps its files current, as the Changes views do, and reads them when it is asked for before they are.
+  const asked = selected?.threadId === threadId
+  const reviewing = Boolean(file)
   useEffect(() => {
-    let current = true
-    setPreview((previous) => previous?.identity === identity && previous.path === file.path
-      ? { ...previous, error: undefined }
-      : { identity, path: file.path })
-    void readDiff(file.path).then(
-      (value) => { if (current) setPreview({ identity, path: file.path, value }) },
-      (error) => {
-        if (current) setPreview((previous) => ({
-          identity, path: file.path,
-          ...(previous?.identity === identity && previous.path === file.path ? { value: previous.value } : {}),
-          error: ipcErrorMessage(error, 'Could not read Git diff.'),
-        }))
-      },
-    )
-    return () => { current = false }
-  }, [identity, file.path, reloadKey, readDiff])
-  const patch = preview?.identity === identity && preview.path === file.path ? preview : null
-  const hunks = useMemo(() => parseUnifiedDiff(patch?.value?.diff ?? ''), [patch?.value?.diff])
-  const binary = patch?.value?.binary || file.binary
-
-  let body: JSX.Element | null = null
-  if (patch?.value) {
-    body = binary
-      ? <ViewerMessage>Binary file — no text preview.</ViewerMessage>
-      : hunks.length === 0
-        ? <ViewerMessage>No line changes to show.</ViewerMessage>
-        : (
-          <div className="m-4 overflow-hidden rounded-lg border border-line bg-bg">
-            <DiffBody
-              expanded
-              onExpand={() => undefined}
-              change={{ path: file.path, action: 'edit', numbered: true, additions: file.additions, deletions: file.deletions, hunks }}
-            />
-            {patch.value.truncated && (
-              <p className="border-t border-line bg-panel px-3 py-1.5 text-[11px] text-fg-subtle">
-                Preview shortened to the first 64 KiB; the counts include the complete change.
-              </p>
-            )}
-          </div>
-        )
-  } else if (!patch?.error) {
-    body = <ViewerMessage role="status">Loading Git diff…</ViewerMessage>
+    if (!asked) return
+    const stop = useInboxChanges.getState().watch(threadId, true)
+    void useInboxChanges.getState().load(threadId, true)
+    return stop
+  }, [asked, threadId])
+  // The keys go to the diff when the review opens, so Ctrl+Up and Ctrl+Down step through the files at once.
+  useEffect(() => {
+    if (!reviewing) return
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    requestAnimationFrame(() => diffRef.current?.focus())
+    return () => { if (previous?.isConnected) previous.focus() }
+  }, [reviewing])
+  const readDiff = useCallback((path: string) => window.api.inbox.changeDiff({ threadId, path }), [threadId])
+  if (!file || !files) return null
+  const checkout = state?.value?.available ? state.value : undefined
+  const index = files.indexOf(file)
+  const close = (): void => useInboxChanges.getState().closeFile(true)
+  const show = (path: string): void => useInboxChanges.getState().openFile(threadId, path)
+  const step = (by: -1 | 1): void => {
+    const next = files[index + by]
+    if (next) show(next.path)
   }
   return (
-    <>
-      {patch?.error && <ViewerMessage tone="danger" role="alert">{patch.error}</ViewerMessage>}
-      {body}
-    </>
-  )
-}
-
-/**
- * A read-only review of one uncommitted file's diff, laid over the conversation (Inbox). `readDiff` reads it for
- * the checkout the caller names, again whenever `reloadKey` changes.
- */
-export function ChangeDiffViewer({ identity, file, branch, note = GIT_CHANGES_NOTE, stale, reloadKey, readDiff, onClose }: {
-  /** The thread or terminal: another one starts without the previous diff. */
-  identity: string
-  file: InboxChangedFile
-  /** The checkout's branch (null for a detached HEAD); left out when it is not known. */
-  branch?: string | null
-  /** What the diff is against, under the header. */
-  note?: string
-  stale?: boolean
-  reloadKey?: unknown
-  readDiff: (path: string) => Promise<InboxChangeDiff>
-  onClose: () => void
-}): JSX.Element {
-  const [family, setFamily] = useState(() => getTerminalSettings().codeFamily)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => subscribeTerminalSettings(() => setFamily(getTerminalSettings().codeFamily)), [])
-  useEffect(() => {
-    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    ref.current?.focus()
-    return () => { if (previous?.isConnected) previous.focus() }
-  }, [file.path])
-
-  return (
     <div
-      ref={ref}
-      tabIndex={-1}
-      className="absolute inset-0 z-20 flex min-h-0 flex-col bg-bg outline-none"
+      className="@container/gitpage absolute inset-0 z-20 flex min-h-0 flex-col bg-bg outline-none"
       data-testid="inbox-change-viewer"
       data-path={file.path}
       style={{ '--inbox-code-font': codeViewerFontFamily(family) } as CSSProperties}
-      onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        event.stopPropagation()
+        close()
+      }}
     >
-      <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-panel pl-3 pr-1.5">
-        <FileDiff className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden />
-        <PathCrumbs path={file.path} />
-        <StatusMark status={file.status} />
-        <span className="inbox-code-font text-[11.5px]">
-          <ChangeCounts additions={file.additions} deletions={file.deletions} binary={file.binary} />
-        </span>
-        <Button variant="ghost" size="icon-sm" className="shrink-0" aria-label="Close change review" title="Close (Esc)" onClick={onClose}>
-          <X className="h-3.5 w-3.5" />
-        </Button>
+      <div className="thread-header absolute inset-x-0 top-0 z-20 grid h-[52px] grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-3 px-3">
+        <div className="flex items-center">
+          <button
+            type="button"
+            onClick={close}
+            aria-label="Close change review"
+            title="Back to the conversation"
+            className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-fg-muted outline-none transition-colors hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent/60"
+          >
+            <ArrowLeft className="h-4 w-4" aria-hidden />
+            <span className="hidden @[36rem]/gitpage:inline">Conversation</span>
+            <span className="ml-1 hidden @[36rem]/gitpage:inline"><Kbd>Esc</Kbd></span>
+          </button>
+        </div>
+        <div className="flex min-w-0 justify-center">
+          <div className="soft-card flex h-9 min-w-0 items-center gap-2.5 rounded-full border bg-elevated px-3.5 text-[13px]" data-testid="inbox-change-review-summary">
+            <GitBranch className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+            <span className="min-w-0 truncate font-semibold text-fg">{checkout ? checkout.branch ?? 'Detached HEAD' : 'Changes'}</span>
+            {checkout && (
+              <>
+                <span aria-hidden className="h-3.5 w-px shrink-0 bg-line-strong" />
+                <span className="shrink-0 text-[12px] text-fg-muted">{fileCountLabel(checkout.fileCount)} uncommitted</span>
+                <span className="inbox-code-font hidden shrink-0 text-[11.5px] @[40rem]/gitpage:inline"><ChangeCounts additions={checkout.additions} deletions={checkout.deletions} /></span>
+              </>
+            )}
+            {state?.stale && <AlertCircle className="h-3.5 w-3.5 shrink-0 text-warn" aria-label="Previous counts may be out of date" />}
+          </div>
+        </div>
+        <div className="flex justify-end">
+          <div className="soft-card flex items-center gap-0.5 rounded-xl border bg-elevated p-1">
+            <button
+              type="button"
+              className={cn(reviewTool, 'w-7 justify-center')}
+              title="Refresh changes"
+              aria-label="Refresh changes"
+              disabled={state?.loading}
+              onClick={() => void useInboxChanges.getState().load(threadId, true, true)}
+            >
+              <RefreshCw className={cn('h-4 w-4', state?.loading && 'motion-safe:animate-spin')} />
+            </button>
+            <span aria-hidden className="mx-0.5 h-4 w-px bg-line-strong" />
+            <button
+              type="button"
+              className={cn(reviewTool, 'px-2')}
+              data-testid="inbox-review-graph"
+              title="Show this file in the Git graph, with the history around it (Ctrl+Shift+G)"
+              onClick={() => useInboxChanges.getState().openGraph(threadId, { working: true, path: file.path })}
+            >
+              <GitGraph className="h-4 w-4" />
+              <span className="hidden @[44rem]/gitpage:inline">Git graph</span>
+            </button>
+          </div>
+        </div>
       </div>
-      <p className="flex shrink-0 items-center gap-1.5 border-b border-line px-4 py-1.5 text-[11px] text-fg-subtle">
-        {branch !== undefined && (
-          <>
-            <GitBranch className="h-3 w-3 shrink-0" aria-hidden />
-            <span className="max-w-[40%] shrink-0 truncate text-fg-muted">{branch ?? 'Detached HEAD'}</span>
-            <span aria-hidden>·</span>
-          </>
-        )}
-        <span className="min-w-0 truncate">{note}{stale ? ' Previous counts may be out of date.' : ''}</span>
-      </p>
-      <div className="min-h-0 flex-1 overflow-auto">
-        <ChangeDiffBody identity={identity} file={file} reloadKey={reloadKey} readDiff={readDiff} />
+      <div className="flex min-h-0 flex-1 pt-[52px]">
+        <div className="flex w-[min(340px,34%)] shrink-0 flex-col">
+          <p className="shrink-0 px-4 pb-1 pt-2 text-[11.5px] font-medium text-fg-subtle">Changed files</p>
+          <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-3">
+            <FileList
+              files={files}
+              active={file.path}
+              testId="inbox-review-files"
+              itemTestId="inbox-review-file"
+              listRef={listRef}
+              onActive={show}
+              onOpen={() => diffRef.current?.focus()}
+            />
+          </div>
+        </div>
+        <DiffPanel
+          identity={threadId}
+          label="Uncommitted"
+          note={`${GIT_CHANGES_NOTE}${state?.stale ? ' Previous counts may be out of date.' : ''}`}
+          file={file}
+          position={{ index, count: files.length }}
+          readDiff={readDiff}
+          reloadKey={state?.value}
+          diffRef={diffRef}
+          onStepFile={step}
+          onClose={close}
+          closeLabel="Close change review"
+          testId="inbox-change-diff"
+          hints={(
+            <>
+              <span className="flex items-center gap-1"><Kbd>Ctrl+↑</Kbd><Kbd>Ctrl+↓</Kbd> previous / next file</span>
+              <span className="flex items-center gap-1"><Kbd>↑</Kbd><Kbd>↓</Kbd> in the list: other file</span>
+              <span className="flex items-center gap-1"><Kbd>Esc</Kbd> back to the conversation</span>
+            </>
+          )}
+        />
       </div>
     </div>
   )
 }
+
+/** A tool in the review header's cluster, as the Git graph's. */
+const reviewTool = cn(
+  'flex h-7 shrink-0 items-center gap-1.5 rounded-md text-[12.5px] text-fg-muted outline-none transition-colors',
+  'hover:bg-hover hover:text-fg focus-visible:ring-1 focus-visible:ring-accent/60 disabled:pointer-events-none disabled:opacity-45',
+)
+

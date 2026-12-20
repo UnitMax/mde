@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { ChangesPeekBody } from './InboxChanges'
 import { InboxSubagents } from './InboxSubagents'
 import { InboxToolCalls } from './InboxToolCalls'
-import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
+import { useInboxChanges } from '@/store/inbox-changes'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 
@@ -40,10 +40,6 @@ export function HeaderPeek({ thread }: { thread: InboxThread }): JSX.Element | n
   const [place, setPlace] = useState<{ caret: number; maxHeight: number } | null>(null)
   const open = peek !== null && !pinned.includes(peek)
   const close = (): void => useInboxView.getState().setPeek(null)
-  const files = useInboxChanges((state) => {
-    const value = state.entries[inboxChangesKey(thread.id)]?.value
-    return value?.available ? value.fileCount : null
-  })
 
   // The caret points at the middle of the count it came from, and the card ends above the window's bottom edge.
   useLayoutEffect(() => {
@@ -128,9 +124,6 @@ export function HeaderPeek({ thread }: { thread: InboxThread }): JSX.Element | n
       <div className="flex shrink-0 items-center gap-2 py-2 pl-3.5 pr-2">
         <Icon aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
         <h3 className="min-w-0 truncate text-[13px] font-semibold">{label}</h3>
-        {peek === 'changes' && files !== null && (
-          <span className="shrink-0 text-xs tabular-nums text-fg-subtle">{files} {files === 1 ? 'file' : 'files'}</span>
-        )}
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
           <Button
             variant="ghost"

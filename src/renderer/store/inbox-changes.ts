@@ -43,9 +43,16 @@ interface Store {
   graphReturn: string | null
   /** The thread whose Git graph is open above the conversation. */
   graphThreadId: string | null
-  /** Shows the thread's Git graph in place of the conversation, closing any file under review. */
-  openGraph: (threadId: string) => void
+  /**
+   * Shows the thread's Git graph in place of the conversation, closing any file under review. With `focus`, it opens
+   * on the uncommitted changes (the dashed row's panel), on the diff of `path` when one is named.
+   */
+  openGraph: (threadId: string, focus?: { working: true; path?: string }) => void
   closeGraph: () => void
+  /** Where the graph is to open, until it has: the uncommitted changes, or one file's diff of them. */
+  graphFocus: { threadId: string; path?: string } | null
+  /** The graph has opened where it was asked to. */
+  clearGraphFocus: () => void
   /** `refresh` reads again even when a fresh result is already held. */
   load: (threadId: string, details?: boolean, refresh?: boolean) => Promise<void>
   scheduleRefresh: (threadId: string) => void
@@ -83,7 +90,7 @@ export function inboxChangesKey(threadId: string): string {
 }
 
 export const useInboxChanges = create<Store>((set, get) => ({
-  entries: {}, selectedPath: null, graphThreadId: null, graphReturn: null, tab: 'files',
+  entries: {}, selectedPath: null, graphThreadId: null, graphReturn: null, graphFocus: null, tab: 'files',
   sidebarChanges: getInboxSidebarChanges(),
   setSidebarChanges: (on) => {
     saveInboxSidebarChanges(on)
@@ -107,13 +114,17 @@ export const useInboxChanges = create<Store>((set, get) => ({
     const toGraph = back && graphReturn !== null && graphReturn === selectedPath?.threadId
     set({ selectedPath: null, graphReturn: null, ...(toGraph ? { graphThreadId: graphReturn } : {}) })
   },
-  openGraph: (threadId) => {
+  openGraph: (threadId, focus) => {
     const workspace = useWorkspace.getState()
     workspace.selectInboxThread(threadId)
     workspace.closeFile(threadId)
-    set({ graphThreadId: threadId, selectedPath: null, graphReturn: null })
+    set({
+      graphThreadId: threadId, selectedPath: null, graphReturn: null,
+      graphFocus: focus ? { threadId, ...(focus.path ? { path: focus.path } : {}) } : null,
+    })
   },
-  closeGraph: () => set({ graphThreadId: null }),
+  closeGraph: () => set({ graphThreadId: null, graphFocus: null }),
+  clearGraphFocus: () => set({ graphFocus: null }),
   load: async (threadId, details = false, refresh = false) => {
     if (!useWorkspace.getState().inboxThreads.some((t) => t.id === threadId)) return
     const key = inboxChangesKey(threadId)

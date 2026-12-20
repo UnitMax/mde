@@ -35,7 +35,7 @@ const changes = vi.fn(async (): Promise<InboxChangesResponse> => value)
 const changeDiff = vi.fn(async (): Promise<InboxChangeDiff> => diff)
 const chip = (): HTMLButtonElement | null => container.querySelector(`[data-testid="inbox-changes-${thread.id}"]`)
 const popover = (): HTMLElement | null => document.body.querySelector('[data-testid="inbox-changes-popover"]')
-const fileRow = (path = 'src/a.ts'): HTMLButtonElement | null => document.body.querySelector(`[data-testid="inbox-changes-file"][title="${path}"]`)
+const fileRow = (path = 'src/a.ts'): HTMLButtonElement | null => document.body.querySelector(`[data-testid="inbox-changes-file"][data-path="${path}"]`)
 const pointer = (type: 'pointerover' | 'pointerenter' | 'pointerleave', target: Element | null): void => { target!.dispatchEvent(new MouseEvent(type, { bubbles: type === 'pointerover' })) }
 /** The row the line sits in; the harness for these tests is the container itself. */
 const leaveRow = (): void => pointer('pointerleave', container)
@@ -89,7 +89,7 @@ it('shows the changes as a line under the thread and lists the files in a popove
   expect(popover()).toBeNull()
   await act(async () => { await vi.advanceTimersByTimeAsync(200) })
   expect(popover()?.textContent).toContain('main')
-  expect(popover()?.textContent).toContain('Uncommitted changes against HEAD')
+  expect(popover()?.textContent).toContain('Uncommitted, against HEAD')
   expect(fileRow()?.textContent).toContain('a.ts')
   expect(fileRow()?.textContent).toContain('+2')
   // The sidebar has no tabs: nothing but the popover shows the file list.
@@ -227,7 +227,7 @@ it('lists a bounded number of files and says how many it left out', async () => 
   await act(async () => chip()!.click())
   expect(document.body.querySelectorAll('[data-testid="inbox-changes-file"]')).toHaveLength(CHANGES_LIST_LIMIT)
   expect(popover()?.textContent).toContain('and 3 files more not shown')
-  expect(popover()?.textContent).toContain('Line counts leave out 4 files')
+  expect(popover()?.querySelector('[title*="Line counts leave out 4 files"]')).not.toBeNull()
 })
 
 it('keeps counts, file rows, and the open diff visible throughout a background refresh', async () => {
@@ -460,17 +460,18 @@ it('shows the changes on the Changes tab, the same view as the popover, and revi
   await act(async () => tab('changes')!.click())
   expect(tab('changes')?.getAttribute('aria-selected')).toBe('true')
   expect(changesPanel()?.textContent).toContain('main')
-  expect(changesPanel()?.textContent).toContain('1 file changed')
-  expect(changesPanel()?.textContent).toContain('Uncommitted changes against HEAD')
+  expect(changesPanel()?.textContent).toContain('1 file')
+  expect(changesPanel()?.textContent).toContain('Uncommitted, against HEAD')
   expect(changes).toHaveBeenLastCalledWith({ threadId: thread.id, details: true })
   // One activity bar, whichever view is shown.
   expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4)
   const row = changesPanel()!.querySelector<HTMLButtonElement>('[data-testid="inbox-changes-file"]')!
-  expect(row.getAttribute('aria-current')).toBeNull()
+  expect(row.getAttribute('aria-selected')).toBe('false')
   await act(async () => row.click())
   expect(useInboxChanges.getState().selectedPath).toEqual({ threadId: thread.id, path: 'src/a.ts' })
   expect(container.querySelector('[data-testid="inbox-change-viewer"]')?.textContent).toContain('new')
-  expect(changesPanel()!.querySelector('[data-testid="inbox-changes-file"]')?.getAttribute('aria-current')).toBe('true')
+  // The file under review is the one chosen in the list.
+  expect(changesPanel()!.querySelector('[data-testid="inbox-changes-file"]')?.getAttribute('aria-selected')).toBe('true')
   // The review stays while the tab changes; it is a file from the tree that replaces it.
   await act(async () => tab('files')!.click())
   expect(container.querySelector('[data-testid="inbox-change-viewer"]')).not.toBeNull()
@@ -697,8 +698,9 @@ it('titles every view, keeps only its own buttons in a footer, and keeps the tog
     expect(visible[0]!.textContent).toContain(title)
     expect(frame.querySelector('[aria-label="Collapse files"]')).toBeNull()
     const footers = Array.from(frame.querySelectorAll<HTMLElement>('[data-testid="sidebar-footer"]')).filter((item) => item.closest('.hidden') === null)
-    // Only Changes has a footer: Tools has no buttons, Files keeps Refresh by its title and Terminal its own header.
-    expect(footers).toHaveLength(name === 'changes' ? 1 : 0)
+    // No view has a sidebar footer: Changes keeps its buttons at the foot of its own view, as in the peek, Tools has
+    // none, Files keeps Refresh by its title and Terminal its own header.
+    expect(footers).toHaveLength(0)
   }
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
   expect(Array.from(bar.querySelectorAll('button:not([role="tab"])'))).toEqual([sidebarToggle()])
