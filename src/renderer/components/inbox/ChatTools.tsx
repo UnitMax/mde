@@ -1,3 +1,4 @@
+import { ToolImageThumbs } from '@/components/inbox/ChatImages'
 import { useContext, useMemo, useState, type ReactNode } from 'react'
 import {
   BookOpen,
@@ -952,7 +953,16 @@ function GenericCall({ part }: ViewProps): JSX.Element {
 /** A tool call's row, with a line under it when the tool reviewer let the call through without asking. */
 export function ToolCallView({ part, directory }: ViewProps): JSX.Element {
   const reviewed = useContext(ReviewedCallsContext)?.[part.id]
-  const row = <ToolCallRow part={part} directory={directory} />
+  const plain = <ToolCallRow part={part} directory={directory} />
+  // The pictures the tool gave the agent sit small at the end of its line.
+  const row = part.images?.length
+    ? (
+        <div className="flex min-w-0 items-start gap-1.5">
+          <div className="min-w-0 flex-1">{plain}</div>
+          <ToolImageThumbs part={part} className="mt-1" />
+        </div>
+      )
+    : plain
   if (!reviewed) return row
   return (
     <>

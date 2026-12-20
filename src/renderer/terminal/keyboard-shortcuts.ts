@@ -106,6 +106,11 @@ export function getKeyboardShortcutGroups(
         { id: 'inbox-newline', keys: ['Shift+Enter', 'Ctrl+J'], description: 'Insert a newline in the message box.' },
         { id: 'inbox-message-history', keys: ['Up'], description: 'In an empty message box, recall earlier messages; Down moves forward.' },
         { id: 'inbox-clear-message', keys: ['Ctrl+C'], description: 'With nothing selected in the message box, clear it: the text, the quotes and the attached files.' },
+        {
+          id: 'image-viewer',
+          keys: ['0', '1'],
+          description: 'In the image viewer, opened from a picture in a thread: 0 fits the picture to the window and 1 shows it at its own size; + and − zoom (so does the wheel, around the pointer), and a drag pans. Left and Right go to the thread\'s previous and next picture, Home and End to the first and last, Ctrl+C copies the picture and Esc closes. On a picture in the message box, Space opens it and Delete removes it.'
+        },
         { id: 'inbox-quote', keys: ['Q'], description: 'With text selected in the conversation, quote it in the message box; the caret goes to the line for your answer to it.' },
         { id: 'inbox-quote-move', keys: ['Alt+Up', 'Alt+Down'], description: 'In the answer to a quote, move the quote up or down in the message.' },
         { id: 'inbox-take-suggestion', keys: ['Tab'], description: 'Take the suggested next message shown in the empty message box; Esc puts it away. In the answer to a quote, go to the next answer, and from the last on to the message (Up at its start comes back).' },
@@ -182,6 +187,7 @@ export function getKeyboardShortcutGroups(
         { id: 'file-tree-ends', keys: ['Home', 'End'], description: 'Move to the first or last visible entry in the Files tree.' },
         { id: 'find-in-view', keys: [`${primaryModifier}+F`], description: 'Search the open file, or the tasks of the open To Do project.' },
         { id: 'file-viewer-close', keys: ['Esc', `${primaryModifier}+W`], description: 'Close the active file tab, or the viewer on the last tab. Esc in a text field or a terminal stays theirs, and a file beside the Inbox chat closes on Esc only from inside it; with no file open, Ctrl+W closes the window.' },
+        { id: 'file-viewer-images', keys: ['Space'], description: 'On a picture in the file viewer, show it full screen. Left and Right open the folder\'s other pictures.' },
         { id: 'todo-new-task', keys: [`${primaryModifier}+N`], description: 'Open the new-task dialog in a To Do project.' },
         { id: 'todo-save-task', keys: ['Enter', `${primaryModifier}+Enter`], description: 'Save the task: Enter in its title, Ctrl+Enter in its description.' }
       ]

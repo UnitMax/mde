@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from 'react'
-import { AppWindow, FileDiff, Folder, Globe, PanelBottom, PanelRightClose, PanelRightOpen, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { AppWindow, FileDiff, Folder, Globe, Image as ImageIcon, PanelBottom, PanelRightClose, PanelRightOpen, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { useHiddenTerminalNews } from './TerminalTile'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
@@ -8,13 +8,14 @@ import { useInboxChat } from '@/store/inbox-chat'
 import type { InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 import { subagentTally } from '@/lib/subagent-list'
+import { countThreadImages } from '@/lib/chat-images'
 import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
 
-export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'changes', 'tools', 'subagents'] as const
+export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'changes', 'tools', 'subagents', 'images'] as const
 export type SidebarTab = (typeof SIDEBAR_TABS)[number]
-export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', subagents: 'Subagents', terminal: 'Terminal', browser: 'Browser' }
-const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, subagents: Split, terminal: SquareTerminal, browser: Globe }
+export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', subagents: 'Subagents', images: 'Images', terminal: 'Terminal', browser: 'Browser' }
+const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, subagents: Split, images: ImageIcon, terminal: SquareTerminal, browser: Globe }
 
 /**
  * The sidebar always offers Files and Terminal, and Browser while it is turned on: what is worked in. Changes and Tools,
@@ -29,7 +30,7 @@ export const tabsFor = (threadId: string | undefined, pinned: readonly InboxPinn
 ]
 
 /** Whether a view is one of those pinned in, after the line on the activity bar. */
-const isPinnable = (tab: SidebarTab): tab is InboxPinnableView => tab === 'changes' || tab === 'tools' || tab === 'subagents'
+const isPinnable = (tab: SidebarTab): tab is InboxPinnableView => tab === 'changes' || tab === 'tools' || tab === 'subagents' || tab === 'images'
 
 const plural = (count: number, one: string, many: string): string => `${count} ${count === 1 ? one : many}`
 
@@ -54,13 +55,15 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   const calls = useInboxChat((s) => (threadId ? toolCallCount(s.threads[threadId]?.messages ?? []) : 0))
   const subagents = useInboxChat((s) => (threadId ? s.threads[threadId]?.messages : undefined))
   const helpers = useMemo(() => subagentTally(subagents ?? []).all, [subagents])
-  const counts: Partial<Record<SidebarTab, number>> = { changes: changed, tools: calls, subagents: helpers }
+  const pictures = useMemo(() => countThreadImages(subagents ?? []), [subagents])
+  const counts: Partial<Record<SidebarTab, number>> = { changes: changed, tools: calls, subagents: helpers, images: pictures }
   const spoken = (item: SidebarTab, count: number): string => {
     const label = SIDEBAR_TAB_LABELS[item]
     if (count === 0) return label
     if (item === 'changes') return `${label}, ${plural(count, 'file', 'files')} changed`
     if (item === 'tools') return `${label}, ${plural(count, 'call', 'calls')}`
     if (item === 'subagents') return `${label}, ${count}`
+    if (item === 'images') return `${label}, ${count}`
     return label
   }
 

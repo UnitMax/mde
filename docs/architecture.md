@@ -811,7 +811,7 @@ opens that peek, so it is plain where it went.
 ### Header peeks
 
 The counts in the thread header's tool cluster (the changes' `+a −d`, the wrench with the number of tool calls, the
-branch mark with the number of subagents) open a peek card under it (`components/inbox/HeaderPeek.tsx`) instead of
+branch mark with the number of subagents, the image mark with the number of pictures) open a peek card under it (`components/inbox/HeaderPeek.tsx`) instead of
 changing the layout: the changes (the files, each opening its diff over the conversation, which closes the peek; the
 branch with Refresh and **Graph**), the tool calls (the same list as the Tools view, `InboxToolCalls`) or the
 subagents (the same list as the Subagents view, `InboxSubagents`).
@@ -3349,11 +3349,69 @@ The old `codex-status.json` in MDE's user-data directory is ignored and can opti
 deleted. After closing the old terminals, the unused `/tmp/mde-codex` runtime snapshots in the
 affected distro can also be deleted. Codex itself and unrelated Codex configuration remain intact.
 
+### Pictures
+
+MDE shows pictures in the Inbox conversation, in the message box and in the file viewer, and opens any of them in one
+full-window image viewer. Nothing is fetched from the web for it, and no instruction is added to what the agent is told.
+
+- **Where pictures come from.** A conversation's pictures are of three kinds, each drawn at its own weight so a thread
+  does not fill up with them. Pictures the person **sent** are tiles 120 pixels high above their bubble, as wide as the
+  picture's shape asks (at most 300); files that are not pictures stay in the bubble as quiet chips. Pictures a tool
+  **gave the agent** (the read tool on a picture file, a screenshot, an MCP tool's image) are small thumbnails at the end
+  of the tool's line, and of a folded run of steps; the pointer resting on one shows it larger (`ImagePeek`), a click
+  opens the viewer. Pictures a reply **shows** with Markdown `![alt](path)` are cards in the reply: one alone at up to
+  36rem wide and 22rem high, two to four of a paragraph of nothing but pictures side by side at one height, and more
+  than four folded behind "+N" on the fourth (all of them are still in the viewer). A reply that names a picture file
+  of the folder without showing it (`assets/icon.png` in code or a link) keeps the file chip, with a picture icon; the
+  pointer on it shows the picture and a click opens the viewer (a middle click still opens the file beside the
+  conversation).
+- **Tool pictures.** OpenCode 2.5 gives a tool's pictures in the part's `state.content` as
+  `{ type: 'file', uri, mime, name }`: the `uri` holds the picture as a `data:` URL (the read tool re-encodes it as JPEG)
+  and, for a read file, the name is its absolute path. `parse.ts` turns each picture (at most 12 per part) into a
+  `ChatToolImage` with its place in the output, name, path, size and a preview, and drops the bytes; the text output
+  still says `[file <name>]`.
+- **Previews and full pictures.** Previews are made in the main process (`previewAttachment` in `main/index.ts`): at most
+  320 pixels a side, PNG, or JPEG when a busy PNG would pass 180,000 characters, only of a picture whose header gives a
+  size within 50 million pixels. The full picture is read only when it is opened: `chat.image` reads one message again
+  with `session.message.get` and takes the picture at its place (a sent file's place among the message's files, which
+  its attachment ID ends with, or a tool picture's place in its output), or a draft's saved copy; `files.image` reads a
+  picture of the folder. Both answer raw bytes, checked by `checkImage` (`main/image-size.ts`): the kind from the bytes
+  (PNG, JPEG, GIF, WebP, BMP or SVG, whatever the file is called), at most 20 MiB, and for a raster picture a size from
+  its header within the 50-million-pixel budget, since the renderer decodes every pixel too. `files.image` reads with
+  the viewer's containment checks (the same WSL script, with a 20 MiB buffer, and the command-folder reader for sandbox
+  threads).
+- **In the renderer.** `lib/image-cache.ts` turns the bytes into a `blob:` URL (the CSP's `img-src` allows `blob:`) and
+  keeps the 48 last used, keyed by where each picture is from, so a tile, its hover preview and the viewer share one
+  copy; the file viewer's reload lets go of its copy. An SVG is always drawn as an `<img>`, which runs none of its
+  scripts and loads nothing it points at.
+- **Web pictures.** `![alt](https://…)` is never loaded: MDE would tell the server when the reply was read, and an
+  address can carry data out. The reply shows a card with the address and **Open in browser**, which hands it to the
+  system browser (`openInSystemBrowser`, with the main process's URL check). A path outside the folder, a file that is
+  not there or not a picture says so in a card of its own. Before this, the Markdown kept only the alt text.
+- **The viewer** (`components/images/ImageViewer.tsx`, store `store/image-viewer.ts`) opens over the whole window under
+  the title bar: a capsule with the picture's name, file, size and bytes, and where it came from ("You · 14:28",
+  "Agent · 14:30"), which closes the viewer and scrolls to that message; position ("4 of 7"); zoom out, Fit or the
+  percentage, zoom in, Copy (drawn through a canvas to PNG and handed to `clipboard.writeImage`, which the main process
+  checks and writes with Electron's `clipboard.write`), open the file in MDE, close. A filmstrip at the bottom holds every
+  picture of the thread (`threadImages` in `lib/chat-images.ts`), grouped by the person's messages and the agent's
+  turns, each picture file once. Keys: Left and Right step, Home and End go to the first and last, 0 fits, 1 shows the
+  picture at its own size, + and − zoom by steps; the wheel zooms around the pointer, a drag pans, a double click
+  zooms in or back out, Ctrl+C copies and Escape closes. The pictures either side are loaded ahead.
+- **The Images view.** The header counts the thread's pictures (the image mark) when it has any; the count opens a peek
+  of them as tiles grouped like the filmstrip (`InboxImages`), which can be pinned into the right-hand sidebar as the
+  other views can (`images` among the pinnable views). A tile opens the viewer there.
+- **The file viewer** shows a picture instead of "Binary file" (`ImageFileView`): Fit or 100%, a checkerboard, dark or
+  light background (kept in `localStorage`), the size, kind and bytes, Copy and **Full screen**. Left and Right open the
+  folder's other pictures in the tree's order and Space opens the viewer with them; the tree keeps its file icons.
+
 ### Inbox attachments and drafts
 
 Both composers accept multiple files through the paperclip's native chooser, clipboard image
-paste, external file drops, and Files-sidebar drops. Images show removable thumbnails, other
-files show filename/size chips, and messages can contain attachments without text. The renderer
+paste, external file drops, and Files-sidebar drops; while files are dragged over the box it shows a drop target. The
+files sit in a tray above the text (`ComposerAttachments`): pictures as 64-pixel tiles, whose larger preview shows under
+the pointer and which Space or a click opens in the image viewer, other files as quiet chips with their extension and
+size. × or Delete removes a file, and a tile or chip dragged onto another changes the order (the draft's `order`
+action), which is the order they are sent in. Messages can contain attachments without text. The renderer
 reads only browser-provided File objects; source-tree reads remain in the main process with the
 same real-path containment checks as the viewer. Binary attachment reads have a separate 20 MiB
 limit and do not enlarge the text viewer's limit.
@@ -3404,8 +3462,9 @@ the same store.
 Prompt bodies and prompt/message-list responses allow 32 MiB; other transport limits stay the
 same. Oversized history pages retry the same cursor with successively smaller page sizes down
 to one message. Main-process parsing discards full file data before IPC, returning filename,
-MIME, size, and bounded raster thumbnails (160 pixels per side, at most 180,000 URL characters). A
-thumbnail is made only of a PNG or JPEG whose header gives a size of at most 50 million pixels
+MIME, size, the picture's own size and bounded raster thumbnails (320 pixels per side, at most 180,000 URL characters,
+JPEG when a PNG would be larger; see **Pictures**). A thumbnail is made only of a picture whose header gives a size of
+at most 50 million pixels
 (`main/image-size.ts`), read before decoding, since a small file can claim enough pixels to need gigabytes
 once decoded.
 Copies are removed on send, attachment removal, and owner deletion, with startup orphan cleanup.

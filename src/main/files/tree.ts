@@ -1,8 +1,10 @@
 import { promises as fs } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { readContainedFile } from './read'
+import { checkImage } from '../image-size'
 import type {
   FileReadResponse,
+  ImageReadResponse,
   FileTreeEntry,
   FileTreeEntryKind,
   FileTreeListResponse,
@@ -34,7 +36,8 @@ const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/
 export interface FileTreeDependencies {
   readNativeDirectory(path: string): Promise<FileTreeEntry[]>
   runWsl(distro: string, command: readonly string[]): Promise<WslResult>
-  runWslBuffer(distro: string, command: readonly string[]): Promise<WslBufferResult>
+  /** `maxBuffer`: the most output taken, by default what the viewer reads. */
+  runWslBuffer(distro: string, command: readonly string[], maxBuffer?: number): Promise<WslBufferResult>
 }
 
 /**
@@ -107,8 +110,8 @@ async function readNativeDirectory(path: string): Promise<FileTreeEntry[]> {
 const defaultDependencies: FileTreeDependencies = {
   readNativeDirectory,
   runWsl: (distro, command) => runWslCommand(distro, command),
-  runWslBuffer: (distro, command) =>
-    runWslCommandBuffer(distro, command, { maxBuffer: MAX_FILE_VIEW_BYTES + 64 * 1024 })
+  runWslBuffer: (distro, command, maxBuffer = MAX_FILE_VIEW_BYTES + 64 * 1024) =>
+    runWslCommandBuffer(distro, command, { maxBuffer })
 }
 
 function joinWslPath(root: string, relativePath: string): string {
@@ -354,6 +357,69 @@ export async function readCommandFolderFile(folder: CommandFolder, relativePath:
   const size = newline === -1 ? Number.NaN : Number(result.stdout.slice(0, newline))
   if (!Number.isSafeInteger(size) || size < 0) throw new Error('Could not read file.')
   return fileResponse(relativePath, size, size > MAX_FILE_VIEW_BYTES ? null : Buffer.from(result.stdout.slice(newline + 1).trim(), 'base64'))
+}
+
+/** The most a picture shown from a folder may hold, as for an attachment. */
+export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+
+/** A picture's bytes, checked to be one MDE shows (see `checkImage`). */
+export function imageResponse(bytes: Buffer, size = bytes.length): ImageReadResponse {
+  const { mime, size: pixels } = checkImage(bytes)
+  return { mime, size, ...(pixels ? { width: pixels.width, height: pixels.height } : {}), bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.length) }
+}
+
+/** Reads a picture of the folder for showing, with the viewer's containment checks; at most `MAX_IMAGE_BYTES`. */
+export async function readSessionImage(
+  session: DirectoryContext,
+  relativePath: string,
+  platform: NodeJS.Platform = process.platform,
+  deps: FileTreeDependencies = defaultDependencies
+): Promise<ImageReadResponse> {
+  if (!relativePath || !isSafeRelativePath(relativePath)) throw new Error('Invalid file path.')
+  const tooLarge = (): never => { throw new Error('The image is larger than 20 MiB.') }
+  if (session.kind === 'wsl') {
+    if (platform !== 'win32') throw new Error('WSL sessions can only be read on Windows.')
+    const { distro, root } = wslRoot(session)
+    const result = await deps.runWslBuffer(distro, ['bash', '-c', READ_WSL_FILE_SCRIPT, 'mde-image', root, joinWslPath(root, relativePath), String(MAX_IMAGE_BYTES)], MAX_IMAGE_BYTES + 64 * 1024)
+    if (result.code !== 0) throw new Error(WSL_READ_ERRORS[result.code] ?? 'Could not read file.')
+    const newline = result.stdout.indexOf(0x0a)
+    const size = newline === -1 ? Number.NaN : Number(result.stdout.subarray(0, newline).toString('ascii'))
+    if (!Number.isSafeInteger(size) || size < 0) throw new Error('Could not read file.')
+    if (size > MAX_IMAGE_BYTES) tooLarge()
+    const bytes = result.stdout.subarray(newline + 1)
+    if (bytes.length !== size) throw new Error('The file changed while it was read. Try again.')
+    return imageResponse(bytes)
+  }
+  try {
+    const { size, bytes } = await readContainedFile(session.path, relativePath, MAX_IMAGE_BYTES)
+    if (!bytes || size > MAX_IMAGE_BYTES) tooLarge()
+    return imageResponse(bytes!)
+  } catch (error) {
+    if (error instanceof Error && !('code' in error)) throw error
+    const code = (error as NodeJS.ErrnoException).code
+    if (code === 'ENOENT') throw new Error('File not found.')
+    if (code === 'EISDIR') throw new Error('Not a file.')
+    if (code === 'EACCES' || code === 'EPERM') throw new Error('Permission denied.')
+    throw new Error('Could not read file.')
+  }
+}
+
+/** Reads a picture of a command folder for showing, with the same checks. */
+export async function readCommandFolderImage(folder: CommandFolder, relativePath: string): Promise<ImageReadResponse> {
+  if (!relativePath || !isSafeRelativePath(relativePath)) throw new Error('Invalid file path.')
+  if (!isPlainAbsolutePath(folder.root)) throw new Error('Folder not found.')
+  const result = await folder.run(
+    ['bash', '-c', READ_BASE64_FILE_SCRIPT, 'mde-image', folder.root, joinWslPath(folder.root, relativePath), String(MAX_IMAGE_BYTES)],
+    { maxBuffer: Math.ceil(MAX_IMAGE_BYTES / 3) * 4 + 64 * 1024 },
+  )
+  if (result.code !== 0) throw new Error(WSL_READ_ERRORS[result.code] ?? 'Could not read file.')
+  const newline = result.stdout.indexOf('\n')
+  const size = newline === -1 ? Number.NaN : Number(result.stdout.slice(0, newline))
+  if (!Number.isSafeInteger(size) || size < 0) throw new Error('Could not read file.')
+  if (size > MAX_IMAGE_BYTES) throw new Error('The image is larger than 20 MiB.')
+  const bytes = Buffer.from(result.stdout.slice(newline + 1).trim(), 'base64')
+  if (bytes.length !== size) throw new Error('The file changed while it was read. Try again.')
+  return imageResponse(bytes)
 }
 
 /** Reads a binary attachment with the viewer's same root containment checks. */

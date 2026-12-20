@@ -415,6 +415,13 @@ Forking a conversation makes OpenCode copy its messages, attachments included, i
 data; MDE does not handle that content. MDE does not send unsent drafts automatically. Conversation history retains attachment metadata
 and small raster thumbnails in memory; MDE does not persist conversation attachment downloads.
 
+Pictures in a conversation (the ones you sent, the ones tools gave the agent and picture files of the
+project a reply shows) are read in full only when you open or look at one, from the local OpenCode
+service or the project folder, and kept in memory while MDE runs; nothing is written to disk for them.
+A picture a reply shows from a web address is never loaded: MDE shows the address and opens it in your
+web browser only when you choose **Open in browser**. Copying a picture from the image viewer puts it on
+the system clipboard.
+
 ## The clipboard
 
 The Inbox right-click menus write to the system clipboard when you choose Copy, Cut, or one of the

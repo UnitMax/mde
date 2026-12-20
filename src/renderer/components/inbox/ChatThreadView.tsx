@@ -1,3 +1,5 @@
+import { ChatImagesProvider, useChatImages } from '@/components/inbox/ChatImages'
+import { registerChatReveal, type ChatImageScope } from '@/lib/chat-images'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AlertTriangle, FoldVertical, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { ChatMessage, InboxThread, OpenCodeModelRef } from '@shared/types'
@@ -419,6 +421,17 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     stickRef.current = last - top < STICK_THRESHOLD_PX
     scroller.scrollTo({ top, behavior: scrollBehavior() })
   }, [first, messages])
+  // The conversation's pictures, for the image viewer; "go to the message" scrolls to the one a picture is in.
+  const jumpRef = useRef(jumpToPrompt)
+  jumpRef.current = jumpToPrompt
+  const imageScope = useMemo<ChatImageScope>(() => ({
+    threadId: thread.id,
+    directory: removed ? null : thread.directory,
+    ...(removed ? {} : { openFile: (path: string) => useWorkspace.getState().openFile(thread.id, path) }),
+    reveal: (messageId: string) => jumpRef.current(messageId),
+  }), [removed, thread.directory, thread.id])
+  const chatImages = useChatImages(messages, imageScope)
+  useEffect(() => registerChatReveal(thread.id, (messageId) => jumpRef.current(messageId)), [thread.id])
   // A quote's card asked for where it came from: the conversation scrolls to it, and it flashes. A quote of the
   // message box looks in the message it was taken from (drawn first when it is not), else the newest place it is
   // found; a quote of a sent message looks back from that message.
@@ -671,6 +684,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   }, [loadOlder, thread.id])
 
   return (
+    <ChatImagesProvider value={chatImages}>
     <ChatFileSourceContext.Provider value={fileSource}>
     <McpServerNamesContext.Provider value={mcpNames}>
     <ReviewedCallsContext.Provider value={requests?.reviewedCalls}>
@@ -902,5 +916,6 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     </ReviewedCallsContext.Provider>
     </McpServerNamesContext.Provider>
     </ChatFileSourceContext.Provider>
+    </ChatImagesProvider>
   )
 }

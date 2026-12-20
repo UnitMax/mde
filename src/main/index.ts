@@ -393,9 +393,13 @@ if (bridgeLaunch) {
       const image = nativeImage.createFromBuffer(bytes)
       if (image.isEmpty()) return undefined
       const size = image.getSize()
-      const scale = Math.min(1, 160 / Math.max(size.width, size.height))
-      const url = image.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) }).toDataURL()
-      return url.length <= 180_000 ? url : undefined
+      // Big enough for the chat's 120-pixel-high tiles on a high-density screen; a busy PNG falls back to JPEG.
+      const scale = Math.min(1, 320 / Math.max(size.width, size.height))
+      const small = image.resize({ width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) })
+      const png = small.toDataURL()
+      if (png.length <= 180_000) return png
+      const jpeg = `data:image/jpeg;base64,${small.toJPEG(82).toString('base64')}`
+      return jpeg.length <= 180_000 ? jpeg : undefined
     }
     inboxDrafts = new InboxDraftStore(join(app.getPath('userData'), 'inbox-drafts'), previewAttachment, (key) => {
       // A thread's draft goes with the thread. A new thread's draft belongs to no one place: its folder may

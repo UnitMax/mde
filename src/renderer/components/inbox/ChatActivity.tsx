@@ -3,6 +3,7 @@ import { AlertTriangle, Brain, ChevronRight, Info, LoaderCircle, MessageSquareTe
 import type { ChatMessage, ChatModel, ChatPart } from '@shared/types'
 import { ACTIVITY_BUTTON, ACTIVITY_LINE, ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
+import { StepImageThumbs } from '@/components/inbox/ChatImages'
 import { ToolCallView } from '@/components/inbox/ChatTools'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
 import { isSubagentCall } from '@/lib/chat'
@@ -179,7 +180,7 @@ export function ActivityGroup({
           from anywhere in a long run of steps. */}
       <div ref={sentinel} aria-hidden className="h-0" />
       <div
-        className={cn(open && 'sticky top-0 z-10 bg-bg', stuck && 'border-b border-line shadow-[0_6px_10px_-8px_rgb(0_0_0/0.5)]')}
+        className={cn('flex min-w-0 items-start', open && 'sticky top-0 z-10 bg-bg', stuck && 'border-b border-line shadow-[0_6px_10px_-8px_rgb(0_0_0/0.5)]')}
         data-stuck={stuck ? '' : undefined}
         data-testid="chat-activity-header"
       >
@@ -212,6 +213,8 @@ export function ActivityGroup({
           )}
           {failed > 0 && <Chip tone="danger">{failed} failed</Chip>}
         </button>
+        {/* Folded, the line still shows the pictures its steps gave the agent; open, each step's row shows its own. */}
+        {!open && <StepImageThumbs parts={parts} />}
       </div>
       {open && (
         <Rail tight onCollapse={(clientY) => choose(false, clientY)}>

@@ -5,6 +5,7 @@ import { isViewCall, isViewTool } from '@shared/view-tool'
 import { VIEW_INPUT_LIMIT } from '@shared/view-spec'
 import { FILE_MENTION_LIMIT, isMentionablePath } from '@shared/file-mentions'
 import { MCP_SERVER_NAME } from '@shared/mcp'
+import { imageSize } from '../../image-size'
 import type {
   ChatAgent,
   ChatAttachment,
@@ -31,6 +32,7 @@ import type {
   ChatSkillUse,
   ChatTokens,
   ChatToolCall,
+  ChatToolImage,
   ChatToolStatus,
   ChatUsage,
   ChatUsageModel,
@@ -462,7 +464,59 @@ function parseAnswers(value: unknown): string[][] | undefined {
   return answers.length > 0 ? answers : undefined
 }
 
-function parsePart(value: unknown): ChatPart | null {
+/** A picture's preview, made in the main process from its bytes. */
+export type ImagePreview = (bytes: Buffer) => string | undefined
+
+/** The most pictures one tool part carries previews of. */
+const MAX_TOOL_IMAGES = 12
+/** A picture in a message larger than this (as base64) is not decoded for a preview. */
+const MAX_INLINE_IMAGE_CHARS = 28 * 1024 * 1024
+
+/** The bytes of a `data:` URL that holds base64, or null for any other URL. */
+export function dataUrlBytes(uri: unknown): Buffer | null {
+  if (typeof uri !== 'string' || uri.length > MAX_INLINE_IMAGE_CHARS) return null
+  const match = /^data:[^;,]*(?:;[^;,]*)*;base64,/i.exec(uri)
+  return match ? Buffer.from(uri.slice(match[0].length), 'base64') : null
+}
+
+/** A picture's size and preview, from its bytes; a broken one has neither. */
+function imageFacts(bytes: Buffer | null, preview?: ImagePreview): { width?: number; height?: number; thumbnail?: string } {
+  if (!bytes) return {}
+  let thumbnail: string | undefined
+  try { thumbnail = preview?.(bytes) } catch { /* A broken preview still shows its name. */ }
+  const size = imageSize(bytes)
+  return { ...(size && size.width > 0 && size.height > 0 ? { width: size.width, height: size.height } : {}), ...(thumbnail ? { thumbnail } : {}) }
+}
+
+/**
+ * The pictures in a tool's output: a file the read tool opened, a screenshot, an MCP tool's image. OpenCode gives each
+ * as `{ type: 'file', uri, mime, name }`, where the uri holds the picture as a `data:` URL and the name, for a read
+ * file, its absolute path.
+ */
+function toolImages(content: unknown, preview?: ImagePreview): ChatToolImage[] {
+  const images: ChatToolImage[] = []
+  list(content).forEach((raw, index) => {
+    const entry = record(raw)
+    const mime = short(entry?.mime, 200)
+    if (!entry || entry.type !== 'file' || !mime?.startsWith('image/') || images.length >= MAX_TOOL_IMAGES) return
+    let named = short(entry.name, 4096) ?? undefined
+    const uri = typeof entry.uri === 'string' ? entry.uri : ''
+    if (!named && /^file:\/\//i.test(uri)) named = short(decodeURIComponent(uri.slice('file://'.length).split('?')[0] ?? ''), 4096) ?? undefined
+    const path = named && (named.startsWith('/') || /^[a-z]:[\\/]/i.test(named)) ? named : undefined
+    const bytes = dataUrlBytes(uri)
+    images.push({
+      index,
+      name: named?.split(/[\\/]/).filter(Boolean).at(-1) ?? 'Image',
+      ...(path ? { path } : {}),
+      mime,
+      size: bytes?.length ?? 0,
+      ...imageFacts(bytes, preview),
+    })
+  })
+  return images
+}
+
+function parsePart(value: unknown, preview?: ImagePreview): ChatPart | null {
   const part = record(value)
   if (!part) return null
   if (part.type === 'text' || part.type === 'reasoning') {
@@ -503,6 +557,7 @@ function parsePart(value: unknown): ChatPart | null {
   const answers = name === 'question' && status === 'completed' ? parseAnswers(metadata?.answers) : undefined
   // OpenCode cuts a script's output itself and says so in the metadata.
   const cutByOpenCode = calls !== undefined && metadata?.truncated === true
+  const images = status === 'completed' ? toolImages(state.content, preview) : []
   return {
     kind: 'tool',
     id,
@@ -521,7 +576,26 @@ function parsePart(value: unknown): ChatPart | null {
     ...(status === 'completed' && typeof metadata?.exists === 'boolean' ? { existed: metadata.exists } : {}),
     ...(code !== undefined ? { exitCode: code } : {}),
     ...(answers ? { answers } : {}),
+    ...(images.length > 0 ? { images } : {}),
   }
+}
+
+/**
+ * The full bytes of one picture in a message, as `session.message.get` answers: a file the person sent (`partId`
+ * absent; `index` among the message's files) or one a tool gave the agent (`index` in that tool part's output).
+ */
+export function messageImageBytes(value: unknown, source: { partId?: string; index: number }): Buffer | null {
+  const answer = record(value)
+  const message = record(answer?.data) ?? answer
+  if (!message) return null
+  if (source.partId === undefined) {
+    const file = record(list(message.files)[source.index])
+    if (!file || typeof file.data !== 'string' || file.data.length > MAX_INLINE_IMAGE_CHARS) return null
+    return Buffer.from(file.data, 'base64')
+  }
+  const part = list(message.content).map(record).find((item) => item?.type === 'tool' && item.id === source.partId)
+  const entry = record(list(record(part?.state)?.content)[source.index])
+  return entry?.type === 'file' ? dataUrlBytes(entry.uri) : null
 }
 
 /** OpenCode's `{ input, output, reasoning, cache: { read, write } }`; missing counts are 0. */
@@ -563,9 +637,8 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
         const mime = short(file?.mime, 200)
         if (!file || !mime || typeof file.data !== 'string' || file.data.length > 28 * 1024 * 1024 || attachments.length >= 10) return
         const bytes = Buffer.from(file.data, 'base64')
-        let preview: string | undefined
-        try { if (mime.startsWith('image/')) preview = thumbnail?.(bytes) } catch { /* A broken preview still shows its filename. */ }
-        attachments.push({ id: `${id}-${index}`, name: short(file.name) ?? 'Attachment', mime, size: bytes.length, ...(preview ? { thumbnail: preview } : {}) })
+        const facts = mime.startsWith('image/') ? imageFacts(bytes, thumbnail) : {}
+        attachments.push({ id: `${id}-${index}`, name: short(file.name) ?? 'Attachment', mime, size: bytes.length, ...facts })
       })
       return {
         kind: 'user',
@@ -580,7 +653,7 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
     case 'assistant': {
       const model = parseModelRef(message.model)
       if (!model) return null
-      const parts = list(message.content).map(parsePart).filter((part): part is ChatPart => part !== null)
+      const parts = list(message.content).map((part) => parsePart(part, thumbnail)).filter((part): part is ChatPart => part !== null)
       const finished = record(message.time)?.completed
       const streamed = record(message.time)?.streamed
       const completed = typeof finished === 'number'

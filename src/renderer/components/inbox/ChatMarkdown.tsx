@@ -1,8 +1,14 @@
-import { memo, useContext, useEffect, useRef, type KeyboardEvent, type MouseEvent } from 'react'
+import { memo, useContext, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { EditorContent, useEditor } from '@tiptap/react'
 import { TriangleAlert } from 'lucide-react'
 import { CHAT_TEXT_LIMIT } from '@shared/chat-limits'
 import { ChatCodeBlock } from '@/components/inbox/ChatCodeBlock'
+import { ChatImage } from '@/components/inbox/ChatImageNode'
+import { ChatImagesContext, type ChatImagesValue } from '@/components/inbox/ChatImages'
+import { ImagePeekCard, PEEK_DELAY_MS } from '@/components/images/ImagePeek'
+import { folderImage } from '@/lib/chat-images'
+import { showImage, type ViewerImage } from '@/store/image-viewer'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ChatFileLinks, type ChatFileSource } from '@/lib/chat-file-links'
 import { externalLinkUrl } from '@/lib/file-viewer'
@@ -40,6 +46,22 @@ export const ChatMarkdown = memo(function ChatMarkdown({
 }): JSX.Element {
   // Read when the editor looks names up and when one is clicked, so a new source needs no new editor.
   const files = useContext(ChatFileSourceContext)
+  const imagesRef = useRef<ChatImagesValue | null>(null)
+  imagesRef.current = useContext(ChatImagesContext)
+  // The picture a file chip names, while the pointer rests on the chip.
+  const [peek, setPeek] = useState<{ image: ViewerImage; anchor: DOMRect } | null>(null)
+  const peekTimer = useRef<number | null>(null)
+  useEffect(() => () => { if (peekTimer.current !== null) window.clearTimeout(peekTimer.current) }, [])
+  useEffect(() => {
+    if (!peek) return
+    const hide = (): void => setPeek(null)
+    window.addEventListener('scroll', hide, true)
+    window.addEventListener('pointerdown', hide, true)
+    return () => {
+      window.removeEventListener('scroll', hide, true)
+      window.removeEventListener('pointerdown', hide, true)
+    }
+  }, [peek])
   const filesRef = useRef<ChatFileSource | null>(files)
   filesRef.current = files
   const editor = useEditor(
@@ -47,6 +69,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       extensions: [
         ...markdownPreviewExtensions().filter((extension) => extension.name !== 'codeBlock'),
         ChatCodeBlock,
+        ChatImage,
         ChatFileLinks.configure({ source: filesRef }),
       ],
       content: chatMarkdownSource(text),
@@ -93,10 +116,25 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   /** A file of the thread's folder that the reply names, clicked or chosen with the keyboard: it opens in the viewer. */
   const fileChip = (target: HTMLElement): HTMLElement | null | undefined =>
     target.closest<HTMLElement>('[data-file-path]') ?? target.closest('a')?.querySelector<HTMLElement>('[data-file-path]')
+  // A picture opens in the image viewer instead, among the conversation's pictures; the middle button still opens
+  // its file beside the conversation.
+  const chipImage = (chip: HTMLElement | null | undefined): ViewerImage | null => {
+    const path = chip?.dataset.filePath
+    const context = imagesRef.current
+    if (!path || chip?.dataset.fileImage === undefined || !context) return null
+    const image = folderImage(context.scope, path, '', 'Reply')
+    return image ? context.images().find((item) => item.key === image.key) ?? image : null
+  }
   const openFile = (target: HTMLElement, beside = false): boolean => {
     const chip = fileChip(target)
     const path = chip?.dataset.filePath
     if (!path || !filesRef.current) return false
+    const image = beside ? null : chipImage(chip)
+    if (image) {
+      const all = imagesRef.current?.images() ?? []
+      showImage(all.some((item) => item.key === image.key) ? all : [image], image.key)
+      return true
+    }
     const line = Number(chip.dataset.fileLine)
     filesRef.current.open(line > 0 ? { path, line } : { path }, beside)
     return true
@@ -114,6 +152,27 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     if (event.key !== 'Enter' || !(event.target as HTMLElement).matches('[data-file-path]')) return
     event.preventDefault()
     openFile(event.target as HTMLElement)
+  }
+
+  const onPointerOver = (event: MouseEvent<HTMLDivElement>): void => {
+    const chip = fileChip(event.target as HTMLElement)
+    if (peekTimer.current !== null) window.clearTimeout(peekTimer.current)
+    peekTimer.current = null
+    const image = chipImage(chip)
+    if (!image || !chip) {
+      if (peek) setPeek(null)
+      return
+    }
+    if (peek?.image.key === image.key) return
+    peekTimer.current = window.setTimeout(() => {
+      peekTimer.current = null
+      setPeek({ image, anchor: chip.getBoundingClientRect() })
+    }, PEEK_DELAY_MS)
+  }
+  const onPointerLeave = (): void => {
+    if (peekTimer.current !== null) window.clearTimeout(peekTimer.current)
+    peekTimer.current = null
+    setPeek(null)
   }
 
   const onClick = (event: MouseEvent<HTMLDivElement>): void => {
@@ -140,6 +199,8 @@ export const ChatMarkdown = memo(function ChatMarkdown({
         variant === 'reasoning' ? 'text-[13px] text-fg-muted' : 'text-[14px] leading-[1.65] text-[var(--chat-text)]',
       )}
       onClick={onClick}
+      onPointerOver={onPointerOver}
+      onPointerLeave={onPointerLeave}
       onMouseDown={onMouseDown}
       onAuxClick={onAuxClick}
       onKeyDown={onKeyDown}
@@ -149,6 +210,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       <EditorContent editor={editor} />
     </div>
     {truncated && <TruncatedNote variant={variant} />}
+    {peek && createPortal(<ImagePeekCard image={peek.image} anchor={peek.anchor} />, document.body)}
     </>
   )
 })

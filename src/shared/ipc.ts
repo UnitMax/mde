@@ -30,6 +30,7 @@ import type {
   Session,
   SessionTab,
   FileReadResponse,
+  ImageReadResponse,
   FileTreeListResponse,
   PtyDataChunk,
   PtyDirectoryUpdate,
@@ -110,6 +111,7 @@ import type {
   ChatBackgroundState,
   ChatDraft,
   ChatDraftRequest,
+  ChatDraftKey,
   ChatDraftList
 } from './types'
 import type {
@@ -175,6 +177,7 @@ export const IpcChannels = {
   ptyStartInFolder: 'pty:start-in-folder',
 
   clipboardWriteText: 'clipboard:write-text',
+  clipboardWriteImage: 'clipboard:write-image',
   clipboardPaste: 'clipboard:paste',
 
   wslAvailable: 'wsl:available',
@@ -201,6 +204,7 @@ export const IpcChannels = {
 
   filesList: 'files:list',
   filesRead: 'files:read',
+  filesImage: 'files:image',
 
   inboxList: 'inbox:list',
   inboxSetRead: 'inbox:set-read',
@@ -237,6 +241,7 @@ export const IpcChannels = {
   chatMcpSet: 'chat:mcp-set',
   chatUsage: 'chat:usage',
   chatDraft: 'chat:draft',
+  chatImage: 'chat:image',
   chatDrafts: 'chat:drafts',
   chatInterrupt: 'chat:interrupt',
   chatCompact: 'chat:compact',
@@ -468,6 +473,18 @@ export type FilesReadRequest = FileRoot & {
   path: string
 }
 
+export type FilesImageRequest = FilesReadRequest
+
+/**
+ * A picture of a conversation, in full: a file in an unsent draft, one the person sent with a message (`index`: its
+ * place among the message's files), or one a tool gave the agent (`index`: its place in the tool's output).
+ * `sessionId` names a subagent's conversation inside the thread.
+ */
+export type ChatImageRequest =
+  | { kind: 'draft'; key: ChatDraftKey; attachmentId: string }
+  | { kind: 'message'; threadId: string; sessionId?: string; messageId: string; index: number }
+  | { kind: 'tool'; threadId: string; sessionId?: string; messageId: string; partId: string; index: number }
+
 export interface EnsurePtyRequest {
   /** Runtime terminal identity, unique even when panes share a session. */
   terminalId: string
@@ -631,6 +648,8 @@ export interface RendererApi {
   voice: import('./voice').VoiceApi
   clipboard: {
     writeText(text: string): Promise<void>
+    /** Puts a picture on the clipboard: PNG bytes, which the main process checks before decoding. */
+    writeImage(png: Uint8Array): Promise<void>
     /**
      * Pastes the system clipboard into the focused field, as Ctrl/Cmd+V would. The page never
      * reads the clipboard itself; the content arrives as an ordinary paste event.
@@ -725,6 +744,8 @@ export interface RendererApi {
   files: {
     list(req: FilesListRequest): Promise<FileTreeListResponse>
     read(req: FilesReadRequest): Promise<FileReadResponse>
+    /** A picture in the folder, checked to be one MDE shows; at most 20 MiB. */
+    image(req: FilesImageRequest): Promise<ImageReadResponse>
   }
   inbox: {
     changes(req: InboxChangesRequest): Promise<InboxChangesResponse>
@@ -750,6 +771,8 @@ export interface RendererApi {
   chat: {
     backgroundTasks(req: ChatThreadRequest): Promise<ChatBackgroundState>
     draft(req: ChatDraftRequest): Promise<ChatDraft>
+    /** A picture of a draft or of the conversation, in full; checked like `files.image`. */
+    image(req: ChatImageRequest): Promise<ImageReadResponse>
     /** The new-thread drafts that have something in them, most recently changed first, and the threads with an unsent message. */
     drafts(): Promise<ChatDraftList>
     configure(req: ChatConfigureRequest): Promise<void>

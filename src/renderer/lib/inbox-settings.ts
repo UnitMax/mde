@@ -260,8 +260,8 @@ export function saveInboxThreadListWidth(width: number): void {
 }
 
 /** What can be pinned into the right-hand sidebar instead of opening as a peek from the thread header's counts. */
-export type InboxPinnableView = 'changes' | 'tools' | 'subagents'
-const PINNABLE: readonly InboxPinnableView[] = ['changes', 'tools', 'subagents']
+export type InboxPinnableView = 'changes' | 'tools' | 'subagents' | 'images'
+const PINNABLE: readonly InboxPinnableView[] = ['changes', 'tools', 'subagents', 'images']
 
 /** The views pinned into the right-hand sidebar, in their order. None unless pinned, and none when unreadable. */
 export function getInboxPinnedViews(): InboxPinnableView[] {

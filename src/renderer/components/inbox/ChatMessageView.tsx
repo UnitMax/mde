@@ -15,6 +15,15 @@ import { splitTerminalReferences, type TerminalReferenceToken } from '@shared/te
 import { TerminalReferenceChip } from '@/components/inbox/TerminalReferenceChip'
 import { dayTimeLabel } from '@/lib/time-label'
 import { cn } from '@/lib/utils'
+import { SentImages } from '@/components/inbox/ChatImages'
+import { isImageAttachment } from '@/lib/chat-images'
+import { formatFileSize } from '@/lib/file-viewer'
+
+/** A file's extension for its chip, as "pdf"; a dot-file or one without has none. */
+function fileExtension(name: string): string {
+  const dot = name.lastIndexOf('.')
+  return dot > 0 && name.length - dot <= 6 ? name.slice(dot + 1) : 'file'
+}
 
 /**
  * The text of a message with the files and folders it named marked, as they are in the box they were written in,
@@ -105,7 +114,10 @@ const NO_MENTIONS: readonly ChatFileMention[] = []
  * the agent has not taken up yet, with a dashed outline; the size is the same, so that it does not
  * move when the real message takes its place.
  */
-export function UserBubble({ message, pending = false }: { message: Extract<ChatMessage, { kind: 'user' }>; pending?: boolean }): JSX.Element {
+export function UserBubble({ message, pending = false }: { message: Extract<ChatMessage, { kind: 'user' }>; pending?: boolean }): JSX.Element | null {
+  // A sent picture is shown above the bubble (`SentImages`); one still held for the agent stays inside it, small.
+  const files = (message.attachments ?? []).filter((file) => pending || !isImageAttachment(file) || !file.thumbnail)
+  if (!pending && files.length === 0 && !message.skills?.length && !message.text.trim()) return null
   return (
     <div
       className={cn(
@@ -113,10 +125,12 @@ export function UserBubble({ message, pending = false }: { message: Extract<Chat
         pending ? 'border-dashed border-line-strong bg-active/40 text-fg-muted' : 'border-transparent bg-active text-fg',
       )}
     >
-      {message.attachments?.length ? <div className="flex flex-wrap gap-2 pb-2">{message.attachments.map((file) => <div key={file.id} className="max-w-48 rounded border border-line p-2 text-xs" title={`${file.name} (${file.size.toLocaleString()} bytes)`}>
-        {file.thumbnail && <img src={file.thumbnail} alt={file.name} className="mb-1 h-24 w-32 object-contain" />}
-        <span className="block truncate">{file.name}</span><span className="text-fg-subtle">{Math.ceil(file.size / 1024)} KB</span>
-      </div>)}</div> : null}
+      {files.length ? <div className="flex flex-wrap justify-end gap-1.5 pb-2" aria-label="Files">{files.map((file) => file.thumbnail
+        ? <img key={file.id} src={file.thumbnail} alt={file.name} title={file.name} className="h-14 max-w-24 rounded-lg border border-line object-cover" />
+        : <span key={file.id} data-testid="chat-sent-file" className="flex max-w-56 items-center gap-2 rounded-lg border border-line-strong bg-bg/40 py-1 pl-1.5 pr-2.5 text-xs" title={`${file.name} (${file.size.toLocaleString()} bytes)`}>
+          <span className="grid h-7 w-6 shrink-0 place-items-center rounded bg-hover font-mono text-[8.5px] uppercase text-fg-muted">{fileExtension(file.name)}</span>
+          <span className="min-w-0"><span className="block truncate">{file.name}</span><span className="text-[11px] text-fg-subtle">{formatFileSize(file.size)}</span></span>
+        </span>)}</div> : null}
       {message.skills?.length ? <div className="flex flex-wrap gap-1.5 pb-2" aria-label="Skills used">
         {message.skills.map((skill) => <span key={skill.id} data-testid={`chat-skill-${skill.id}`} title={`$${skill.id}`} className="inline-flex max-w-full items-center gap-1 rounded-full border border-line-strong px-2 py-0.5 text-xs text-fg-muted">
           <BookOpen aria-hidden className="h-3 w-3 shrink-0 text-accent" />
@@ -186,6 +200,7 @@ export const ChatMessageView = memo(function ChatMessageView({
       // The line under the bubble sits outside the message's own element, so that it is no part of what is
       // quoted, found or copied of the message.
       <div className="group relative" onPointerEnter={() => setNow(Date.now())} onFocus={() => setNow(Date.now())} {...flowAttrs('user')}>
+        <div className="mb-1.5 flex justify-end empty:hidden"><SentImages message={message} /></div>
         <div className="flex items-start justify-end gap-1.5" data-testid={`chat-message-${message.id}`} data-chat-message={message.id}>
           {onFork && (
             <button

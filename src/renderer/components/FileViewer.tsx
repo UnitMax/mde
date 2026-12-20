@@ -5,6 +5,7 @@ import {
   Columns2,
   Eye,
   FileText,
+  Image as ImageIcon,
   FoldHorizontal,
   Maximize2,
   RefreshCw,
@@ -22,6 +23,9 @@ import { MarkdownPreview } from '@/components/MarkdownPreview'
 import { FileFindBar } from '@/components/FileFindBar'
 import { seedQuery, type FileFinder } from '@/lib/file-find'
 import { cn } from '@/lib/utils'
+import { isImagePath } from '@/lib/images'
+import { forgetImage } from '@/lib/image-cache'
+import { ImageFileView, fileImageKey } from '@/components/images/ImageFileView'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { MAX_FILE_VIEW_LABEL, formatFileSize, getCodeWrap, isMarkdownPath, saveCodeWrap } from '@/lib/file-viewer'
 import {
@@ -168,6 +172,9 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
   // The search bar (Ctrl+F) while it is open; asking again gives its field the focus, with the selection as the query.
   const [find, setFind] = useState<{ seed: string; signal: number } | null>(null)
   const markdown = isMarkdownPath(path)
+  // A picture is shown as one; it is not read as text first.
+  const picture = isImagePath(path)
+  const [reloads, setReloads] = useState(0)
 
   // Ctrl+F (Cmd+F on a Mac) searches the file from anywhere in the viewer, in the rendered Markdown and in source.
   useEffect(() => {
@@ -217,6 +224,10 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
     const sequence = ++requestSequence.current
     setState({ status: 'loading' })
     if (!terminalReady) return
+    if (picture) {
+      setState({ status: 'ready', file: { path, content: null, size: 0, binary: true, tooLarge: false } })
+      return
+    }
     try {
       const file = await window.api.files.read({ ...root, path })
       if (sequence === requestSequence.current) setState({ status: 'ready', file })
@@ -225,7 +236,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
         setState({ status: 'error', error: ipcErrorMessage(error, 'Could not read file.') })
       }
     }
-  }, [path, root, terminalReady])
+  }, [path, root, terminalReady, picture])
 
   useLayoutEffect(() => {
     setShowSource(sourceTabs.current.has(path))
@@ -267,6 +278,8 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
     body = <Message>Loading…</Message>
   } else if (state.status === 'error') {
     body = <Message tone="danger">{state.error}</Message>
+  } else if (picture) {
+    body = <ImageFileView root={root} path={path} reload={reloads} onOpenFile={onOpenFile} />
   } else if (state.file.tooLarge) {
     body = (
       <Message>
@@ -299,7 +312,9 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
       className="absolute inset-0 z-30 flex min-h-0 flex-col bg-bg outline-none"
     >
       <div className="flex h-9 shrink-0 items-center gap-2 border-b border-line bg-panel pl-3 pr-1.5">
-        <FileText className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />
+        {picture
+          ? <ImageIcon className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />
+          : <FileText className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden="true" />}
         <div className="flex min-w-0 flex-1 items-center gap-1 text-[12px]" title={path}>
           {segments.map((segment, index) => (
             <span key={index} className="flex min-w-0 items-center gap-1">
@@ -404,7 +419,13 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
           variant="ghost"
           size="icon-sm"
           className="shrink-0"
-          onClick={() => void load()}
+          onClick={() => {
+            if (picture) {
+              forgetImage(fileImageKey(root, path))
+              setReloads((count) => count + 1)
+            }
+            void load()
+          }}
           title="Reload file"
           aria-label="Reload file"
         >

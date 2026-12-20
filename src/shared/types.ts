@@ -565,6 +565,8 @@ export type ChatPart =
       exitCode?: number
       /** For the question tool: what was answered to each question, once the person has answered. */
       answers?: string[][]
+      /** The pictures the tool gave the agent, as small previews. */
+      images?: ChatToolImage[]
     }
 
 export type ChatMessage =
@@ -1271,6 +1273,19 @@ export interface FileReadResponse {
 }
 
 /**
+ * A picture read for showing. The main process checked its kind from its bytes and, for a raster picture, that its
+ * header gives a size within the pixel budget; `width` and `height` are that size (absent for an SVG).
+ */
+export interface ImageReadResponse {
+  mime: string
+  /** Bytes in the file. */
+  size: number
+  width?: number
+  height?: number
+  bytes: Uint8Array
+}
+
+/**
  * A draft belongs to a thread, or is a new thread not yet started (`draft:drf_…`): the Inbox lists
  * those, and any number of them can wait, each for the folder it was written for.
  */
@@ -1280,6 +1295,27 @@ export interface ChatAttachment {
   name: string
   mime: string
   size: number
+  thumbnail?: string
+  /** A picture's own size, when its header gives one. */
+  width?: number
+  height?: number
+}
+
+/**
+ * A picture a tool gave the agent: a file it read, a screenshot, an MCP tool's image. The tool part carries only a
+ * small preview; the full picture is asked for with `chat.image` when it is opened.
+ */
+export interface ChatToolImage {
+  /** Its place in the tool's output, which `chat.image` asks for. */
+  index: number
+  /** The file name, or a name for a picture that came without one. */
+  name: string
+  /** The file it was read from, as the tool named it (absolute), when it named one. */
+  path?: string
+  mime: string
+  size: number
+  width?: number
+  height?: number
   thumbnail?: string
 }
 export interface ChatDraft {
@@ -1295,6 +1331,8 @@ export type ChatDraftRequest = (
   | { key: ChatDraftKey; action: 'add'; name: string; mime: string; data: Uint8Array }
   | (FileRoot & { key: ChatDraftKey; action: 'tree'; path: string })
   | { key: ChatDraftKey; action: 'remove'; attachmentId: string }
+  /** Puts the draft's files in this order; `ids` names each of them once. */
+  | { key: ChatDraftKey; action: 'order'; ids: string[] }
 ) & {
   /** The folder a new-thread draft is for. Every change to such a draft names it, so the draft can be listed and reopened there. */
   folderId?: string

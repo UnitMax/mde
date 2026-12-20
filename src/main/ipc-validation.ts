@@ -335,6 +335,7 @@ export const ipcPayloadValidators = {
     mode: oneOf('shell', 'tui'),
   }),
   [IpcChannels.clipboardWriteText]: text,
+  [IpcChannels.clipboardWriteImage]: (value) => value instanceof Uint8Array && value.byteLength > 0 && value.byteLength <= 64 * 1024 * 1024,
   [IpcChannels.clipboardPaste]: noPayload,
   [IpcChannels.wslAvailable]: noPayload,
   [IpcChannels.wslDistros]: noPayload,
@@ -351,6 +352,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.gitTerminalInfo]: terminalId,
   [IpcChannels.filesList]: rooted({ path: listPath }),
   [IpcChannels.filesRead]: rooted({ path: relativePath }),
+  [IpcChannels.filesImage]: rooted({ path: relativePath }),
   [IpcChannels.inboxList]: noPayload,
   [IpcChannels.inboxSetRead]: object({ id: opencodeSessionId, read: boolean }),
   [IpcChannels.inboxSetArchived]: object({ id: opencodeSessionId, archived: boolean }),
@@ -448,7 +450,16 @@ export const ipcPayloadValidators = {
       object({ key, action: oneOf('prepend'), text: promptText, folderId, choice })(value) ||
       object({ key, action: oneOf('add'), name: string(512), mime: string(200), data: (v) => v instanceof Uint8Array && v.byteLength <= 20 * 1024 * 1024, folderId, choice })(value) ||
       rooted({ key, action: oneOf('tree'), path: relativePath, folderId, choice })(value) ||
-      object({ key, action: oneOf('remove'), attachmentId: string(64), folderId, choice })(value)
+      object({ key, action: oneOf('remove'), attachmentId: string(64), folderId, choice })(value) ||
+      object({ key, action: oneOf('order'), ids: array(string(64), 10), folderId, choice })(value)
+  },
+  [IpcChannels.chatImage]: (value) => {
+    const key: Validator = (v) => typeof v === 'string' && /^(?:thread:ses_[A-Za-z0-9_-]{1,200}|draft:drf_[A-Za-z0-9-]{1,64})$/.test(v)
+    const index: Validator = (v) => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1000
+    const place = { threadId: opencodeSessionId, sessionId: optional(opencodeSessionId), messageId, index }
+    return object({ kind: oneOf('draft'), key, attachmentId: string(64) })(value) ||
+      object({ kind: oneOf('message'), ...place })(value) ||
+      object({ kind: oneOf('tool'), ...place, partId: string(256) })(value)
   },
   [IpcChannels.chatDrafts]: noPayload,
   [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(sandboxTarget), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),

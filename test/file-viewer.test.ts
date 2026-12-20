@@ -27,6 +27,8 @@ import {
 const roots: Root[] = []
 const containers: HTMLDivElement[] = []
 const read = vi.fn()
+const image = vi.fn()
+const list = vi.fn()
 const writeText = vi.fn(async (_text: string): Promise<void> => undefined)
 let closeListener: (() => void) | null = null
 const fileViewer = {
@@ -180,8 +182,11 @@ describe('file viewer helpers', () => {
 describe('FileViewer', () => {
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    Object.defineProperty(window, 'api', { configurable: true, value: { files: { read }, clipboard: { writeText }, fileViewer } })
+    Object.defineProperty(window, 'api', { configurable: true, value: { files: { read, image, list }, clipboard: { writeText }, fileViewer } })
     read.mockReset()
+    image.mockReset()
+    list.mockReset()
+    list.mockResolvedValue({ path: '', entries: [], truncated: false })
     writeText.mockReset()
     writeText.mockResolvedValue(undefined)
     window.getSelection()?.removeAllRanges()
@@ -442,8 +447,8 @@ describe('FileViewer', () => {
   })
 
   it('explains binary, oversized, and unreadable files', async () => {
-    read.mockResolvedValueOnce(file({ path: 'a.png', content: null, binary: true, size: 10 }))
-    let container = await renderViewer('a.png')
+    read.mockResolvedValueOnce(file({ path: 'a.bin', content: null, binary: true, size: 10 }))
+    let container = await renderViewer('a.bin')
     expect(container.textContent).toContain('Binary file — preview not available.')
 
     read.mockResolvedValueOnce(file({ path: 'big.log', content: null, tooLarge: true, size: 3 * 1024 * 1024 }))
@@ -454,6 +459,29 @@ describe('FileViewer', () => {
     container = await renderViewer('gone.txt')
     expect(container.textContent).toContain('File not found.')
     expect(container.textContent).not.toContain('invoking remote method')
+  })
+
+  it('shows a picture as one, never reading it as text, with the folder\'s other pictures a key away', async () => {
+    image.mockResolvedValue({ mime: 'image/png', size: 2048, width: 640, height: 480, bytes: new Uint8Array([0x89, 0x50]) })
+    list.mockResolvedValue({ path: 'assets', entries: [
+      { name: 'b.png', kind: 'file' }, { name: 'a.svg', kind: 'file' }, { name: 'notes.txt', kind: 'file' }, { name: 'icons', kind: 'directory' },
+    ], truncated: false })
+    const onOpenFile = vi.fn()
+    const container = await renderViewer('assets/b.png', { onOpenFile })
+    await act(async () => {})
+
+    expect(read).not.toHaveBeenCalled()
+    expect(image).toHaveBeenCalledWith({ sessionId: 'session-1', path: 'assets/b.png' })
+    expect(container.querySelector('[data-testid="image-file-image"]')?.getAttribute('src')).toMatch(/^blob:/)
+    expect(container.querySelector('[data-testid="image-file-meta"]')?.textContent).toBe('640 × 480 · PNG · 2.0 KB')
+    expect(container.textContent).toContain('2 of 2 pictures in assets/')
+
+    // ← opens the picture before it in the folder, in the order the tree shows.
+    container.querySelector<HTMLElement>('[data-testid="file-viewer"]')?.focus()
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
+    })
+    expect(onOpenFile).toHaveBeenCalledWith('assets/a.svg')
   })
 
   it('opens relative links in the viewer and web links through window.open', async () => {

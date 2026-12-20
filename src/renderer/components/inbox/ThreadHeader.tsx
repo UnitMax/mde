@@ -19,6 +19,7 @@ import {
   FolderX,
   GitBranch,
   GitFork,
+  Image as ImageIcon,
   Inbox,
   LoaderCircle,
   MonitorSmartphone,
@@ -61,6 +62,7 @@ import {
 } from '@/lib/inbox'
 import { worktreeKey } from '@/lib/inbox-worktrees'
 import { subagentTally } from '@/lib/subagent-list'
+import { threadImages } from '@/lib/chat-images'
 import { toolTally } from '@/lib/tool-review'
 import { notifyActionError, openThreadFromToast, threadDisplayTitle } from '@/lib/toasts'
 import { cn } from '@/lib/utils'
@@ -267,11 +269,37 @@ function SubagentsButton({ threadId }: { threadId: string }): JSX.Element | null
   )
 }
 
+/** How many pictures the thread has, opening them in a peek (or pinned, in the sidebar). */
+function ImagesButton({ threadId, directory }: { threadId: string; directory: string | null }): JSX.Element | null {
+  const messages = useInboxChat((state) => state.threads[threadId]?.messages)
+  // As many as the peek lists, which knows the folder.
+  const count = useMemo(() => threadImages(messages ?? [], { threadId, directory }).length, [messages, threadId, directory])
+  const { shown, toggle } = useCountTarget('images')
+  if (count === 0) return null
+  const detail = `${count} ${count === 1 ? 'image' : 'images'}`
+  return (
+    <button
+      type="button"
+      data-testid="inbox-thread-images-count"
+      data-peek-anchor="images"
+      aria-pressed={shown}
+      aria-label={detail}
+      title={`${detail}. ${shown ? 'Hide' : 'Show'} the images.`}
+      onClick={toggle}
+      className={cn(COUNT_BUTTON, 'font-medium text-fg-muted hover:text-fg', shown && 'bg-active text-fg hover:bg-active')}
+    >
+      <ImageIcon aria-hidden className="h-3.5 w-3.5" />
+      {compactCount(count)}
+    </button>
+  )
+}
+
 /** The line between the counts and the tools, while there is a count. */
 function CountsSeparator({ threadId }: { threadId: string }): JSX.Element | null {
   const changes = useInboxChanges((state) => state.entries[inboxChangesKey(threadId)]?.value)
   const calls = useInboxChat((state) => state.threads[threadId]?.messages.some((message) => message.kind === 'assistant' && message.parts.some((part) => part.kind === 'tool')))
-  if (!(changes?.available && changes.fileCount > 0) && !calls) return null
+  const pictures = useInboxChat((state) => state.threads[threadId]?.messages.some((message) => message.kind === 'user' && message.attachments?.some((file) => file.mime.startsWith('image/'))))
+  if (!(changes?.available && changes.fileCount > 0) && !calls && !pictures) return null
   return <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-line" />
 }
 
@@ -422,6 +450,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
           <ChangesButton threadId={thread.id} />
           <ToolsButton threadId={thread.id} />
           <SubagentsButton threadId={thread.id} />
+          <ImagesButton threadId={thread.id} directory={thread.worktreeRemovedAt !== undefined ? null : thread.directory} />
           <CountsSeparator threadId={thread.id} />
           <Button variant="ghost" size="icon" aria-label="Find in the thread" title="Find in the thread" data-testid="inbox-thread-find" className="text-fg-muted" onClick={find}>
             <Search className="h-3.5 w-3.5" />

@@ -1,8 +1,9 @@
-import type { ChatDraftList, ChatDraftRequest } from '@shared/types'
+import type { ChatDraftList, ChatDraftRequest, ImageReadResponse } from '@shared/types'
+import type { ChatImageRequest } from '@shared/ipc'
 import type { InboxAsideHistory } from './asides'
 import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggestion'
 import type { InboxDraftStore } from './drafts'
-import { readSessionAttachment } from '../files/tree'
+import { imageResponse, MAX_IMAGE_BYTES, readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
 import type { SandboxStack } from '@shared/sandbox'
@@ -90,6 +91,7 @@ import {
   parseMcpServers,
   parseUsageStats,
   parseMessagesPage,
+  messageImageBytes,
   parseModels,
   holdsCompaction,
   parsePendingMessages,
@@ -674,12 +676,34 @@ export class InboxChatService {
       await store.add(request.key, request.path.split('/').at(-1)!, 'application/octet-stream', await readSessionAttachment(source, request.path), meta)
     }
     if (request.action === 'remove') await store.remove(request.key, request.attachmentId)
+    if (request.action === 'order') await store.order(request.key, request.ids)
     if (request.action === 'clear') await store.remove(request.key)
     // Reading or looking again at a draft is how the page says it now shows it for another folder, or with other choices.
     if ((request.action === 'load' || request.action === 'flush') && meta) await store.setMeta(request.key, meta)
     // Opening a draft, or looking at it again, is also when typing that is still only in memory is written.
     if (request.action === 'load' || request.action === 'flush') await store.save()
     return store.get(request.key)
+  }
+
+  /**
+   * One picture of a draft or of a conversation, in full, for the image viewer. A message's picture is read again from
+   * OpenCode, as the conversation's pages carry only previews; it is checked like a picture from the folder.
+   */
+  async image(request: ChatImageRequest): Promise<ImageReadResponse> {
+    this.assertEnabled()
+    if (request.kind === 'draft') {
+      const store = this.dependencies.drafts
+      if (!store) throw new Error('Draft storage is unavailable.')
+      if (request.key.startsWith('thread:')) this.thread(request.key.slice('thread:'.length))
+      return imageResponse(await store.bytes(request.key, request.attachmentId))
+    }
+    const thread = this.thread(request.threadId)
+    const sessionId = await this.answeringSession(thread, request.sessionId)
+    const answer = await this.dependencies.client.request(thread.target, 'session.message.get', { params: { sessionID: sessionId, messageID: request.messageId } })
+    const bytes = messageImageBytes(answer, { ...(request.kind === 'tool' ? { partId: request.partId } : {}), index: request.index })
+    if (!bytes) throw new Error('The image is no longer in the conversation.')
+    if (bytes.length > MAX_IMAGE_BYTES) throw new Error('The image is larger than 20 MiB.')
+    return imageResponse(bytes)
   }
 
   /** The new-thread drafts that have something in them, newest change first, and the threads with an unsent message. */

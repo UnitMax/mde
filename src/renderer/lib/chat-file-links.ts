@@ -3,6 +3,7 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import type { FileTreeEntryKind, FileTreeListResponse } from '@shared/types'
+import { isImagePath } from '@/lib/images'
 
 /** A file of the thread's folder that a reply names, and the line it points at when it gives one. */
 export interface FileReference {
@@ -168,6 +169,7 @@ function decorate(doc: ProseMirrorNode, found: ReadonlyMap<string, FileReference
       class: continues ? 'chat-file-link chat-file-link-rest' : 'chat-file-link',
       'data-file-path': reference.path,
       ...(reference.line !== undefined ? { 'data-file-line': String(reference.line) } : {}),
+      ...(isImagePath(reference.path) ? { 'data-file-image': '' } : {}),
       title: `Open ${reference.path}`,
       // A link can already be reached with Tab; a name in code becomes one.
       ...(candidate.code ? { role: 'link', tabindex: '0' } : {}),

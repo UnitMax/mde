@@ -1,5 +1,6 @@
+import { ComposerAttachments, ComposerDropTarget } from '@/components/inbox/ComposerAttachments'
 import { forwardRef, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ForwardedRef, type ReactNode } from 'react'
-import { Mic, Paperclip, PenLine, X, File as FileIcon, Folder, Bot, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
+import { Mic, Paperclip, PenLine, File as FileIcon, Folder, Bot, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
 import { readFileTreeDrop, isFileDrop } from '@/terminal/drop'
 import { TERMINAL_DROP_ATTRIBUTE, TERMINAL_DROP_EVENT, type TerminalDropDetail } from '@/terminal/reference-drag'
 import { terminalReferenceTokens } from '@shared/terminal-references'
@@ -1215,7 +1216,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
             else if (notice) setError(notice)
           }
         }}
-        style={{ ...(dragging ? { outline: '2px solid var(--color-accent)' } : {}), ...(tint ? { '--agent-tint': tint } as CSSProperties : {}) }}
+        style={tint ? { '--agent-tint': tint } as CSSProperties : undefined}
         // An agent other than Build (Plan, mostly) wears its colour on the box's edge, so its mode shows before a word is sent.
         data-agent-tint={tint ? '' : undefined}
         data-chat-composer=""
@@ -1245,13 +1246,16 @@ export const ChatComposer = forwardRef(function ChatComposer({
           />
         )}
         <input ref={inputRef} type="file" multiple hidden aria-label="Choose attachments" onChange={(event) => { void addFiles(Array.from(event.target.files ?? [])); event.target.value = '' }} />
-        {draft.attachments.length > 0 && <div className="flex flex-wrap gap-2 px-4 pt-3" aria-label="Attachments">
-          {draft.attachments.map((file) => <div key={file.id} className="relative flex max-w-48 items-center gap-2 rounded-lg border border-line p-2 text-xs" title={`${file.name} (${file.size.toLocaleString()} bytes)`}>
-            {file.thumbnail ? <img src={file.thumbnail} alt={file.name} className="h-16 w-20 rounded object-contain" /> : <FileIcon className="h-5 w-5 shrink-0" />}
-            <span className="truncate">{file.name}<span className="block text-fg-subtle">{Math.ceil(file.size / 1024)} KB</span></span>
-            <button type="button" disabled={sending || adding} aria-label={`Remove ${file.name}`} onClick={() => { if (draftKey) void mutate({ key: draftKey, action: 'remove', attachmentId: file.id }).then(setDraft).catch((reason) => setError(ipcErrorMessage(reason, 'Could not remove file.'))) }}><X className="h-3.5 w-3.5" /></button>
-          </div>)}
-        </div>}
+        {draftKey && (
+          <ComposerAttachments
+            draftKey={draftKey}
+            attachments={draft.attachments}
+            disabled={sending || adding}
+            onRemove={(id) => { void mutate({ key: draftKey, action: 'remove', attachmentId: id }).then(setDraft).catch((reason) => setError(ipcErrorMessage(reason, 'Could not remove file.'))) }}
+            onReorder={(ids) => { void mutate({ key: draftKey, action: 'order', ids }).then(setDraft).catch((reason) => setError(ipcErrorMessage(reason, 'Could not move the file.'))) }}
+          />
+        )}
+        {dragging && <ComposerDropTarget />}
         {adding && <p role="status" className="px-4 pt-2 text-xs text-fg-muted">Adding attachments…</p>}
         {quotes.length > 0 && (
           <ChatQuotePairs

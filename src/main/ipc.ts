@@ -30,7 +30,8 @@ import type {
 import type { TerminalReadAnswer, TerminalReferenceCreated, TerminalReferenceCreateRequest } from '@shared/terminal-references'
 import type { AgentTerminals } from './mcp/agent-terminals'
 import type { TerminalReferences } from './mcp/terminal-references'
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell } from 'electron'
+import { checkImage } from './image-size'
 import {
   type AppInfo,
   type CreateSessionTabRequest,
@@ -46,6 +47,8 @@ import {
   type FilesListRequest,
   type StartTerminalInFolderRequest,
   type FilesReadRequest,
+  type FilesImageRequest,
+  type ChatImageRequest,
   type MoveTodoTaskRequest,
   type PlatformInfo,
   type ReorderSessionRequest,
@@ -73,6 +76,7 @@ import {
 import type {
   Distro,
   FileReadResponse,
+  ImageReadResponse,
   FileTreeListResponse,
   HostPlatform,
   GitTerminalInfoResponse,
@@ -204,7 +208,7 @@ import {
 } from './inbox/changes'
 import { terminalSessionResolver } from './inbox/terminal'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession, type InboxTerminalConfiguration, type InboxTerminalSettings } from '@shared/inbox-terminal'
-import { isSafeRelativePath, isWithinRoot, listCommandFolder, listSessionDirectory, readCommandFolderFile, readSessionFile, treeFolderPath, type CommandFolder } from './files/tree'
+import { isSafeRelativePath, isWithinRoot, listCommandFolder, listSessionDirectory, readCommandFolderFile, readCommandFolderImage, readSessionFile, readSessionImage, treeFolderPath, type CommandFolder } from './files/tree'
 import {
   createTodoProject,
   createTodoTask,
@@ -559,6 +563,14 @@ export function registerIpcHandlers(
     clipboard.writeText(text)
   })
 
+  // A picture the image viewer copies, as PNG. Its size is read from the header before anything is decoded.
+  handle<Uint8Array, void>(IpcChannels.clipboardWriteImage, async (png) => {
+    if (!(png instanceof Uint8Array)) throw new Error('Invalid image.')
+    const bytes = Buffer.from(png.buffer, png.byteOffset, png.byteLength)
+    if (checkImage(bytes).mime !== 'image/png') throw new Error('Only PNG can be copied.')
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(bytes)], { type: 'image/png' }) })])
+  })
+
   // The same paste Ctrl/Cmd+V does, into whatever the sender has focused. Nothing is returned, so the
   // page cannot read the clipboard through this; it only receives the paste event a keypress would give.
   handle<void, void>(IpcChannels.clipboardPaste, (_req, event) => {
@@ -894,6 +906,7 @@ export function registerIpcHandlers(
   handle<ChatFilesRequest, ChatFileEntry[]>(IpcChannels.chatFiles, (req) => chat.files(req))
   handle<ChatFilesCheckRequest, ChatFileEntry[]>(IpcChannels.chatFilesCheck, (req) => chat.checkFiles(req))
   handle<void, ChatDraftList>(IpcChannels.chatDrafts, () => chat.drafts())
+  handle<ChatImageRequest, ImageReadResponse>(IpcChannels.chatImage, (req) => chat.image(req))
   handle<ChatDraftRequest, ChatDraft>(IpcChannels.chatDraft, async (req) => chat.draft(req, req.action === 'tree' ? await fileRoot(req) : undefined))
   handle<ChatSendRequest, ChatPendingMessage | null>(IpcChannels.chatSend, (req) => chat.send(req))
   handle<ChatDiscardPendingRequest, void>(IpcChannels.chatDiscardPending, (req) => chat.discardPending(req))
@@ -1226,5 +1239,12 @@ export function registerIpcHandlers(
     const sandbox = await sandboxFiles(req)
     if (sandbox) return readCommandFolderFile(sandbox, req.path)
     return readSessionFile(await fileRoot(req), req.path)
+  })
+
+  handle<FilesImageRequest, ImageReadResponse>(IpcChannels.filesImage, async (req) => {
+    if (!isFileRoot(req) || typeof req.path !== 'string') throw new Error('Invalid file request.')
+    const sandbox = await sandboxFiles(req)
+    if (sandbox) return readCommandFolderImage(sandbox, req.path)
+    return readSessionImage(await fileRoot(req), req.path)
   })
 }

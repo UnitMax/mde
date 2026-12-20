@@ -21,6 +21,7 @@ export const SERVICE_OPERATIONS = {
   'session.get': { method: 'GET', path: '/api/session/{sessionID}' },
   'session.update': { method: 'PATCH', path: '/api/session/{sessionID}' },
   'session.message.list': { method: 'GET', path: '/api/session/{sessionID}/message' },
+  'session.message.get': { method: 'GET', path: '/api/session/{sessionID}/message/{messageID}' },
   'session.prompt': { method: 'POST', path: '/api/session/{sessionID}/prompt' },
   // What the service holds for the agent while it is busy: listed, taken back, or changed between steering and queued.
   'session.inbox.list': { method: 'GET', path: '/api/session/{sessionID}/inbox' },
@@ -276,7 +277,7 @@ export class OpenCodeServiceClient {
       redirect: 'error',
       signal: AbortSignal.timeout(request.timeoutMs ?? this.options.timeoutMs ?? SERVICE_REQUEST_TIMEOUT_MS),
     })
-    const text = await readLimitedText(response, this.options.maxResponseBytes ?? ((operation === 'session.message.list' || operation === 'session.prompt' || operation === 'session.inbox.list') ? 32 * 1024 * 1024 : SERVICE_MAX_RESPONSE_BYTES))
+    const text = await readLimitedText(response, this.options.maxResponseBytes ?? ((operation === 'session.message.list' || operation === 'session.message.get' || operation === 'session.prompt' || operation === 'session.inbox.list') ? 32 * 1024 * 1024 : SERVICE_MAX_RESPONSE_BYTES))
     if (!response.ok) {
       const { message, tag } = errorMessage(text, response.status)
       throw new OpenCodeServiceError(message, response.status, tag)

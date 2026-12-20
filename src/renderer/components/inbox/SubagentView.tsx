@@ -1,3 +1,5 @@
+import { ChatImagesProvider, useChatImages } from '@/components/inbox/ChatImages'
+import type { ChatImageScope } from '@/lib/chat-images'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AlertTriangle, ChevronRight, LoaderCircle, Lock, RefreshCw, Search, Split } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
@@ -151,6 +153,14 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
     open: ({ path }, beside) => useWorkspace.getState().openFile(thread.id, path, beside || undefined),
   }, [removed, thread.directory, thread.id])
 
+  const imageScope = useMemo<ChatImageScope>(() => ({
+    threadId: thread.id,
+    sessionId: crumb.sessionId,
+    directory: removed ? null : thread.directory,
+    ...(removed ? {} : { openFile: (path: string) => useWorkspace.getState().openFile(thread.id, path) }),
+  }), [removed, thread.directory, thread.id, crumb.sessionId])
+  const chatImages = useChatImages(messages, imageScope)
+
   const [codeFamily, setCodeFamily] = useState(() => getTerminalSettings().codeFamily)
   useEffect(() => subscribeTerminalSettings(() => setCodeFamily(getTerminalSettings().codeFamily)), [])
 
@@ -204,6 +214,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
   }, [])
 
   return (
+    <ChatImagesProvider value={chatImages}>
     <ChatFileSourceContext.Provider value={fileSource}>
     <SubagentOpenContext.Provider value={openSubagent}>
     <div
@@ -285,5 +296,6 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
     </div>
     </SubagentOpenContext.Provider>
     </ChatFileSourceContext.Provider>
+    </ChatImagesProvider>
   )
 }

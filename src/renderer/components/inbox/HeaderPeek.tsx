@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
-import { FileDiff, Pin, Split, Wrench, X } from 'lucide-react'
+import { FileDiff, Image as ImageIcon, Pin, Split, Wrench, X } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { ChangesPeekBody } from './InboxChanges'
 import { InboxSubagents } from './InboxSubagents'
+import { InboxImages } from './InboxImages'
 import { InboxToolCalls } from './InboxToolCalls'
 import { useInboxChanges } from '@/store/inbox-changes'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 
-const PEEK_LABELS: Record<InboxPinnableView, string> = { changes: 'Changes', tools: 'Tool calls', subagents: 'Subagents' }
-const PEEK_ICONS = { changes: FileDiff, tools: Wrench, subagents: Split } as const
+const PEEK_LABELS: Record<InboxPinnableView, string> = { changes: 'Changes', tools: 'Tool calls', subagents: 'Subagents', images: 'Images' }
+const PEEK_ICONS = { changes: FileDiff, tools: Wrench, subagents: Split, images: ImageIcon } as const
 /** Kept this far from the window's bottom edge. */
 const BOTTOM_MARGIN = 16
 /** Past this, the list scrolls inside the card: a peek is a glance, and the sidebar is there for long reviews. */
@@ -145,6 +146,7 @@ export function HeaderPeek({ thread }: { thread: InboxThread }): JSX.Element | n
         {peek === 'changes' && <ChangesPeekBody threadId={thread.id} onClose={close} />}
         {peek === 'tools' && <InboxToolCalls thread={thread} />}
         {peek === 'subagents' && <InboxSubagents thread={thread} onOpened={close} />}
+        {peek === 'images' && <InboxImages thread={thread} onOpened={close} />}
       </div>
     </div>
   )

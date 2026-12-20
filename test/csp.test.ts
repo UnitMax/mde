@@ -14,6 +14,9 @@ describe('renderer CSP', () => {
     expect(csp).not.toContain('unsafe-eval')
     expect(csp).not.toContain("script-src 'self' 'unsafe-inline'")
     expect(csp).not.toMatch(/connect-src [^;]*(localhost|127\.0\.0\.1|ws:|http:)/)
+    // Pictures come from the app, inline data or the renderer's own blob URLs; never from the web.
+    expect(csp).toContain("img-src 'self' data: blob:")
+    expect(csp).not.toMatch(/img-src [^;]*(https?:|\*)/)
   })
 
   it('allows only loopback development endpoints for Vite', () => {

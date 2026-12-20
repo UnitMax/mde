@@ -318,7 +318,9 @@ the validated `chat:*` channels.
   are ignored; another exception is an MCP server change (`mcp.status.changed`, `mcp.tools.changed`), which
   names no session and only tells the renderer to read the server list again. Assistant replies and reasoning share the read-only Markdown renderer:
   only registered schema nodes and attributes are rendered, with no arbitrary HTML,
-  scripts, embedded frames or remote images. Links open only for HTTP(S) URLs and
+  scripts, embedded frames or remote images. A reply's `![alt](https://…)` is never loaded: it is a card that
+  only offers the address to the system browser. Its `![alt](path)` of a file in the thread's folder is read with
+  `files.image` (below). Links open only for HTTP(S) URLs and
   go through the same main-process URL validator as other external links.
 
 Inbox folders are separate from workspace sessions; adding one
@@ -351,9 +353,19 @@ file URLs, shell commands, or storage paths. Attachment contents are never logge
 
 Draft files and their atomic index use private permissions on POSIX systems, and live under the
 app's user-data directory. They are not encrypted. Generated thumbnails are raster data URLs, made
-only of a PNG or JPEG whose header gives at most 50 million pixels, checked before decoding;
-remote image URLs and attachment HTML are never rendered. Existing CSP and renderer isolation
-remain unchanged. Prompt and history size allowances are restricted to the relevant fixed
+only of a picture whose header gives at most 50 million pixels, checked before decoding;
+remote image URLs and attachment HTML are never rendered.
+
+Pictures shown in full (the image viewer, the file viewer, reply cards) cross IPC as raw bytes:
+`files:image` (a rooted relative path, read with the viewer's containment checks) and `chat:image` (a
+draft's attachment ID, or a message of the thread or one of its subagents and a place in it, read again
+from OpenCode). Both check the bytes in the main process (`checkImage`): a PNG, JPEG, GIF, WebP, BMP or
+SVG by content, at most 20 MiB, and a raster size from the header within 50 million pixels, before the
+renderer decodes anything. The renderer shows them as its own `blob:` URLs; the CSP's `img-src` is
+`'self' data: blob:`, still with no web origin. SVGs are only ever drawn as `<img>`, which runs no
+script and loads no reference. Copying a picture sends PNG bytes over `clipboard:write-image`, which the
+main process checks the same way before writing it with Electron's clipboard. Renderer isolation is
+unchanged. Prompt and history size allowances are restricted to the relevant fixed
 OpenCode operations; oversized history responses retry with smaller pages, never unbounded reads.
 
 ### Git execution boundary
@@ -943,7 +955,7 @@ place where something other than the window can ask the main process to act, so 
   marked "From the agent" with its JSON one click away. Text reaches the page only as React text; control
   and bidirectional formatting characters are refused. Size limits keep drawing cheap (48,000 characters,
   150 elements, 8 levels, 6,000 numbers, 400 points per series, 200 rows). Views add no network access and no
-  new stored data; the renderer's Content-Security-Policy (`script-src 'self'`, `img-src 'self' data:`,
+  new stored data; the renderer's Content-Security-Policy (`script-src 'self'`, `img-src 'self' data: blob:`,
   `connect-src 'self'`, no `unsafe-eval`) stays as it is, so even a fault in the view code could not load or
   send anything. A drawing fault is caught per view by an error boundary.
 

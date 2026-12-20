@@ -4,7 +4,8 @@ const baseDirectives = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  // blob: is the renderer's own URL for the bytes of a picture it was handed, as the image viewer shows it.
+  "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "object-src 'none'",
   "base-uri 'none'",

@@ -5,6 +5,7 @@ import type { ChatCreateRequest, ChatDraft, ChatDraftChoice, ChatDraftKey, ChatD
 import { isSandboxId, isSandboxStack } from '@shared/sandbox'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { renameOver } from '../store/atomic-json'
+import { imageSize } from '../image-size'
 
 export const ATTACHMENT_LIMIT = 20 * 1024 * 1024
 export const DRAFT_STORAGE_LIMIT = 200 * 1024 * 1024
@@ -105,7 +106,7 @@ export class InboxDraftStore {
   private unsaved = false
   private failing = false
   private timer: ReturnType<typeof setTimeout> | undefined
-  private readonly previews = new Map<string, string | undefined>()
+  private readonly previews = new Map<string, { thumbnail?: string; width?: number; height?: number }>()
   constructor(
     private readonly directory: string,
     private readonly thumbnail: (bytes: Buffer) => string | undefined = () => undefined,
@@ -208,8 +209,13 @@ export class InboxDraftStore {
       const draft = structuredClone(plain(this.drafts[key] ?? empty()))
       for (const file of draft.attachments) {
         try {
-          if (!this.previews.has(file.id)) this.previews.set(file.id, this.thumbnail(await fs.readFile(join(this.directory, 'attachments', file.id))))
-          file.thumbnail = this.previews.get(file.id)
+          if (!this.previews.has(file.id)) {
+            const bytes = await fs.readFile(join(this.directory, 'attachments', file.id))
+            const size = imageSize(bytes)
+            const thumbnail = this.thumbnail(bytes)
+            this.previews.set(file.id, { ...(thumbnail ? { thumbnail } : {}), ...(size && thumbnail ? { width: size.width, height: size.height } : {}) })
+          }
+          Object.assign(file, this.previews.get(file.id))
         } catch { /* Sending reports a missing copy; keep the draft. */ }
       }
       return draft
@@ -288,6 +294,33 @@ export class InboxDraftStore {
       await this.persist()
       for (const file of removed) this.previews.delete(file.id)
       for (const file of removed) await fs.unlink(join(this.directory, 'attachments', file.id)).catch(() => {})
+    })
+  }
+
+  /** Puts the draft's files in the order `ids` gives, which must name each of them once. */
+  order(key: ChatDraftKey, ids: string[]): Promise<void> {
+    return this.run(async () => {
+      const draft = this.drafts[key]
+      if (!draft) return
+      const current = draft.attachments
+      if (ids.length !== current.length || new Set(ids).size !== ids.length || !ids.every((id) => current.some((file) => file.id === id))) {
+        throw new Error('The draft changed. Try again.')
+      }
+      if (ids.every((id, index) => current[index]!.id === id)) return
+      const attachments = ids.map((id) => current.find((file) => file.id === id)!)
+      this.drafts[key] = this.changed(key, { ...draft, revision: draft.revision + 1, attachments })
+      await this.persist()
+    })
+  }
+
+  /** The saved bytes of one of a draft's files. */
+  bytes(key: ChatDraftKey, id: string): Promise<Buffer> {
+    return this.run(async () => {
+      const file = this.drafts[key]?.attachments.find((entry) => entry.id === id)
+      if (!file) throw new Error('The file is no longer in the draft.')
+      const bytes = await fs.readFile(join(this.directory, 'attachments', id)).catch(() => { throw new Error(`Saved copy of ${file.name} is missing.`) })
+      if (bytes.length !== file.size) throw new Error('The saved file changed.')
+      return bytes
     })
   }
 

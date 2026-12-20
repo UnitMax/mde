@@ -32,6 +32,7 @@ const api: RendererApi = {
   },
   clipboard: {
     writeText: (text) => ipcRenderer.invoke(IpcChannels.clipboardWriteText, text),
+    writeImage: (png) => ipcRenderer.invoke(IpcChannels.clipboardWriteImage, png),
     paste: () => ipcRenderer.invoke(IpcChannels.clipboardPaste)
   },
   app: {
@@ -140,7 +141,8 @@ const api: RendererApi = {
   },
   files: {
     list: (req) => ipcRenderer.invoke(IpcChannels.filesList, req),
-    read: (req) => ipcRenderer.invoke(IpcChannels.filesRead, req)
+    read: (req) => ipcRenderer.invoke(IpcChannels.filesRead, req),
+    image: (req) => ipcRenderer.invoke(IpcChannels.filesImage, req)
   },
   inbox: {
     changes: (req) => ipcRenderer.invoke(IpcChannels.inboxChanges, req),
@@ -166,6 +168,7 @@ const api: RendererApi = {
   chat: {
     backgroundTasks: (req) => ipcRenderer.invoke(IpcChannels.chatBackground, req),
     draft: (req) => ipcRenderer.invoke(IpcChannels.chatDraft, req),
+    image: (req) => ipcRenderer.invoke(IpcChannels.chatImage, req),
     drafts: () => ipcRenderer.invoke(IpcChannels.chatDrafts),
     configure: (req) => ipcRenderer.invoke(IpcChannels.chatConfigure, req),
     options: (req) => ipcRenderer.invoke(IpcChannels.chatOptions, req),

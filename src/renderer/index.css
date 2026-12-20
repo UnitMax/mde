@@ -715,6 +715,135 @@
     outline-offset: 2px;
   }
 
+  /* A picture of the folder that a reply names is a chip with a picture icon; the pointer on it shows the picture. */
+  .chat-markdown .chat-file-link[data-file-image] {
+    --chat-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21'/%3E%3C/svg%3E");
+    cursor: zoom-in;
+  }
+
+  /*
+   * Pictures a reply shows (`![alt](src)`): a card of the picture, at most 22rem high, or a note in its place. A
+   * paragraph of nothing but pictures lays them side by side at one height, up to four; more fold behind "+N".
+   */
+  .chat-markdown .chat-image-view {
+    display: inline;
+  }
+
+  .chat-markdown .chat-image[data-hidden] {
+    display: none;
+  }
+
+  .chat-markdown .chat-image-card {
+    position: relative;
+    display: inline-flex;
+    max-width: 100%;
+    vertical-align: top;
+    overflow: hidden;
+    border: 1px solid var(--color-line);
+    border-radius: 0.75rem;
+    background-color: var(--color-panel);
+  }
+
+  .chat-markdown .chat-image-picture {
+    align-items: center;
+    justify-content: center;
+    min-width: 4rem;
+    min-height: 4rem;
+    max-height: 22rem;
+    cursor: zoom-in;
+    transition: border-color 120ms ease;
+  }
+
+  .chat-markdown .chat-image-picture:hover {
+    border-color: var(--color-line-strong);
+  }
+
+  .chat-markdown .chat-image-picture:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  .chat-markdown .chat-image-picture img {
+    display: block;
+    max-width: 100%;
+    max-height: 22rem;
+    object-fit: contain;
+  }
+
+  .chat-markdown .chat-image-note {
+    align-items: center;
+    gap: 0.75rem;
+    width: min(100%, 34rem);
+    padding: 0.6rem 0.75rem;
+    border-style: dashed;
+    border-color: var(--color-line-strong);
+    background-color: transparent;
+    line-height: 1.4;
+  }
+
+  .chat-markdown .chat-image-single .chat-image-picture {
+    max-width: min(100%, 36rem);
+  }
+
+  .chat-markdown .chat-image-row {
+    display: grid;
+    grid-template-columns: repeat(var(--chat-image-columns, 2), minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+
+  .chat-markdown .chat-image-row[data-count='3'] {
+    --chat-image-columns: 3;
+  }
+
+  .chat-markdown .chat-image-row[data-count='4'] {
+    --chat-image-columns: 4;
+  }
+
+  .chat-markdown .chat-image-row > br,
+  .chat-markdown .chat-image-row > .chat-image-view:has(> .chat-image[data-hidden]) {
+    display: none;
+  }
+
+  .chat-markdown .chat-image-row > .chat-image-view,
+  .chat-markdown .chat-image-row .chat-image {
+    display: block;
+    min-width: 0;
+  }
+
+  .chat-markdown .chat-image-row .chat-image-picture {
+    display: flex;
+    width: 100%;
+    height: 11rem;
+    aspect-ratio: auto !important;
+  }
+
+  .chat-markdown .chat-image-row[data-count='4'] .chat-image-picture {
+    height: 8.5rem;
+  }
+
+  .chat-markdown .chat-image-row .chat-image-picture img {
+    width: 100%;
+    height: 100%;
+    max-height: none;
+    object-fit: cover;
+    object-position: top;
+  }
+
+  .chat-markdown .chat-image-row .chat-image-note {
+    width: 100%;
+  }
+
+  .chat-markdown .chat-image-more {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    background-color: color-mix(in oklab, var(--color-bg) 70%, transparent);
+    color: var(--color-fg);
+    font-size: 1.1rem;
+    font-weight: 600;
+  }
+
   /* The code or link a file name is written in becomes the chip around it. */
   .chat-markdown code:has(> .chat-file-link),
   .chat-markdown a:has(.chat-file-link) {

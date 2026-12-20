@@ -14,6 +14,8 @@ import {
   treeFolderPath,
   listSessionDirectory,
   readSessionFile,
+  readSessionImage,
+  MAX_IMAGE_BYTES,
   parseFindOutput,
   sortFileTreeEntries,
   type FileTreeDependencies
@@ -331,6 +333,32 @@ describe('native file reads', { timeout: 120_000 }, () => {
     await expect(readSessionFile(target, '')).rejects.toThrow('Invalid file path.')
     await expect(readSessionFile(target, '../secret.txt')).rejects.toThrow('Invalid file path.')
   })
+
+  it('reads a picture for showing, by what its bytes are, within the folder and the size limit', async () => {
+    const target = await fixture()
+    const png = Buffer.alloc(33)
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0)
+    png.write('IHDR', 12, 'latin1')
+    png.writeUInt32BE(640, 16)
+    png.writeUInt32BE(480, 20)
+    await writeFile(join(root, 'shot.png'), png)
+    await writeFile(join(root, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"/>')
+    await writeFile(join(root, 'fake.png'), 'not a picture')
+    await writeFile(join(root, 'huge.png'), Buffer.alloc(MAX_IMAGE_BYTES + 1))
+
+    const image = await readSessionImage(target, 'shot.png')
+    expect(image).toMatchObject({ mime: 'image/png', size: 33, width: 640, height: 480 })
+    expect(Buffer.from(image.bytes).equals(png)).toBe(true)
+    expect(await readSessionImage(target, 'logo.svg')).toMatchObject({ mime: 'image/svg+xml' })
+    await expect(readSessionImage(target, 'fake.png')).rejects.toThrow('Not an image MDE can show.')
+    await expect(readSessionImage(target, 'huge.png')).rejects.toThrow('larger than 20 MiB')
+    await expect(readSessionImage(target, 'missing.png')).rejects.toThrow('File not found.')
+    await expect(readSessionImage(target, '../outside.png')).rejects.toThrow('Invalid file path.')
+    if (canCreateSymlinks) {
+      await symlink(join(outside, 'secret.txt'), join(root, 'escape.png'))
+      await expect(readSessionImage(target, 'escape.png')).rejects.toThrow('File is outside the session folder.')
+    }
+  })
 })
 
 describe('WSL file reads', () => {
@@ -368,6 +396,23 @@ describe('WSL file reads', () => {
       runWslBuffer: vi.fn(async () => ({ stdout: Buffer.from(`${MAX_FILE_VIEW_BYTES + 10}\n`), stderr: '', code: 0 }))
     })
     expect(await readSessionFile(wsl, 'a', 'win32', large)).toMatchObject({ tooLarge: true, content: null })
+  })
+
+  it('reads a picture with the same script, taking up to 20 MiB of output, and checks what it got', async () => {
+    const gif = Buffer.from('GIF89a\x20\x00\x10\x00\x00\x00\x00', 'latin1')
+    const runWslBuffer = vi.fn(async (_distro: string, _command: readonly string[], _max?: number) => ({
+      stdout: Buffer.concat([Buffer.from(`${gif.length}\n`), gif]),
+      stderr: '',
+      code: 0
+    }))
+    const result = await readSessionImage(wsl, 'shots/a.gif', 'win32', deps({ runWslBuffer }))
+    expect(runWslBuffer).toHaveBeenCalledWith('Ubuntu-24.04', ['bash', '-c', READ_WSL_FILE_SCRIPT, 'mde-image', '/home/me/app', '/home/me/app/shots/a.gif', String(MAX_IMAGE_BYTES)], MAX_IMAGE_BYTES + 64 * 1024)
+    expect(result).toMatchObject({ mime: 'image/gif', width: 32, height: 16, size: gif.length })
+
+    const short = deps({ runWslBuffer: vi.fn(async () => ({ stdout: Buffer.concat([Buffer.from('99\n'), gif]), stderr: '', code: 0 })) })
+    await expect(readSessionImage(wsl, 'a.gif', 'win32', short)).rejects.toThrow('changed while it was read')
+    const large = deps({ runWslBuffer: vi.fn(async () => ({ stdout: Buffer.from(`${MAX_IMAGE_BYTES + 1}\n`), stderr: '', code: 0 })) })
+    await expect(readSessionImage(wsl, 'a.gif', 'win32', large)).rejects.toThrow('larger than 20 MiB')
   })
 })
 
