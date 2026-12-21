@@ -1,14 +1,18 @@
-import { useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type RefObject } from 'react'
+import { useNow } from '@/components/inbox/AutomationSchedule'
 import {
   markWindow,
   samePlace,
   TIMELINE_MAX_MARKS,
   TIMELINE_MIN_PROMPTS,
   timelinePlace,
+  timelineRows,
+  timelineTimeLabel,
   type PromptSpan,
   type TimelineEntry,
   type TimelinePlace,
 } from '@/lib/chat-timeline'
+import { dayTimeLabel } from '@/lib/time-label'
 import { cn } from '@/lib/utils'
 
 const NOWHERE: TimelinePlace = { visible: new Set(), current: null }
@@ -71,6 +75,79 @@ function fadeMask(start: number, end: number, total: number): string | undefined
   const top = start > 0 ? 'transparent, #000 22%' : '#000, #000 22%'
   const bottom = end < total ? '#000 78%, transparent' : '#000 78%, #000'
   return `linear-gradient(to bottom, ${top}, ${bottom})`
+}
+
+/**
+ * The prompts in the open card, each with when it was sent: the clock on the right, and a heading where a new day
+ * starts, so a prompt can be found by when it was written ("yesterday evening") as well as by what it says.
+ * Its own component so that only the open card keeps a clock running.
+ */
+function TimelineRows({
+  entries,
+  place,
+  onJump,
+}: {
+  entries: readonly TimelineEntry[]
+  place: TimelinePlace
+  onJump: (id: string) => void
+}): JSX.Element {
+  const now = useNow()
+  return (
+    <>
+      {timelineRows(entries, now).map(({ entry, day }, index) => {
+        const current = entry.id === place.current
+        return (
+          <Fragment key={entry.id}>
+            {day && (
+              <div
+                role="separator"
+                aria-label={day}
+                data-testid={`chat-timeline-day-${entry.id}`}
+                className={cn(
+                  'flex select-none items-center gap-2 px-2.5 pb-0.5 text-[11px] font-medium text-fg-subtle after:h-px after:flex-1 after:bg-line',
+                  index === 0 ? 'pt-1' : 'pt-2',
+                )}
+              >
+                {day}
+              </div>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              title={entry.time > 0 ? `${entry.label}\nSent ${dayTimeLabel(entry.time, now)}` : entry.label}
+              aria-current={current ? 'location' : undefined}
+              data-current={current ? '' : undefined}
+              data-testid={`chat-timeline-item-${entry.id}`}
+              onClick={() => onJump(entry.id)}
+              className={cn(
+                'group/row flex h-8 w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 text-left text-[12.5px] transition-colors',
+                'hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg focus-visible:outline-none',
+                current ? 'text-fg' : 'text-fg-muted',
+              )}
+            >
+              <span aria-hidden className="flex w-3.5 shrink-0">
+                <span data-timeline-mark="" className={cn(MARK, MARK_CLASS[markState(entry.id, place)])} />
+              </span>
+              <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+              {entry.time > 0 && (
+                <time
+                  dateTime={new Date(entry.time).toISOString()}
+                  data-testid={`chat-timeline-time-${entry.id}`}
+                  className={cn(
+                    'shrink-0 select-none text-[11.5px] tabular-nums transition-colors group-hover/row:text-fg-muted group-focus-visible/row:text-fg-muted',
+                    current ? 'text-fg-muted' : 'text-fg-subtle',
+                  )}
+                >
+                  {timelineTimeLabel(entry.time, now)}
+                </time>
+              )}
+            </button>
+          </Fragment>
+        )
+      })}
+    </>
+  )
 }
 
 function Rail({
@@ -198,7 +275,7 @@ function Rail({
           }}
           onKeyDown={onTriggerKeyDown}
           className={cn(
-            'flex flex-col items-start rounded-lg px-2.5 py-2 transition-opacity focus-visible:outline-offset-0',
+            'flex cursor-pointer flex-col items-start rounded-lg px-2.5 py-2 transition-opacity focus-visible:outline-offset-0',
             open && 'opacity-0',
           )}
           style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
@@ -226,32 +303,7 @@ function Rail({
               onKeyDown={onMenuKeyDown}
               className="relative min-h-0 flex-1 overflow-y-auto"
             >
-              {entries.map((entry) => {
-                const current = entry.id === place.current
-                return (
-                  <button
-                    key={entry.id}
-                    type="button"
-                    role="menuitem"
-                    tabIndex={-1}
-                    title={entry.label}
-                    aria-current={current ? 'location' : undefined}
-                    data-current={current ? '' : undefined}
-                    data-testid={`chat-timeline-item-${entry.id}`}
-                    onClick={() => onJump(entry.id)}
-                    className={cn(
-                      'flex h-8 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[12.5px] transition-colors',
-                      'hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg focus-visible:outline-none',
-                      current ? 'text-fg' : 'text-fg-muted',
-                    )}
-                  >
-                    <span aria-hidden className="flex w-3.5 shrink-0">
-                      <span data-timeline-mark="" className={cn(MARK, MARK_CLASS[markState(entry.id, place)])} />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate">{entry.label}</span>
-                  </button>
-                )
-              })}
+              <TimelineRows entries={entries} place={place} onJump={onJump} />
             </div>
           </div>
         )}
@@ -275,7 +327,7 @@ export function ChatTimeline({
   onJump: (id: string) => void
 }): JSX.Element | null {
   // Streaming rebuilds the entries on every update; the rail only reacts when a prompt changes.
-  const key = entries.map((entry) => `${entry.id}\u0000${entry.label}`).join('\u0001')
+  const key = entries.map((entry) => `${entry.id}\u0000${entry.label}\u0000${entry.time}`).join('\u0001')
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const stable = useMemo(() => entries, [key])
   if (stable.length < TIMELINE_MIN_PROMPTS) return null

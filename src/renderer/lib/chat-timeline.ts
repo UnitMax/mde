@@ -8,6 +8,8 @@ export interface TimelineEntry {
   id: string
   /** What the prompt says, in one line. */
   label: string
+  /** When it was sent, in ms; 0 when OpenCode did not say. */
+  time: number
 }
 
 /** A single prompt gives nothing to jump between, so the timeline starts at two. */
@@ -45,7 +47,7 @@ export function promptLabel(message: UserMessage): string {
 export function timelineEntries(messages: readonly ChatMessage[]): TimelineEntry[] {
   const entries: TimelineEntry[] = []
   for (const message of messages) {
-    if (message.kind === 'user') entries.push({ id: message.id, label: promptLabel(message) })
+    if (message.kind === 'user') entries.push({ id: message.id, label: promptLabel(message), time: message.time })
   }
   return entries
 }
@@ -102,4 +104,61 @@ export function markWindow(total: number, capacity: number, active: number): { s
 export function scrollBehavior(): ScrollBehavior {
   const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   return reduced ? 'auto' : 'smooth'
+}
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const SHORT_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function dayStart(time: number): number {
+  const date = new Date(time)
+  date.setHours(0, 0, 0, 0)
+  return date.getTime()
+}
+
+/**
+ * The day a prompt was sent, as people name it: "Today", "Yesterday", the weekday within the last week, then
+ * "Thu, 17 Dec", with the year when it is not this one. A time ahead of `now` (another clock) counts as today.
+ */
+export function timelineDayLabel(at: number, now: number): string {
+  const days = Math.round((dayStart(now) - dayStart(at)) / 86_400_000)
+  if (days <= 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  const date = new Date(at)
+  if (days < 7) return WEEKDAYS[date.getDay()]!
+  const year = date.getFullYear() === new Date(now).getFullYear() ? '' : ` ${date.getFullYear()}`
+  return `${SHORT_WEEKDAYS[date.getDay()]}, ${date.getDate()} ${MONTHS[date.getMonth()]}${year}`
+}
+
+/** The time beside a prompt: "now" and "N min" within the last hour, where the clock would make one count, then the clock. */
+export function timelineTimeLabel(at: number, now: number): string {
+  const ago = now - at
+  if (ago >= 0 && ago < 60_000) return 'now'
+  if (ago >= 0 && ago < 3_600_000) return `${Math.floor(ago / 60_000)} min`
+  const date = new Date(at)
+  return `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`
+}
+
+/** One row of the timeline card: a prompt, with the day it starts when it is the first of a new day. */
+export interface TimelineRow {
+  entry: TimelineEntry
+  /** The day heading drawn above this prompt, or null. */
+  day: string | null
+}
+
+/**
+ * The card's rows. A conversation held on one day needs no headings; one spread over several gets a heading at
+ * the first prompt of each day. A prompt without a time stays under the heading before it.
+ */
+export function timelineRows(entries: readonly TimelineEntry[], now: number): TimelineRow[] {
+  const days = new Set(entries.filter((entry) => entry.time > 0).map((entry) => dayStart(entry.time)))
+  const headed = days.size > 1
+  let last: number | null = null
+  return entries.map((entry) => {
+    if (!headed || entry.time <= 0) return { entry, day: null }
+    const day = dayStart(entry.time)
+    const starts = day !== last
+    last = day
+    return { entry, day: starts ? timelineDayLabel(entry.time, now) : null }
+  })
 }

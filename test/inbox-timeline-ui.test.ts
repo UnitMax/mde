@@ -135,9 +135,41 @@ describe('prompt timeline', () => {
     await act(async () => { rail.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
     const card = byId('chat-timeline-card')!
     expect(card).not.toBeNull()
-    expect(Array.from(card.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)).toEqual(['Fix the login', 'Now the logout', 'Add a test'])
+    expect(Array.from(card.querySelectorAll('[role="menuitem"]')).map((item) => item.querySelector('.truncate')?.textContent)).toEqual(['Fix the login', 'Now the logout', 'Add a test'])
     await act(async () => { rail.dispatchEvent(new MouseEvent('mouseout', { bubbles: true })) })
     expect(byId('chat-timeline-card')).toBeNull()
+  })
+
+  it('says when each prompt was sent, with a heading where a new day starts', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 21, 10, 40) })
+    try {
+      page = {
+        ...page,
+        messages: [
+          prompt('msg_1', 'Fix the login', new Date(2026, 11, 20, 19, 12).getTime()),
+          answer('msg_2', new Date(2026, 11, 20, 19, 13).getTime()),
+          prompt('msg_3', 'Now the logout', new Date(2026, 11, 20, 20, 5).getTime()),
+          answer('msg_4', new Date(2026, 11, 20, 20, 6).getTime()),
+          prompt('msg_5', 'Add a test', new Date(2026, 11, 21, 10, 38).getTime()),
+          answer('msg_6', new Date(2026, 11, 21, 10, 39).getTime()),
+        ],
+      }
+      await render()
+      const rail = byId('chat-timeline-trigger')!.parentElement!
+      await act(async () => { rail.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
+      const card = byId('chat-timeline-card')!
+      expect(Array.from(card.querySelectorAll('[role="separator"]')).map((item) => item.textContent)).toEqual(['Yesterday', 'Today'])
+      expect(byId('chat-timeline-day-msg_1')).not.toBeNull()
+      expect(byId('chat-timeline-day-msg_3')).toBeNull()
+      expect(byId('chat-timeline-time-msg_1')!.textContent).toBe('19:12')
+      expect(byId('chat-timeline-time-msg_3')!.textContent).toBe('20:05')
+      expect(byId('chat-timeline-time-msg_5')!.textContent).toBe('2 min')
+      expect(byId('chat-timeline-item-msg_1')!.title).toBe('Fix the login\nSent yesterday at 19:12')
+      expect(byId('chat-timeline-item-msg_1')!.className).toContain('cursor-pointer')
+      expect(byId('chat-timeline-trigger')!.className).toContain('cursor-pointer')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('jumps to a prompt, leaving a margin above it', async () => {

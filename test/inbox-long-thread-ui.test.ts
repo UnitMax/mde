@@ -119,7 +119,7 @@ describe('a long conversation', () => {
     expect(drawn()).not.toContain(id(52))
     const rail = document.body.querySelector<HTMLElement>('[data-testid="chat-timeline-trigger"]')!.parentElement!
     await act(async () => { rail.dispatchEvent(new MouseEvent('mouseover', { bubbles: true })) })
-    const item = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((entry) => entry.textContent === 'Prompt 52')!
+    const item = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((entry) => entry.querySelector('.truncate')?.textContent === 'Prompt 52')!
     await act(async () => item.click())
     expect(drawn()[0]).toBe(id(52))
   })

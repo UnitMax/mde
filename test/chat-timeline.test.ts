@@ -5,7 +5,10 @@ import {
   promptLabel,
   samePlace,
   timelineEntries,
+  timelineDayLabel,
   timelinePlace,
+  timelineRows,
+  timelineTimeLabel,
   type PromptSpan,
 } from '../src/renderer/lib/chat-timeline'
 
@@ -43,7 +46,7 @@ describe('timelineEntries', () => {
       { kind: 'note', id: 'm3', time: 3, text: 'Switched model' } as ChatMessage,
       user('m4', 'Second'),
     ]
-    expect(timelineEntries(messages)).toEqual([{ id: 'm1', label: 'First' }, { id: 'm4', label: 'Second' }])
+    expect(timelineEntries(messages)).toEqual([{ id: 'm1', label: 'First', time: 1 }, { id: 'm4', label: 'Second', time: 1 }])
   })
 })
 
@@ -104,5 +107,39 @@ describe('markWindow', () => {
   it('stops at either end of the conversation', () => {
     expect(markWindow(40, 18, 0)).toEqual({ start: 0, end: 18 })
     expect(markWindow(40, 18, 39)).toEqual({ start: 22, end: 40 })
+  })
+})
+
+describe('timeline times', () => {
+  const now = new Date(2026, 11, 21, 10, 40).getTime()
+  const at = (month: number, day: number, hour: number, minute = 0, year = 2026): number => new Date(year, month, day, hour, minute).getTime()
+
+  it('names the day as people do: today, yesterday, the weekday, then the date', () => {
+    expect(timelineDayLabel(at(11, 21, 8), now)).toBe('Today')
+    expect(timelineDayLabel(at(11, 20, 23, 59), now)).toBe('Yesterday')
+    expect(timelineDayLabel(at(11, 19, 15), now)).toBe('Saturday')
+    expect(timelineDayLabel(at(11, 15, 15), now)).toBe('Tuesday')
+    expect(timelineDayLabel(at(11, 14, 15), now)).toBe('Mon, 14 Dec')
+    expect(timelineDayLabel(at(11, 30, 15, 0, 2025), now)).toBe('Tue, 30 Dec 2025')
+    expect(timelineDayLabel(now + 60_000, now)).toBe('Today')
+  })
+
+  it('counts minutes within the last hour and shows the clock after that', () => {
+    expect(timelineTimeLabel(now - 20_000, now)).toBe('now')
+    expect(timelineTimeLabel(now - 2 * 60_000, now)).toBe('2 min')
+    expect(timelineTimeLabel(now - 59 * 60_000, now)).toBe('59 min')
+    expect(timelineTimeLabel(at(11, 21, 9, 5), now)).toBe('9:05')
+    expect(timelineTimeLabel(now + 5 * 60_000, now)).toBe('10:45')
+  })
+
+  it('heads each new day only when the prompts span more than one', () => {
+    const entry = (id: string, time: number) => ({ id, label: id, time })
+    expect(timelineRows([entry('a', at(11, 21, 8)), entry('b', at(11, 21, 9))], now).map((row) => row.day)).toEqual([null, null])
+    expect(timelineRows([
+      entry('a', at(11, 19, 15)),
+      entry('b', at(11, 19, 16)),
+      entry('c', 0),
+      entry('d', at(11, 21, 9)),
+    ], now).map((row) => row.day)).toEqual(['Saturday', null, null, 'Today'])
   })
 })

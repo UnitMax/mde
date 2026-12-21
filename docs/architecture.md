@@ -1846,7 +1846,10 @@ the 18 marks around the turn being read and fades the ends. Each mark is a 2px l
 moves it by the fraction of a pixel its top is off and rounds its thickness): at a display scale like 175% the rows
 are 24.5 screen pixels apart, and marks of one kind were otherwise drawn 3 or 4 pixels thick by turns. Hovering the rail grows it into a card
 listing the prompts (their first line, or the attachment or skill names when there is no text), opened
-on the turn being read; clicking one scrolls the conversation to it, smoothly unless the system asks
+on the turn being read. Each prompt shows when it was sent on the right ("now" and "N min" within the
+last hour, then the clock; the full day and time in its tooltip), and when the prompts span more than one
+day a divider heads each day: Today, Yesterday, the weekday within the last week, then the date (with
+the year when it is not this one); clicking one scrolls the conversation to it, smoothly unless the system asks
 for reduced motion, and a prompt near the end stops at the end. From the keyboard the rail is one tab
 stop (Shift+Tab from the message box reaches it): Up, Down or Enter opens the card and focuses the
 current prompt, Up, Down, Home and End move, Enter jumps, Escape closes it. Only the loaded
