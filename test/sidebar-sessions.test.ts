@@ -106,3 +106,45 @@ describe('Sessions sidebar', () => {
     expect(reorderSession).toHaveBeenCalledWith(wsl.id, native.id)
   })
 })
+
+describe('the foot of the left sidebar', () => {
+  const openSettings = vi.fn()
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    vi.stubGlobal('api', { automations: { list: vi.fn(async () => []) } })
+    localStorage.clear()
+    useWorkspace.setState({ sessions: [native], activeWorkspaceView: 'sessions', sidebarCollapsed: false, selectedSessionId: native.id, inboxThreads: [], openSettings })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
+  })
+  const settings = (): HTMLElement | null => container.querySelector('[data-testid="settings-open"]')
+
+  it('has the Settings button in every view, collapsed or not', () => {
+    for (const view of ['sessions', 'todo', 'inbox'] as const) {
+      act(() => useWorkspace.setState({ activeWorkspaceView: view }))
+      render()
+      expect(settings()?.getAttribute('aria-label')).toBe('Open settings')
+    }
+    act(() => useWorkspace.setState({ activeWorkspaceView: 'sessions', sidebarCollapsed: true }))
+    render()
+    act(() => settings()!.click())
+    expect(openSettings).toHaveBeenCalledOnce()
+  })
+
+  it('has the Inbox’s tools on the left and Settings at the right end, in the Inbox only', () => {
+    render()
+    expect(container.querySelector('[data-testid="inbox-sidebar-footer"]')).toBeNull()
+    act(() => useWorkspace.setState({ activeWorkspaceView: 'inbox' }))
+    render()
+    const footer = container.querySelector('[data-testid="inbox-sidebar-footer"]')!
+    expect(Array.from(footer.querySelectorAll('button')).map((button) => button.getAttribute('aria-label')))
+      .toEqual(['Projects', 'Sandboxes', 'Automations', 'Usage', 'Open settings'])
+    expect(settings()!.className).toContain('ml-auto')
+  })
+})

@@ -300,14 +300,11 @@ describe('Inbox preview line', () => {
     useSandboxStatus.setState({ summaries: null })
   })
 
-  it('is a switch in the toolbar menu, with the other display settings and the tools', async () => {
+  it('is a switch in the toolbar menu, which has the display settings and nothing else', async () => {
     await render()
     await openInboxMoreMenu(container)
     const items = Array.from(document.body.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]')).map((entry) => entry.getAttribute('data-testid'))
-    expect(items).toEqual([
-      'inbox-projects-button', 'sandbox-overview-button', 'inbox-automations-button', 'inbox-usage-button',
-      'inbox-setting-previews', 'inbox-setting-changes', 'inbox-setting-next-suggestion',
-    ])
+    expect(items).toEqual(['inbox-setting-previews', 'inbox-setting-changes', 'inbox-setting-next-suggestion'])
     const item = document.body.querySelector<HTMLElement>('[data-testid="inbox-setting-previews"]')!
     expect(item.textContent).toContain('Preview line')
     await act(async () => item.click())

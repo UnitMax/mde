@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Plus, Settings2, Terminal } from 'lucide-react'
+import { Plus, Terminal } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { AddSessionDialog } from '@/components/AddSessionDialog'
 import { FileTreePanel } from '@/components/FileTreePanel'
@@ -18,7 +18,7 @@ import { InboxThreadSwitcher } from '@/components/inbox/InboxThreadSwitcher'
 import { InboxFilePicker } from '@/components/inbox/InboxFilePicker'
 import { inTerminal, isFilePickerShortcut } from '@/lib/inbox-file-picker'
 import { TerminalView } from '@/components/TerminalView'
-import { TitleBar, TitleBarButton } from '@/components/TitleBar'
+import { TitleBar } from '@/components/TitleBar'
 import { WslResourceMeter } from '@/components/WslResourceMeter'
 import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
 import { WorkspaceNavigation } from '@/components/WorkspaceNavigation'
@@ -108,7 +108,6 @@ export function App(): JSX.Element {
   const selectedSessionId = useWorkspace((state) => state.selectedSessionId)
   const openFiles = useWorkspace((state) => state.openFiles)
   const openFileAction = useWorkspace((state) => state.openFile)
-  const openSettings = useWorkspace((state) => state.openSettings)
   const opencodeConfigOpen = useWorkspace((state) => state.opencodeConfigDialog.open)
   const closeFileAction = useWorkspace((state) => state.closeFile)
   const selectedTodoProjectId = useWorkspace((state) => state.selectedTodoProjectId)
@@ -871,14 +870,6 @@ export function App(): JSX.Element {
         navigation={<WorkspaceNavigation />}
       >
         {resourceMeter && isWindows && <WslResourceMeter />}
-        <TitleBarButton
-          data-testid="settings-open"
-          onClick={() => openSettings()}
-          title="Settings"
-          aria-label="Open settings"
-        >
-          <Settings2 className="h-3.5 w-3.5" />
-        </TitleBarButton>
       </TitleBar>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar

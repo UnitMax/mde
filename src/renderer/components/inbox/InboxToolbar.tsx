@@ -128,7 +128,7 @@ export function InboxToolbar({
             type="text"
             data-testid="inbox-search-field"
             aria-label="Search inbox"
-            placeholder="Search threads"
+            placeholder="Search"
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             onKeyDown={(event) => {
@@ -221,7 +221,7 @@ export function InboxToolbar({
         >
           <PenSquare className="h-4 w-4" aria-hidden="true" />
         </button>
-        <InboxMoreMenu project={project} />
+        <InboxMoreMenu />
       </div>
       {narrowed && (
         <div data-testid="inbox-active-filters" className="flex min-w-0 flex-wrap items-center gap-1 px-1">

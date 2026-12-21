@@ -113,7 +113,7 @@ describe('Inbox display setting for Git changes', () => {
     for (let index = 1; index < order.length; index += 1) {
       expect(order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     }
-    expect(more().getAttribute('aria-label')).toBe('More')
+    expect(more().getAttribute('aria-label')).toBe('Inbox display settings')
   })
 })
 

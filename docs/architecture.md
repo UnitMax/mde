@@ -269,7 +269,8 @@ that is not on screen.
 
 The Settings dialog is a single dialog mounted by `App` (`src/renderer/components/SettingsDialog.tsx`)
 and opened through the workspace store's `openSettings(section)`, so any view can open it at a
-given section. The Settings button in the title bar opens it at Appearance and is available in every mode.
+given section. The Settings button at the foot of the left sidebar opens it at Appearance and is there in every view (also when the
+Sessions sidebar is collapsed).
 
 It is a large window (up to 72 × 46 rem, inside the MDE window): a sidebar with a search field and the sections in
 three groups (General: Appearance, Notifications, Keyboard shortcuts; Workspace: Inbox, Terminal, Browser; Agents:
@@ -664,9 +665,12 @@ empties the field and the next leaves it. New thread (also Ctrl+N) opens the bla
 it is the page showing). Filter opens a menu with **Show** (All, Unread, Parked) and, from two projects on,
 **Project**. A narrowed list is never left unexplained: the filter button turns accent-colored with a dot, and a chip
 for each filter that is on (Unread, Parked, the project) sits under the row with an X to take it off. **⋯**
-(`InboxMoreMenu`) holds what is used now and then: **Projects** (the project manager), **Sandboxes**, **Automations**
-(saying how many are on) and **Usage**, then the display switches **Preview line** and **Git changes**, and **Suggest
-next message** for the message box. Settings → Inbox has the same switches.
+(`InboxMoreMenu`) holds the display switches **Preview line** and **Git changes**, and **Suggest next message** for
+the message box. Settings → Inbox has the same switches.
+
+**Sidebar foot.** Under the thread list, as T3 Code has it, are the tools used now and then (`InboxSidebarTools`):
+**Projects** (the project manager), **Sandboxes**, **Automations** (a dot while any are on) and **Usage**, and at the
+right end MDE's **Settings** (`SettingsButton`), which the left sidebar has at its foot in every view.
 
 **Project filter.** With two or more projects, the Filter menu's **Project** section ("All projects", with a layers
 icon) narrows the Inbox to one of them. It lists every project by name with its picture, the number of
@@ -776,7 +780,7 @@ without losing the thread. A thread evicted by the 1,000-thread limit leaves its
 for the user to remove with `git worktree remove`. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
 so opening the Inbox never waits for OpenCode or Git.
 
-**Usage.** **Usage** in the Inbox toolbar's ⋯ menu opens `InboxUsageDialog`, an overview of OpenCode's
+**Usage.** The **Usage** button at the foot of the Inbox's thread list opens `InboxUsageDialog`, an overview of OpenCode's
 own statistics (what `opencode stats` prints): token, cost, session and active-day totals, the token mix (input, cache
 read and write, output, reasoning), model calls per day as bars (per week, from Monday, for All time), and the models
 and tools used most. `chat:usage` names a folder; main asks that folder's OpenCode service for
@@ -931,8 +935,8 @@ place picker, for Git projects on a host where Docker answers). The sandbox is a
 branch and its own OpenCode; a second container, the sandbox proxy, is its only way out. Code: `src/main/sandbox/`
 (manager, images, settings, host runner), `sandbox/proxy/` (the proxy, Go), `src/shared/sandbox.ts`, and in the
 renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and its waiting connections as cards
-beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from **Sandboxes** in the Inbox
-toolbar's ⋯ menu or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
+beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from **Sandboxes** at the foot of the Inbox's
+thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
 
 - **Platforms.** Sandboxes run only in WSL on Windows for now. `sandboxHostProblem` makes a macOS project's
   availability answer "Sandboxes run only in WSL on Windows for now." (the place picker greys Sandbox out with it),
@@ -969,7 +973,7 @@ toolbar's ⋯ menu or the chip's menu) and `SandboxSettings.tsx` (Settings → S
   containers, because they can keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
   watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers
   its questions and edits its own rules. Its IPC names a sandbox by ID; the thread chip names it through a thread
-  (`SandboxRef`, exactly one of the two). The Inbox toolbar always offers **Sandboxes**, even with no threads.
+  (`SandboxRef`, exactly one of the two). The foot of the Inbox's thread list always offers **Sandboxes**, even with no threads.
   The overview lists sandbox records independently of the Inbox, so a sandbox with zero threads can still be
   managed, exported or joined from its project.
 
@@ -1196,7 +1200,7 @@ Like an agent-started thread it does not change the remembered folder, agent and
 that could not be sent becomes the thread's draft.
 
 The **Automations** dialog (`InboxAutomationsDialog`, mounted in `InboxThreadView`, state in
-`store/inbox-automations.ts`) opens from **Automations** in the Inbox toolbar's ⋯ menu (which says how many are
+`store/inbox-automations.ts`) opens from **Automations** at the foot of the Inbox's thread list (a dot when any are
 on), from the chip's menu, from the saved line and from a thread's header. Each row has a switch (on or
 paused), the first line of the message, the project, the schedule and the next run, the permission mode when one
 other than the default was chosen, the last run with a link to
@@ -1406,8 +1410,8 @@ browser opens in the folder already typed when it exists, otherwise in the distr
 home and parent buttons, a breadcrumb, and a "Show hidden folders" switch, and it hands back a plain
 Linux path.
 
-**Projects.** The project manager is a dialog, opened from **Projects** in the ⋯ menu at the end of the Inbox
-toolbar, or from "Manage projects…" in the new-thread
+**Projects.** The project manager is a dialog, opened from **Projects** at the foot of the Inbox's thread list, or
+from "Manage projects…" in the new-thread
 page's project menu (`InboxProjectsDialog`). It lists the projects by name with their folder, the WSL
 distro and how many threads each has (a thread in a worktree counts for the project the worktree was
 cut from), and offers Add project, Edit and Remove. Worktrees MDE made for threads are folders too
@@ -2836,7 +2840,7 @@ read that service's server list again.
 The OS title bar is hidden (`titleBarStyle: 'hidden'`) and the renderer draws its own bar,
 `TitleBar`, across the top of the window. It is the window's drag
 handle (`-webkit-app-region: drag`; buttons inside it opt out with `app-no-drag`). The title bar
-places workspace navigation beside the title, and the Settings button on the right.
+places workspace navigation beside the title; the Settings button is at the foot of the left sidebar.
 The Sessions sidebar has a collapse toggle beside New session; To Do and Inbox always use the full
 sidebar. On Windows and Linux the OS still draws the minimize, maximize
 and close buttons over the right edge (Electron's Window Controls Overlay), so snap layouts and

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InboxPanel } from '../src/renderer/components/InboxPanel'
 import { InboxProjectsDialog, type ProjectsDialogStart } from '../src/renderer/components/inbox/InboxProjectsDialog'
 import { ProjectIcon } from '../src/renderer/components/inbox/ProjectIcon'
-import { openInboxMoreMenu } from './helpers/inbox-toolbar'
+import { InboxSidebarTools } from '../src/renderer/components/inbox/InboxSidebarTools'
 import { INBOX_FOLDER_SYMBOLS } from '../src/shared/inbox-folder-icons'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
@@ -524,12 +524,11 @@ describe('Inbox sidebar with projects', () => {
     expect(project('ses_d').icon?.getAttribute('data-icon')).toBe('folder')
   })
 
-  it('opens the project manager from the toolbar’s menu', async () => {
-    await render()
+  it('opens the project manager from its button at the foot of the thread list', async () => {
+    await act(async () => root.render(createElement(InboxSidebarTools)))
     expect(document.body.querySelector('[data-testid="inbox-projects"]')).toBeNull()
-    await openInboxMoreMenu(container)
     const item = document.body.querySelector<HTMLElement>('[data-testid="inbox-projects-button"]')!
-    expect(item.textContent).toBe('Projects')
+    expect(item.getAttribute('aria-label')).toBe('Projects')
     await act(async () => item.click())
     expect(document.body.querySelector('[data-testid="inbox-projects"]')).not.toBeNull()
     expect(document.body.querySelectorAll('[data-testid="inbox-project-row"]')).toHaveLength(2)

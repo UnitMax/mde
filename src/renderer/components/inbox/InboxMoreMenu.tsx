@@ -1,22 +1,14 @@
-import { useEffect, useState } from 'react'
-import { Box, CalendarClock, ChartColumn, Ellipsis, FolderCog } from 'lucide-react'
-import type { InboxFolder } from '@shared/types'
-import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
-import { InboxUsageDialog } from '@/components/inbox/InboxUsageDialog'
-import { SandboxOverviewDialog } from '@/components/inbox/SandboxOverview'
+import { Ellipsis } from 'lucide-react'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useInboxAutomations } from '@/store/inbox-automations'
 import { useInboxChanges } from '@/store/inbox-changes'
 import { useInboxView } from '@/store/inbox-view'
-import { useSandboxOverview } from '@/store/sandbox-overview'
 
 /** A switch of the menu: its name, and a line on what it does. */
 function Switch({ testId, checked, onChange, label, description }: {
@@ -36,19 +28,8 @@ function Switch({ testId, checked, onChange, label, description }: {
   )
 }
 
-/**
- * The one menu at the end of the Inbox toolbar, for what is used now and then: the projects, the sandboxes, the
- * automations and the usage overview, and the Inbox's display settings. Keeping them here leaves the toolbar to
- * search, filter and start a thread.
- */
-export function InboxMoreMenu({ project }: { project: InboxFolder | null }): JSX.Element {
-  const [projectsOpen, setProjectsOpen] = useState(false)
-  const [usageOpen, setUsageOpen] = useState(false)
-  const showSandboxes = useSandboxOverview((state) => state.show)
-  const loadAutomations = useInboxAutomations((state) => state.load)
-  const openAutomations = useInboxAutomations((state) => state.openManager)
-  const automationsOn = useInboxAutomations((state) => state.automations.filter((item) => item.enabled).length)
-  useEffect(() => { void loadAutomations() }, [loadAutomations])
+/** The menu at the end of the Inbox toolbar: the thread list's display settings and the message box's. */
+export function InboxMoreMenu(): JSX.Element {
   const sidebarChanges = useInboxChanges((state) => state.sidebarChanges)
   const setSidebarChanges = useInboxChanges((state) => state.setSidebarChanges)
   const previews = useInboxView((state) => state.previews)
@@ -63,8 +44,8 @@ export function InboxMoreMenu({ project }: { project: InboxFolder | null }): JSX
           <button
             type="button"
             data-testid="inbox-more"
-            aria-label="More"
-            title="Projects, sandboxes, automations, usage and settings"
+            aria-label="Inbox display settings"
+            title="Display settings"
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-hover hover:text-fg data-[state=open]:bg-active data-[state=open]:text-fg"
           >
             <Ellipsis className="h-4 w-4" aria-hidden="true" />
@@ -75,24 +56,6 @@ export function InboxMoreMenu({ project }: { project: InboxFolder | null }): JSX
           sideOffset={6}
           className="max-h-[min(34rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
         >
-          <DropdownMenuItem data-testid="inbox-projects-button" onSelect={() => setProjectsOpen(true)}>
-            <FolderCog aria-hidden="true" className="h-3.5 w-3.5" />
-            Projects
-          </DropdownMenuItem>
-          <DropdownMenuItem data-testid="sandbox-overview-button" onSelect={() => showSandboxes()}>
-            <Box aria-hidden="true" className="h-3.5 w-3.5" />
-            Sandboxes
-          </DropdownMenuItem>
-          <DropdownMenuItem data-testid="inbox-automations-button" data-active={automationsOn > 0 ? automationsOn : undefined} onSelect={() => openAutomations()}>
-            <CalendarClock aria-hidden="true" className="h-3.5 w-3.5" />
-            Automations
-            {automationsOn > 0 && <span className="ml-auto text-[11px] text-fg-subtle">{automationsOn} on</span>}
-          </DropdownMenuItem>
-          <DropdownMenuItem data-testid="inbox-usage-button" onSelect={() => setUsageOpen(true)}>
-            <ChartColumn aria-hidden="true" className="h-3.5 w-3.5" />
-            Usage
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
           <DropdownMenuLabel>Thread list</DropdownMenuLabel>
           <Switch
             testId="inbox-setting-previews"
@@ -119,9 +82,6 @@ export function InboxMoreMenu({ project }: { project: InboxFolder | null }): JSX
           />
         </DropdownMenuContent>
       </DropdownMenu>
-      <InboxProjectsDialog open={projectsOpen} onOpenChange={setProjectsOpen} />
-      <InboxUsageDialog open={usageOpen} onOpenChange={setUsageOpen} project={project} />
-      <SandboxOverviewDialog />
     </>
   )
 }

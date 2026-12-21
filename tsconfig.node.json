@@ -11,6 +11,8 @@
     "src/renderer/terminal/terminal-settings.ts",
     "src/renderer/theme/*.ts",
     "src/renderer/components/Sidebar.tsx",
+    "src/renderer/components/SettingsButton.tsx",
+    "src/renderer/components/inbox/InboxSidebarTools.tsx",
     "src/renderer/components/inbox/thread-list-peek.ts",
     "src/renderer/components/inbox/sandbox-reviewer.ts",
     "src/renderer/components/HighlightedText.tsx",

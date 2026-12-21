@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AutomationSaveRequest, InboxAutomation } from '../src/shared/automations'
 import type { ChatOptions, InboxThread } from '../src/shared/types'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
-import { InboxMoreMenu } from '../src/renderer/components/inbox/InboxMoreMenu'
+import { InboxSidebarTools } from '../src/renderer/components/inbox/InboxSidebarTools'
 import { automationScheduleInSentence, automationTimeLabel, automationTitle, formSchedule, scheduleForm } from '../src/renderer/lib/automations'
 import { automationThreadToast } from '../src/renderer/lib/toasts'
 import { resetInboxAutomationsFollowing, useInboxAutomations } from '../src/renderer/store/inbox-automations'
@@ -50,10 +50,9 @@ const api = {
 
 let root: Root
 let container: HTMLDivElement
-const render = () => act(async () => root.render(createElement('div', null, createElement(InboxMoreMenu, { project: null }), createElement(InboxThreadView))))
-/** Opens the automations from the toolbar's menu, as a person does. */
+const render = () => act(async () => root.render(createElement('div', null, createElement(InboxSidebarTools), createElement(InboxThreadView))))
+/** Opens the automations from their button at the foot of the thread list, as a person does. */
 const openAutomations = async (): Promise<void> => {
-  await act(async () => void document.body.querySelector('[data-testid="inbox-more"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
   await act(async () => document.body.querySelector<HTMLElement>('[data-testid="inbox-automations-button"]')!.click())
 }
 const q = <T extends HTMLElement = HTMLElement>(selector: string) => document.body.querySelector<T>(selector)
@@ -232,9 +231,8 @@ describe('the automations dialog', () => {
   it('lists them with their schedule and next run, and follows what the main process says', async () => {
     api.automations.list.mockResolvedValue([automation(), automation({ id: 'aut_two', text: 'Tidy the branches', enabled: false, schedule: { kind: 'interval', minutes: 240 }, lastError: 'OpenCode is not running.' })])
     await render()
-    await act(async () => void q('[data-testid="inbox-more"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
-    // The menu says how many are on.
-    expect(q('[data-testid="inbox-automations-button"]')!.textContent).toBe('Automations1 on')
+    // The button says how many are on, with a dot.
+    expect(q('[data-testid="inbox-automations-button"]')!.getAttribute('aria-label')).toBe('Automations (1 on)')
     await click('[data-testid="inbox-automations-button"]')
     const rows = all('[data-testid="automation-row"]')
     expect(rows.map((row) => row.querySelector('[data-testid="automation-row-open"]')!.textContent!.replace(/\s+/g, ' ').trim())).toEqual([

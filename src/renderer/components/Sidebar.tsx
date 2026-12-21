@@ -59,6 +59,8 @@ import {
 } from '@shared/session-colors'
 import { SESSION_ICONS, sessionIconOption } from '@shared/session-icons'
 import { InboxPanel } from '@/components/InboxPanel'
+import { InboxSidebarTools } from '@/components/inbox/InboxSidebarTools'
+import { SettingsButton } from '@/components/SettingsButton'
 import { useThreadListPeek } from '@/components/inbox/thread-list-peek'
 import { useThreadListResize } from '@/components/inbox/ThreadListResize'
 import { useInboxView } from '@/store/inbox-view'
@@ -728,6 +730,7 @@ export function Sidebar({
           <Button variant="ghost" size="icon" onClick={toggleSidebar} title="Expand sidebar" aria-label="Expand sidebar">
             <PanelLeftOpen className="h-4 w-4" />
           </Button>
+          <SettingsButton />
         </div>
       </aside>
     )
@@ -824,7 +827,15 @@ export function Sidebar({
             <PanelLeftClose className="h-3.5 w-3.5" />
           </Button>
         )}
+        <SettingsButton />
       </div>}
+      {/* The Inbox's tools on the left, MDE's settings on the right, as T3 Code has them. */}
+      {activeSection === 'inbox' && (
+        <div data-testid="inbox-sidebar-footer" className="flex shrink-0 items-center gap-0.5 border-t border-line px-2 py-1.5">
+          <InboxSidebarTools />
+          <SettingsButton className="ml-auto" />
+        </div>
+      )}
       {resize.handle}
     </aside>
     </>

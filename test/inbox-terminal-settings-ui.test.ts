@@ -47,7 +47,7 @@ beforeEach(async () => {
   document.body.append(container)
   root = createRoot(container)
   await act(async () => root.render(createElement(Fragment, null,
-    createElement(InboxMoreMenu, { project: null }),
+    createElement(InboxMoreMenu),
     createElement(SettingsDialog, { terminalIds: [] }),
   )))
 })

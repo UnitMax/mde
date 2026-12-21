@@ -442,7 +442,7 @@ describe('Inbox', () => {
 
     // The search field is always there.
     const search = await openInboxSearch(panel)
-    expect(search.getAttribute('placeholder')).toBe('Search threads')
+    expect(search.getAttribute('placeholder')).toBe('Search')
     expect(panel.querySelector('[aria-label="Clear search"]')).toBeNull()
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
