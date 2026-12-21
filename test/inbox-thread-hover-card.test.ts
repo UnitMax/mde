@@ -40,22 +40,38 @@ describe('the thread hover card', () => {
       worktree: { repository: '/home/me/app', root: '/home/me/.wt/app', branch: 'mde/fix', base: 'main' },
     })
     await act(async () => root.render(createElement(ThreadHoverCardBody, { thread: shown, project: null, branch: 'mde/fix', hasDraft: true })))
-    expect(text('[data-testid="inbox-thread-hover-where"]')).toContain('WSL · Ubuntu')
-    expect(text('[data-testid="inbox-thread-hover-where"]')).toBe('WSL · Ubuntu')
-    // The worktree by its folder's name first, then where it is and what it was cut from.
-    const worktree = text('[data-testid="inbox-thread-hover-worktree"]')
-    expect(worktree.startsWith('app')).toBe(true)
-    expect(worktree).toContain('/home/me/.wt/app')
-    expect(worktree).toContain('Works in /home/me/app')
-    expect(worktree).toContain('Cut from main')
+    expect(text('[data-testid="inbox-thread-hover-where"]')).toBe('Ubuntu')
+    // The worktree by its folder's name, and the branch it was cut from above its own.
+    expect(text('[data-testid="inbox-thread-hover-place"]')).toBe('Worktree app')
+    expect(text('[data-testid="inbox-thread-hover-base"]')).toBe('main')
     expect(text('[data-testid="inbox-thread-hover-branch"]')).toBe('mde/fix')
-    expect(text('[data-testid="inbox-thread-hover-model"]')).toContain('provider-1/model-1')
-    expect(text('[data-testid="inbox-thread-hover-permissions"]')).toContain('Read-only')
-    expect(text('[data-testid="inbox-thread-hover-permissions"]')).toContain('no edits')
+    expect(text('[data-testid="inbox-thread-hover-model"]')).toBe('provider-1/model-1')
+    expect(text('[data-testid="inbox-thread-hover-permissions"]')).toBe('Read-only')
     expect(text('[data-testid="inbox-thread-hover-fork"]')).toBe('Forked from “Old work”')
     expect(text('[data-testid="inbox-thread-hover-agent"]')).toContain('Started by an agent')
     expect(text('[data-testid="inbox-thread-hover-pinned"]')).toContain('Pinned')
     expect(text('[data-testid="inbox-thread-hover-draft"]')).toContain('unsent message')
+  })
+
+  it('names a sandbox by its id, and the model by its full id once', async () => {
+    const shown = thread({
+      target: { kind: 'sandbox', sandbox: 'sbx48a9bfed0247' },
+      sandbox: { stack: 'base', branch: 'mde/sandbox-48a9bfed', base: 'mybranch' } as InboxThread['sandbox'],
+      model: { id: 'nvidia/nemotron:free', providerId: 'openrouter', variant: 'high' },
+    })
+    await act(async () => root.render(createElement(ThreadHoverCardBody, { thread: shown, project: null, branch: null, hasDraft: false })))
+    expect(text('[data-testid="inbox-thread-hover-place"]')).toBe('Base sandbox')
+    expect(text('[data-testid="inbox-thread-hover-sandbox-id"]')).toBe('sbx48a9bfed0247')
+    expect(text('[data-testid="inbox-thread-hover-base"]')).toBe('mybranch')
+    expect(text('[data-testid="inbox-thread-hover-branch"]')).toBe('mde/sandbox-48a9bfed')
+    expect(text('[data-testid="inbox-thread-hover-model"]')).toBe('openrouter/nvidia/nemotron:free (high)')
+  })
+
+  it('says when a thread in the project folder is on no branch', async () => {
+    await act(async () => root.render(createElement(ThreadHoverCardBody, { thread: thread(), project: null, branch: null, hasDraft: false })))
+    expect(text('[data-testid="inbox-thread-hover-place"]')).toBe('Project folder')
+    expect(document.body.querySelector('[data-testid="inbox-thread-hover-base"]')).toBeNull()
+    expect(text('[data-testid="inbox-thread-hover-branch"]')).toBe('Not on a branch')
   })
 
   it('opens after the pointer rests on the row, not on the changes chip, and goes when it leaves', async () => {

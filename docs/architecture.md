@@ -585,14 +585,15 @@ others. A sandbox thread's conversation is in its container, so while the sandbo
 preview says "Start the sandbox to see its last reply", and its preview is read as soon as the sandbox runs.
 
 **Hover card.** Resting the pointer on a row for 325 ms (or reaching it by keyboard) opens a card beside it
-(`ThreadHoverCard`) that says in words what the row draws or leaves out: the project, the full title, the status
-(Done included), when it was last active and started, an error from its first message, where it runs (this
-computer, the WSL distro, or a sandbox by its ID), its worktree by the name of the worktree's own folder (what tells
-two worktrees apart, as their branches may not) with its full path, the folder it works in when that is deeper, and
-what it was cut from, or, without a worktree, the folder by name and path (paths wrap only after a slash), the branch (or for a sandbox, its branch, base, stack and state), the model with its provider ID, the
-permission mode with what it allows, the Git changes when they are known, and a line for each mark: forked from
-which thread, started by which agent or automation (and its schedule), read only, pinned, an unsent message, parked,
-snoozed until when, tasks in the background. It repeats what the row has on purpose, so it reads on its own. It is only a look:
+(`ThreadHoverCard`) that says in words what the row draws or leaves out, each fact once and without explanations. At
+the top are the project, the status (Done included; a working thread with how long it has been going), the full title,
+when it was last active and an error from its first message. A tinted panel then shows the workspace: a sandbox by its
+stack, state and ID, a worktree by the name of its own folder (what tells two worktrees apart, as their branches may
+not), or the project folder; the WSL distro when it runs in one; and the branch as a point on a line, under the one it
+was started from when that is known, with the lines added and removed. Below are the model by its full ID (the provider
+faint, wrapping before the model's name when it is too long), the permission mode, and a line for each mark: sandbox
+connections waiting for an answer, forked from which thread, started by which agent or automation (and its schedule),
+read only, pinned, an unsent message, parked, snoozed until when, tasks in the background. It repeats what the row has on purpose, so it reads on its own. It is only a look:
 it takes no pointer or focus, is hidden from screen readers (each icon in the row has its own label), and closes when
 the pointer leaves the row, on any press, key, scroll or menu, and when the changes chip's own list opens. A row leaves out Done, which is what a thread normally is (as the thread's header does), so a status shows
 only where something is going on or wanted, and then in the time's place at the top right (the time is in its

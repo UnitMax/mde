@@ -3,24 +3,22 @@ import { createPortal } from 'react-dom'
 import {
   Bot,
   Box,
+  Cable,
   CalendarClock,
   Car,
   Clock3,
-  FileDiff,
   FolderGit2,
   FolderOpen,
   FolderX,
-  GitBranch,
   GitFork,
   Layers,
-  MonitorSmartphone,
   PenLine,
   Pin,
   Sparkles,
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react'
-import type { InboxFolder, InboxThread } from '@shared/types'
+import type { InboxFolder, InboxThread, OpenCodeModelRef } from '@shared/types'
 import { threadPermissionModeInfo } from '@shared/permission-modes'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
@@ -29,15 +27,13 @@ import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
 import { automationScheduleInSentence, automationTitle } from '@/lib/automations'
 import {
   inboxFolderLabel,
-  inboxModelLabel,
   inboxSnoozeTime,
   inboxStatusChip,
   inboxThreadHome,
   isInboxThreadUnread,
   sessionAge,
-  sessionDate,
 } from '@/lib/inbox'
-import { sandboxStatusLabel } from '@/lib/sandbox-status'
+import { DOT_CLASS, sandboxStatusLabel, TONE_CLASS } from '@/lib/sandbox-status'
 import { cn } from '@/lib/utils'
 import { useInboxAutomations } from '@/store/inbox-automations'
 import { inboxChangesKey, useInboxChanges } from '@/store/inbox-changes'
@@ -47,15 +43,12 @@ import { useWorkspace } from '@/store/workspace'
 
 /** Long enough that running the pointer down the list opens nothing; the changes chip's own list opens sooner. */
 const OPEN_DELAY_MS = 325
-const CARD_WIDTH = 328
+const CARD_WIDTH = 344
 const GAP = 10
 const MARGIN = 8
 
 /** Only one card is up at a time: opening one closes any other. */
 let closeOpenCard: (() => void) | null = null
-
-const TONE_DOT: Record<string, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', muted: 'bg-fg-subtle/70' }
-const TONE_TEXT: Record<string, string> = { ok: 'text-ok', warn: 'text-warn', danger: 'text-danger', muted: 'text-fg-muted' }
 
 /**
  * A card beside a row of the thread list, after the pointer rests on the row (or keyboard focus does): everything the
@@ -177,7 +170,7 @@ function Placed({ anchor, children }: { anchor: HTMLElement; children: ReactNode
       ref={ref}
       aria-hidden="true"
       data-testid="inbox-thread-hover-card"
-      className="soft-card pointer-events-none fixed z-50 overflow-hidden rounded-lg border bg-elevated text-left [animation:mde-menu-in_120ms_ease-out]"
+      className="soft-card pointer-events-none fixed z-50 overflow-hidden rounded-xl border bg-elevated text-left [animation:mde-menu-in_120ms_ease-out]"
       style={{ width: CARD_WIDTH, left: place?.left ?? -9999, top: place?.top ?? -9999, visibility: place ? 'visible' : 'hidden' }}
     >
       {children}
@@ -209,15 +202,19 @@ export function ThreadHoverCardBody({
   const stack = useSandboxStackLabel(thread.sandbox?.stack)
   const title = thread.customTitle ?? thread.title
   const projectName = project?.name ?? inboxFolderLabel(inboxThreadHome(thread))
-  const model = inboxModelLabel(thread.model)
   const mode = thread.permissionMode ?? 'default'
   const modeInfo = threadPermissionModeInfo(mode)
   const ModeIcon = PERMISSION_MODE_ICONS[mode]
+  const elapsed = thread.status === 'working' && thread.workingSince !== undefined
   const sandboxState = sandbox ? sandboxStatusLabel(sandbox) : null
 
-  const where = thread.target.kind === 'wsl'
-    ? `WSL · ${thread.target.distro}`
-    : thread.target.kind === 'sandbox' ? `Sandbox · ${thread.target.sandbox}` : 'This computer'
+  // The workspace the thread works in: a sandbox, a worktree, or the project's own folder.
+  const PlaceIcon = thread.sandbox ? Box : thread.worktree ? FolderGit2 : FolderOpen
+  const place = thread.sandbox
+    ? `${stack.split(' (')[0]} sandbox`
+    : thread.worktree ? `Worktree ${inboxFolderLabel(thread.worktree.root)}` : 'Project folder'
+  const base = thread.sandbox?.base ?? thread.worktree?.base
+  const workBranch = thread.sandbox?.branch ?? branch
 
   // What the row only draws as an icon, said in words.
   const notes: Array<{ icon: LucideIcon; text: ReactNode; tone?: string; testId: string }> = []
@@ -259,171 +256,133 @@ export function ThreadHoverCardBody({
     notes.push({ icon: Layers, testId: 'background', text: `${thread.backgroundTasks} ${thread.backgroundTasks === 1 ? 'task runs' : 'tasks run'} in the background` })
   }
 
+  if (sandbox && sandbox.questions > 0) {
+    notes.unshift({
+      icon: Cable,
+      testId: 'questions',
+      tone: 'text-warn',
+      text: `${sandbox.questions} ${sandbox.questions === 1 ? 'connection waits' : 'connections wait'} for your answer`,
+    })
+  }
+
   return (
-    <>
-      <div className="space-y-1.5 px-3.5 pb-3 pt-3">
-        <div className="flex min-w-0 items-center gap-1.5 text-[11.5px] text-fg-muted">
+    <div className="px-3.5 pb-3 pt-3.5 text-[12px] leading-[18px]">
+      <div className="px-0.5">
+        <div className="flex min-w-0 items-center gap-1.5 text-fg-muted">
           <ProjectIcon icon={project?.icon} name={project?.name} />
           <span className="min-w-0 truncate">{projectName}</span>
           {chip && (
             <StatusMark
               tone={chip.tone}
               glyph={thread.woke && chip.tone === 'accent' && thread.status !== 'attention' ? 'alarm' : statusGlyph(thread.status)}
-              className="ml-auto shrink-0"
+              className="ml-auto shrink-0 pl-3"
+              style={{ fontSize: 12 }}
             >
               {chip.label}
-              {thread.status === 'working' && thread.workingSince !== undefined && (
-                <>
-                  <span aria-hidden="true" className="opacity-50">·</span>
-                  <ElapsedTime since={thread.workingSince} className="font-normal opacity-75" />
-                </>
-              )}
+              {elapsed && <ElapsedTime since={thread.workingSince!} className="font-normal text-fg-subtle" />}
             </StatusMark>
           )}
         </div>
-        <p className={cn('line-clamp-3 break-words text-[14px] leading-snug text-fg', unread ? 'font-bold' : 'font-semibold')}>
+        <p className={cn('mt-2 line-clamp-3 break-words text-[15px] leading-5 text-fg [text-wrap:pretty]', unread ? 'font-bold' : 'font-semibold')}>
           {unread && <span aria-hidden="true" className="mb-0.5 mr-1.5 inline-block h-2 w-2 rounded-full bg-accent align-middle" />}
           {title}
         </p>
-        <p className="text-[11px] text-fg-subtle">
-          Active {sessionAge(thread.lastActivityAt, now).toLowerCase()} · started {sessionDate(thread.createdAt)}
-        </p>
+        {/* While it works, the time beside the status says how recent it is. */}
+        {!elapsed && <p className="mt-0.5 text-fg-subtle" data-testid="inbox-thread-hover-active">Active {sessionAge(thread.lastActivityAt, now).toLowerCase()}</p>}
         {thread.sendError && (
-          <p className="flex items-start gap-1.5 rounded-md bg-danger/10 px-2 py-1.5 text-[11.5px] text-danger">
+          <p className="mt-2 flex items-start gap-1.5 rounded-md bg-danger/10 px-2 py-1.5 text-[11.5px] leading-snug text-danger">
             <TriangleAlert aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />
             <span className="min-w-0 break-words">{thread.sendError}</span>
           </p>
         )}
       </div>
 
-      <dl className="grid grid-cols-[14px_76px_minmax(0,1fr)] items-baseline gap-x-2 gap-y-2.5 border-t border-line px-3.5 py-3 text-[12px]">
-        <Fact icon={MonitorSmartphone} label="Runs on" testId="where">
-          <span>{where}</span>
-        </Fact>
-        {/* The worktree by its own folder's name, which is what tells two worktrees apart (their branches may not). */}
-        {thread.worktree ? (
-          <Fact icon={FolderGit2} label="Worktree" testId="worktree">
-            <Code strong>{folderName(thread.worktree.root)}</Code>
-            <Detail mono><Path value={thread.worktree.root} /></Detail>
-            {thread.directory !== thread.worktree.root && <Detail>Works in <Code><Path value={thread.directory} /></Code></Detail>}
-            <Detail>Cut from <Code>{thread.worktree.base}</Code>; its changes stay apart from the project folder.</Detail>
-          </Fact>
-        ) : (
-          <Fact icon={FolderOpen} label="Folder" testId="worktree">
-            <Code strong>{folderName(thread.directory)}</Code>
-            <Detail mono><Path value={thread.directory} /></Detail>
-            <Detail>{thread.sandbox ? 'Inside its sandbox container.' : 'No worktree: it changes the project’s own files.'}</Detail>
-          </Fact>
-        )}
-        {thread.sandbox ? (
-          <Fact icon={Box} label="Sandbox" testId="sandbox">
-            <span className="flex min-w-0 flex-wrap items-center gap-x-1.5">
-              <span className="min-w-0 truncate">{stack.split(' (')[0]}</span>
-              {sandboxState && (
-                <span className={cn('flex items-center gap-1', TONE_TEXT[sandboxState.tone])}>
-                  <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', TONE_DOT[sandboxState.tone])} />
-                  {sandboxState.label}
-                </span>
-              )}
+      <div className="mt-3 rounded-[9px] bg-fg/4 px-3 py-2.5" data-testid="inbox-thread-hover-workspace">
+        <div className="flex items-start gap-[9px]">
+          <PlaceIcon aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fg-muted" />
+          <span className="min-w-0 flex-1 text-[12.5px] font-medium text-fg [overflow-wrap:anywhere]" data-testid="inbox-thread-hover-place">{place}</span>
+          {sandboxState && (
+            <span className={cn('flex shrink-0 items-center gap-1.5', TONE_CLASS[sandboxState.tone])} data-testid="inbox-thread-hover-sandbox-state">
+              <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', DOT_CLASS[sandboxState.tone])} />
+              {sandboxState.label}
             </span>
-            <Detail>
-              Works on <Code>{thread.sandbox.branch}</Code>, started from <Code>{thread.sandbox.base}</Code>.
-              {sandbox && sandbox.questions > 0 ? ` ${sandbox.questions} ${sandbox.questions === 1 ? 'connection waits' : 'connections wait'} for your answer.` : ''}
-            </Detail>
-          </Fact>
-        ) : (
-          <Fact icon={GitBranch} label="Branch" testId="branch">
-            {branch ? <Code>{branch}</Code> : <span className="text-fg-muted">Not on a branch</span>}
-          </Fact>
-        )}
-        <Fact icon={Sparkles} label="Model" testId="model">
-          {model ? <span>{model}</span> : <span className="text-fg-muted">Not known yet</span>}
-          {thread.model && <Detail mono>{thread.model.providerId}/{thread.model.id}</Detail>}
-        </Fact>
-        <Fact icon={ModeIcon} iconClass={permissionModeTone(mode)} label="Permissions" testId="permissions">
-          <span>{modeInfo.label}</span>
-          <Detail>{modeInfo.description}</Detail>
-        </Fact>
-        {changes?.available && changes.fileCount > 0 && (
-          <Fact icon={FileDiff} label="Changes" testId="changes">
-            <span className="tabular-nums">
-              {changes.fileCount} {changes.fileCount === 1 ? 'file' : 'files'}
-              <span className="ml-2 text-ok">+{changes.additions}</span>
-              <span className="ml-1.5 text-danger">−{changes.deletions}</span>
-            </span>
-          </Fact>
-        )}
-      </dl>
+          )}
+          {thread.target.kind === 'wsl' && (
+            <span className="max-w-[45%] shrink-0 truncate text-fg-subtle" data-testid="inbox-thread-hover-where">{thread.target.distro}</span>
+          )}
+        </div>
+        {sandboxId && <p className="pl-[23px] text-fg-muted [overflow-wrap:anywhere]" data-testid="inbox-thread-hover-sandbox-id">{sandboxId}</p>}
+        <div className="mt-1.5">
+          {base && <BranchNode testId="base" from>{base}</BranchNode>}
+          <BranchNode testId="branch" missing={!workBranch}>
+            {workBranch ?? 'Not on a branch'}
+            {changes?.available && changes.fileCount > 0 && (
+              <span className="ml-auto shrink-0 pl-3 font-medium tabular-nums" data-testid="inbox-thread-hover-changes">
+                <span className="text-ok">+{changes.additions.toLocaleString('en-US')}</span>
+                <span className="ml-1.5 text-danger">−{changes.deletions.toLocaleString('en-US')}</span>
+              </span>
+            )}
+          </BranchNode>
+        </div>
+      </div>
 
-      {notes.length > 0 && (
-        <ul className="space-y-1.5 border-t border-line bg-panel/60 px-3.5 py-2.5 text-[11.5px] text-fg-muted">
-          {notes.map((note) => (
-            <li key={note.testId} className="flex items-start gap-2" data-testid={`inbox-thread-hover-${note.testId}`}>
-              <note.icon aria-hidden="true" className={cn('mt-px h-3.5 w-3.5 shrink-0', note.tone ?? 'text-fg-subtle')} />
-              <span className="min-w-0 break-words">{note.text}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
+      <ul className="mt-2 px-3 text-fg-muted">
+        <Line icon={Sparkles} testId="model">
+          {thread.model ? <ModelId model={thread.model} /> : 'Model not known yet'}
+        </Line>
+        <Line icon={ModeIcon} tone={permissionModeTone(mode)} testId="permissions">{modeInfo.label}</Line>
+        {notes.map((note) => <Line key={note.testId} icon={note.icon} tone={note.tone} testId={note.testId}>{note.text}</Line>)}
+      </ul>
+    </div>
   )
 }
 
-function Fact({
-  icon: Icon,
-  iconClass,
-  label,
-  testId,
-  children,
-}: {
-  icon: LucideIcon
-  iconClass?: string
-  label: string
+/**
+ * A branch as a point on a line: the one the work started from hollow and faint, joined to the one worked on below it.
+ */
+function BranchNode({ from = false, missing = false, testId, children }: {
+  from?: boolean
+  missing?: boolean
   testId: string
   children: ReactNode
 }): JSX.Element {
   return (
+    <div
+      className={cn('relative flex items-start py-0.5 pl-[23px] [overflow-wrap:anywhere]', from || missing ? 'text-fg-subtle' : 'text-fg')}
+      data-testid={`inbox-thread-hover-${testId}`}
+    >
+      <span
+        aria-hidden="true"
+        className={cn('absolute left-[3.5px] top-[7.5px] h-[7px] w-[7px] rounded-full', from || missing ? 'border-[1.5px] border-fg-subtle' : 'bg-fg')}
+      />
+      {/* From just under this point to just above the next, however many lines the name takes. */}
+      {from && <span aria-hidden="true" className="absolute -bottom-[6px] left-[6.25px] top-4 w-[1.5px] bg-fg/15" />}
+      {children}
+    </div>
+  )
+}
+
+/** One more thing about the thread: an icon and a few words. */
+function Line({ icon: Icon, tone, testId, children }: { icon: LucideIcon; tone?: string; testId: string; children: ReactNode }): JSX.Element {
+  return (
+    <li className="flex items-start gap-2.5 py-[2.5px]" data-testid={`inbox-thread-hover-${testId}`}>
+      <Icon aria-hidden="true" className={cn('mt-[2.5px] h-[13px] w-[13px] shrink-0', tone ?? 'text-fg-subtle')} />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
+    </li>
+  )
+}
+
+/** The model's full id, its provider faint so the name stands out. Too long for one line, it wraps before the name. */
+function ModelId({ model }: { model: OpenCodeModelRef }): JSX.Element {
+  const id = `${model.providerId}/${model.id}`
+  const name = id.lastIndexOf('/') + 1
+  return (
     <>
-      <Icon aria-hidden="true" className={cn('h-3.5 w-3.5 translate-y-0.5 self-start text-fg-subtle', iconClass)} />
-      <dt className="text-[11.5px] text-fg-subtle">{label}</dt>
-      <dd className="flex min-w-0 flex-col gap-0.5 text-fg" data-testid={`inbox-thread-hover-${testId}`}>
-        {children}
-      </dd>
+      <span className="text-fg-subtle">{id.slice(0, name)}</span>
+      <wbr />
+      <span className="inline-block max-w-full text-fg">{id.slice(name)}{model.variant && ` (${model.variant})`}</span>
     </>
   )
-}
-
-function Detail({ mono = false, children }: { mono?: boolean; children: ReactNode }): JSX.Element {
-  return (
-    <span className={cn('break-words text-[11px] leading-snug text-fg-muted', mono && 'inbox-code-font break-all text-[10.5px]')}>
-      {children}
-    </span>
-  )
-}
-
-function Code({ strong = false, children }: { strong?: boolean; children: ReactNode }): JSX.Element {
-  return <span className={cn('inbox-code-font break-all', strong ? 'text-[12px] text-fg' : 'text-[11px]')}>{children}</span>
-}
-
-/** A path that wraps only after a separator, never inside a folder's name. */
-function Path({ value }: { value: string }): JSX.Element {
-  const parts = value.split(/(?<=[\\/])/)
-  return (
-    <span className="[word-break:normal]">
-      {parts.map((part, index) => (
-        // Each folder's name holds together (a hyphen is no place to break); one longer than the card still wraps.
-        <span key={index}>
-          <span className="whitespace-nowrap [overflow-wrap:anywhere]">{part}</span>
-          {index < parts.length - 1 && <wbr />}
-        </span>
-      ))}
-    </span>
-  )
-}
-
-/** The last part of a path, in either separator: the name a worktree's or a project's folder goes by. */
-function folderName(path: string): string {
-  return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || path
 }
 
 function Quoted({ children }: { children: ReactNode }): JSX.Element {
