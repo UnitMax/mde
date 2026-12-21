@@ -1562,7 +1562,8 @@ expanded reasoning; Mermaid blocks keep their diagram preview.
 Tiptap's ordered-list parser leaves one space too many before each line of code inside a numbered item;
 `alignItemFences` (`lib/markdown-extensions.ts`) moves such code to where the parser expects it.
 It also drops a fence that is left with a space before it (code under a bullet in a numbered item), so
-`MermaidCodeBlock` takes that space off before the block is parsed.
+`FencedCodeBlock` (`lib/fenced-code-block.ts`, used by the To Do description editor too, where saving would
+have lost the code) takes that space off before the block is parsed.
 
 Fenced code blocks use their language label for syntax highlighting, reusing the installed CodeMirror
 language packs and the file viewer/diff preview's theme colors (`lib/syntax-style.ts`). Supported

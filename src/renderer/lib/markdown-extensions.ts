@@ -4,6 +4,7 @@ import { Markdown } from '@tiptap/markdown'
 import { Table, TableKit } from '@tiptap/extension-table'
 import { OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
 import type { MarkdownTokenizer } from '@tiptap/core'
+import { FencedCodeBlock } from '@/lib/fenced-code-block'
 import { MathBlock, MathInline } from '@/lib/math-markdown'
 import { MermaidCodeBlock } from '@/lib/mermaid-code-block'
 
@@ -148,7 +149,7 @@ const PreviewTable = QuickTable.extend({
 
 /** Extensions for the To Do description editor. Each editor needs its own list: see `markdownWithOwnParser`. */
 export function markdownExtensions() {
-  return [StarterKit.configure({ ...starterKitOptions, orderedList: false }), QuickOrderedList, tableNodes, QuickTable, markdownWithOwnParser()]
+  return [StarterKit.configure({ ...starterKitOptions, codeBlock: false, orderedList: false }), FencedCodeBlock, QuickOrderedList, tableNodes, QuickTable, markdownWithOwnParser()]
 }
 
 /**

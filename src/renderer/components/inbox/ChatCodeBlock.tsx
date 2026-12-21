@@ -5,6 +5,7 @@ import { CopyButton, useFoldAnchor } from '@/components/inbox/chat-ui'
 import { chatCodeHighlighting } from '@/lib/chat-code-highlight'
 import { ChatCodeLine, CODE_LINE_MARK, foldsCode, languageLabel, lineCount, linedText } from '@/lib/chat-code-lines'
 import { REVEAL_EVENT } from '@/lib/chat-find'
+import { FencedCodeBlock } from '@/lib/fenced-code-block'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { MermaidCodeBlock } from '@/lib/mermaid-code-block'
 import { cn } from '@/lib/utils'
@@ -127,7 +128,7 @@ export const ChatCodeBlock = MermaidCodeBlock.extend({
   marks: CODE_LINE_MARK,
   addExtensions: () => [ChatCodeLine],
   parseMarkdown: (token, helpers) => {
-    const block = MermaidCodeBlock.config.parseMarkdown!(token, helpers)
+    const block = FencedCodeBlock.config.parseMarkdown!(token, helpers)
     if (Array.isArray(block) || !('type' in block) || block.attrs?.language === 'mermaid') return block
     return { ...block, content: linedText(token.text ?? '') }
   },
