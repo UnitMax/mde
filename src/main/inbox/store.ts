@@ -10,6 +10,7 @@ import type {
   OpenCodeTarget,
   InboxThreadStatus
 } from '@shared/types'
+import { INBOX_PREVIEW_MAX_LENGTH } from '@shared/types'
 import { normalizeInboxFolderIcon } from '@shared/inbox-folder-icons'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { isAutomationId } from '@shared/automations'
@@ -155,7 +156,9 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
     ...(sandbox ? { sandbox } : {}),
     ...(worktree && timestamp(record.worktreeRemovedAt) ? { worktreeRemovedAt: record.worktreeRemovedAt } : {}),
     // Only the mark the chip shows: OpenCode keeps the rules themselves, so a bad one is dropped and the chip says Default.
-    ...(isThreadPermissionMode(record.permissionMode) && record.permissionMode !== 'default' ? { permissionMode: record.permissionMode } : {})
+    ...(isThreadPermissionMode(record.permissionMode) && record.permissionMode !== 'default' ? { permissionMode: record.permissionMode } : {}),
+    // Only shown in the list, and read again after the next turn, so a bad one is dropped.
+    ...(text(record.preview, INBOX_PREVIEW_MAX_LENGTH) ? { preview: record.preview } : {})
   }
 }
 

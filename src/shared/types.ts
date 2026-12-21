@@ -212,7 +212,15 @@ export interface InboxThread {
    * folder is gone, so nothing can run in it again: no message, fork, undo or terminal.
    */
   worktreeRemovedAt?: number
+  /**
+   * The start of the agent's last reply, as plain text of at most `INBOX_PREVIEW_MAX_LENGTH` characters, for the
+   * thread list's preview line. Read from OpenCode after a turn ends; absent until then.
+   */
+  preview?: string
 }
+
+/** The most characters a thread's preview keeps. */
+export const INBOX_PREVIEW_MAX_LENGTH = 160
 
 /** What a sandbox thread shows about its sandbox. Forks of the thread share it. */
 export interface InboxSandbox {
@@ -1153,6 +1161,15 @@ export interface InboxSetCustomTitleRequest {
   id: string
   /** null restores the current OpenCode title. */
   customTitle: string | null
+}
+
+/**
+ * Whether the thread list's preview line is on, and the threads it shows with no preview yet (whose previews then
+ * arrive as thread changes). Off, MDE keeps no previews and deletes those it had.
+ */
+export interface InboxPreviewsRequest {
+  enabled: boolean
+  ids: string[]
 }
 
 export interface InboxSetPinnedRequest {

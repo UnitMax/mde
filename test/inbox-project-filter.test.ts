@@ -190,7 +190,7 @@ describe('the Inbox panel narrowed to a project', () => {
       .filter((id) => !/-(park|cue|fork-mark|project|draft|title-icon)-/.test(id))
       .map((id) => id.replace('inbox-thread-', ''))
   const listIds = (): string[] => rowIds(q('inbox-thread-list'))
-  const workingIds = (): string[] => rowIds(q('inbox-working-section'))
+  const workingIds = (): string[] => rowIds(q('inbox-group-working'))
   const draftIds = (): string[] =>
     Array.from(container.querySelectorAll('[data-testid^="inbox-draft-drf_"]')).map((row) => row.getAttribute('data-testid')!.replace('inbox-draft-', ''))
   /** The button that opens the filter menu, and the chip that says a project is picked. */
@@ -228,7 +228,7 @@ describe('the Inbox panel narrowed to a project', () => {
       activeWorkspaceView: 'inbox',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
-    useInboxView.setState({ workingSection: false, workingCollapsed: false, draftsCollapsed: false, titleIcons: false, projectFilter: null })
+    useInboxView.setState({ draftsCollapsed: false, projectFilter: null })
     useInboxDrafts.setState({ drafts, threadDrafts: [], page: { id: 'drf_page', opened: false }, load: loadDrafts })
     setFolders(folders)
     container = document.createElement('div')
@@ -248,8 +248,8 @@ describe('the Inbox panel narrowed to a project', () => {
     expect(chip()).toBeNull()
     expect(filterButton().getAttribute('data-active')).toBeNull()
     expect(q('inbox-project-filter-clear')).toBeNull()
-    // Newest first; the parked thread waits under Parked.
-    expect(listIds()).toEqual(['ses_app1', 'ses_app2', 'ses_appwork', 'ses_appwt', 'ses_web1', 'ses_webwork'])
+    // What is working first, then newest first; the parked thread waits under Parked.
+    expect(listIds()).toEqual(['ses_appwork', 'ses_webwork', 'ses_app1', 'ses_app2', 'ses_appwt', 'ses_web1'])
     expect(draftIds()).toEqual(['drf_app', 'drf_web'])
   })
 
@@ -269,7 +269,7 @@ describe('the Inbox panel narrowed to a project', () => {
     await render()
     await choose('fld_app')
 
-    expect(listIds()).toEqual(['ses_app1', 'ses_app2', 'ses_appwork', 'ses_appwt'])
+    expect(listIds()).toEqual(['ses_appwork', 'ses_app1', 'ses_app2', 'ses_appwt'])
     expect(draftIds()).toEqual(['drf_app'])
     expect(chip()!.textContent).toBe('app')
     expect(filterButton().getAttribute('data-active')).toBe('true')
@@ -282,7 +282,7 @@ describe('the Inbox panel narrowed to a project', () => {
   it('goes back to all of them from the X, and from "All projects" in the menu', async () => {
     useInboxView.setState({ projectFilter: 'fld_web' })
     await render()
-    expect(listIds()).toEqual(['ses_web1', 'ses_webwork'])
+    expect(listIds()).toEqual(['ses_webwork', 'ses_web1'])
 
     await act(async () => q('inbox-project-filter-clear')!.click())
     expect(listIds()).toHaveLength(6)
@@ -290,7 +290,7 @@ describe('the Inbox panel narrowed to a project', () => {
     expect(localStorage.getItem(INBOX_PROJECT_FILTER_STORAGE_KEY)).toBeNull()
 
     await choose('fld_web')
-    expect(listIds()).toEqual(['ses_web1', 'ses_webwork'])
+    expect(listIds()).toEqual(['ses_webwork', 'ses_web1'])
     await choose('all')
     expect(listIds()).toHaveLength(6)
     expect(chip()).toBeNull()
@@ -320,17 +320,15 @@ describe('the Inbox panel narrowed to a project', () => {
     expect(order).toEqual(['inbox-project-option-all', 'inbox-project-option-fld_app', 'inbox-project-option-fld_web'])
   })
 
-  it('narrows the Working section too, and says so when nothing in the project is working', async () => {
-    useInboxView.setState({ workingSection: true })
+  it('narrows the Working group too, which goes when nothing in the project is working', async () => {
     await render()
     expect(workingIds()).toEqual(['ses_appwork', 'ses_webwork'])
 
     await choose('fld_web')
     expect(workingIds()).toEqual(['ses_webwork'])
-    expect(listIds()).toEqual(['ses_web1'])
 
     await act(async () => useWorkspace.setState({ inboxThreads: threads.filter((item) => item.id !== 'ses_webwork') }))
-    expect(q('inbox-working-section')!.textContent).toContain('No threads are working in web.')
+    expect(q('inbox-group-working')).toBeNull()
     expect(q('inbox-thread-list')!.textContent).toContain('Web one')
   })
 
@@ -376,7 +374,7 @@ describe('the Inbox panel narrowed to a project', () => {
     await render()
     await choose('fld_web')
     // Only app has an unread thread, and it is out of view; "All projects" still counts it.
-    expect(listIds()).toEqual(['ses_web1', 'ses_webwork'])
+    expect(listIds()).toEqual(['ses_webwork', 'ses_web1'])
     await openMenu()
     expect(option('all')!.querySelector('[data-testid="inbox-project-unread"]')!.textContent).toBe('1')
   })
@@ -391,7 +389,7 @@ describe('the Inbox panel narrowed to a project', () => {
       expect(useInboxView.getState().projectFilter).toBe('fld_web')
 
       await act(async () => setFolders([app, web]))
-      expect(listIds()).toEqual(['ses_web1', 'ses_webwork'])
+      expect(listIds()).toEqual(['ses_webwork', 'ses_web1'])
       expect(useInboxView.getState().projectFilter).toBe('fld_web')
     })
 
@@ -409,7 +407,7 @@ describe('the Inbox panel narrowed to a project', () => {
     it('is forgotten when the project being narrowed to is removed, and the filter goes with the last choice', async () => {
       useInboxView.setState({ projectFilter: 'fld_web' })
       await render()
-      expect(listIds()).toEqual(['ses_web1', 'ses_webwork'])
+      expect(listIds()).toEqual(['ses_webwork', 'ses_web1'])
 
       await act(async () => setFolders([app]))
       expect(useInboxView.getState().projectFilter).toBeNull()

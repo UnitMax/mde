@@ -1,13 +1,8 @@
-import { useEffect, useRef, type RefObject } from 'react'
+import type { RefObject } from 'react'
 import { Layers, ListFilter, PenSquare, Search, X } from 'lucide-react'
 import type { InboxFolder } from '@shared/types'
-import { InboxProjectsButton } from '@/components/inbox/InboxProjectsButton'
-import { InboxSettingsMenu } from '@/components/inbox/InboxSettingsMenu'
-import { InboxUsageButton } from '@/components/inbox/InboxUsageButton'
-import { InboxAutomationsButton } from '@/components/inbox/InboxAutomationsButton'
-import { SandboxOverviewButton, SandboxOverviewDialog } from '@/components/inbox/SandboxOverview'
+import { InboxMoreMenu } from '@/components/inbox/InboxMoreMenu'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
-import { Input } from '@/components/ui/input'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,7 +19,7 @@ import { cn } from '@/lib/utils'
 const ALL = ''
 
 const BUTTON =
-  'flex h-6 w-6 shrink-0 items-center justify-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg'
+  'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-hover hover:text-fg'
 
 function Counts({ threads, unread }: { threads: number; unread: number }): JSX.Element {
   return (
@@ -86,18 +81,16 @@ function ActiveFilter({
 }
 
 /**
- * The controls at the top of the Inbox tab: New thread, search and the filters as small buttons, with the projects
- * and the Inbox settings at the other end. Search opens a field under the row, and stays open while it has text;
- * the filter button opens a menu of what to show (all, unread, parked) and which project. A narrowed list is never
- * left unexplained: while a filter is on, its chip sits under the row with an X to take it off.
+ * The controls at the top of the Inbox tab: the search field, the filter, New thread, and one menu for the rest
+ * (projects, sandboxes, automations, usage and the display settings). The filter button opens a menu of what to show
+ * (all, unread, parked) and which project. A narrowed list is never left unexplained: while a filter is on, its chip
+ * sits under the row with an X to take it off.
  */
 export function InboxToolbar({
   newThreadActive,
   onNewThread,
   query,
   onQueryChange,
-  searchOpen,
-  onSearchOpenChange,
   searchRef,
   filter,
   onFilterChange,
@@ -112,8 +105,6 @@ export function InboxToolbar({
   onNewThread: () => void
   query: string
   onQueryChange: (query: string) => void
-  searchOpen: boolean
-  onSearchOpenChange: (open: boolean) => void
   searchRef: RefObject<HTMLInputElement>
   filter: InboxFilter
   onFilterChange: (filter: InboxFilter) => void
@@ -125,48 +116,45 @@ export function InboxToolbar({
   unread: number
   onProjectChange: (projectId: string | null) => void
 }): JSX.Element {
-  const searching = searchOpen || query !== ''
   const narrowed = filter !== 'all' || project !== null
   const filterLabel = INBOX_FILTERS.find((option) => option.id === filter)?.label ?? ''
-  // The field takes the caret when it is opened from the button, not when it is there because of what was typed.
-  const wasSearching = useRef(searching)
-  useEffect(() => {
-    if (searching && !wasSearching.current) searchRef.current?.focus()
-    wasSearching.current = searching
-  }, [searching, searchRef])
-
   return (
     <>
       <div className="flex items-center gap-0.5 px-1 pt-0.5">
-        <button
-          type="button"
-          data-testid="inbox-new-thread-button"
-          aria-label="New thread"
-          title="New thread (Ctrl+N)"
-          aria-current={newThreadActive || undefined}
-          onClick={onNewThread}
-          className={cn(BUTTON, newThreadActive && 'bg-active text-fg')}
-        >
-          <PenSquare className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
-        <button
-          type="button"
-          data-testid="inbox-search-button"
-          aria-label="Search threads"
-          title="Search threads"
-          aria-expanded={searching}
-          onClick={() => {
-            if (searching) {
-              onQueryChange('')
-              onSearchOpenChange(false)
-            } else {
-              onSearchOpenChange(true)
-            }
-          }}
-          className={cn(BUTTON, searching && 'bg-active text-fg')}
-        >
-          <Search className="h-3.5 w-3.5" aria-hidden="true" />
-        </button>
+        <div className="relative min-w-0 flex-1">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+          <input
+            ref={searchRef}
+            type="text"
+            data-testid="inbox-search-field"
+            aria-label="Search inbox"
+            placeholder="Search threads"
+            value={query}
+            onChange={(event) => onQueryChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return
+              event.stopPropagation()
+              // The first Escape clears what was typed, the next leaves the field.
+              if (query) onQueryChange('')
+              else event.currentTarget.blur()
+            }}
+            className="h-7 w-full min-w-0 rounded-md border border-transparent bg-hover pl-8 pr-7 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-line-strong focus:bg-elevated"
+          />
+          {query.length > 0 && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              title="Clear search"
+              onClick={() => {
+                onQueryChange('')
+                searchRef.current?.focus()
+              }}
+              className="absolute right-1 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-fg-subtle transition-colors hover:bg-active hover:text-fg"
+            >
+              <X aria-hidden="true" className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
@@ -177,12 +165,12 @@ export function InboxToolbar({
               title="Filter threads"
               className={cn(BUTTON, 'relative data-[state=open]:bg-active data-[state=open]:text-fg', narrowed && 'text-accent')}
             >
-              <ListFilter className="h-3.5 w-3.5" aria-hidden="true" />
+              <ListFilter className="h-4 w-4" aria-hidden="true" />
               {narrowed && <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-accent" />}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent
-            align="start"
+            align="end"
             sideOffset={6}
             // Never taller than the room below it; a long list of projects scrolls.
             className="max-h-[min(26rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
@@ -222,49 +210,19 @@ export function InboxToolbar({
             )}
           </DropdownMenuContent>
         </DropdownMenu>
-        <div className="ml-auto flex shrink-0 items-center">
-          <SandboxOverviewButton />
-          <SandboxOverviewDialog />
-          <InboxAutomationsButton />
-          <InboxUsageButton project={project} />
-          <InboxProjectsButton />
-          <InboxSettingsMenu />
-        </div>
+        <button
+          type="button"
+          data-testid="inbox-new-thread-button"
+          aria-label="New thread"
+          title="New thread (Ctrl+N)"
+          aria-current={newThreadActive || undefined}
+          onClick={onNewThread}
+          className={cn(BUTTON, 'text-fg', newThreadActive && 'bg-active')}
+        >
+          <PenSquare className="h-4 w-4" aria-hidden="true" />
+        </button>
+        <InboxMoreMenu project={project} />
       </div>
-      {searching && (
-        <div className="relative px-1">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
-          <Input
-            ref={searchRef}
-            aria-label="Search inbox"
-            placeholder="Search threads"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return
-              event.stopPropagation()
-              // The first Escape clears what was typed, the next puts the field away.
-              if (query) onQueryChange('')
-              else onSearchOpenChange(false)
-            }}
-            className="h-7 pl-7 pr-7 text-xs"
-          />
-          {query.length > 0 && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              title="Clear search"
-              onClick={() => {
-                onQueryChange('')
-                searchRef.current?.focus()
-              }}
-              className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-            >
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      )}
       {narrowed && (
         <div data-testid="inbox-active-filters" className="flex min-w-0 flex-wrap items-center gap-1 px-1">
           {filter !== 'all' && (

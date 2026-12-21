@@ -7,7 +7,6 @@ import type { ChatDraft, ChatDraftRequest, ChatForkRequest, ChatForkResult, Inbo
 import { InboxPanel } from '../src/renderer/components/InboxPanel'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
-import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { messageInput, pressMessageKey } from './helpers/chat-input'
 import { openInboxFilterMenu, openInboxSearch, showInboxThreads } from './helpers/inbox-toolbar'
@@ -237,16 +236,14 @@ describe('Inbox', () => {
     expect(window.api.inbox.setPinned).toHaveBeenCalledWith({ id: 'ses_two', pinned: false })
   })
 
-  it('selects and deselects threads across the list and Working section', async () => {
-    useInboxView.setState({ workingSection: true, workingCollapsed: false })
+  it('selects and deselects threads across the groups of the list', async () => {
     useWorkspace.setState({ inboxThreads: [thread({ readAt: Date.now() }), thread({ id: 'ses_two', status: 'working', readAt: Date.now() })], selectedInboxThreadId: 'ses_one' })
     const panel = await render(createElement(InboxPanel))
-    const working = panel.querySelector<HTMLButtonElement>('[data-testid="inbox-working-list"] [data-testid="inbox-thread-ses_two"]')!
+    const working = panel.querySelector<HTMLButtonElement>('[data-testid="inbox-group-working"] [data-testid="inbox-thread-ses_two"]')!
     await act(async () => working.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
     expect(panel.querySelectorAll('[aria-label$=", selected"]')).toHaveLength(2)
     await act(async () => working.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
     expect(panel.querySelectorAll('[aria-label$=", selected"]')).toHaveLength(1)
-    await act(async () => useInboxView.setState({ workingSection: false }))
   })
 
   it('is locked where OpenCode’s service is not reachable, and works elsewhere', async () => {
@@ -285,19 +282,20 @@ describe('Inbox', () => {
     expect(first.dataset.unread).toBe('true')
     expect(first.textContent).toContain('Fix login')
     expect(first.textContent).toContain('5m')
-    expect(first.textContent).toContain('app')
-    expect(first.textContent).toContain('feature/login')
+    // One line: the project (with one project in view) and the branch are left to the hover card.
+    expect(first.textContent).not.toContain('app')
+    expect(first.textContent).not.toContain('feature/login')
     // The model is left out of the row; the thread's header says it.
     expect(first.textContent).not.toContain('model-1')
     // Done is what a thread normally is, so its row does not say it.
     expect(first.textContent).not.toContain('Done')
     expect((rows[1] as HTMLElement).dataset.unread).toBeUndefined()
     expect(rows[1]!.textContent).toContain('2h')
-    // Unread stands out by weight and colour, not by the dot alone: bold and full colour against regular and softer.
+    // Unread stands out by weight and colour, not by the dot alone: semibold and full colour against regular and softer.
     const title = (row: Element) => row.querySelector('.truncate')!.className
-    expect(title(rows[0]!)).toContain('font-bold')
+    expect(title(rows[0]!)).toContain('font-semibold')
     expect(title(rows[1]!)).toContain('font-normal')
-    expect(title(rows[1]!)).not.toContain('font-bold')
+    expect(title(rows[1]!)).not.toContain('font-semibold')
     expect(title(rows[1]!)).not.toContain('text-fg-muted')
     expect(title(rows[0]!)).toContain('text-fg')
     expect(title(rows[1]!)).toContain('text-fg/90')
@@ -336,7 +334,7 @@ describe('Inbox', () => {
       useWorkspace.setState({
         inboxThreads: [
           thread({ id: 'ses_one', status: 'working', workingSince: 5_000_000 - 90_000 }),
-          // Working, but nothing says since when: the pill names the state and no more.
+          // Working, but nothing says since when: the spinner alone, named for screen readers.
           thread({ id: 'ses_two', status: 'working' }),
           thread({ id: 'ses_three', status: 'completed' })
         ]
@@ -344,7 +342,8 @@ describe('Inbox', () => {
       const panel = await render(createElement(InboxPanel))
       const chip = (id: string): string | undefined =>
         panel.querySelector(`[data-testid="inbox-thread-${id}"] [data-testid="inbox-status-chip"]`)?.textContent ?? undefined
-      expect(chip('ses_one')).toBe('Working·1m 30s')
+      // The row has room for the spinner and the time only.
+      expect(chip('ses_one')).toBe('1m 30s')
       expect(chip('ses_two')).toBe('Working')
       expect(chip('ses_three')).toBeUndefined()
       // A status takes the time's place at the top of the row; a finished thread shows its time there instead.
@@ -353,11 +352,11 @@ describe('Inbox', () => {
 
       // The count moves on a moment after each whole second has passed, never before it.
       await act(async () => { vi.advanceTimersByTime(900) })
-      expect(chip('ses_one')).toBe('Working·1m 30s')
+      expect(chip('ses_one')).toBe('1m 30s')
       await act(async () => { vi.advanceTimersByTime(200) })
-      expect(chip('ses_one')).toBe('Working·1m 31s')
+      expect(chip('ses_one')).toBe('1m 31s')
       await act(async () => { vi.advanceTimersByTime(30_000) })
-      expect(chip('ses_one')).toBe('Working·2m 1s')
+      expect(chip('ses_one')).toBe('2m 1s')
       expect(panel.querySelector('[data-testid="inbox-thread-ses_one"] [role="timer"]')).not.toBeNull()
     } finally {
       vi.useRealTimers()
@@ -369,7 +368,7 @@ describe('Inbox', () => {
     try {
       useWorkspace.setState({ inboxThreads: [thread({ status: 'working', workingSince: 5_000_000 - 5_000 })] })
       const panel = await render(createElement(InboxPanel))
-      expect(panel.querySelector('[data-testid="inbox-status-chip"]')?.textContent).toBe('Working·5s')
+      expect(panel.querySelector('[data-testid="inbox-status-chip"]')?.textContent).toBe('5s')
       await act(async () => {
         useWorkspace.setState({ inboxThreads: [thread({ status: 'completed' })] })
       })
@@ -441,10 +440,9 @@ describe('Inbox', () => {
     await act(async () => panel.querySelector<HTMLElement>('[aria-label="Show all threads"]')!.click())
     expect(panel.querySelector('[data-testid="inbox-status-filter"]')).toBeNull()
 
-    // Search is a button until it is wanted.
-    expect(panel.querySelector('[aria-label="Search inbox"]')).toBeNull()
+    // The search field is always there.
     const search = await openInboxSearch(panel)
-    expect(document.activeElement).toBe(search)
+    expect(search.getAttribute('placeholder')).toBe('Search threads')
     expect(panel.querySelector('[aria-label="Clear search"]')).toBeNull()
     await act(async () => {
       const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
@@ -461,35 +459,24 @@ describe('Inbox', () => {
     expect(panel.querySelector('[data-testid="inbox-thread-ses_two"]')).not.toBeNull()
   })
 
-  it('puts the search away with Escape, or with its button, and keeps it while it has text', async () => {
+  it('empties the search with the first Escape and leaves the field with the next', async () => {
     useWorkspace.setState({ inboxThreads: [thread({ readAt: Date.now() })] })
     const panel = await render(createElement(InboxPanel))
-    const button = (): HTMLButtonElement => panel.querySelector<HTMLButtonElement>('[aria-label="Search threads"]')!
-    expect(button().getAttribute('aria-expanded')).toBe('false')
-    await openInboxSearch(panel)
-    expect(button().getAttribute('aria-expanded')).toBe('true')
-    // The field is made again each time the search is opened, so it is looked up each time.
-    const type = async (text: string): Promise<void> => act(async () => {
-      const field = panel.querySelector<HTMLInputElement>('[aria-label="Search inbox"]')!
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text)
-      field.dispatchEvent(new Event('input', { bubbles: true }))
+    const field = (): HTMLInputElement => panel.querySelector<HTMLInputElement>('[aria-label="Search inbox"]')!
+    await act(async () => {
+      field().focus()
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), 'zebra')
+      field().dispatchEvent(new Event('input', { bubbles: true }))
     })
-    await type('feature')
-    // The first Escape empties the field, the second puts it away.
-    const escape = (): Promise<void> => act(async () => void panel.querySelector('[aria-label="Search inbox"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-    await escape()
-    expect(panel.querySelector<HTMLInputElement>('[aria-label="Search inbox"]')!.value).toBe('')
-    await escape()
-    expect(panel.querySelector('[aria-label="Search inbox"]')).toBeNull()
-    expect(button().getAttribute('aria-expanded')).toBe('false')
-
-    // The button also puts it away, and clears what was typed, so the list is not narrowed by something out of sight.
-    await openInboxSearch(panel)
-    await type('zebra')
     expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')).toBeNull()
-    await act(async () => button().click())
-    expect(panel.querySelector('[aria-label="Search inbox"]')).toBeNull()
+    const escape = (): Promise<void> => act(async () => void field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    await escape()
+    expect(field().value).toBe('')
+    expect(document.activeElement).toBe(field())
     expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')).not.toBeNull()
+    await escape()
+    expect(document.activeElement).not.toBe(field())
+    expect(field()).not.toBeNull()
   })
 
   it('shows the filter button as on while the list is narrowed, and not otherwise', async () => {
@@ -654,35 +641,22 @@ describe('Inbox thread fork', () => {
   })
 })
 
-describe('Inbox permission mode marker', () => {
-  it('marks a thread with permissions of its own, and leaves default threads plain', async () => {
+describe('Inbox row marks', () => {
+  it('leaves a thread’s permissions, a fork and who started it to the hover card, keeping the row to one line', async () => {
     useWorkspace.setState({ inboxThreads: [
-      thread({ id: 'ses_plain', title: 'Plain' }),
-      thread({ id: 'ses_ro', title: 'Looking', permissionMode: 'read-only' }),
-      thread({ id: 'ses_full', title: 'Building', permissionMode: 'full' }),
+      thread({ id: 'ses_ro', title: 'Looking', permissionMode: 'read-only', forkedFrom: 'ses_plain', spawnedBy: {}, automationId: 'aut_1', pinned: true }),
     ] })
     const panel = await render(createElement(InboxPanel))
-    expect(panel.querySelector('[data-testid="inbox-thread-permission-mark-ses_plain"]')).toBeNull()
-    expect(panel.querySelector('[data-testid="inbox-thread-permission-mark-ses_ro"]')?.getAttribute('title')).toBe('Permissions: Read-only')
-    const full = panel.querySelector('[data-testid="inbox-thread-permission-mark-ses_full"]')
-    expect(full?.getAttribute('title')).toBe('Permissions: Full access')
-    // The modes that let the agent act without asking wear the warning colour.
-    expect(full?.querySelector('svg')?.getAttribute('class')).toContain('text-warn')
+    const row = panel.querySelector('[data-testid="inbox-thread-ses_ro"]')!
+    expect(row.querySelectorAll(':scope > span')).toHaveLength(1)
+    expect(row.querySelector('[data-testid="inbox-thread-marks-ses_ro"]')?.children).toHaveLength(0)
+    expect(row.querySelectorAll('svg')).toHaveLength(0)
   })
 })
 
 describe('Inbox fork marker', () => {
   const original = (): InboxThread => thread({ id: 'ses_one', title: 'Fix login' })
   const fork = (): InboxThread => thread({ id: 'ses_fork', title: 'Fix login (fork #1)', forkedFrom: 'ses_one', status: 'idle', readAt: Date.now() })
-
-  it('marks a fork in the list and nothing else', async () => {
-    useWorkspace.setState({ inboxThreads: [original(), fork()] })
-    const panel = await render(createElement(InboxPanel))
-    expect(panel.querySelector('[data-testid="inbox-thread-fork-mark-ses_fork"]')?.getAttribute('aria-label')).toBe('Forked thread')
-    expect(panel.querySelector('[data-testid="inbox-thread-fork-mark-ses_one"]')).toBeNull()
-    // The mark sits at the end of the project line, leaving the title line to the title.
-    expect(panel.querySelector('[data-testid="inbox-thread-marks-ses_fork"] [data-testid="inbox-thread-fork-mark-ses_fork"]')).not.toBeNull()
-  })
 
   it('says in the header which thread this one was forked from, and opens that thread from there', async () => {
     useWorkspace.setState({ inboxThreads: [original(), fork()], selectedInboxThreadId: 'ses_fork' })
@@ -819,13 +793,12 @@ describe('Inbox thread deletion and worktrees', () => {
     await vi.waitFor(() => expect(useWorkspace.getState().inboxThreads).toEqual([]))
   })
 
-  it('labels a worktree thread by its folder, not by the worktree’s random name', async () => {
+  it('marks a worktree thread with a branch glyph that names the branch, and not the worktree’s random folder', async () => {
     useWorkspace.setState({ inboxThreads: [inWorktree()], selectedInboxThreadId: 'ses_one' })
     const panel = await render(createElement(InboxPanel))
     const row = panel.querySelector('[data-testid="inbox-thread-ses_one"]')!
-    // The label is the folder's; the worktree's own path stays available as its tooltip.
-    expect(row.querySelector(`[title="${worktree.root}"]`)?.textContent).toBe('app')
-    expect(row.textContent).toContain('mde/1a2b3c4d')
+    expect(row.querySelector('[data-testid="inbox-thread-worktree-mark-ses_one"]')?.getAttribute('title')).toBe('In a worktree on mde/1a2b3c4d')
+    expect(row.textContent).not.toContain('.mde/worktrees')
   })
 
   it('names a worktree thread in its inspector by its project and branch, with the details in the tooltip', async () => {

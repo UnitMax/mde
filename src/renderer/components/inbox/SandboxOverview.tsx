@@ -41,23 +41,6 @@ function dateLabel(time: number): string {
   return new Date(time).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-/** Sandboxes can outlive all their threads, including across app restarts. */
-export function SandboxOverviewButton(): JSX.Element {
-  const show = useSandboxOverview((state) => state.show)
-  return (
-    <button
-      type="button"
-      data-testid="sandbox-overview-button"
-      aria-label="Sandboxes"
-      title="Sandboxes"
-      onClick={() => show()}
-      className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
-    >
-      <Box className="h-3.5 w-3.5" aria-hidden="true" />
-    </button>
-  )
-}
-
 function Section({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }): JSX.Element {
   return (
     <section className="flex flex-col gap-1.5">

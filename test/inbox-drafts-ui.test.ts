@@ -144,7 +144,7 @@ describe('Inbox Drafts section', () => {
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
     useInboxChat.setState({ folders: [app, docs], composer: { folderId: 'fld_app' }, foldersLoaded: true })
-    useInboxView.setState({ workingSection: false, workingCollapsed: false, draftsCollapsed: false })
+    useInboxView.setState({ draftsCollapsed: false })
     useInboxDrafts.setState({ drafts: [], page: { id: 'drf_page', opened: false } })
     container = document.createElement('div')
     document.body.append(container)
@@ -166,23 +166,20 @@ describe('Inbox Drafts section', () => {
     expect(container.textContent).not.toContain('Drafts')
   })
 
-  it('appears above Working once there are drafts, counting them', async () => {
+  it('appears under the list once there are drafts, counting them', async () => {
     stored = [summary({ id: 'drf_one' }), summary({ id: 'drf_two', preview: 'Rewrite the parser' })]
-    useInboxView.setState({ workingSection: true })
     await render()
     await settle()
     expect(section()).not.toBeNull()
     expect(q('inbox-drafts-count')?.textContent).toBe('2')
     expect(q('inbox-drafts-toggle')?.textContent).toContain('Drafts')
-    const working = q('inbox-working-section')!
-    expect(section()!.compareDocumentPosition(working) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     // Below the thread list, which keeps the threads.
     const list = q('inbox-thread-list')!
     expect(list.compareDocumentPosition(section()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(list.querySelector('[data-testid^="inbox-draft-"]')).toBeNull()
   })
 
-  it('lists each draft with what it says, where it is for, how old it is and how many files it has', async () => {
+  it('lists each draft on one line with what it says, how old it is and how many files it has, and its project when there are more', async () => {
     stored = [
       summary({ id: 'drf_one', preview: '\nAdd a dark theme\nwith a toggle', updatedAt: minutes(5) }),
       summary({ id: 'drf_two', preview: '', attachments: 2, attachmentName: 'mockup.png', folderId: 'fld_docs', updatedAt: minutes(125) }),
@@ -194,14 +191,16 @@ describe('Inbox Drafts section', () => {
     const text = (id: string): string => q(`inbox-draft-${id}`)!.textContent!
     expect(text('drf_one')).toContain('Add a dark theme')
     expect(text('drf_one')).not.toContain('with a toggle')
-    expect(text('drf_one')).toContain('app')
     expect(text('drf_one')).toContain('5m')
     expect(text('drf_two')).toContain('mockup.png and 1 more')
-    expect(text('drf_two')).toContain('docs')
     expect(text('drf_two')).toContain('2h')
     expect(text('drf_two')).toContain('2')
-    expect(text('drf_three')).toContain('Removed folder')
     expect(text('drf_three')).toContain('2d')
+    // Drafts for more than one project: each says which by its icon, named in the tooltip.
+    const project = (id: string): string | null | undefined => q(`inbox-draft-project-icon-${id}`)?.parentElement?.getAttribute('title')
+    expect(project('drf_one')).toBe('app')
+    expect(project('drf_two')).toBe('docs')
+    expect(project('drf_three')).toBe('Removed folder')
   })
 
   it('says Delete draft where a thread says Park, and a thread still says Park', async () => {
@@ -444,16 +443,6 @@ describe('Inbox Drafts section', () => {
     expect(localStorage.getItem(INBOX_DRAFTS_COLLAPSED_STORAGE_KEY)).toBe('off')
   })
 
-  it('keeps its own fold apart from Working’s', async () => {
-    stored = [summary()]
-    useInboxView.setState({ workingSection: true })
-    await render()
-    await settle()
-    await act(async () => q('inbox-drafts-toggle')!.click())
-    expect(q('inbox-drafts-list')).toBeNull()
-    expect(q('inbox-working-list')).not.toBeNull()
-  })
-
   it('reads the list again after a failure to read it, keeping what is on screen', async () => {
     stored = [summary()]
     await render()
@@ -486,7 +475,7 @@ describe('Inbox Drafts section', () => {
     const hint = q('inbox-draft-worktree-drf_tree')
     expect(hint).not.toBeNull()
     expect(hint!.getAttribute('title')).toBe('Starts in a new worktree cut from origin/main')
-    expect(hint!.textContent).toBe('New worktree')
+    expect(hint!.querySelector('[aria-label="New worktree"]')).not.toBeNull()
     expect(hint!.closest('[data-testid="inbox-draft-drf_tree"]')).not.toBeNull()
     expect(q('inbox-draft-worktree-drf_plain')).toBeNull()
     expect(q('inbox-draft-worktree-drf_old')).toBeNull()

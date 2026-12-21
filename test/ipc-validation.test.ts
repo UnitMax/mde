@@ -85,6 +85,7 @@ const validPayloads = {
   [IpcChannels.inboxSetRead]: { id: 'ses_thread', read: true },
   [IpcChannels.inboxSetArchived]: { id: 'ses_thread', archived: false },
   [IpcChannels.inboxSetPinned]: { id: 'ses_thread', pinned: true },
+  [IpcChannels.inboxPreviews]: { enabled: true, ids: ['ses_thread', 'ses_other'] },
   [IpcChannels.inboxSetSnoozed]: { id: 'ses_thread', until: 1_800_000_000_000 },
   [IpcChannels.inboxSetCustomTitle]: { id: 'ses_thread', customTitle: 'My task' },
   [IpcChannels.inboxRemove]: { id: 'ses_thread' },
@@ -320,6 +321,10 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.inboxSetPinned, { id: 'thread', pinned: true })
     rejects(IpcChannels.inboxSetPinned, { id: 'ses_thread', pinned: 'yes' })
     rejects(IpcChannels.inboxSetPinned, { id: 'ses_thread' })
+    rejects(IpcChannels.inboxPreviews, { enabled: true, ids: ['/home/me/app'] })
+    rejects(IpcChannels.inboxPreviews, { enabled: true, ids: Array.from({ length: 201 }, (_, index) => `ses_${index}`) })
+    rejects(IpcChannels.inboxPreviews, { ids: [] })
+    rejects(IpcChannels.inboxPreviews, { enabled: 'yes', ids: [] })
     expect(() => assertIpcPayload(IpcChannels.inboxSetSnoozed, { id: 'ses_thread', until: null })).not.toThrow()
     rejects(IpcChannels.inboxSetSnoozed, { id: 'ses_thread' })
     rejects(IpcChannels.inboxSetSnoozed, { id: 'ses_thread', until: '1800000000000' })

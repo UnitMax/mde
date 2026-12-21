@@ -1,10 +1,13 @@
 import { act } from 'react'
 
-/** Opens the Inbox tab's search, as a click on its button does, and returns the field. */
+/** The Inbox tab's search field, which is always there. */
 export async function openInboxSearch(container: ParentNode): Promise<HTMLInputElement> {
-  const field = (): HTMLInputElement | null => container.querySelector<HTMLInputElement>('input[aria-label="Search inbox"]')
-  if (!field()) await act(async () => container.querySelector<HTMLElement>('[aria-label="Search threads"]')!.click())
-  return field()!
+  return container.querySelector<HTMLInputElement>('input[aria-label="Search inbox"]')!
+}
+
+/** Opens the menu at the end of the Inbox toolbar (projects, sandboxes, automations, usage, settings). */
+export async function openInboxMoreMenu(container: ParentNode): Promise<void> {
+  await act(async () => void container.querySelector<HTMLElement>('[data-testid="inbox-more"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
 }
 
 /** Opens the Inbox tab's filter menu from the keyboard, which Radix does in happy-dom without a pointer. */

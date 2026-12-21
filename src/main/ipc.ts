@@ -113,6 +113,7 @@ import type {
   InboxRemoveRequest,
   InboxSetArchivedRequest,
   InboxSetPinnedRequest,
+  InboxPreviewsRequest,
   InboxSetSnoozedRequest,
   InboxSetCustomTitleRequest,
   InboxSetReadRequest,
@@ -630,6 +631,9 @@ export function registerIpcHandlers(
   handle<InboxSetPinnedRequest, InboxThread | null>(IpcChannels.inboxSetPinned, (req) =>
     inboxRecorder.setPinned(req.id, req.pinned)
   )
+  handle<InboxPreviewsRequest, void>(IpcChannels.inboxPreviews, (req) => {
+    inboxRecorder.setPreviews(req.enabled, req.ids)
+  })
   handle<InboxSetSnoozedRequest, InboxThread | null>(IpcChannels.inboxSetSnoozed, (req) =>
     inboxRecorder.setSnoozed(req.id, req.until)
   )

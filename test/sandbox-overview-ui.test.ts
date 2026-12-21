@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { SandboxDiskUsage, SandboxExportResult, SandboxSummary } from '@shared/sandbox'
 import { SandboxBringBackDialog, useSandboxBringBack } from '../src/renderer/components/inbox/SandboxBringBack'
-import { SandboxOverviewButton, SandboxOverviewDialog } from '../src/renderer/components/inbox/SandboxOverview'
+import { SandboxOverviewDialog } from '../src/renderer/components/inbox/SandboxOverview'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useSandboxOverview } from '../src/renderer/store/sandbox-overview'
 import { useWorkspace } from '../src/renderer/store/workspace'
@@ -48,8 +48,9 @@ beforeEach(async () => {
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
-  await act(async () => root.render(createElement(Fragment, null, createElement(SandboxOverviewButton), createElement(SandboxOverviewDialog), createElement(SandboxBringBackDialog))))
-  await click('button')
+  await act(async () => root.render(createElement(Fragment, null, createElement(SandboxOverviewDialog), createElement(SandboxBringBackDialog))))
+  // The toolbar's menu opens it this way.
+  await act(async () => useSandboxOverview.getState().show())
 })
 
 afterEach(async () => {

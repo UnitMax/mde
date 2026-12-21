@@ -94,11 +94,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   restores this view on startup and opens the saved thread only if it is still in the Inbox.
 - The renderer's local storage (`mde.inbox-sidebar-changes`): whether the Inbox's thread list shows
   each thread's Git changes (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-working-section` and `mde.inbox-working-collapsed`):
-  whether the Inbox lists the threads that are working in a section of its own, and whether that
-  section is folded up (the word `on` or `off` for each).
-- The renderer's local storage (`mde.inbox-title-icons`): whether the Inbox's thread list shows each
-  project's icon in front of the thread titles (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-previews`): whether the Inbox's thread list shows the start of each
+  thread's last reply under its title (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-terminal-tile`): whether the Inbox shows the terminal tile in the
   conversation's corner (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-compact-chat`): whether Inbox conversations are shown in
@@ -138,7 +135,10 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   OpenCode conversation you started in the Inbox, with its session ID, OpenCode title, optional custom name, folder, target (Mac
   or WSL distro), Git branch, model and provider identifiers and the selected model variant (reasoning effort), last status, timestamps (including,
   while a conversation is working, when its current run began), read, archived and pinned flags, when a snoozed conversation comes back and whether it came back from a snooze, for a forked conversation the session ID of the one it was forked from, the permission mode you gave a conversation when it is not the default (only its name, such as `read-only`; OpenCode keeps the rules themselves with its session), and for a conversation an agent started through the MDE MCP a mark saying so with the session ID of the conversation that asked. For a conversation started in a Git worktree it also holds that worktree's root path, the repository's path, and the names of the new branch and the branch it was cut from, and, once you delete that worktree, when you did. It also holds the Inbox folders (projects) you add (path, target, name, the icon you picked for it — the name of a built-in icon and its color, or one emoji — and timestamps; at most 200), the worktrees MDE created for you (the same record and a name made from the folder and branch; at most 100, so that more conversations can be started in them) and the folder, model and agent
-  you last chose in the Inbox composer. It never holds prompts, messages or tool data. It keeps at
+  you last chose in the Inbox composer. While the thread list's **Preview line** is on (it is off by default), each
+  conversation's record also holds the start of the agent's last reply as plain text, at most 160 characters, which
+  the list shows under the title; turning the line off deletes all of them. Apart from that it never holds prompts,
+  messages or tool data. It keeps at
   most 1,000 conversations; deleting a conversation from the Inbox removes only MDE's record.
 
 - `mcp-token` under Electron's user-data directory, once MDE has started on the Mac or Windows: a random
@@ -188,6 +188,11 @@ user and assistant text. The index is never intentionally written to disk or log
 the renderer as short snippets of the matches, and is dropped when a thread is removed or MDE quits.
 Reading stops about 30 seconds after the search overlay closes; the main process keeps the text read so
 far for later searches.
+
+While the thread list's **Preview line** is on, the main process reads a conversation's newest 20 messages (3 when
+those are too large) from the same service after each turn ends, fails, is stopped or asks something, and once per
+run of MDE for a conversation in the list that has no preview yet. It keeps only the start of the last reply (see
+`inbox.json` above) and drops the rest of what it read. Nothing is read for it while the line is off.
 
 Subagent cards also read the selected model and variant from their child sessions through the same
 local service. These details stay in memory; MDE does not read the child conversation's messages
@@ -316,7 +321,7 @@ file itself, and only contacts a provider you added when you use one of its mode
 terminal. MDE does not contact the address of a custom provider.
 
 The Inbox's Changes tab for the open thread, and the changes line under each visible thread
-(when you turn that on in the Inbox's gear menu; it is off by default) with the file list and
+(when you turn that on in the Inbox toolbar's ⋯ menu; it is off by default) with the file list and
 diff review they open, run read-only local Git commands for that thread's checkout. They show staged,
 unstaged, and untracked changes against HEAD, shared by conversations using that checkout.
 The file list loads when the list or tab is opened and file diffs when a file is chosen.

@@ -241,35 +241,22 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
       </SettingsPage>
     ),
     inbox: () => (
-      <SettingsPage title="Inbox" description="The thread list and the message box. The gear in the Inbox's toolbar has the same switches." searching={searching} icon={<Inbox aria-hidden className="h-3.5 w-3.5" />}>
+      <SettingsPage title="Inbox" description="The thread list and the message box. The … menu in the Inbox's toolbar has the same switches." searching={searching} icon={<Inbox aria-hidden className="h-3.5 w-3.5" />}>
         <SettingsGroup title="Thread list">
+          <SwitchRow
+            checked={inboxView.previews}
+            label="Preview line"
+            description="A second line under each thread with the start of its last reply, which tells threads with the same title apart."
+            keywords="last message reply snippet two lines thread row"
+            testId="settings-inbox-previews"
+            onClick={() => inboxView.setPreviews(!inboxView.previews)}
+          />
           <SwitchRow
             checked={sidebarChanges}
             label="Git changes"
             description="Each thread’s uncommitted changes, with the files on hover. Reads Git for the threads in view."
             testId="settings-inbox-changes"
             onClick={() => setSidebarChanges(!sidebarChanges)}
-          />
-          <SwitchRow
-            checked={inboxView.workingSection}
-            label="Working section"
-            description="Threads that are working move from the list to a section below it, and come back when they stop."
-            testId="settings-inbox-working"
-            onClick={() => inboxView.setWorkingSection(!inboxView.workingSection)}
-          />
-          <SwitchRow
-            checked={inboxView.sandboxRows}
-            label="Sandbox line"
-            description="A line under each sandbox thread: which sandbox it runs in, whether it is running, and connections waiting for an answer."
-            testId="settings-inbox-sandbox-rows"
-            onClick={() => inboxView.setSandboxRows(!inboxView.sandboxRows)}
-          />
-          <SwitchRow
-            checked={inboxView.titleIcons}
-            label="Project icons"
-            description="Each project’s icon in front of the thread title, instead of beside the project name."
-            testId="settings-inbox-title-icons"
-            onClick={() => inboxView.setTitleIcons(!inboxView.titleIcons)}
           />
         </SettingsGroup>
         <SettingsGroup title="Message box">

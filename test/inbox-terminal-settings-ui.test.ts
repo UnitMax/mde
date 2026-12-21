@@ -2,7 +2,7 @@
 import { act, createElement, Fragment } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { InboxSettingsMenu } from '../src/renderer/components/inbox/InboxSettingsMenu'
+import { InboxMoreMenu } from '../src/renderer/components/inbox/InboxMoreMenu'
 import { SettingsDialog } from '../src/renderer/components/SettingsDialog'
 import { INBOX_TERMINAL_DISTRO_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
 import { useInboxTerminal } from '../src/renderer/store/inbox-terminal'
@@ -24,7 +24,7 @@ const click = (element: HTMLElement): Promise<void> => act(async () => element.c
 const press = (element: HTMLElement, key: string): Promise<void> => act(async () => {
   element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }))
 })
-const openMenu = () => press(query('[data-testid="inbox-settings"]'), 'Enter')
+const openMenu = () => press(query('[data-testid="inbox-more"]'), 'Enter')
 const openDialog = () => act(async () => useWorkspace.getState().openSettings('terminal'))
 const closeDialog = () => click(Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === 'Close')!)
 const choose = async (name: string) => {
@@ -40,14 +40,14 @@ beforeEach(async () => {
   vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} unobserve(): void {} })
   vi.spyOn(HTMLElement.prototype, 'scrollIntoView').mockImplementation(() => {})
   configureInbox.mockClear()
-  vi.stubGlobal('api', { wsl: { distros: vi.fn(async () => distros) }, pty: { configureInbox } })
+  vi.stubGlobal('api', { wsl: { distros: vi.fn(async () => distros) }, pty: { configureInbox }, automations: { list: vi.fn(async () => []) } })
   useWorkspace.setState({ platform: { platform: 'win32', isWindows: true }, distros, settingsDialog: { open: false, section: 'appearance' } })
   useInboxTerminal.setState({ distro: null, session: inboxTerminalSession('win32', distros), configuring: false, error: null })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
   await act(async () => root.render(createElement(Fragment, null,
-    createElement(InboxSettingsMenu),
+    createElement(InboxMoreMenu, { project: null }),
     createElement(SettingsDialog, { terminalIds: [] }),
   )))
 })
@@ -104,11 +104,10 @@ describe('Settings → Terminal → Inbox sidebar terminal', () => {
     expect(document.body.querySelector('[data-testid="inbox-terminal-settings"]')).toBeNull()
   })
 
-  it('keeps the Inbox gear menu limited to display settings of the Inbox on Windows', async () => {
+  it('keeps the terminal out of the Inbox toolbar’s menu on Windows', async () => {
     await openMenu()
     const menu = query('[role="menu"]')
-    expect(menu.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(5)
-    expect(menu.textContent).not.toContain('terminal')
-    expect(menu.querySelector('[role="menuitem"]')).toBeNull()
+    expect(menu.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(3)
+    expect(menu.textContent).not.toContain('erminal')
   })
 })

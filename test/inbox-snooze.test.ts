@@ -9,7 +9,7 @@ import {
   inboxStatusChip,
   snoozedInboxThreads,
   visibleInboxThreads,
-  workingInboxThreads,
+  inboxThreadGroups,
 } from '../src/renderer/lib/inbox'
 import { taskbarIndicator } from '../src/renderer/lib/alerts'
 
@@ -201,7 +201,7 @@ function thread(overrides: Partial<InboxThread>): InboxThread {
 }
 
 describe('snoozed threads in the sidebar', () => {
-  it('leaves snoozed threads out of the list, Working, the unread count and the taskbar, and lists them soonest first', () => {
+  it('leaves snoozed threads out of the list and its groups, the unread count and the taskbar, and lists them soonest first', () => {
     const threads = [
       thread({ id: 'ses_a' }),
       thread({ id: 'ses_b', snoozedUntil: 500, pinned: true }),
@@ -210,7 +210,8 @@ describe('snoozed threads in the sidebar', () => {
     expect(visibleInboxThreads(threads, 'all', '').map((item) => item.id)).toEqual(['ses_a'])
     expect(visibleInboxThreads(threads, 'unread', '').map((item) => item.id)).toEqual(['ses_a'])
     expect(visibleInboxThreads(threads, 'archived', '')).toEqual([])
-    expect(workingInboxThreads(threads)).toEqual([])
+    // A snoozed thread that is working is not in the list's Working group either.
+    expect(inboxThreadGroups(visibleInboxThreads(threads, 'all', '')).flatMap((group) => group.threads.map((item) => item.id))).toEqual(['ses_a'])
     expect(countUnreadInboxThreads(threads)).toBe(1)
     expect(taskbarIndicator([thread({ snoozedUntil: 500 })])).toBeNull()
     expect(snoozedInboxThreads(threads).map((item) => item.id)).toEqual(['ses_c', 'ses_b'])

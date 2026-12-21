@@ -23,12 +23,19 @@ export const INBOX_SNOOZE_MAX_MS = 366 * 24 * 60 * 60 * 1000
  * clock can be changed, so a long wait could wake a thread far too late; looking each minute bounds that.
  */
 export const INBOX_SNOOZE_CHECK_MS = 60_000
+/** Previews asked for by the list are read this many threads at a time. */
+const PREVIEW_CONCURRENCY = 3
 
 export interface InboxRecorderDependencies {
   now(): number
   /** Branch of `directory`, or null outside a repository or on a detached HEAD. Throws on failure. */
   readBranch(session: Session, directory: string): Promise<string | null>
   onChanged(thread: InboxThread): void
+  /**
+   * The start of the thread's last reply as plain text, read from its OpenCode service, or null when it has none.
+   * Throws on failure. Without it threads keep no preview.
+   */
+  readPreview?(thread: InboxThread): Promise<string | null>
   /** Defaults to the global timers; tests pass fakes. */
   setTimer?(callback: () => void, ms: number): unknown
   clearTimer?(timer: unknown): void
@@ -115,7 +122,8 @@ function sameThread(a: InboxThread, b: InboxThread): boolean {
     Boolean(a.woke) === Boolean(b.woke) &&
     a.folderId === b.folderId &&
     a.worktreeRemovedAt === b.worktreeRemovedAt &&
-    a.permissionMode === b.permissionMode
+    a.permissionMode === b.permissionMode &&
+    a.preview === b.preview
 }
 
 /**
@@ -126,6 +134,12 @@ function sameThread(a: InboxThread, b: InboxThread): boolean {
  */
 export class InboxRecorder {
   private wakeTimer: unknown = null
+  /** The thread list's preview line is on, as the renderer last said; until it says so, no previews are read. */
+  private previewsEnabled = false
+  /** Threads whose preview is being read, so one read at a time each. */
+  private readonly previewReads = new Set<string>()
+  /** Threads whose preview was asked for without a turn ending, so a thread with no reply is not read again and again. */
+  private readonly previewsAsked = new Set<string>()
 
   constructor(
     private readonly store: InboxStore,
@@ -332,6 +346,8 @@ export class InboxRecorder {
       archived: false,
       folderId: source.folderId,
       forkedFrom: source.id,
+      // Until it says something of its own, a fork's last reply is the source's.
+      ...(source.preview ? { preview: source.preview } : {}),
       // A fork shares the source's directory, so it shares the worktree too.
       ...(source.worktree ? { worktree: source.worktree } : {}),
       // So does a sandbox: a fork runs in the same container.
@@ -405,6 +421,8 @@ export class InboxRecorder {
     }
     const saved = this.save(existing, next)
     if (saved !== existing && activity) this.refreshBranch(saved)
+    // A turn that ended, or stopped to ask, has said something new.
+    if (changedStatus && status !== 'working' && this.previewsEnabled) this.refreshPreview(saved)
     if (snoozedUntil !== undefined && next.snoozedUntil === undefined) this.wakeSnoozed()
   }
 
@@ -413,6 +431,63 @@ export class InboxRecorder {
     this.store.put(next)
     this.dependencies.onChanged(next)
     return next
+  }
+
+  /**
+   * Whether the thread list's preview line is on. On, the previews of the given threads that have none yet are read
+   * (see `loadPreviews`), and each turn that ends reads its thread's again. Off, no preview is read and every stored
+   * one is deleted, so the start of a reply is kept only while it is shown.
+   */
+  setPreviews(enabled: boolean, ids: readonly string[]): void {
+    this.previewsEnabled = enabled
+    if (enabled) {
+      this.loadPreviews(ids)
+      return
+    }
+    this.previewsAsked.clear()
+    for (const thread of this.store.list()) {
+      if (thread.preview === undefined) continue
+      const { preview: _preview, ...rest } = thread
+      this.save(thread, rest)
+    }
+  }
+
+  /**
+   * Reads the previews of the threads that have none yet, for the list's preview line: a few at a time, each thread
+   * once per run of MDE. Threads MDE does not know are left out.
+   */
+  private loadPreviews(ids: readonly string[]): void {
+    const wanted = ids.filter((id) => !this.previewsAsked.has(id) && this.store.get(id)?.preview === undefined)
+    for (const id of wanted) this.previewsAsked.add(id)
+    void (async () => {
+      for (let index = 0; index < wanted.length; index += PREVIEW_CONCURRENCY) {
+        await Promise.all(wanted.slice(index, index + PREVIEW_CONCURRENCY).map((id) => {
+          const thread = this.store.get(id)
+          return thread ? this.readPreviewOf(thread) : undefined
+        }))
+      }
+    })()
+  }
+
+  private refreshPreview(thread: InboxThread): void {
+    void this.readPreviewOf(thread)
+  }
+
+  private async readPreviewOf(thread: InboxThread): Promise<void> {
+    const read = this.dependencies.readPreview
+    if (!read || this.previewReads.has(thread.id)) return
+    this.previewReads.add(thread.id)
+    try {
+      const preview = await read(thread)
+      const current = this.store.get(thread.id)
+      // The thread may have been deleted, or the line turned off, while the service answered; a thread with nothing
+      // said keeps what it had.
+      if (current && preview && this.previewsEnabled) this.save(current, { ...current, preview })
+    } catch {
+      // The service may be down; the next turn, or the next run of MDE, tries again.
+    } finally {
+      this.previewReads.delete(thread.id)
+    }
   }
 
   private refreshBranch(thread: InboxThread): void {

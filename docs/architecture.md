@@ -247,7 +247,7 @@ reduced-motion setting nothing animates: each canvas draws one still picture.
   sparks), and a working thread gets digital rain (`thread-effects/matrix-rain.ts`: falling columns of katakana and
   digits, or digits and letters where the fonts cannot draw katakana, with a glowing head, a band of light sweeping down
   and a packet of light running along the lower edge). A thread that is both unread and working shows the storm. The
-  working effect also shows in the Working section, since it uses the same row. A row draws only while on screen
+  working effect also shows in the list's Working group, since it uses the same row. A row draws only while on screen
   (`IntersectionObserver`), so a long list costs what the visible rows cost.
 - **Terminal lightning** (`TerminalStrike` in every `TerminalPane`, drawn by `fancy/terminal-strike.ts`): each time a
   command is entered in a terminal, two or three forked bolts crack down through the whole pane a moment apart, the
@@ -278,7 +278,7 @@ OpenCode runs (macOS, and Windows through WSL). Each section is a page of titled
 `components/settings/settings-ui.tsx`: `SettingsGroup` (a card), `SettingRow` (name, one line on what it does,
 control on the right), `SwitchRow` (a row that is a switch) and `SettingsBlock` (a larger panel that keeps its own
 layout, such as the sandbox settings). The theme is chosen from preview tiles on Light and Dark tabs
-(`settings/ThemePicker.tsx`). The Inbox section holds the switches of the Inbox toolbar's gear (which stays as a
+(`settings/ThemePicker.tsx`). The Inbox section holds the switches of the Inbox toolbar's ⋯ menu (which stays as a
 shortcut) and Search parked threads; the terminal's font, size and line height are under Terminal, the code font
 under Appearance.
 
@@ -526,13 +526,38 @@ query on `.view-frame`).
 ### Inbox
 
 The Inbox is selected in the title bar beside Sessions and To Do. It lists OpenCode conversations
-("threads") like a mail inbox, the most recent agent action first. Each row shows the time since
-that action in short ("now", "5m", "3h", "7d"; the exact date as a tooltip), the title, the folder name with the
-full path as a tooltip, the Git branch, and a status mark (the model is left out: the thread's box shows it, and the
-search still finds it). The open thread is a raised card (`.soft-card`, the message box's hairline and soft lift);
-unread rows keep their faint accent tint, and every row has a clear border of the same width, so opening one moves
-nothing. The marks of what kind of thread it is (a fork, started by an agent or an automation, read only, its
-permission mode, pinned, an unsent message) sit at the right end of the project line, so the title line keeps its room for the title.
+("threads") like a mail inbox, in groups (`inboxThreadGroups` in `lib/inbox.ts`), each under a quiet heading that
+counts its threads from two on: **Needs you** (waiting for an answer or a permission, and a failure until it has
+been seen; its heading in the accent), **Working** (the run that began last first), **Pinned**, then the rest by the
+local day of their last activity: **Today**, **Yesterday**, **This week** (the rest of the last seven days) and
+**Older**. A thread is in the first group it belongs to, so a pinned thread that is working is under Working; empty
+groups are left out. The groups also apply under the Unread and Parked filters and the search.
+
+Each row is one line (`InboxThreadRow` in `InboxPanel.tsx`): the title, and at the end the time since the last
+activity in short ("now", "5m", "3h", "7d"; the exact date as a tooltip) or what is going on instead (see below).
+The project's icon stands in front of the title only while more than one project is in view among the listed threads
+and drafts (none with a project filter), with the project's name as its tooltip; with one project it would say the
+same thing on every row. Between the title and the time are at most a few small glyphs for what a row must not
+hide: a box for a sandbox thread (`SandboxThreadMark`: amber with a count while connections wait for an answer, which
+hold the agent up; its tooltip has the sandbox, its stack and its state), a branch for a thread in a worktree (named
+in its tooltip), a crossed folder for one whose worktree was deleted, and a pen for an unsent message in its box.
+Everything else (the folder and branch, the model, the permission mode, a fork, who started it, pinned) is in the
+hover card, which says each in words. Unread is a dot in the left margin, a semibold title and a semibold time, with
+no tint on the row, so that what needs you stands out more than what is merely new. The open thread is a raised card
+(`.soft-card`, the message box's hairline and soft lift); every row has a clear border of the same width, so opening
+one moves nothing.
+
+**Preview line.** A switch in the toolbar's menu and in Settings → Inbox (`mde.inbox-previews`, off by default;
+`store/inbox-view.ts`) adds a second line to every row with the start of the thread's last reply, which tells apart
+threads with the same title (agents name many "Greeting"). The main process keeps it in `inbox.json` as the thread's
+`preview`: after a turn ends, fails, is stopped or stops to ask, `InboxRecorder` reads the newest 20 messages from the
+thread's OpenCode service (3 when those are more than the client accepts) and keeps the text of the last assistant
+message that has any, as plain words on one line (`plainPreview` in `src/main/inbox/preview.ts`: no code blocks,
+images, emphasis or list marks, table rules or control characters; links keep their text; cut at a word to at most
+160 characters). A reply with no text, or a failed read, leaves the old preview. A fork starts with its source's.
+Threads in view with no preview yet are asked for through `inbox:load-previews` (at most 200 IDs, validated) while
+the switch is on, a few at a time and each once per run of MDE; nothing is read while it is off. A thread with
+nothing said yet keeps an empty second line, so every row is as tall as the others.
 
 **Hover card.** Resting the pointer on a row for 650 ms (or reaching it by keyboard) opens a card beside it
 (`ThreadHoverCard`) that says in words what the row draws or leaves out: the project, the full title, the status
@@ -542,22 +567,21 @@ two worktrees apart, as their branches may not) with its full path, the folder i
 what it was cut from, or, without a worktree, the folder by name and path (paths wrap only after a slash), the branch (or for a sandbox, its branch, base, stack and state), the model with its provider ID, the
 permission mode with what it allows, the Git changes when they are known, and a line for each mark: forked from
 which thread, started by which agent or automation (and its schedule), read only, pinned, an unsent message, parked,
-snoozed until when, tasks in the background. It repeats the row on purpose, so it reads on its own. It is only a look:
+snoozed until when, tasks in the background. It repeats what the row has on purpose, so it reads on its own. It is only a look:
 it takes no pointer or focus, is hidden from screen readers (each icon in the row has its own label), and closes when
 the pointer leaves the row, on any press, key, scroll or menu, and when the changes chip's own list opens. A row leaves out Done, which is what a thread normally is (as the thread's header does), so a status shows
 only where something is going on or wanted, and then in the time's place at the top right (the time is in its
 tooltip, and comes back once the thread is done); a finished thread back from a snooze still says "Woke up". A
-snoozed thread shows when it comes back there instead. A thread with an unsent message in its box has a pen among the
-marks at the end of the project line. A status
-mark is one of: Needs input or Needs permission, Done, Failed, or Working. The mark (`StatusMark`, `.status-mark` in `index.css`, also used in the thread header and for the Draft mark) is a glyph and a label with no box around them, so that a long list stays calm. The glyph tells the states apart without the color: a spinner while working, a beating dot where the person is wanted (still under reduced motion), a check for Done, a cross for Failed. "Needs" is the strongest (the state's color, heavier type), Failed is in its color, Done the quietest (a green check and a muted label) and Working the neutral one with an accent spinner. The label is the state's color mixed toward the text color, so it reads on dark and light themes; `test/status-mark.test.ts` holds every theme to a readable label and a visible glyph. Threads
-with activity you have not opened are bold with a dot, and the tab shows how many there are. The
+snoozed thread shows when it comes back there instead. A working thread shows only the spinner and how long it has
+been going ("1m 30s"; with background tasks, those are in its tooltip), as the row has room for no more. A status
+mark is one of: Needs input or Needs permission, Done, Failed, or Working. The mark (`StatusMark`, `.status-mark` in `index.css`, also used in the thread header and for the Draft mark) is a glyph and a label with no box around them, so that a long list stays calm. The glyph tells the states apart without the color: a spinner while working, a beating dot where the person is wanted (still under reduced motion), a check for Done, a cross for Failed. "Needs" is the strongest (the state's color, heavier type), Failed is in its color, Done the quietest (a green check and a muted label) and Working the neutral one with an accent spinner. The label is the state's color mixed toward the text color, so it reads on dark and light themes; `test/status-mark.test.ts` holds every theme to a readable label and a visible glyph. The tab
+shows how many threads have activity you have not opened. The
 list can be searched by title, folder, branch and model, and filtered to All, Unread or Parked (see **Toolbar** below).
 Unread includes threads waiting for an answer or permission even after they have been opened, until
 they no longer need input. Parked threads stay under Parked. Hovering or focusing a row shows a car icon and a "Park" label; parked threads offer
 "Move to Inbox" instead. The context menu pins or unpins a thread, marks it read or unread, snoozes it (see **Snooze** below), parks
-it, forks it, or deletes it. Pinned threads appear first in the same list with a small pin icon and
-no separate heading; each group keeps the most recent activity first. Pins respect the search and
-status filter, so parked pinned threads stay under Parked. The optional `pinned` flag is saved in
+it, forks it, or deletes it. Pinned threads are under **Pinned**, the most recent activity first. Pins respect the
+search and status filter, so parked pinned threads stay under Parked. The optional `pinned` flag is saved in
 `inbox.json` through `inbox:set-pinned`; older records without it are unpinned.
 
 The button just left of the thread's title (`ThreadListToggle`; in the top-left corner of the new-thread page, which has
@@ -604,32 +628,17 @@ F10 shows or hides the right-hand sidebar (`toggleInboxSidebar`, shared with the
 way and under the same `inbox-composer-key:active` flag (sent to the renderer as `inbox-sidebar:toggle`), so a
 terminal never sees it and on Windows it never opens the window menu. An open dialog ignores the key.
 
-Ctrl-click (or Command-click on macOS) selects threads across the list and the Working and Snoozed sections without opening them.
+Ctrl-click (or Command-click on macOS) selects threads across the list's groups and the Snoozed section without opening them.
 The open thread joins the selection when visible. The context menu of a selected thread applies its pin,
 read, snooze and park actions to all selected threads, using the clicked thread's current state to choose the action.
 A regular click opens a thread and clears the selection; changing the
 search, filter, or project also clears it. If an operation fails, only the threads that failed remain selected.
 
-The gear at the end of the toolbar opens the Inbox's display settings. One of them adds a
-**Working** section to the sidebar, under the list rather than as another filter tab. Turned on, the
-unpinned threads that are working right now move out of the list into it, the run that began last first, each
-with the same row, menu and elapsed time, and they go back to the list (at the place their last
-activity gives them) as soon as they stop. A thread that is done, failed, waiting for an answer or a
-permission, not yet started or parked is not in it. A parked thread that is still working therefore
-stays under Parked. Pinned working threads stay at the top of the main list and are left out of the
-Working section and its count. Unpinning one moves it into Working while that section is enabled.
-The section ignores the status filter, but the search narrows it along with the list. Its
-header (an arrow, the name and a count) folds it up, leaving the count; while it is folded those
-threads are not listed anywhere else. It takes at most 45% of the sidebar's height and scrolls beyond
-that, and the list above keeps a small minimum height. Both choices are kept in the renderer's
-`localStorage` (`mde.inbox-working-section`, off by default, and `mde.inbox-working-collapsed`, open
-by default; `store/inbox-view.ts`).
-
 **Snooze.** The context menu's **Snooze** submenu takes a thread out of the list for 1 hour, 5 hours, or until
 tomorrow morning (the next calendar day at 8:00 on this computer's clock); each choice shows when that is, and the
 time is worked out on the click. A snoozed thread carries `snoozedUntil` in `inbox.json` (through
 `inbox:set-snoozed`, whose validator takes only a whole number of milliseconds or null; the recorder refuses a time
-not in the future or more than a year away). It leaves the list, the Parked filter, the Working section, the unread
+not in the future or more than a year away). It leaves the list (Working included), the Parked filter, the unread
 counts and the taskbar badge, and sits in a **Snoozed** section at the foot of the sidebar, the first to come back
 first, with its wake time in place of its age ("14:30", "Tomorrow 08:00"). The section is there only while something
 in the project is snoozed, starts folded up (`mde.inbox-snoozed-open`, folded by default) and, like Working, ignores the
@@ -647,22 +656,15 @@ changes. A wake plays no alert sound, since the agent did nothing. New
 activity (done, failed, a question or permission) brings a snoozed thread back early without the Woke up mark, as a
 reply unsnoozes a mail; starting work does not.
 
-The same menu has a **Project icons** switch (`mde.inbox-title-icons`, off by default, also in
-`store/inbox-view.ts`). Off, a row shows its project's icon beside the project's name on the line
-below the title. On, the icon moves in front of the title, ahead of the unread, fork and pin marks, and
-the lines below start under the title instead. It applies to every row of the thread list, to the rows
-of the Working section, and to draft rows (where the icon comes before the pen mark). A project
-without an icon, or one removed from the Inbox, shows the plain folder, so every row has something in
-front and the titles stay lined up. The switch takes effect at once.
-
-**Toolbar.** The top of the Inbox tab is one row of small buttons (`InboxToolbar`): **New thread**, **Search** and
-**Filter** at the start, the project manager and the Inbox settings gear at the end. New thread (also Ctrl+N) opens the blank page
-(and shows as pressed while it is the page showing). Search opens a field under the row and puts the caret in it;
-a clear button appears inside the field while it has text, the first Escape empties the field and the next puts it
-away, and the button closes it, emptying it so that nothing out of sight narrows the list. The field stays open while
-it has text. Filter opens a menu with **Show** (All, Unread, Parked) and, from two projects on, **Project**. A narrowed
-list is never left unexplained: the filter button turns accent-colored with a dot, and a chip for each filter that is on
-(Unread, Parked, the project) sits under the row with an X to take it off.
+**Toolbar.** The top of the Inbox tab is one row (`InboxToolbar`): the **search field**, which is always there,
+then **Filter**, **New thread** and **⋯**. A clear button appears inside the field while it has text; the first Escape
+empties the field and the next leaves it. New thread (also Ctrl+N) opens the blank page (and shows as pressed while
+it is the page showing). Filter opens a menu with **Show** (All, Unread, Parked) and, from two projects on,
+**Project**. A narrowed list is never left unexplained: the filter button turns accent-colored with a dot, and a chip
+for each filter that is on (Unread, Parked, the project) sits under the row with an X to take it off. **⋯**
+(`InboxMoreMenu`) holds what is used now and then: **Projects** (the project manager), **Sandboxes**, **Automations**
+(saying how many are on) and **Usage**, then the display switches **Preview line** and **Git changes**, and **Suggest
+next message** for the message box. Settings → Inbox has the same switches.
 
 **Project filter.** With two or more projects, the Filter menu's **Project** section ("All projects", with a layers
 icon) narrows the Inbox to one of them. It lists every project by name with its picture, the number of
@@ -772,7 +774,7 @@ without losing the thread. A thread evicted by the 1,000-thread limit leaves its
 for the user to remove with `git worktree remove`. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
 so opening the Inbox never waits for OpenCode or Git.
 
-**Usage.** The chart button beside Projects in the Inbox toolbar opens `InboxUsageDialog`, an overview of OpenCode's
+**Usage.** **Usage** in the Inbox toolbar's ⋯ menu opens `InboxUsageDialog`, an overview of OpenCode's
 own statistics (what `opencode stats` prints): token, cost, session and active-day totals, the token mix (input, cache
 read and write, output, reasoning), model calls per day as bars (per week, from Monday, for All time), and the models
 and tools used most. `chat:usage` names a folder; main asks that folder's OpenCode service for
@@ -927,8 +929,8 @@ place picker, for Git projects on a host where Docker answers). The sandbox is a
 branch and its own OpenCode; a second container, the sandbox proxy, is its only way out. Code: `src/main/sandbox/`
 (manager, images, settings, host runner), `sandbox/proxy/` (the proxy, Go), `src/shared/sandbox.ts`, and in the
 renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and its waiting connections as cards
-beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from the Inbox
-toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
+beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from **Sandboxes** in the Inbox
+toolbar's ⋯ menu or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
 
 - **Platforms.** Sandboxes run only in WSL on Windows for now. `sandboxHostProblem` makes a macOS project's
   availability answer "Sandboxes run only in WSL on Windows for now." (the place picker greys Sandbox out with it),
@@ -951,9 +953,8 @@ toolbar's box button or the chip's menu) and `SandboxSettings.tsx` (Settings →
   wait for a valid destination. If a sandbox, branch, recipe or project disappears, the user must select
   a destination. Switching to the current directory is an explicit choice. Earlier drafts that never
   recorded a sandbox have no destination information to recover.
-- **Thread list.** A sandbox thread's row has a line with its stack, the sandbox's short name (as in its branch), a
-  status dot and the connections waiting for an answer (`SandboxThreadLine.tsx`; Inbox settings → Thread list →
-  Sandboxes, on by default). `store/sandbox-status.ts` shares one `sandbox:list` poll across the rows, sandbox
+- **Thread list.** A sandbox thread's row has a box glyph, amber with a count while connections wait for an answer,
+  and its stack, the sandbox's ID and its state in the tooltip (`SandboxThreadMark.tsx`). `store/sandbox-status.ts` shares one `sandbox:list` poll across the rows, sandbox
   chips and overview. It runs every ten seconds, or every five while the overview is open, and stops when the
   last view unmounts. Focus, sandbox reconnects and status changes trigger fresh reads. Live `sandbox:changed`
   events update questions and MDE status immediately. Only Docker readings determine container state.
@@ -1188,13 +1189,12 @@ counts from now and makes nothing up. A clock set back pulls `nextRunAt` back to
 from now.
 
 A thread an automation started is an ordinary thread: working and read at first, unread when it finishes,
-fails or needs input. It carries `automationId`, shown as a calendar-clock mark in the list and on the header's
-project icon, and as **Started by an automation** in the thread's inspector (a button to the automation while it exists), and a toast says that it started.
+fails or needs input. It carries `automationId`, shown as a calendar-clock mark on the header's project icon and in the list's hover card, and as **Started by an automation** in the thread's inspector (a button to the automation while it exists), and a toast says that it started.
 Like an agent-started thread it does not change the remembered folder, agent and model, and a first message
 that could not be sent becomes the thread's draft.
 
 The **Automations** dialog (`InboxAutomationsDialog`, mounted in `InboxThreadView`, state in
-`store/inbox-automations.ts`) opens from the calendar-clock button in the Inbox toolbar (a dot when any are
+`store/inbox-automations.ts`) opens from **Automations** in the Inbox toolbar's ⋯ menu (which says how many are
 on), from the chip's menu, from the saved line and from a thread's header. Each row has a switch (on or
 paused), the first line of the message, the project, the schedule and the next run, the permission mode when one
 other than the default was chosen, the last run with a link to
@@ -1245,8 +1245,8 @@ which opens the graph on these same uncommitted changes (the dashed row chosen, 
 - **The thread list**, under each thread: a line with the number of files and the lines added
   and removed. Resting the pointer on it (or pressing Enter, or clicking, which keeps it open)
   lists the changed files in a popover beside the sidebar. A checkout with no changes, or
-  without Git, leaves no line. This is off by default; the gear at the end of the Inbox
-  filters has a menu with a **Git changes** switch, kept in the renderer's `localStorage`
+  without Git, leaves no line. This is off by default; the ⋯ menu at the end of the Inbox
+  toolbar has a **Git changes** switch, kept in the renderer's `localStorage`
   (`mde.inbox-sidebar-changes`). Off, the list itself reads no Git status.
 
 These are uncommitted changes against HEAD: staged and unstaged tracked changes plus untracked
@@ -1404,8 +1404,8 @@ browser opens in the folder already typed when it exists, otherwise in the distr
 home and parent buttons, a breadcrumb, and a "Show hidden folders" switch, and it hands back a plain
 Linux path.
 
-**Projects.** The project manager is a dialog, opened from the folder-with-a-cog button beside the
-Inbox settings gear in the Inbox toolbar, or from "Manage projects…" in the new-thread
+**Projects.** The project manager is a dialog, opened from **Projects** in the ⋯ menu at the end of the Inbox
+toolbar, or from "Manage projects…" in the new-thread
 page's project menu (`InboxProjectsDialog`). It lists the projects by name with their folder, the WSL
 distro and how many threads each has (a thread in a worktree counts for the project the worktree was
 cut from), and offers Add project, Edit and Remove. Worktrees MDE made for threads are folders too

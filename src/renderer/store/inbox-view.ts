@@ -15,12 +15,9 @@ import {
   getInboxToolTurns,
   getInboxSidebarWidth,
   getInboxSnoozedOpen,
-  getInboxTitleIcons,
+  getInboxPreviews,
   getInboxTerminalTile,
-  getInboxSandboxRows,
   getInboxTurnChanges,
-  getInboxWorkingCollapsed,
-  getInboxWorkingSection,
   saveInboxCommandNames,
   saveInboxCompactChat,
   saveInboxCompactText,
@@ -34,33 +31,24 @@ import {
   saveInboxToolTurns,
   saveInboxSidebarWidth,
   saveInboxSnoozedOpen,
-  saveInboxTitleIcons,
+  saveInboxPreviews,
   saveInboxTerminalTile,
-  saveInboxSandboxRows,
   saveInboxTurnChanges,
-  saveInboxWorkingCollapsed,
-  saveInboxWorkingSection,
   type InboxPinnableView,
 } from '@/lib/inbox-settings'
 
 export type { InboxPinnableView } from '@/lib/inbox-settings'
 
 interface Store {
-  /** List the working threads in a section under the thread list (a preference, off by default). */
-  workingSection: boolean
-  setWorkingSection: (on: boolean) => void
   /**
-   * Show each row's project icon in front of its title, instead of beside the project's name on the line
-   * below (a preference, off by default).
+   * Each row of the thread list has a second line with the start of the thread's last reply (a preference, off by
+   * default).
    */
-  titleIcons: boolean
-  setTitleIcons: (on: boolean) => void
+  previews: boolean
+  setPreviews: (on: boolean) => void
   /** The terminal tile in the conversation's bottom-left corner (Settings → Terminal). On by default. */
   terminalTile: boolean
   setTerminalTile: (on: boolean) => void
-  /** A sandbox thread's row has a line saying which sandbox it runs in and how that is doing. */
-  sandboxRows: boolean
-  setSandboxRows: (on: boolean) => void
   /**
    * Compact mode: chat conversations fold each stretch of activity (thinking, commands, reads, searches) into one line and start
    * file changes shut (a preference, off by default).
@@ -97,9 +85,6 @@ interface Store {
    */
   projectFilter: string | null
   setProjectFilter: (projectId: string | null) => void
-  /** That section is folded up, leaving only its header. */
-  workingCollapsed: boolean
-  setWorkingCollapsed: (collapsed: boolean) => void
   /** The Drafts section is folded up, leaving only its header. */
   draftsCollapsed: boolean
   setDraftsCollapsed: (collapsed: boolean) => void
@@ -133,25 +118,15 @@ interface Store {
 
 /** How the Inbox sidebar is laid out, as the user last left it. */
 export const useInboxView = create<Store>((set) => ({
-  workingSection: getInboxWorkingSection(),
-  setWorkingSection: (on) => {
-    saveInboxWorkingSection(on)
-    set({ workingSection: on })
-  },
-  titleIcons: getInboxTitleIcons(),
-  setTitleIcons: (on) => {
-    saveInboxTitleIcons(on)
-    set({ titleIcons: on })
+  previews: getInboxPreviews(),
+  setPreviews: (on) => {
+    saveInboxPreviews(on)
+    set({ previews: on })
   },
   terminalTile: getInboxTerminalTile(),
   setTerminalTile: (on) => {
     saveInboxTerminalTile(on)
     set({ terminalTile: on })
-  },
-  sandboxRows: getInboxSandboxRows(),
-  setSandboxRows: (on) => {
-    saveInboxSandboxRows(on)
-    set({ sandboxRows: on })
   },
   nextSuggestion: getInboxNextSuggestion(),
   setNextSuggestion: (on) => {
@@ -187,11 +162,6 @@ export const useInboxView = create<Store>((set) => ({
   setCommandNames: (on) => {
     saveInboxCommandNames(on)
     set({ commandNames: on })
-  },
-  workingCollapsed: getInboxWorkingCollapsed(),
-  setWorkingCollapsed: (collapsed) => {
-    saveInboxWorkingCollapsed(collapsed)
-    set({ workingCollapsed: collapsed })
   },
   draftsCollapsed: getInboxDraftsCollapsed(),
   setDraftsCollapsed: (collapsed) => {

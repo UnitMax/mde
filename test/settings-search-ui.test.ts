@@ -188,13 +188,22 @@ describe('Settings', () => {
     expect(q('#terminal-settings-tab-inbox')?.getAttribute('aria-selected')).toBe('true')
   })
 
-  it('has the Inbox gear’s switches in an Inbox section', async () => {
+  it('has the switches of the Inbox toolbar’s menu in an Inbox section', async () => {
     await show('inbox')
     expect(panel().textContent).toContain('Thread list')
-    const working = q('[data-testid="settings-inbox-working"]')!
-    const before = useInboxView.getState().workingSection
-    await act(async () => working.click())
-    expect(useInboxView.getState().workingSection).toBe(!before)
+    const previews = q('[data-testid="settings-inbox-previews"]')!
+    const before = useInboxView.getState().previews
+    await act(async () => previews.click())
+    expect(useInboxView.getState().previews).toBe(!before)
+    await act(async () => useInboxView.getState().setPreviews(before))
+    expect(q('[data-testid="settings-inbox-working"]')).toBeNull()
     expect(q('[data-testid="inbox-search-parked-setting"]')).not.toBeNull()
+  })
+
+  it('finds the preview line by a word only its keywords have', async () => {
+    await show()
+    await type('snippet')
+    expect(q('[data-testid="settings-inbox-previews"]')).not.toBeNull()
+    expect(q('[data-testid="settings-inbox-changes"]')).toBeNull()
   })
 })

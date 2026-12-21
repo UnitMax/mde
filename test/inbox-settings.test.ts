@@ -21,10 +21,10 @@ const changes = vi.fn(async (): Promise<InboxChangesResponse> => value)
 let root: Root
 let container: HTMLDivElement
 const chip = (): Element | null => container.querySelector('[data-testid="inbox-changes-ses_one"]')
-const gear = (): HTMLElement => container.querySelector<HTMLElement>('[data-testid="inbox-settings"]')!
+const more = (): HTMLElement => container.querySelector<HTMLElement>('[data-testid="inbox-more"]')!
 const item = (): HTMLElement | null => document.body.querySelector('[data-testid="inbox-setting-changes"]')
 const openMenu = async (): Promise<void> => {
-  await act(async () => { gear().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  await act(async () => { more().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
 }
 
 describe('Inbox display setting for Git changes', () => {
@@ -32,7 +32,7 @@ describe('Inbox display setting for Git changes', () => {
     localStorage.clear()
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     vi.stubGlobal('IntersectionObserver', undefined)
-    vi.stubGlobal('api', { inbox: { changes, setRead: vi.fn(async () => null), setArchived: vi.fn(async () => null) } })
+    vi.stubGlobal('api', { inbox: { changes, setRead: vi.fn(async () => null), setArchived: vi.fn(async () => null) }, automations: { list: vi.fn(async () => []) } })
     changes.mockClear()
     useWorkspace.setState({
       platform: { platform: 'darwin', isWindows: false },
@@ -70,7 +70,7 @@ describe('Inbox display setting for Git changes', () => {
     vi.restoreAllMocks()
   })
 
-  it('keeps Git changes out of the thread list, and out of Git, until the gear menu turns them on', async () => {
+  it('keeps Git changes out of the thread list, and out of Git, until the toolbar’s menu turns them on', async () => {
     await act(async () => root.render(createElement(InboxPanel)))
     expect(container.querySelector('[data-testid="inbox-thread-ses_one"]')).not.toBeNull()
     expect(chip()).toBeNull()
@@ -102,11 +102,18 @@ describe('Inbox display setting for Git changes', () => {
     expect(changes).toHaveBeenCalledTimes(1)
   })
 
-  it('puts the gear at the end of the toolbar, after the buttons that open the filters', async () => {
+  it('lays the toolbar out as the search field, the filter, New thread and the menu, in that order', async () => {
     await act(async () => root.render(createElement(InboxPanel)))
-    const filter = container.querySelector('[aria-label="Filter threads"]')!
-    expect(gear().getAttribute('aria-label')).toBe('Inbox settings')
-    expect(filter.compareDocumentPosition(gear()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const order = [
+      container.querySelector('[aria-label="Search inbox"]')!,
+      container.querySelector('[aria-label="Filter threads"]')!,
+      container.querySelector('[data-testid="inbox-new-thread-button"]')!,
+      more(),
+    ]
+    for (let index = 1; index < order.length; index += 1) {
+      expect(order[index - 1]!.compareDocumentPosition(order[index]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    expect(more().getAttribute('aria-label')).toBe('More')
   })
 })
 

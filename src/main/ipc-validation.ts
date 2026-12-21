@@ -357,6 +357,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.inboxSetRead]: object({ id: opencodeSessionId, read: boolean }),
   [IpcChannels.inboxSetArchived]: object({ id: opencodeSessionId, archived: boolean }),
   [IpcChannels.inboxSetPinned]: object({ id: opencodeSessionId, pinned: boolean }),
+  [IpcChannels.inboxPreviews]: object({ enabled: boolean, ids: array(opencodeSessionId, 200) }),
   [IpcChannels.inboxSetSnoozed]: object({ id: opencodeSessionId, until: nullable(epochMs) }),
   [IpcChannels.inboxSetCustomTitle]: object({ id: opencodeSessionId, customTitle: nullable(string(512)) }),
   [IpcChannels.inboxRemove]: object({ id: opencodeSessionId, removeWorktree: optional(boolean) }),

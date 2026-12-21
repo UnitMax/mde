@@ -47,6 +47,7 @@ import type {
   InboxRemoveRequest,
   InboxSetArchivedRequest,
   InboxSetPinnedRequest,
+  InboxPreviewsRequest,
   InboxSetSnoozedRequest,
   InboxSetCustomTitleRequest,
   InboxSetReadRequest,
@@ -210,6 +211,7 @@ export const IpcChannels = {
   inboxSetRead: 'inbox:set-read',
   inboxSetArchived: 'inbox:set-archived',
   inboxSetPinned: 'inbox:set-pinned',
+  inboxPreviews: 'inbox:previews',
   inboxSetSnoozed: 'inbox:set-snoozed',
   inboxSetCustomTitle: 'inbox:set-custom-title',
   inboxRemove: 'inbox:remove',
@@ -754,6 +756,11 @@ export interface RendererApi {
     setRead(req: InboxSetReadRequest): Promise<InboxThread | null>
     setArchived(req: InboxSetArchivedRequest): Promise<InboxThread | null>
     setPinned(req: InboxSetPinnedRequest): Promise<InboxThread | null>
+    /**
+     * Says whether the preview line is on. On, the previews of the threads that have none yet are read in the
+     * background and arrive through `onChanged`; off, every stored preview is deleted and no more are read.
+     */
+    previews(req: InboxPreviewsRequest): Promise<void>
     setSnoozed(req: InboxSetSnoozedRequest): Promise<InboxThread | null>
     setCustomTitle(req: InboxSetCustomTitleRequest): Promise<InboxThread | null>
     remove(req: InboxRemoveRequest): Promise<void>

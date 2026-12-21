@@ -3,13 +3,10 @@ import type { TerminalLayoutNode } from '@shared/types'
 import { isFloatingRect, type FloatingRect } from './floating-window'
 
 export const INBOX_SIDEBAR_CHANGES_STORAGE_KEY = 'mde.inbox-sidebar-changes'
-export const INBOX_WORKING_SECTION_STORAGE_KEY = 'mde.inbox-working-section'
-export const INBOX_WORKING_COLLAPSED_STORAGE_KEY = 'mde.inbox-working-collapsed'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
-export const INBOX_TITLE_ICONS_STORAGE_KEY = 'mde.inbox-title-icons'
+export const INBOX_PREVIEWS_STORAGE_KEY = 'mde.inbox-previews'
 export const INBOX_TERMINAL_TILE_STORAGE_KEY = 'mde.inbox-terminal-tile'
-export const INBOX_SANDBOX_ROWS_STORAGE_KEY = 'mde.inbox-sandbox-rows'
 export const INBOX_COMPACT_CHAT_STORAGE_KEY = 'mde.inbox-compact-chat'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
 export const INBOX_PINNED_VIEWS_STORAGE_KEY = 'mde.inbox-pinned-views'
@@ -92,22 +89,16 @@ export function saveInboxSidebarChanges(on: boolean): void {
   writeSwitch(INBOX_SIDEBAR_CHANGES_STORAGE_KEY, on)
 }
 
-/** Whether the Inbox lists the threads that are working in a section of their own. Off unless turned on. */
-export function getInboxWorkingSection(): boolean {
-  return readSwitch(INBOX_WORKING_SECTION_STORAGE_KEY)
+/**
+ * Whether each row of the thread list has a second line with the start of the thread's last reply, which tells apart
+ * threads with the same title. Off unless turned on.
+ */
+export function getInboxPreviews(): boolean {
+  return readSwitch(INBOX_PREVIEWS_STORAGE_KEY)
 }
 
-export function saveInboxWorkingSection(on: boolean): void {
-  writeSwitch(INBOX_WORKING_SECTION_STORAGE_KEY, on)
-}
-
-/** Whether each row of the thread list shows its project's icon in front of the title. Off unless turned on. */
-export function getInboxTitleIcons(): boolean {
-  return readSwitch(INBOX_TITLE_ICONS_STORAGE_KEY)
-}
-
-export function saveInboxTitleIcons(on: boolean): void {
-  writeSwitch(INBOX_TITLE_ICONS_STORAGE_KEY, on)
+export function saveInboxPreviews(on: boolean): void {
+  writeSwitch(INBOX_PREVIEWS_STORAGE_KEY, on)
 }
 
 /** The terminal tile in the conversation's bottom-left corner, which shows and hides the terminal. On by default. */
@@ -117,15 +108,6 @@ export function getInboxTerminalTile(): boolean {
 
 export function saveInboxTerminalTile(on: boolean): void {
   writeSwitch(INBOX_TERMINAL_TILE_STORAGE_KEY, on)
-}
-
-/** Whether a sandbox thread's row in the list says which sandbox it runs in and how that is doing. On unless turned off. */
-export function getInboxSandboxRows(): boolean {
-  return readSwitchOnByDefault(INBOX_SANDBOX_ROWS_STORAGE_KEY)
-}
-
-export function saveInboxSandboxRows(on: boolean): void {
-  writeSwitch(INBOX_SANDBOX_ROWS_STORAGE_KEY, on)
 }
 
 /** Whether chat conversations are in compact mode: one line per stretch of activity. Off unless turned on. */
@@ -200,15 +182,6 @@ export function saveInboxProjectFilter(projectId: string | null): void {
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }
-}
-
-/** Whether that section is folded up. Open unless it was folded, and open when unreadable. */
-export function getInboxWorkingCollapsed(): boolean {
-  return readSwitch(INBOX_WORKING_COLLAPSED_STORAGE_KEY)
-}
-
-export function saveInboxWorkingCollapsed(collapsed: boolean): void {
-  writeSwitch(INBOX_WORKING_COLLAPSED_STORAGE_KEY, collapsed)
 }
 
 /** Whether the Drafts section is folded up. Open unless it was folded, and open when unreadable. */

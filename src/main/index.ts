@@ -21,6 +21,7 @@ import { TerminalDirectoryStore } from './pty/directories'
 import { initWorkspaceStore } from './store/workspace'
 import { InboxStore, INBOX_FILE } from './inbox/store'
 import { InboxRecorder } from './inbox/recorder'
+import { readThreadPreview } from './inbox/preview'
 import { InboxAsideHistory } from './inbox/asides'
 import { ReviewHistory } from './inbox/review-history'
 import { AUTOMATIONS_FILE, InboxAutomations } from './inbox/automations'
@@ -338,8 +339,11 @@ if (bridgeLaunch) {
     await terminalDirectories.configure(app.getPath('userData'))
     inboxStore = new InboxStore(join(app.getPath('userData'), INBOX_FILE))
     await inboxStore.load()
+    // The service client is made below; until then a preview has nothing to be read from.
+    let previewClient: OpenCodeServiceClient | null = null
     inboxRecorder = new InboxRecorder(inboxStore, {
       now: () => Date.now(),
+      readPreview: async (thread) => previewClient ? readThreadPreview(previewClient, thread) : null,
       readBranch: async (target, directory) => {
         const info = await readGitTerminalInfo(target, directory)
         return info.repository ? info.branch : null
@@ -388,6 +392,7 @@ if (bridgeLaunch) {
       executable: () => inboxChat?.executable() ?? 'opencode',
       onDirectory: (target, directory) => bridgeStandby?.use(target, directory)
     })
+    previewClient = serviceClient
     const previewAttachment = (bytes: Buffer): string | undefined => {
       // Decoding takes memory for every pixel, so the size the header gives is checked first.
       if (!mayPreviewImage(bytes)) return undefined

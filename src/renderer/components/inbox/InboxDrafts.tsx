@@ -18,6 +18,10 @@ import { cn } from '@/lib/utils'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useInboxView } from '@/store/inbox-view'
 
+/** The header of a section under the thread list, which folds it up: like the list's group headings, with a chevron. */
+export const SECTION_HEADER =
+  'flex h-7 w-full shrink-0 items-center gap-1 rounded pl-1 pr-2 text-left text-[11.5px] font-medium text-fg-subtle transition-colors hover:bg-hover hover:text-fg'
+
 /**
  * One unsent new thread, drawn like a thread row. Hovering offers Delete draft where a thread offers
  * Park, since a draft has nothing to be parked: it is either carried on with or thrown away.
@@ -27,10 +31,13 @@ function DraftRow({
   folders,
   selected,
   now,
+  showProject,
   onOpen
 }: {
   draft: ChatDraftSummary
   folders: readonly InboxFolder[]
+  /** More than one project is in view, so the row shows its project's icon. */
+  showProject: boolean
   /** This is the draft the page shows. */
   selected: boolean
   now: number
@@ -42,7 +49,6 @@ function DraftRow({
   const [error, setError] = useState<string | null>(null)
   const title = draftTitle(draft)
   const project = draftProject(draft, folders)
-  const titleIcons = useInboxView((state) => state.titleIcons)
 
   return (
     <>
@@ -53,61 +59,49 @@ function DraftRow({
           data-testid={`inbox-draft-${draft.id}`}
           aria-current={selected || undefined}
           onClick={onOpen}
-          className="flex w-full min-w-0 flex-col gap-0.5 rounded px-2 py-1.5 text-left"
+          className="flex h-[30px] w-full min-w-0 items-center gap-2 rounded pl-4 pr-2 text-left group-hover:pr-28 group-focus-within:pr-28"
         >
-          <span className="flex w-full min-w-0 items-center gap-1.5 group-hover:pr-28 group-focus-within:pr-28">
-            {titleIcons && (
-              <ProjectIcon
-                icon={project?.icon} name={project?.name}
-                size="title"
-                testId={`inbox-draft-title-icon-${draft.id}`}
-                className="text-fg-muted"
-              />
-            )}
-            <PenLine aria-hidden="true" className="h-3 w-3 shrink-0 text-fg-subtle" />
-            <span className={cn('min-w-0 flex-1 truncate text-[13px]', selected ? 'text-fg' : 'text-fg-muted')}>
-              {title}
+          {showProject && (
+            <span title={draftFolderLabel(draft, folders)} className="flex shrink-0">
+              <ProjectIcon icon={project?.icon} name={project?.name} size="md" testId={`inbox-draft-project-icon-${draft.id}`} className="text-fg-muted" />
             </span>
-            <time
-              dateTime={new Date(draft.updatedAt).toISOString()}
-              title={sessionDate(draft.updatedAt)}
-              className="shrink-0 text-[11px] text-fg-subtle group-hover:hidden group-focus-within:hidden"
-            >
-              {shortAge(draft.updatedAt, now)}
-            </time>
+          )}
+          <PenLine aria-hidden="true" className="h-3 w-3 shrink-0 text-fg-subtle" />
+          <span className={cn('min-w-0 flex-1 truncate text-[13.5px]', selected ? 'text-fg' : 'text-fg-muted')}>
+            {title}
           </span>
-          {/* With the icon in front of the title, the line below starts under the pen mark. */}
-          <span className={cn('flex w-full min-w-0 items-center gap-1 text-[11px] text-fg-subtle', titleIcons && 'pl-5')}>
-            {!titleIcons && <ProjectIcon icon={project?.icon} name={project?.name} />}
-            <span className="min-w-0 truncate">{draftFolderLabel(draft, folders)}</span>
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-fg-subtle empty:hidden">
             {draft.choice?.sandbox && (
-              <span title="Sandbox" className="ml-1 inline-flex shrink-0">
-                <Box aria-hidden="true" className="h-3 w-3" />
-                <span className="sr-only">Sandbox</span>
+              <span title="Starts in a sandbox" className="inline-flex shrink-0">
+                <Box role="img" aria-label="Sandbox" className="h-3 w-3" />
               </span>
             )}
             {draft.choice?.worktree && (
               <span
                 data-testid={`inbox-draft-worktree-${draft.id}`}
-                className="ml-1 inline-flex shrink-0 items-center gap-0.5"
+                className="inline-flex shrink-0"
                 title={`Starts in a new worktree cut from ${draft.choice.worktree.base}`}
               >
-                <GitBranch aria-hidden="true" className="h-3 w-3" />
-                <span className="sr-only">New worktree</span>
+                <GitBranch role="img" aria-label="New worktree" className="h-3 w-3" />
               </span>
             )}
             {draft.attachments > 0 && (
-              <>
-                <Paperclip aria-hidden="true" className="ml-1 h-3 w-3 shrink-0" />
-                <span
-                  className="shrink-0"
-                  title={draft.attachments === 1 ? draft.attachmentName : `${draft.attachments} files`}
-                >
-                  {draft.attachments}
-                </span>
-              </>
+              <span
+                className="inline-flex shrink-0 items-center gap-0.5"
+                title={draft.attachments === 1 ? draft.attachmentName : `${draft.attachments} files`}
+              >
+                <Paperclip aria-hidden="true" className="h-3 w-3" />
+                {draft.attachments}
+              </span>
             )}
           </span>
+          <time
+            dateTime={new Date(draft.updatedAt).toISOString()}
+            title={sessionDate(draft.updatedAt)}
+            className="shrink-0 text-[11.5px] tabular-nums text-fg-muted group-hover:hidden group-focus-within:hidden"
+          >
+            {shortAge(draft.updatedAt, now)}
+          </time>
         </button>
         <button
           type="button"
@@ -115,7 +109,7 @@ function DraftRow({
           aria-label="Delete draft"
           title="Delete draft"
           onClick={() => setConfirming(true)}
-          className="absolute right-1.5 top-1.5 flex h-5 items-center justify-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-fg-muted opacity-0 transition-opacity hover:bg-active hover:text-danger focus-visible:bg-active group-focus-within:opacity-100 group-hover:opacity-100"
+          className="absolute right-1.5 top-[5px] flex h-5 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-fg-muted opacity-0 transition-opacity hover:bg-active hover:text-danger focus-visible:bg-active group-focus-within:opacity-100 group-hover:opacity-100"
         >
           <Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           <span>Delete draft</span>
@@ -161,7 +155,7 @@ function DraftRow({
 }
 
 /**
- * The new threads that were started and not sent, in a section of their own above Working that folds
+ * The new threads that were started and not sent, in a section of their own under the list that folds
  * up to its header. A draft is here from the moment its page is left with something typed in it,
  * and it stays until it is sent or deleted. The filter tabs do not apply; the search does.
  */
@@ -171,6 +165,7 @@ export function InboxDraftsSection({
   searching,
   selectedId,
   now,
+  showProject,
   onOpen
 }: {
   drafts: readonly ChatDraftSummary[]
@@ -180,6 +175,8 @@ export function InboxDraftsSection({
   /** The draft the page shows, when it was taken from this list. */
   selectedId: string | null
   now: number
+  /** More than one project is in view, so each row shows its project's icon. */
+  showProject: boolean
   onOpen: (draft: ChatDraftSummary) => void
 }): JSX.Element {
   const collapsed = useInboxView((state) => state.draftsCollapsed)
@@ -198,14 +195,11 @@ export function InboxDraftsSection({
         aria-expanded={!collapsed}
         aria-controls="inbox-drafts-list"
         onClick={() => setCollapsed(!collapsed)}
-        className="flex h-6 w-full shrink-0 items-center gap-1 rounded px-1 text-left text-[11px] font-medium uppercase tracking-wide text-fg-subtle transition-colors hover:bg-hover hover:text-fg"
+        className={SECTION_HEADER}
       >
         <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         <span>Drafts</span>
-        <span
-          data-testid="inbox-drafts-count"
-          className="rounded bg-elevated px-1.5 py-px text-[10px] font-medium normal-case tracking-normal text-fg-muted"
-        >
+        <span data-testid="inbox-drafts-count" className="font-normal opacity-80">
           {drafts.length}
         </span>
       </button>
@@ -216,7 +210,7 @@ export function InboxDraftsSection({
               {searching ? 'No drafts match your search.' : 'No drafts.'}
             </p>
           ) : (
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-px">
               {drafts.map((draft) => (
                 <DraftRow
                   key={draft.id}
@@ -224,6 +218,7 @@ export function InboxDraftsSection({
                   folders={folders}
                   selected={draft.id === selectedId}
                   now={now}
+                  showProject={showProject}
                   onOpen={() => onOpen(draft)}
                 />
               ))}

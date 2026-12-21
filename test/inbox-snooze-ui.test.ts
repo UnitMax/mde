@@ -56,7 +56,7 @@ describe('Inbox snooze', () => {
       activeWorkspaceView: 'inbox',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
-    useInboxView.setState({ workingSection: false, snoozedOpen: getInboxSnoozedOpen() })
+    useInboxView.setState({ snoozedOpen: getInboxSnoozedOpen() })
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)

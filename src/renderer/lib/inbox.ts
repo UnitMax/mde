@@ -231,10 +231,9 @@ export function inboxThreadWorking(thread: InboxThread): boolean {
   return thread.status === 'working' && !thread.archived
 }
 
-function matchesFilter(thread: InboxThread, filter: InboxFilter, workingElsewhere: boolean): boolean {
+function matchesFilter(thread: InboxThread, filter: InboxFilter): boolean {
   if (filter === 'archived') return thread.archived
   if (!inboxThreadListed(thread)) return false
-  if (workingElsewhere && !thread.pinned && inboxThreadWorking(thread)) return false
   if (filter === 'unread') return isInboxThreadUnread(thread) || thread.status === 'attention'
   return true
 }
@@ -249,40 +248,83 @@ function matchesQuery(thread: InboxThread, tokens: readonly string[]): boolean {
   return tokens.every((token) => fields.some((field) => matchSubsequence(token, field)))
 }
 
-/**
- * Filters, then searches title, folder, branch and model; pinned threads first, then newest activity
- * within each group. With `workingElsewhere` unpinned working threads are left out, because the
- * Working section shows them instead; a parked one stays under Parked.
- */
+/** Filters, then searches title, folder, branch and model; pinned threads first, then newest activity within each. */
 export function visibleInboxThreads(
   threads: readonly InboxThread[],
   filter: InboxFilter,
-  query: string,
-  workingElsewhere = false
+  query: string
 ): InboxThread[] {
   const tokens = queryTokens(query)
   return threads
-    .filter((thread) => matchesFilter(thread, filter, workingElsewhere))
+    .filter((thread) => matchesFilter(thread, filter))
     .filter((thread) => matchesQuery(thread, tokens))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
       b.lastActivityAt - a.lastActivityAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
 }
 
 /**
- * Unpinned threads that are working right now, for the Working section: the newest run first. The
- * section ignores the filter tabs but not the search. Pinned threads stay in the main list.
+ * Whether a thread waits for the person: for an answer or a permission until it gets one, and after a failure until
+ * the failure has been seen.
  */
-export function workingInboxThreads(threads: readonly InboxThread[], query = ''): InboxThread[] {
-  const started = (thread: InboxThread): number => thread.workingSince ?? thread.lastActivityAt
-  const tokens = queryTokens(query)
-  return threads
-    .filter((thread) => !thread.pinned && inboxThreadWorking(thread) && !isInboxThreadSnoozed(thread) && matchesQuery(thread, tokens))
-    .sort((a, b) => started(b) - started(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+export function inboxThreadNeedsYou(thread: InboxThread): boolean {
+  if (thread.archived) return false
+  return thread.status === 'attention' || (thread.status === 'error' && isInboxThreadUnread(thread))
+}
+
+export type InboxThreadGroupId = 'needs' | 'working' | 'pinned' | 'today' | 'yesterday' | 'week' | 'older'
+
+export interface InboxThreadGroup {
+  id: InboxThreadGroupId
+  label: string
+  threads: InboxThread[]
+}
+
+const GROUP_LABELS: Record<InboxThreadGroupId, string> = {
+  needs: 'Needs you',
+  working: 'Working',
+  pinned: 'Pinned',
+  today: 'Today',
+  yesterday: 'Yesterday',
+  week: 'This week',
+  older: 'Older',
 }
 
 /**
- * Snoozed threads, for the Snoozed section: the first to come back first. Like the Working section it ignores the
- * filter tabs but not the search. A snoozed thread is here even when it is pinned or working.
+ * The thread list in groups, in this order, leaving out the empty ones: what waits for the person, what is working
+ * (the newest run first), what is pinned, then the rest by the day of its last activity: today, yesterday, the rest
+ * of the last seven days, and older. A thread is in the first group it belongs to; within a group the order of
+ * `threads` is kept. Days are the local calendar's.
+ */
+export function inboxThreadGroups(threads: readonly InboxThread[], now = Date.now()): InboxThreadGroup[] {
+  const midnight = new Date(now)
+  midnight.setHours(0, 0, 0, 0)
+  const dayStart = (daysBack: number): number => {
+    const day = new Date(midnight)
+    day.setDate(day.getDate() - daysBack)
+    return day.getTime()
+  }
+  const today = midnight.getTime()
+  const yesterday = dayStart(1)
+  const week = dayStart(6)
+  const groups = new Map<InboxThreadGroupId, InboxThread[]>(Object.keys(GROUP_LABELS).map((id) => [id as InboxThreadGroupId, []]))
+  for (const thread of threads) {
+    const id: InboxThreadGroupId = inboxThreadNeedsYou(thread) ? 'needs'
+      : inboxThreadWorking(thread) ? 'working'
+        : thread.pinned ? 'pinned'
+          : thread.lastActivityAt >= today ? 'today'
+            : thread.lastActivityAt >= yesterday ? 'yesterday'
+              : thread.lastActivityAt >= week ? 'week'
+                : 'older'
+    groups.get(id)!.push(thread)
+  }
+  const started = (thread: InboxThread): number => thread.workingSince ?? thread.lastActivityAt
+  groups.get('working')!.sort((a, b) => started(b) - started(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+  return [...groups].filter(([, items]) => items.length > 0).map(([id, items]) => ({ id, label: GROUP_LABELS[id], threads: items }))
+}
+
+/**
+ * Snoozed threads, for the Snoozed section: the first to come back first. It ignores the filter but not the
+ * search. A snoozed thread is here even when it is pinned or working.
  */
 export function snoozedInboxThreads(threads: readonly InboxThread[], query = ''): InboxThread[] {
   const tokens = queryTokens(query)

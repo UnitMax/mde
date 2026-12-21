@@ -155,6 +155,12 @@ export function App(): JSX.Element {
   }, [sessions])
 
   useEffect(() => useInboxChat.getState().init(), [])
+  // The main process keeps the thread list's previews only while their line is on; it is told at start and on each
+  // change, wherever the app is, so a turn that ends meanwhile still updates its thread's (and off deletes them).
+  const inboxPreviews = useInboxView((s) => s.previews)
+  useEffect(() => {
+    void window.api.inbox.previews({ enabled: inboxPreviews, ids: [] }).catch(() => undefined)
+  }, [inboxPreviews])
   useEffect(() => useInboxTerminal.getState().init(), [])
   useEffect(() => startAlerts(), [])
   useEffect(() => startToasts(), [])
