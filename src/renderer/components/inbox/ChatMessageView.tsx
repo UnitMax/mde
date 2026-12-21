@@ -1,7 +1,8 @@
 import { createContext, memo, useContext, useMemo, useState } from 'react'
-import { BookOpen, ChevronRight, CircleAlert, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
+import { BookOpen, ChevronRight, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
 import type { ChatFileMention, ChatMessage, ChatModel } from '@shared/types'
 import { ActivityGroup, NoteRow, ThoughtRow } from '@/components/inbox/ChatActivity'
+import { ChatNotice } from '@/components/inbox/ChatNotice'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
@@ -268,7 +269,16 @@ export const ChatMessageView = memo(function ChatMessageView({
       <div data-testid={`chat-message-${message.id}`} data-chat-message={message.id} {...flowAttrs('step', 'step', true)}>
         {plan ? plan.map((block) => block.kind === 'activity'
           ? <ActivityGroup key={`activity-${block.index}`} items={block.items} directory={directory} models={models} live={block.live ?? false} flat={block.flat} />
-          : null) : <NoteRow message={message} />}
+          : null) : message.runFailure || message.runStopped ? (
+          <ChatNotice
+            testId={`chat-note-${message.id}`}
+            tone={message.runStopped ? 'quiet' : message.tone === 'warn' ? 'warn' : 'error'}
+            text={message.text}
+            detail={message.detail}
+            source={message.runStopped ? 'MDE' : 'OpenCode'}
+            time={message.time}
+          />
+        ) : <NoteRow message={message} />}
       </div>
     )
   }
@@ -340,7 +350,7 @@ function AssistantMessage({
       className="chat-flow min-w-0"
       data-testid={`chat-message-${message.id}`}
       data-chat-message={message.id}
-      {...flowAttrs(kinds[0] ?? 'text', message.error ? 'text' : kinds[kinds.length - 1] ?? 'text')}
+      {...flowAttrs(kinds[0] ?? 'step', message.error ? 'step' : kinds[kinds.length - 1] ?? 'text')}
     >
       {drawn.map((block, position) => {
         const tail = position === drawn.length - 1
@@ -359,9 +369,15 @@ function AssistantMessage({
         return <div key={key} className="min-w-0" {...flowAttrs(kind, kind, kind === 'step')}>{body}</div>
       })}
       {message.error && (
-        <div role="alert" className="flex items-start gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-[12.5px] text-danger">
-          <CircleAlert aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span className="min-w-0 whitespace-pre-wrap break-words">{message.error}</span>
+        // A row like the others: its icon lines up with the words, as the turn's own notes do.
+        <div className="min-w-0" {...flowAttrs('step', 'step', true)}>
+          <ChatNotice
+            testId={`chat-error-${message.id}`}
+            tone={message.errorTone ?? 'error'}
+            text={message.error}
+            source="OpenCode"
+            time={message.completedAt ?? message.time}
+          />
         </div>
       )}
     </div>

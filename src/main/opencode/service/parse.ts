@@ -24,6 +24,7 @@ import type {
   ChatModel,
   ChatPart,
   ChatPendingMessage,
+  ChatNoticeTone,
   ChatPermission,
   ChatSavedPermission,
   ChatRevert,
@@ -306,6 +307,18 @@ export function parseDefaultModel(value: unknown): OpenCodeModelRef | null {
   const model = record(data(value, 'a default model'))
   if (!model) return null
   return parseModelRef(model)
+}
+
+/**
+ * How serious an OpenCode message error is, by its type (OpenCode 2.5): `aborted` ("Step interrupted") is a stop, a
+ * provider limit or quota passes on its own, and anything else, or an error with no type, is a failure.
+ */
+export function errorTone(value: unknown): ChatNoticeTone | undefined {
+  const type = short(record(value)?.type)
+  if (!type) return undefined
+  if (type === 'aborted') return 'quiet'
+  if (/^provider\.(?:[\w-]*-limit|quota)$/.test(type)) return 'warn'
+  return undefined
 }
 
 function errorText(value: unknown): string | undefined {
@@ -658,6 +671,7 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
       const streamed = record(message.time)?.streamed
       const completed = typeof finished === 'number'
       const error = errorText(message.error)
+      const tone = error ? errorTone(message.error) : undefined
       const tokens = parseTokens(message.tokens)
       return {
         kind: 'assistant',
@@ -670,6 +684,7 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
         ...(completed && Number.isFinite(finished) && finished >= 0 ? { completedAt: finished } : {}),
         ...(typeof streamed === 'number' && Number.isFinite(streamed) && streamed >= 0 ? { streamedAt: streamed } : {}),
         ...(error ? { error } : {}),
+        ...(tone ? { errorTone: tone } : {}),
         ...(tokens ? { tokens } : {}),
       }
     }
@@ -746,9 +761,10 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
     }
     case 'idle':
       if (message.outcome === 'failed') {
-        return { kind: 'note', id, time: at, tone: 'error', runFailure: true, text: errorText(message.error) ?? 'The run failed' }
+        const tone = errorTone(message.error) === 'warn' ? 'warn' : 'error'
+        return { kind: 'note', id, time: at, tone, runFailure: true, text: errorText(message.error) ?? 'The run failed' }
       }
-      if (message.outcome === 'interrupted') return { kind: 'note', id, time: at, tone: 'info', text: 'Stopped' }
+      if (message.outcome === 'interrupted') return { kind: 'note', id, time: at, tone: 'info', runStopped: true, text: 'Stopped' }
       return null
     default:
       return null

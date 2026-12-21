@@ -587,6 +587,8 @@ export type ChatMessage =
        */
       streamedAt?: number
       error?: string
+      /** How serious `error` is; absent means a failure. */
+      errorTone?: ChatNoticeTone
       /** What the step used, once OpenCode has reported it. */
       tokens?: ChatTokens
     }
@@ -595,11 +597,14 @@ export type ChatMessage =
       kind: 'note'
       id: string
       time: number
-      tone: 'info' | 'error'
+      /** `warn` is for a run that ended on a limit (usage, rate, budget), which passes. */
+      tone: 'info' | 'warn' | 'error'
       text: string
       detail?: string
       /** The run ended with a failure; may repeat the preceding assistant message's error. */
       runFailure?: boolean
+      /** The run was stopped (by the person, or by a rejected permission). */
+      runStopped?: boolean
       compaction?: ChatCompaction
       goal?: ChatGoalNote
       /** Routine work or context notifications that can join a compact activity group. */
@@ -607,6 +612,12 @@ export type ChatMessage =
       /** A background subagent reporting back: its session and the state it reached. The answer is the detail. */
       subagentReport?: { sessionId: string; state: string }
     }
+
+/**
+ * How a notice at the end of a turn reads: `quiet` for what the person did (stopped the run, rejected a call), `warn`
+ * for what passes on its own (a usage or rate limit), `error` for a failure.
+ */
+export type ChatNoticeTone = 'quiet' | 'warn' | 'error'
 
 /**
  * What a note says about a goal: OpenCode writes a message into the conversation when a goal is set, when it

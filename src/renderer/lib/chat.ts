@@ -487,7 +487,7 @@ export function hideRepeatedRunFailures(messages: ChatMessage[]): ChatMessage[] 
     if (message.kind === 'assistant') error = message.error?.trim()
     else if (message.kind === 'user' || message.goal) error = undefined
     else if (message.runFailure) {
-      const repeated = message.tone === 'error' && Boolean(error) && message.text.trim() === error && !message.detail?.trim()
+      const repeated = message.tone !== 'info' && Boolean(error) && message.text.trim() === error && !message.detail?.trim()
       error = undefined
       return !repeated
     }

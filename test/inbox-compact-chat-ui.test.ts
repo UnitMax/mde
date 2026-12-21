@@ -560,7 +560,10 @@ describe('a conversation in compact mode', () => {
     useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a2"]')).not.toBeNull())
-    expect(text(q('[data-testid="chat-message-a2"]'))).toBe('The provider closed the connection.')
+    expect(text(q('[data-testid="chat-error-a2-text"]'))).toBe('The provider closed the connection.')
+    // A failure: red, announced, and marked as OpenCode's.
+    expect(q('[data-testid="chat-error-a2"]')!.getAttribute('role')).toBe('alert')
+    expect(text(q('[data-testid="chat-error-a2-source"]'))).toBe('OpenCode')
     expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Ran 2 commands')
   })
 })
@@ -574,7 +577,7 @@ describe('run failure messages', () => {
     }
     useInboxView.setState({ compactChat: layout !== 'full', compactText: layout === 'compact-text' })
     await render()
-    await vi.waitFor(() => expect(text(q('[data-testid="chat-message-a1"] [role="alert"]'))).toBe('Rate limited'))
+    await vi.waitFor(() => expect(text(q('[data-testid="chat-error-a1-text"]'))).toBe('Rate limited'))
     expect(q('[data-testid="chat-message-n1"]')).toBeNull()
     expect(useInboxChat.getState().threads.ses_one?.messages).toContainEqual(failure)
   })
@@ -583,13 +586,43 @@ describe('run failure messages', () => {
     const failure = parseMessage({ id: 'n1', type: 'idle', outcome: 'failed', error: { message: 'Rate limited' }, time: { created: 3 } })!
     page = { messages: [failure], older: 'older-page', running: false }
     await render()
-    await vi.waitFor(() => expect(text(q('[data-testid="chat-note-n1"]'))).toBe('Rate limited'))
+    await vi.waitFor(() => expect(text(q('[data-testid="chat-note-n1-text"]'))).toBe('Rate limited'))
     await act(async () => useInboxChat.setState((state) => ({ threads: {
       ...state.threads,
       ses_one: { ...state.threads.ses_one!, messages: [prompt, { ...step('a1', []), error: 'Rate limited' } as ChatMessage, failure], older: null },
     } })))
-    await vi.waitFor(() => expect(text(q('[data-testid="chat-message-a1"] [role="alert"]'))).toBe('Rate limited'))
+    await vi.waitFor(() => expect(text(q('[data-testid="chat-error-a1-text"]'))).toBe('Rate limited'))
     expect(q('[data-testid="chat-message-n1"]')).toBeNull()
+  })
+})
+
+describe('notices at the end of a turn', () => {
+  it('shows a stop as two quiet lines, OpenCode’s and MDE’s, neither of them an alert', async () => {
+    const stopped = parseMessage({ id: 'n1', type: 'idle', outcome: 'interrupted', time: { created: 3 } })!
+    page = {
+      messages: [prompt, { ...step('a1', []), error: 'Step interrupted', errorTone: 'quiet' } as ChatMessage, stopped],
+      older: null, running: false,
+    }
+    await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-note-n1"]')).not.toBeNull())
+    expect(q('[data-testid="chat-error-a1"]')!.dataset.notice).toBe('quiet')
+    expect(text(q('[data-testid="chat-error-a1-source"]'))).toBe('OpenCode')
+    expect(q('[data-testid="chat-note-n1"]')!.dataset.notice).toBe('quiet')
+    expect(text(q('[data-testid="chat-note-n1-text"]'))).toBe('Stopped')
+    expect(text(q('[data-testid="chat-note-n1-source"]'))).toBe('MDE')
+    expect(q('[role="alert"]')).toBeNull()
+    // Both are rows of the flow, so their icons line up with each other and with the words.
+    expect(q('[data-testid="chat-error-a1"]')!.parentElement!.hasAttribute('data-flow-row')).toBe(true)
+    expect(q('[data-testid="chat-message-n1"]')!.hasAttribute('data-flow-row')).toBe(true)
+  })
+
+  it('shows a usage limit in amber, without an alert', async () => {
+    const limited = parseMessage({ id: 'n1', type: 'idle', outcome: 'failed', error: { type: 'provider.free-limit', message: 'Free usage limit reached.' }, time: { created: 3 } })!
+    page = { messages: [prompt, step('a1', []), limited], older: null, running: false }
+    await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-note-n1"]')).not.toBeNull())
+    expect(q('[data-testid="chat-note-n1"]')!.dataset.notice).toBe('warn')
+    expect(q('[role="alert"]')).toBeNull()
   })
 })
 
