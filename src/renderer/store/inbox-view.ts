@@ -4,7 +4,8 @@ import {
   clampInboxThreadListWidth,
   getInboxCommandNames,
   getInboxCompactChat,
-  getInboxCompactText,
+  getInboxExpandFileChanges,
+  getInboxGroupSteps,
   getInboxCompactSubagents,
   getInboxDraftsCollapsed,
   getInboxNextSuggestion,
@@ -20,7 +21,8 @@ import {
   getInboxTurnChanges,
   saveInboxCommandNames,
   saveInboxCompactChat,
-  saveInboxCompactText,
+  saveInboxExpandFileChanges,
+  saveInboxGroupSteps,
   saveInboxCompactSubagents,
   saveInboxDraftsCollapsed,
   saveInboxNextSuggestion,
@@ -50,18 +52,22 @@ interface Store {
   terminalTile: boolean
   setTerminalTile: (on: boolean) => void
   /**
-   * Compact mode: chat conversations fold each stretch of activity (thinking, commands, reads, searches) into one line and start
-   * file changes shut (a preference, off by default).
+   * The Compact layout rather than Every step: chat conversations fold each stretch of activity (thinking, commands,
+   * reads, searches) into one line, a finished turn shuts under its time with the answer showing, and file changes
+   * start shut (a preference, on by default).
    */
   compactChat: boolean
   setCompactChat: (on: boolean) => void
   /**
-   * In compact mode, the text the agent writes between its steps is drawn as it is instead of folded into the line;
-   * thoughts and tool calls still fold (a preference, off by default).
+   * In the Every step layout, the thoughts and tool calls between the agent's words fold into one line each, as Compact
+   * folds them while the agent works; the words stay (a preference, off by default).
    */
-  compactText: boolean
-  setCompactText: (on: boolean) => void
-  /** The compact layouts draw subagents as their cards rather than folding them into the lines. */
+  groupSteps: boolean
+  setGroupSteps: (on: boolean) => void
+  /** In the Every step layout, file writes and edits show their diffs open (a preference, off by default). */
+  expandFileChanges: boolean
+  setExpandFileChanges: (on: boolean) => void
+  /** The lines of either layout draw subagents as their cards rather than folding them in. */
   compactSubagents: boolean
   setCompactSubagents: (on: boolean) => void
   /**
@@ -143,10 +149,16 @@ export const useInboxView = create<Store>((set) => ({
     saveInboxCompactChat(on)
     set({ compactChat: on })
   },
-  compactText: getInboxCompactText(),
-  setCompactText: (on) => {
-    saveInboxCompactText(on)
-    set({ compactText: on })
+  // Read after the layout, which carries Compact with text over to it.
+  groupSteps: getInboxGroupSteps(),
+  setGroupSteps: (on) => {
+    saveInboxGroupSteps(on)
+    set({ groupSteps: on })
+  },
+  expandFileChanges: getInboxExpandFileChanges(),
+  setExpandFileChanges: (on) => {
+    saveInboxExpandFileChanges(on)
+    set({ expandFileChanges: on })
   },
   compactSubagents: getInboxCompactSubagents(),
   setCompactSubagents: (on) => {

@@ -5,7 +5,7 @@ import { AlertTriangle, ChevronRight, LoaderCircle, Lock, RefreshCw, Search, Spl
 import type { InboxThread } from '@shared/types'
 import { ChatMessageView } from '@/components/inbox/ChatMessageView'
 import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
-import { CompactChatContext } from '@/components/inbox/chat-ui'
+import { FileChangesOpenContext } from '@/components/inbox/chat-ui'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { CompactChatToggle } from '@/components/inbox/CompactChatToggle'
@@ -177,16 +177,21 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
 
   const lastAssistantId = useMemo(() => [...messages].reverse().find((message) => message.kind === 'assistant')?.id, [messages])
   const compact = useInboxView((view) => view.compactChat)
-  const showText = useInboxView((view) => view.compactText)
+  // Every step folds nothing, unless its steps are grouped: then the thoughts and tool calls between the agent's words
+  // are lines, as Compact draws them while the agent works, and the words stay.
+  const groupSteps = useInboxView((view) => view.groupSteps)
   const showSubagents = useInboxView((view) => view.compactSubagents)
+  const fileChangesOpen = useInboxView((view) => !view.compactChat && view.expandFileChanges)
   const lastPlans = useRef<ReadonlyMap<string, RenderBlock[]>>()
   const plans = useMemo(() => {
-    const next = compact ? compactPlans(messages, running ? lastAssistantId : undefined, lastPlans.current, { showText, showSubagents }) : undefined
+    const next = compact || groupSteps
+      ? compactPlans(messages, running ? lastAssistantId : undefined, lastPlans.current, { showText: !compact, showSubagents })
+      : undefined
     lastPlans.current = next
     return next
-  }, [compact, showText, showSubagents, messages, running, lastAssistantId])
+  }, [compact, groupSteps, showSubagents, messages, running, lastAssistantId])
   const turns = useMemo(() => turnStats(messages, running), [messages, running])
-  const folding = useTurnFolding(messages, plans, turns, compact && !showText, crumb.sessionId)
+  const folding = useTurnFolding(messages, plans, turns, compact, crumb.sessionId)
 
   // Opens at the end, where the answer is, and stays there while the subagent works, unless scrolled up. Gone back to
   // from a subagent opened in it, it opens where it was left instead, once its messages are drawn.
@@ -252,7 +257,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
           ) : messages.length === 0 && !conversation.error ? (
             <p className="py-10 text-center text-xs text-fg-subtle">No messages yet.</p>
           ) : null}
-          <CompactChatContext.Provider value={compact}>
+          <FileChangesOpenContext.Provider value={fileChangesOpen}>
             {messages.map((message) => {
               const took = turns.startedBy.get(message.id)
               return (
@@ -269,7 +274,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
                 </Fragment>
               )
             })}
-          </CompactChatContext.Provider>
+          </FileChangesOpenContext.Provider>
           {running && turns.openStart === null && <WorkingFor since={turns.openSince} />}
           {conversation.error && (
             <div role="alert" className="flex items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">

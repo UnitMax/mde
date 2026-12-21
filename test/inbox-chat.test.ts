@@ -10,6 +10,7 @@ import { join } from 'node:path'
 import type { ChatCreateRequest, ChatDraft, ChatDraftRequest, ChatForkRequest, ChatForkResult, ChatMessage, ChatMessagesPage, ChatOptions, ChatRequests, ChatRevert, ChatRevertRequest, InboxFolder, InboxGitInfo, InboxThread } from '../src/shared/types'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
 import { cancelScheduledRefreshes, useInboxChat } from '../src/renderer/store/inbox-chat'
+import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useSubagentNav } from '../src/renderer/store/subagent-nav'
 import { useSubagentUnreported } from '../src/renderer/store/subagent-unreported'
 import { PERMISSION_CHANGE_HOLD_MS } from '../src/renderer/components/inbox/ChatRequestCards'
@@ -128,6 +129,8 @@ function draftStore(initial: string): { saved: (key?: string) => string } {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('api', api)
+  // These draw every step with its diffs open, as the layout menu can set it.
+  useInboxView.setState({ compactChat: false, groupSteps: false, expandFileChanges: true })
   for (const group of Object.values(api)) for (const fn of Object.values(group)) fn.mockClear()
   page = { messages: [], older: null, running: false }
   requests = { permissions: [], forms: [] }

@@ -98,14 +98,17 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   thread's last reply under its title (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-terminal-tile`): whether the Inbox shows the terminal tile in the
   conversation's corner (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-compact-chat`): whether Inbox conversations are shown in
-  compact mode (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-compact-chat`): whether Inbox conversations use the Compact
+  layout rather than Every step (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-turn-changes`): whether compact mode shows the files each turn
   changed in a panel at the end of the turn (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-command-names`): whether a folded line of steps in compact mode
   names the commands and tools it ran (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-compact-text`): whether compact mode is the Compact with text
-  layout, which shows the text the model writes between its steps (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-group-steps`): whether the Every step layout groups the
+  thinking and tool calls between the model's words into lines (the word `on` or `off`). A
+  `mde.inbox-compact-text` key left by an earlier version is read once to set it and then removed.
+- The renderer's local storage (`mde.inbox-expand-file-changes`): whether the Every step layout shows file
+  writes and edits with their diffs open (the word `on` or `off`).
 - The renderer's local storage (`mde.model-favorites`): provider and model identifiers for models
   starred in the Inbox model chooser. This does not store prompts or credentials.
 - The renderer's local storage (`mde.inbox-project-filter`): the project the Inbox's thread list is

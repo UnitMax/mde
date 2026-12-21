@@ -8,7 +8,7 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
   focusInboxTerminalWhenShown: vi.fn(),
 }))
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
-import { getInboxCompactChat, getInboxTurnChanges, INBOX_COMPACT_CHAT_STORAGE_KEY, INBOX_TURN_CHANGES_STORAGE_KEY, saveInboxCompactChat } from '../src/renderer/lib/inbox-settings'
+import { getInboxCompactChat, getInboxGroupSteps, getInboxTurnChanges, INBOX_COMPACT_CHAT_STORAGE_KEY, INBOX_TURN_CHANGES_STORAGE_KEY, saveInboxCompactChat } from '../src/renderer/lib/inbox-settings'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useWorkspace } from '../src/renderer/store/workspace'
@@ -68,7 +68,7 @@ const text = (element: Element | null | undefined): string => (element?.textCont
 const click = (element: HTMLElement | null): Promise<void> => act(async () => element!.click())
 
 /** Opens the layout menu in the thread's header and chooses a layout from it. */
-async function chooseLayout(layout: 'full' | 'compact' | 'compact-text'): Promise<void> {
+async function chooseLayout(layout: 'full' | 'compact'): Promise<void> {
   await act(async () => { q(TOGGLE)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
   const item = document.body.querySelector<HTMLElement>(`[data-testid="chat-layout-${layout}"]`)
   expect(item).not.toBeNull()
@@ -83,8 +83,10 @@ async function render(): Promise<void> {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('api', api)
-  try { localStorage.removeItem(INBOX_COMPACT_CHAT_STORAGE_KEY); localStorage.removeItem('mde.inbox-compact-text') } catch { /* the default is off */ }
-  useInboxView.setState({ compactChat: false, compactText: false, compactSubagents: false })
+  try {
+    for (const key of [INBOX_COMPACT_CHAT_STORAGE_KEY, 'mde.inbox-compact-text', 'mde.inbox-group-steps', 'mde.inbox-expand-file-changes']) localStorage.removeItem(key)
+  } catch { /* nothing saved */ }
+  useInboxView.setState({ compactChat: false, groupSteps: false, expandFileChanges: false, compactSubagents: false })
   page = { messages: turn(), older: null, running: false }
   useInboxChat.setState({ folders: [], composer: {}, foldersLoaded: true, options: {}, threads: {}, recent: [], titleRegenerations: {} })
   useWorkspace.setState({
@@ -106,69 +108,111 @@ afterEach(async () => {
 })
 
 describe('the layout menu', () => {
-  it('holds the switches of the compact layouts, which turn their changes panel and names off', async () => {
-    useInboxView.setState({ turnChanges: true, commandNames: true })
+  const openMenu = () => act(async () => { q(TOGGLE)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  const entry = (id: string): HTMLElement | null => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)
+  const grayed = (id: string): boolean => entry(id)!.hasAttribute('data-disabled')
+  const closeMenu = () => act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+
+  it('holds the switches of the Compact layout, which turn its changes panel and names off', async () => {
+    useInboxView.setState({ compactChat: true, turnChanges: true, commandNames: true })
     await render()
-    const open = () => act(async () => { q(TOGGLE)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-    const entry = (id: string): HTMLElement => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)!
-    await open()
-    expect(entry('inbox-setting-turn-changes').textContent).toContain('Changes after each turn')
-    expect(entry('inbox-setting-turn-changes').getAttribute('aria-checked')).toBe('true')
-    await act(async () => entry('inbox-setting-turn-changes').click())
+    await openMenu()
+    expect(entry('inbox-setting-turn-changes')!.textContent).toContain('Changes after each turn')
+    expect(entry('inbox-setting-turn-changes')!.getAttribute('aria-checked')).toBe('true')
+    // The switches of Every step keep their place, grayed out.
+    expect(grayed('inbox-setting-group-steps')).toBe(true)
+    expect(grayed('inbox-setting-expand-file-changes')).toBe(true)
+    expect(grayed('inbox-setting-turn-changes')).toBe(false)
+    expect(grayed('inbox-setting-compact-subagents')).toBe(false)
+    await act(async () => entry('inbox-setting-turn-changes')!.click())
     expect(useInboxView.getState().turnChanges).toBe(false)
     expect(localStorage.getItem('mde.inbox-turn-changes')).toBe('off')
 
-    await open()
-    expect(entry('inbox-setting-command-names').textContent).toContain('Command and tool names')
-    await act(async () => entry('inbox-setting-command-names').click())
+    await openMenu()
+    expect(entry('inbox-setting-command-names')!.textContent).toContain('Command and tool names')
+    await act(async () => entry('inbox-setting-command-names')!.click())
     expect(useInboxView.getState().commandNames).toBe(false)
     expect(localStorage.getItem('mde.inbox-command-names')).toBe('off')
 
-    await open()
-    expect(entry('inbox-setting-compact-subagents').textContent).toContain('Subagents')
-    expect(entry('inbox-setting-compact-subagents').getAttribute('aria-checked')).toBe('false')
-    await act(async () => entry('inbox-setting-compact-subagents').click())
+    await openMenu()
+    expect(entry('inbox-setting-compact-subagents')!.textContent).toContain('Subagents')
+    expect(entry('inbox-setting-compact-subagents')!.getAttribute('aria-checked')).toBe('false')
+    await act(async () => entry('inbox-setting-compact-subagents')!.click())
     expect(useInboxView.getState().compactSubagents).toBe(true)
     expect(localStorage.getItem('mde.inbox-compact-subagents')).toBe('on')
     useInboxView.setState({ compactSubagents: false })
     useInboxView.setState({ turnChanges: true, commandNames: true })
   })
 
-  it('is in the header of a conversation, showing every step until another layout is chosen', async () => {
+  it('holds the switches of Every step, and those of the lines only while it groups its steps', async () => {
+    await render()
+    await openMenu()
+    expect(grayed('inbox-setting-turn-changes')).toBe(true)
+    expect(grayed('inbox-setting-compact-subagents')).toBe(true)
+    expect(grayed('inbox-setting-command-names')).toBe(true)
+    expect(grayed('inbox-setting-group-steps')).toBe(false)
+    expect(entry('inbox-setting-expand-file-changes')!.getAttribute('aria-checked')).toBe('false')
+    expect(entry('inbox-setting-group-steps')!.getAttribute('aria-checked')).toBe('false')
+    await act(async () => entry('inbox-setting-group-steps')!.click())
+    expect(useInboxView.getState().groupSteps).toBe(true)
+    expect(localStorage.getItem('mde.inbox-group-steps')).toBe('on')
+
+    await openMenu()
+    expect(grayed('inbox-setting-compact-subagents')).toBe(false)
+    expect(grayed('inbox-setting-command-names')).toBe(false)
+    expect(grayed('inbox-setting-turn-changes')).toBe(true)
+    await act(async () => entry('inbox-setting-expand-file-changes')!.click())
+    expect(useInboxView.getState().expandFileChanges).toBe(true)
+    expect(localStorage.getItem('mde.inbox-expand-file-changes')).toBe('on')
+    await closeMenu()
+  })
+
+  it('is in the header of a conversation, showing the layout chosen', async () => {
     await render()
     const toggle = q(`[data-testid="inbox-thread-view"] ${TOGGLE}`)!
     expect(toggle.getAttribute('aria-label')).toBe('Layout: Every step')
     expect(toggle.dataset.layout).toBe('full')
   })
 
-  it('offers the three layouts, and remembers the one chosen', async () => {
+  it('offers two layouts, and remembers the one chosen', async () => {
     await render()
+    await openMenu()
+    expect(document.body.querySelectorAll('[data-testid^="chat-layout-"]')).toHaveLength(2)
+    await closeMenu()
     await chooseLayout('compact')
     expect(q(TOGGLE)!.dataset.layout).toBe('compact')
-    expect(useInboxView.getState()).toMatchObject({ compactChat: true, compactText: false })
+    expect(q(TOGGLE)!.getAttribute('aria-label')).toBe('Layout: Compact')
     expect(localStorage.getItem(INBOX_COMPACT_CHAT_STORAGE_KEY)).toBe('on')
     expect(getInboxCompactChat()).toBe(true)
-
-    await chooseLayout('compact-text')
-    expect(q(TOGGLE)!.getAttribute('aria-label')).toBe('Layout: Compact with text')
-    expect(useInboxView.getState()).toMatchObject({ compactChat: true, compactText: true })
-    expect(localStorage.getItem('mde.inbox-compact-text')).toBe('on')
 
     await chooseLayout('full')
     expect(q(TOGGLE)!.dataset.layout).toBe('full')
     expect(localStorage.getItem(INBOX_COMPACT_CHAT_STORAGE_KEY)).toBe('off')
     expect(getInboxCompactChat()).toBe(false)
-
-    await chooseLayout('compact')
-    expect(useInboxView.getState()).toMatchObject({ compactChat: true, compactText: false })
   })
 
-  it('is off when nothing was saved, and when storage cannot be read', () => {
+  it('carries a choice of Compact with text over to Every step with its steps grouped, once', () => {
+    localStorage.setItem('mde.inbox-compact-text', 'on')
+    localStorage.setItem(INBOX_COMPACT_CHAT_STORAGE_KEY, 'on')
     expect(getInboxCompactChat()).toBe(false)
-    saveInboxCompactChat(true)
+    expect(getInboxGroupSteps()).toBe(true)
+    expect(localStorage.getItem('mde.inbox-compact-text')).toBeNull()
+    // Every step chosen after it, with the old switch left behind: nothing to carry over.
+    localStorage.setItem('mde.inbox-compact-text', 'on')
+    localStorage.setItem(INBOX_COMPACT_CHAT_STORAGE_KEY, 'off')
+    localStorage.removeItem('mde.inbox-group-steps')
+    expect(getInboxCompactChat()).toBe(false)
+    expect(getInboxGroupSteps()).toBe(false)
+    expect(localStorage.getItem('mde.inbox-compact-text')).toBeNull()
+  })
+
+  it('is Compact when nothing was saved, and when storage cannot be read', () => {
     expect(getInboxCompactChat()).toBe(true)
-    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked') } })
+    saveInboxCompactChat(false)
     expect(getInboxCompactChat()).toBe(false)
+    vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked') } })
+    expect(getInboxCompactChat()).toBe(true)
+    expect(getInboxGroupSteps()).toBe(false)
   })
 })
 
@@ -292,7 +336,7 @@ describe('a conversation in compact mode', () => {
       older: null,
       running: false,
     }
-    useInboxView.setState({ compactChat: true, compactText: true })
+    useInboxView.setState({ compactChat: false, groupSteps: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a3"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-message-a1"]'))).toContain('Let me look at the handler.')
@@ -387,7 +431,11 @@ describe('a conversation in compact mode', () => {
     await click(row.querySelector('button'))
     expect(all('.file-diff-row')).toHaveLength(3)
 
-    // Not compact, it is open as it always was; and what was chosen by hand stays.
+    // Every step starts it shut too, unless its file changes are expanded.
+    await chooseLayout('full')
+    expect(all('.file-diff-row')).toHaveLength(0)
+    await act(async () => useInboxView.getState().setExpandFileChanges(true))
+    await chooseLayout('compact')
     await chooseLayout('full')
     expect(all('.file-diff-row')).toHaveLength(3)
   })
@@ -522,8 +570,15 @@ describe('a conversation in compact mode', () => {
     expect(q('[data-testid="chat-activity"] button')?.getAttribute('aria-expanded')).toBe('false')
   })
 
-  it('opens a file change in a conversation that is not compact', async () => {
+  it('starts a file change shut in Every step, and open when its file changes are expanded', async () => {
     page = { messages: [prompt, step('a1', [edit()])], older: null, running: false }
+    await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-diff"]')).not.toBeNull())
+    expect(q('[data-testid="chat-diff"] button')!.getAttribute('aria-expanded')).toBe('false')
+    expect(all('.file-diff-row')).toHaveLength(0)
+    await act(async () => root.unmount())
+    root = createRoot(container)
+    useInboxView.setState({ expandFileChanges: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-diff"]')).not.toBeNull())
     expect(q('[data-testid="chat-diff"] button')!.getAttribute('aria-expanded')).toBe('true')
@@ -592,13 +647,13 @@ describe('a conversation in compact mode', () => {
 })
 
 describe('run failure messages', () => {
-  it.each(['full', 'compact', 'compact-text'] as const)('shows the boxed error once in the %s layout', async (layout) => {
+  it.each(['full', 'compact', 'grouped'] as const)('shows the boxed error once in the %s layout', async (layout) => {
     const failure = parseMessage({ id: 'n1', type: 'idle', outcome: 'failed', error: { message: 'Rate limited' }, time: { created: 3 } })!
     page = {
       messages: [prompt, { ...step('a1', []), error: 'Rate limited' } as ChatMessage, failure],
       older: null, running: false,
     }
-    useInboxView.setState({ compactChat: layout !== 'full', compactText: layout === 'compact-text' })
+    useInboxView.setState({ compactChat: layout === 'compact', groupSteps: layout === 'grouped' })
     await render()
     await vi.waitFor(() => expect(text(q('[data-testid="chat-error-a1-text"]'))).toBe('Rate limited'))
     expect(q('[data-testid="chat-message-n1"]')).toBeNull()
@@ -763,11 +818,11 @@ describe('a finished turn in the Compact layout', () => {
 
   it('keeps the other layouts open, with the line and no toggle', async () => {
     page = { messages: finished(), older: null, running: false }
-    useInboxView.setState({ compactChat: true, compactText: true })
+    useInboxView.setState({ compactChat: false, groupSteps: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-turn-duration"]')).not.toBeNull())
     expect(q('[data-testid="chat-turn-toggle"]')).toBeNull()
     expect(text(q('[data-testid="chat-transcript"]'))).toContain('I will check the failing test.')
-    useInboxView.setState({ compactText: false })
+    useInboxView.setState({ groupSteps: false })
   })
 })

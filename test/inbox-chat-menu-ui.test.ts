@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage, ChatMessagesPage, InboxFolder, InboxThread } from '../src/shared/types'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
+import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useWorkspace } from '../src/renderer/store/workspace'
 
 const roots: Root[] = []
@@ -96,6 +97,8 @@ function select(element: Element): void {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('api', api)
+  // These draw every step with its diffs open, as the layout menu can set it.
+  useInboxView.setState({ compactChat: false, groupSteps: false, expandFileChanges: true })
   writeText.mockReset()
   writeText.mockResolvedValue(undefined)
   page = { messages: conversation, older: null, running: false }

@@ -12,13 +12,13 @@ import { cn } from '@/lib/utils'
  */
 
 /**
- * Whether the conversation is drawn compact: each stretch of activity is one line that starts shut, and a file change
- * starts shut as well. Provided by the thread's view; anything drawn outside of one is not compact.
+ * Whether a file change starts with its diff open: never in the Compact layout, and in Every step when the person
+ * chose so. Provided by the thread's view; anything drawn outside of one shows its diffs.
  */
-export const CompactChatContext = createContext(false)
+export const FileChangesOpenContext = createContext(true)
 
-export function useCompactChat(): boolean {
-  return useContext(CompactChatContext)
+export function useFileChangesOpen(): boolean {
+  return useContext(FileChangesOpenContext)
 }
 
 /**

@@ -2255,7 +2255,8 @@ alike (`toolKind` in `lib/chat-tools.ts`). An `apply_patch` call is drawn as dif
 `patchText`, with files added, changed, moved and deleted. A question the person has answered
 (`metadata.answers`, kept as `answers`) is a card with the question and the answer chosen.
 
-In the Every step layout each step is a row of its own; nothing is folded. The compact layouts fold
+In the Every step layout each step is a row of its own; nothing is folded unless its steps are grouped. Compact, and
+Every step with **Group tool calls**, fold
 runs of ordinary steps (thoughts, reads, searches, commands, skills, tool calls) into one line that sums
 them up in the tense of what is still going on: "Read 4 files, searched 2 times, running 1 command",
 with a red "N failed" tag when a step failed or a command exited with an error (see Compact mode). A
@@ -2285,10 +2286,16 @@ rule across the conversation that opens onto the summary.
 **Back and Forward.** The Inbox remembers the threads opened, like a browser's history (memory only, 50 each way): any change of the open thread puts the one left on the Back list and forgets Forward; Back and Forward walk them, skipping threads removed since. The header's arrows, Alt+Left and Alt+Right (Cmd+[ and Cmd+] on a Mac, where Alt+Left moves by a word) and the mouse's side buttons do it, anywhere in the Inbox but in a terminal (where Alt+Left is the shell's), a dialog or a menu. With a subagent open, they go up and down its trail first (see the subagent view, above).
 
 **Compact mode.** A layout menu in the thread's header (not to be confused with compacting the context, above) (chat threads only; `CompactChatToggle`)
-chooses between three layouts: **Every step** (the normal layout), **Compact** and **Compact with text**. It is
-kept in `mde.inbox-compact-chat` (compact or not, off by default) and `mde.inbox-compact-text` (with text or not).
-Below the layouts, under **Compact layouts**, are the three switches that only matter there: **Changes after
-each turn**, **Subagents** and **Command and tool names** (all described below).
+chooses between two layouts: **Compact** (the default) and **Every step**, kept in `mde.inbox-compact-chat` (on
+unless turned off). Under them are the switches of both, in sections headed **Compact**, **Every step** and
+**Folded lines**; those that do not apply to the chosen layout stay in their place, grayed out. Compact has
+**Changes after each turn**; Every step has **Group tool calls** (`mde.inbox-group-steps`, off by default) and
+**Expand file changes** (`mde.inbox-expand-file-changes`, off by default: a file write or edit starts as a shut
+line with its counts, provided to the rows by `FileChangesOpenContext`; Compact always starts them shut). Both
+layouts use **Subagents** and **Command and tool names** (described below) while they have lines to fold into,
+so Every step only while it groups. There was a third layout, Compact with text; it was Every step with grouped
+steps in all but name, and `getInboxCompactChat` carries a choice of it (`mde.inbox-compact-text`) over to that
+once and removes the key.
 Compact lays the conversation out with less in it. Everything before the answer
 becomes a group however short, so a single read or a lone thought is one line
 ("Read 1 file") rather than a row. That includes the words the agent wrote on its way: models often think
@@ -2296,7 +2303,7 @@ out loud in their text, so any text before the turn's last piece of work (a tool
 step of the group too, shown inside it as a "Said …" row that opens onto the whole text and counted in the
 line ("wrote 2 updates"), and only the text after the last piece of work, the answer, is drawn as it is.
 That folding waits until the turn is over: while the agent is at work, the run it works in is laid out as
-**Compact with text** does (`compactPlans`), every text it writes drawn as it is between the lines of the work
+Every step with grouped steps does (`compactPlans`), every text it writes drawn as it is between the lines of the work
 around it, because a text would otherwise show while it is the last thing written and fold away the moment
 the next tool call starts. Once the turn ends its words on the way fold into the line with the rest.
 A question the agent asks (the `question` tool) is a stopping point like the answer: the text since the
@@ -2336,17 +2343,16 @@ git status +2" past three); they give way first when the line is short of room, 
 tooltip. A name is the program without its folder, the `NAME=value` settings and wrappers (`sudo`, `env`,
 `timeout`, …) in front of it, and with the subcommand for programs that have them (`git status`, `npm run
 build`); in a chain the first step that does more than set up (`cd`, `export`) is named (`commandName` in
-`lib/chat-tools.ts`). The **Command and tool names** switch under Compact layouts in the layout menu (`mde.inbox-command-names`, on by
+`lib/chat-tools.ts`). The **Command and tool names** switch in the layout menu (offered wherever there are lines) (`mde.inbox-command-names`, on by
 default) turns this off. A stretch of a
 single step is not folded: it is drawn as that step's own row ("Ran npm test" rather than "Ran 1 command"),
 which takes the same room, says more and opens onto the step in one click; a file change in it still starts
 shut. A single subagent keeps its line, since its card is more than a row. The **Subagents** switch
-(`mde.inbox-compact-subagents`, off by default) draws subagents as their cards in both compact layouts instead,
+(`mde.inbox-compact-subagents`, off by default) draws subagents as their cards in the folded layouts instead,
 those started together as one group, with their model and state in view; a card ends the stretch before it, as
-a shown text does, but still counts as work, so plain Compact folds the words before it. Choosing
-Every step restores the normal layout.
+a shown text does, but still counts as work, so Compact folds the words before it.
 
-**Shut turns.** In plain Compact a finished turn is shut under its "Worked for" line, as Codex shows it: the line
+**Shut turns.** In Compact a finished turn is shut under its "Worked for" line, as Codex shows it: the line
 also counts the turn's tool calls (`Worked for 2m 35s · 53.1 tok/s · 14 tool calls`, a Code Mode script counting
 each call) and ends in a chevron, and only the answer, the text after the last thing that is not text, is drawn
 under it, together with any view the agent drew (`show_view`), which shows the person something as the answer does. Routine notes OpenCode writes after the answer (its instructions being updated) fold away without moving
@@ -2356,16 +2362,16 @@ their summary line, and the words written on the way drawn as words rather than 
 layouts draw them), so opening a turn is the one click it takes. `turnFolds` in `lib/chat-tools.ts` works out what each message of a shut
 turn still draws, and `useTurnFolding` (`ChatTurnTime.tsx`) keeps which turns are open while the thread is shown;
 switching threads shuts them again. A note about how a run ended, and the panel of changes, stay. The turn in
-progress is never shut. Compact with text and Every step keep the line without the chevron or the count.
+progress is never shut. Every step keeps the line without the chevron or the count.
 
-**Compact with text.** The third layout keeps compact mode from folding the agent's words: every text it
-writes is drawn as it is, wherever it falls, and ends the stretch before it, so only the thoughts and tool
-calls between two texts fold into a line (`compactFlow` with `showText`). Questions, the answer and the
-panel of changes are as above.
+**Group tool calls.** Every step with its steps grouped folds none of the agent's words: every text it writes
+is drawn as it is, wherever it falls, and ends the stretch before it, so only the thoughts and tool calls
+between two texts fold into a line (`compactFlow` with `showText`), live as in Compact. Turns are not shut and
+there is no panel of changes.
 
 **Changes after each turn.** Since compact mode folds file changes into the line, it ends each finished turn
 with a panel of the files the turn changed (`ChatTurnChanges`, worked out by `turnChanges` in
-`lib/turn-changes.ts`; a switch under Compact layouts in the layout menu, kept in `mde.inbox-turn-changes`, on by default).
+`lib/turn-changes.ts`; a switch under Compact in the layout menu, kept in `mde.inbox-turn-changes`, on by default).
 A turn starts with a message from the person or a goal, as for the turn's time, and the panel goes under
 its last assistant message, above that time. It counts the completed `edit`, `write` and patch calls; a
 call that failed changed nothing, and a file removed by a shell command is not seen. Shut, the panel is one
@@ -2511,7 +2517,7 @@ menus) is not affected.
 
 **Time worked.** A finished turn opens with a line saying how long the agent worked on it (`TurnDuration`,
 `ChatTurnTime.tsx`), such as `Worked for 1m 30s`, right under the message that began it, as Codex places it.
-The line is plain muted text over a hairline that sets the answer apart (in plain Compact it also opens the
+The line is plain muted text over a hairline that sets the answer apart (in Compact it also opens the
 turn; see **Shut turns**). Both headers use a thin top border in a 1px slot so Chromium draws a single
 device pixel even at fractional display scales such as 175%. While the turn is still going, the same line reads
 `Working for 1m 30s`, counting up every second (`WorkingFor`), and when the turn ends it becomes the finished

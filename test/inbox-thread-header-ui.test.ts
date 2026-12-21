@@ -102,7 +102,7 @@ beforeEach(() => {
   })
   useInboxHistory.setState({ back: [], forward: [] })
   useSubagentNav.setState({ stacks: {}, ahead: null })
-  useInboxView.setState({ pinned: [], peek: null })
+  useInboxView.setState({ pinned: [], peek: null, compactChat: false })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)

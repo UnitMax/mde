@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PREVIEW_HOLD_MS, ThoughtRow } from '../src/renderer/components/inbox/ChatActivity'
 import { ChatMessageView } from '../src/renderer/components/inbox/ChatMessageView'
-import { CompactChatContext } from '../src/renderer/components/inbox/chat-ui'
+import { FileChangesOpenContext } from '../src/renderer/components/inbox/chat-ui'
 import { compactPlans } from '../src/renderer/lib/chat-tools'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { ToolCallView } from '../src/renderer/components/inbox/ChatTools'
@@ -567,7 +567,7 @@ describe('the preview of a thought being written', () => {
 /** A message as the compact layout draws it, where runs of steps fold; `working` makes it the live step. */
 function compacted(msg: ChatMessage, working = false): ReturnType<typeof createElement> {
   const plan = compactPlans([msg], working ? msg.id : undefined).get(msg.id)
-  return createElement(CompactChatContext.Provider, { value: true }, createElement(ChatMessageView, { message: msg, directory: DIR, plan, working }))
+  return createElement(FileChangesOpenContext.Provider, { value: false }, createElement(ChatMessageView, { message: msg, directory: DIR, plan, working }))
 }
 
 describe('a run of steps', () => {

@@ -27,7 +27,7 @@ import { ChatRevertDialog } from '@/components/inbox/ChatRevertDialog'
 import { ChatScrollToBottom } from '@/components/inbox/ChatScrollToBottom'
 import { ChatTimeline } from '@/components/inbox/ChatTimeline'
 import { ChatTranscriptMenu } from '@/components/inbox/ChatTranscriptMenu'
-import { CompactChatContext } from '@/components/inbox/chat-ui'
+import { FileChangesOpenContext } from '@/components/inbox/chat-ui'
 import { ChatTurnChanges } from '@/components/inbox/ChatTurnChanges'
 import { ReadOnlyThreadNotice } from '@/components/inbox/ReadOnlyThreadNotice'
 import { SandboxChip, SandboxQuestions } from '@/components/inbox/SandboxChip'
@@ -568,14 +568,19 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // The compact layout folds the activity of the agent's steps together, across steps. A step whose layout did not
   // change keeps the one it had, so that streaming a new step does not draw all the earlier ones again.
   const compact = useInboxView((view) => view.compactChat)
-  const showText = useInboxView((view) => view.compactText)
+  // Every step folds nothing, unless its steps are grouped: then the thoughts and tool calls between the agent's words
+  // are lines, as Compact draws them while the agent works, and the words stay.
+  const groupSteps = useInboxView((view) => view.groupSteps)
   const showSubagents = useInboxView((view) => view.compactSubagents)
+  const fileChangesOpen = useInboxView((view) => !view.compactChat && view.expandFileChanges)
   const lastPlans = useRef<ReadonlyMap<string, RenderBlock[]>>()
   const plans = useMemo(() => {
-    const next = compact ? compactPlans(messages, running ? lastAssistantId : undefined, lastPlans.current, { showText, showSubagents }) : undefined
+    const next = compact || groupSteps
+      ? compactPlans(messages, running ? lastAssistantId : undefined, lastPlans.current, { showText: !compact, showSubagents })
+      : undefined
     lastPlans.current = next
     return next
-  }, [compact, showText, showSubagents, messages, running, lastAssistantId])
+  }, [compact, groupSteps, showSubagents, messages, running, lastAssistantId])
   // In compact mode, each finished turn ends with the files it changed, which its compact line folds away.
   const showTurnChanges = useInboxView((view) => view.turnChanges)
   const changesByTurn = useMemo(
@@ -658,7 +663,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // this computer's own, which the sidebar's pill also counts from, so a clock that is off cannot skew it.
   const turns = useMemo(() => turnStats(messages, running), [messages, running])
   // In the Compact layout a finished turn is shut under its line, the answer alone showing, as Codex shows it.
-  const folding = useTurnFolding(messages, plans, turns, compact && !showText, thread.id)
+  const folding = useTurnFolding(messages, plans, turns, compact, thread.id)
   const busySince = thread.status === 'working' || thread.status === 'attention' ? thread.workingSince : undefined
 
   // The next message is guessed once per finished turn, after the turn has stood still for a while with the box
@@ -751,7 +756,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           ) : state.messages.length === 0 && messages.length === 0 && !state.error ? (
             <p className="py-10 text-center text-xs text-fg-subtle">No messages yet.</p>
           ) : null}
-          <CompactChatContext.Provider value={compact}>
+          <FileChangesOpenContext.Provider value={fileChangesOpen}>
             {drawn.map((message) => {
               const took = turns.startedBy.get(message.id)
               const changed = changesByTurn?.get(message.id)
@@ -772,7 +777,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
                 </Fragment>
               )
             })}
-          </CompactChatContext.Provider>
+          </FileChangesOpenContext.Provider>
           {/* Held for the agent: where the conversation will put them once it takes them up. */}
           {pending?.map((held) => (
             <ChatPendingView

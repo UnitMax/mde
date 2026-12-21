@@ -137,7 +137,7 @@ function NowText({ now }: { now: ActivityNow }): JSX.Element {
 }
 
 /**
- * A run of steps (thoughts, reads, searches, commands) folded into one line that sums them up, in the compact layouts.
+ * A run of steps (thoughts, reads, searches, commands) folded into one line that sums them up, in Compact and in Every step with grouped steps.
  * It is never open of itself: a live one shows its working dots and shimmers. A click on it is the person's choice, and stays. A run of
  * one step is that step's own row: it takes the same room and says more ("Ran npm test" rather than "Ran 1 command"),
  * and it opens onto the step in one click rather than two. A subagent, whose card is more than a row, keeps its line,
