@@ -265,8 +265,8 @@ from the service, kept in memory only and not written to disk by MDE.
 
 The Inbox's **Usage** overview (the chart button in the Inbox toolbar) asks the same local service for OpenCode's own
 session statistics, the numbers `opencode stats` shows: sessions, prompts, token counts, the cost OpenCode reports,
-model calls per day, and calls per model and per tool. It covers every session that OpenCode service holds, including
-ones started outside MDE. MDE sends the start of the chosen range and your time zone name, so that days end at your
+model calls per day, and tokens, cost and calls per model (also for each day or week shown) and calls per tool. It covers every session that OpenCode service holds, including
+ones started outside MDE. MDE sends the start of the chosen range, the start and end of each day or week in it, and your time zone name, so that days end at your
 midnight; it shows the answer while the dialog is open and stores nothing.
 
 The **MDE MCP** (Settings, OpenCode, MDE MCP) lets agents start Inbox threads. **Install** writes one entry,

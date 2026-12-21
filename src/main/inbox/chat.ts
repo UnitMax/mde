@@ -26,6 +26,8 @@ import type {
   ChatGoal,
   ChatGoalRequest,
   ChatMcpRequest,
+  ChatUsageHistory,
+  ChatUsageHistoryRequest,
   ChatUsageRequest,
   ChatUsageState,
   ChatMcpServer,
@@ -638,6 +640,30 @@ export class InboxChatService {
       if (error instanceof OpenCodeServiceError && error.status === 404 && !error.tag) return { supported: false, stats: null }
       throw error
     }
+  }
+
+  /**
+   * What was used in each of a few spans of time, by model. OpenCode's statistics give days only a count of model calls,
+   * so every span is counted by a request of its own, one after another: the service that counts is also running the
+   * user's agents. An OpenCode that ignores the end of a range would answer with everything since its start, which
+   * its own range gives away.
+   */
+  async usageHistory(request: ChatUsageHistoryRequest): Promise<ChatUsageHistory> {
+    this.assertEnabled()
+    const { target } = this.folder(request.folderId)
+    const spans: ChatUsageHistory['spans'] = []
+    for (const { from, to } of request.spans) {
+      const query = { tools: 'none', from: String(from), to: String(to) }
+      try {
+        const stats = parseUsageStats(await this.dependencies.client.request(target, 'session.stats', { query, timeoutMs: USAGE_TIMEOUT_MS }))
+        if (stats.to > to) return { supported: false, spans: [] }
+        spans.push({ from, to, steps: stats.steps, tokens: stats.tokens, cost: stats.cost, models: stats.models })
+      } catch (error) {
+        if (error instanceof OpenCodeServiceError && error.status === 404 && !error.tag) return { supported: false, spans: [] }
+        throw error
+      }
+    }
+    return { supported: true, spans }
   }
 
   /**

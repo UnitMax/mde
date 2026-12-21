@@ -86,6 +86,8 @@ import type {
   ChatSavedPermissionRemoveRequest,
   ChatMcpSetRequest,
   ChatMcpState,
+  ChatUsageHistory,
+  ChatUsageHistoryRequest,
   ChatUsageRequest,
   ChatUsageState,
   ChatOptions,
@@ -242,6 +244,7 @@ export const IpcChannels = {
   chatMcp: 'chat:mcp',
   chatMcpSet: 'chat:mcp-set',
   chatUsage: 'chat:usage',
+  chatUsageHistory: 'chat:usage-history',
   chatDraft: 'chat:draft',
   chatImage: 'chat:image',
   chatDrafts: 'chat:drafts',
@@ -819,6 +822,8 @@ export interface RendererApi {
     setMcp(req: ChatMcpSetRequest): Promise<void>
     /** OpenCode's usage overview (tokens, cost, activity, models, tools) from the service a folder's threads run in. */
     usage(req: ChatUsageRequest): Promise<ChatUsageState>
+    /** The same, for each of a few spans of time: what the overview's graph splits by model. */
+    usageHistory(req: ChatUsageHistoryRequest): Promise<ChatUsageHistory>
     interrupt(req: ChatThreadRequest): Promise<void>
     /**
      * Summarizes the conversation to free up context. OpenCode does it in the background and writes the

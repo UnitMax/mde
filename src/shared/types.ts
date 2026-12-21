@@ -498,7 +498,7 @@ export interface ChatUsageStats {
   /** In US dollars, as OpenCode reports it; free and local models count 0. */
   cost: number
   activeDays: number
-  /** Days in a row with activity, up to the last one. */
+  /** The most days in a row with activity within the span, not only the ones up to now. */
   streak: number
   /** Model calls per day (`YYYY-MM-DD`, in the requested time zone), oldest first; days without any are left out. */
   activity: { date: string; steps: number }[]
@@ -508,6 +508,30 @@ export interface ChatUsageStats {
   toolFailures: number
   /** Most calls first. */
   tools: ChatUsageTool[]
+}
+
+/** The most spans one history request may name; the renderer asks for a long history in several. */
+export const USAGE_HISTORY_SPANS = 12
+
+/** What was used in each of some spans of time (epoch ms, `to` exclusive), for the usage graph's split by model. */
+export interface ChatUsageHistoryRequest {
+  folderId: string
+  spans: { from: number; to: number }[]
+}
+
+export interface ChatUsageSpan {
+  from: number
+  to: number
+  steps: number
+  tokens: ChatTokens
+  cost: number
+  models: ChatUsageModel[]
+}
+
+/** The spans in the order asked for; `supported` is false for an OpenCode that cannot count between two moments. */
+export interface ChatUsageHistory {
+  supported: boolean
+  spans: ChatUsageSpan[]
 }
 
 /** `supported` is false for an OpenCode without the statistics route; `stats` is then null. */

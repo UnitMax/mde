@@ -1977,6 +1977,11 @@
   --view-series-6: #6250d6;
 }
 
+/* The usage overview: the models without a colour of their own, and each day before its split by model is known. */
+.usage-overview {
+  --usage-other: color-mix(in oklab, var(--color-fg) 26%, var(--color-elevated));
+}
+
 /* A grid keeps its columns while each one has room, and drops them as the chat narrows. */
 .view-frame {
   container-type: inline-size;

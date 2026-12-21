@@ -7,11 +7,12 @@ import { InboxRecorder } from '../src/main/inbox/recorder'
 import { InboxChatService, USAGE_TIMEOUT_MS } from '../src/main/inbox/chat'
 import { OpenCodeServiceError, serviceUrl, type ServiceOperation, type ServiceRequest } from '../src/main/opencode/service/client'
 import { parseUsageStats } from '../src/main/opencode/service/parse'
+import { InboxUsageDialog, usageServices } from '../src/renderer/components/inbox/InboxUsageDialog'
 import {
-  formatCost, formatTokens, InboxUsageDialog, usageBuckets, usageServices, usageSince,
-} from '../src/renderer/components/inbox/InboxUsageDialog'
+  assignColors, axisTicks, formatChange, formatCost, formatTokens, modelTrend, usageBuckets, usageSince,
+} from '../src/renderer/lib/usage'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
-import type { ChatUsageState, InboxFolder } from '../src/shared/types'
+import type { ChatUsageHistory, ChatUsageHistoryRequest, ChatUsageState, InboxFolder } from '../src/shared/types'
 
 /** Trimmed from a real OpenCode 2.2.6 answer. */
 const answer = {
@@ -66,6 +67,33 @@ describe('OpenCode usage statistics', () => {
   it('refuses an answer that is not statistics', () => {
     expect(() => parseUsageStats({ data: { sessions: 3 } })).toThrow('session statistics')
     expect(() => parseUsageStats(null)).toThrow()
+  })
+
+  it('counts each span by model with a request of its own, and says when OpenCode cannot', async () => {
+    const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+    const recorder = new InboxRecorder(store, { now: () => 1, readBranch: async () => 'main', onChanged: () => {} })
+    let respond = (query: Record<string, string>): unknown => ({ data: { ...answer.data, range: { from: Number(query.from), to: Number(query.to) } } })
+    const queries: unknown[] = []
+    const request = vi.fn(async (_target: unknown, _operation: ServiceOperation, req: ServiceRequest = {}) => {
+      queries.push(req.query)
+      return respond(req.query!)
+    })
+    const service = new InboxChatService({
+      client: { request, openEvents: vi.fn(() => new Promise<ReadableStream<Uint8Array>>(() => {})), reset: vi.fn(), endpoint: async () => ({ url: 'http://127.0.0.1:1', password: 'p' }) },
+      store, recorder, send: () => {}, enabled: () => true, now: () => 1, createId: () => 'abc', sleep: async () => {},
+    })
+    const { id } = service.addFolder({ directory: '/home/me/app', target: { kind: 'native' } })
+    const history = await service.usageHistory({ folderId: id, spans: [{ from: 100, to: 200 }, { from: 200, to: 300 }] })
+    expect(queries).toEqual([{ tools: 'none', from: '100', to: '200' }, { tools: 'none', from: '200', to: '300' }])
+    expect(history.supported).toBe(true)
+    expect(history.spans.map(({ from, to, steps }) => [from, to, steps])).toEqual([[100, 200, 1434], [200, 300, 1434]])
+    expect(history.spans[0]!.models.length).toBeGreaterThan(0)
+    // One that does not know `to` counts up to now, which must not pass for the span.
+    respond = () => answer
+    await expect(service.usageHistory({ folderId: id, spans: [{ from: 100, to: 200 }] })).resolves.toEqual({ supported: false, spans: [] })
+    respond = () => { throw new OpenCodeServiceError('Not found', 404) }
+    await expect(service.usageHistory({ folderId: id, spans: [{ from: 100, to: 200 }] })).resolves.toEqual({ supported: false, spans: [] })
+    service.stop()
   })
 
   it('builds the request from fixed parameters only', () => {
@@ -129,17 +157,47 @@ describe('the usage overview’s figures', () => {
   it('draws a bar for every day of a range, days without activity too', () => {
     const buckets = usageBuckets([{ date: '2026-11-09', steps: 4 }, { date: '2026-11-14', steps: 2 }], usageSince('7d', now), now)
     expect(buckets.map((bucket) => bucket.steps)).toEqual([0, 4, 0, 0, 0, 0, 2])
-    expect(buckets[0]).toEqual({ date: '2026-11-08', steps: 0, week: false })
+    expect(buckets[0]).toEqual({ date: '2026-11-08', steps: 0, unit: 'day', from: new Date(2026, 10, 8).getTime(), to: new Date(2026, 10, 9).getTime() })
   })
 
   it('draws a bar per week, from Monday, for all time', () => {
     const buckets = usageBuckets([{ date: '2026-10-28', steps: 3 }, { date: '2026-11-01', steps: 2 }, { date: '2026-11-10', steps: 5 }], undefined, now)
-    expect(buckets).toEqual([
-      { date: '2026-10-26', steps: 5, week: true },
-      { date: '2026-11-02', steps: 0, week: true },
-      { date: '2026-11-09', steps: 5, week: true },
+    expect(buckets.map(({ date, steps, unit }) => [date, steps, unit])).toEqual([
+      ['2026-10-26', 5, 'week'], ['2026-11-02', 0, 'week'], ['2026-11-09', 5, 'week'],
     ])
+    expect(buckets[0]!.to).toBe(buckets[1]!.from)
     expect(usageBuckets([], undefined, now)).toEqual([])
+  })
+
+  it('draws a bar per month once a year of weeks is full', () => {
+    const buckets = usageBuckets([{ date: '2025-08-20', steps: 3 }, { date: '2025-08-31', steps: 2 }, { date: '2026-11-10', steps: 5 }], undefined, now)
+    expect(buckets).toHaveLength(16)
+    expect(buckets[0]).toMatchObject({ date: '2025-08-01', steps: 5, unit: 'month', to: new Date(2025, 8, 1).getTime() })
+    expect(buckets.at(-1)).toMatchObject({ date: '2026-11-01', steps: 5 })
+  })
+
+  it('keeps a model’s colour when others come and go', () => {
+    const first = assignColors(new Map(), ['a', 'b', 'c'])
+    expect([...first]).toEqual([['a', 0], ['b', 1], ['c', 2]])
+    expect(Object.fromEntries(assignColors(first, ['d', 'c', 'a']))).toEqual({ a: 0, c: 2, d: 1 })
+  })
+
+  it('scales the axis to round steps that hold the most', () => {
+    expect(axisTicks(22_700_000)).toEqual([0, 10_000_000, 20_000_000, 30_000_000])
+    expect(axisTicks(5.23)).toEqual([0, 2, 4, 6])
+    expect(axisTicks(1, true)).toEqual([0, 1])
+    expect(axisTicks(0)).toEqual([0])
+    for (const max of [0.004, 3, 7, 88, 99.9, 1_000, 4_321]) expect(axisTicks(max).at(-1)).toBeGreaterThanOrEqual(max)
+  })
+
+  it('adds up neighbours in a long trend, and words a change', () => {
+    expect(modelTrend([1, 2, 3], 30)).toEqual([1, 2, 3])
+    expect(modelTrend([1, 2, 3, 4, 5], 3)).toEqual([1, 5, 9])
+    expect(formatChange(118, 100)).toEqual({ direction: 'up', text: '18%' })
+    expect(formatChange(50, 100)).toEqual({ direction: 'down', text: '50%' })
+    expect(formatChange(2000, 100)).toEqual({ direction: 'up', text: '20×' })
+    expect(formatChange(100, 100)?.direction).toBe('same')
+    expect(formatChange(5, 0)).toBeNull()
   })
 
   it('offers one OpenCode per place, the project in view’s first', () => {
@@ -165,13 +223,23 @@ describe('the usage dialog', () => {
   let root: Root
   let container: HTMLDivElement
   const usage = vi.fn<(req: unknown) => Promise<ChatUsageState>>()
+  const usageHistory = vi.fn<(req: ChatUsageHistoryRequest) => Promise<ChatUsageHistory>>()
   const testId = (id: string): HTMLElement | null => document.querySelector(`[data-testid="${id}"]`)
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
     usage.mockReset()
     usage.mockResolvedValue({ supported: true, stats: parseUsageStats(answer) })
-    vi.stubGlobal('api', { chat: { usage } })
+    // Every day with activity used both models; the time before the range used half as much.
+    usageHistory.mockReset()
+    usageHistory.mockImplementation(async ({ spans }) => ({
+      supported: true,
+      spans: spans.map((span) => {
+        const { steps, tokens, cost, models } = parseUsageStats(answer)
+        return { ...span, steps: steps / 2, tokens, cost: cost / 2, models }
+      }),
+    }))
+    vi.stubGlobal('api', { chat: { usage, usageHistory } })
     useInboxChat.setState({ folders: [folder('fld_app', { kind: 'wsl', distro: 'Ubuntu' }), folder('fld_deb', { kind: 'wsl', distro: 'Debian' })] })
     container = document.createElement('div')
     document.body.append(container)
@@ -192,7 +260,7 @@ describe('the usage dialog', () => {
     expect(testId('usage-total-tokens')?.textContent).toMatch(/70\.3\s?M/)
     expect(testId('usage-cost')?.textContent).toContain('$3.96')
     expect(testId('usage-sessions')?.textContent).toContain('159')
-    expect(testId('usage-days')?.textContent).toContain('12-day streak')
+    expect(testId('usage-days')?.textContent).toContain('Up to 12 in a row')
     expect(testId('usage-token-mix')?.textContent).toContain('Cache read')
     // Cache write was 0, so it takes no room.
     expect(testId('usage-token-mix')?.textContent).not.toContain('Cache write')
@@ -200,12 +268,90 @@ describe('the usage dialog', () => {
     expect(Array.from(document.querySelectorAll('[data-testid="usage-model"]'), (row) => row.textContent)).toEqual([
       expect.stringContaining('deepseek-v4-flash'), expect.stringContaining('qwen38-local'),
     ])
-    expect(testId('usage-tools')?.textContent).toContain('20 failed')
+    // The tools wait behind their tab.
+    expect(testId('usage-tools')).toBeNull()
+    await act(async () => testId('usage-list-tools')!.click())
+    expect(testId('usage-tools')?.textContent).toContain('20 (4%)')
+  })
+
+  /** Ranges in the test's own time: the answer's days are given relative to today. */
+  const recent = (): ChatUsageState => {
+    const day = (ago: number): string => {
+      const date = new Date()
+      date.setDate(date.getDate() - ago)
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+    }
+    return { supported: true, stats: { ...parseUsageStats(answer), from: usageSince('30d')!, to: Date.now(), activity: [{ date: day(2), steps: 8 }, { date: day(0), steps: 9 }] } }
+  }
+  const rows = (): HTMLElement[] => Array.from(document.querySelectorAll('[data-testid="usage-model"]'))
+  const segments = (): number => document.querySelectorAll('[data-testid="usage-segment"]').length
+
+  it('splits each day by model, and compares with the time before', async () => {
+    usage.mockResolvedValue(recent())
+    await render()
+    // The two days with activity, then the range before.
+    expect(usageHistory.mock.calls.map(([req]) => req.spans.length)).toEqual([2, 1])
+    expect(usageHistory.mock.calls[1]![0].spans[0]!.to).toBe(usageSince('30d'))
+    expect(segments()).toBe(4)
+    expect(testId('usage-steps')?.textContent).toContain('100%')
+    expect(document.querySelectorAll('[data-testid="usage-model-trend"]')).toHaveLength(2)
+  })
+
+  it('shows one model alone, and Escape goes back before it closes', async () => {
+    usage.mockResolvedValue(recent())
+    const onOpenChange = vi.fn()
+    await act(async () => root.render(createElement(InboxUsageDialog, { open: true, onOpenChange, project: null })))
+    const all = testId('usage-total-tokens')!.textContent
+    await act(async () => rows()[0]!.click())
+    expect(testId('usage-focus')?.textContent).toContain('deepseek-v4-flash')
+    expect(testId('usage-total-tokens')!.textContent).not.toBe(all)
+    expect(testId('usage-share')).not.toBeNull()
+    expect(segments()).toBe(2)
+    const escape = (): Promise<void> => act(async () => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    await escape()
+    expect(testId('usage-focus')).toBeNull()
+    expect(onOpenChange).not.toHaveBeenCalled()
+    await escape()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('lists every model, however many, and finds one by name or provider', async () => {
+    const state = recent()
+    const base = state.stats!.models[0]!
+    state.stats!.models = Array.from({ length: 40 }, (_, index) => ({ ...base, model: { id: `lab/model-${index}`, providerId: index === 7 ? 'home' : 'cloud' } }))
+    usage.mockResolvedValue(state)
+    await render()
+    expect(rows()).toHaveLength(40)
+    const input = testId('usage-search') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'home')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(rows().map((row) => row.textContent)).toEqual([expect.stringContaining('model-7')])
+  })
+
+  it('measures by cost or calls from the figures and the column heads', async () => {
+    usage.mockResolvedValue(recent())
+    await render()
+    await act(async () => testId('usage-cost')!.click())
+    expect(testId('usage-sort-cost')?.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => testId('usage-sort-steps')!.click())
+    expect(testId('usage-steps')?.getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('falls back to model calls per day when the split fails', async () => {
+    usage.mockResolvedValue(recent())
+    usageHistory.mockReset()
+    usageHistory.mockRejectedValue(new Error('Broken'))
+    await render()
+    expect(testId('usage-split-note')?.textContent).toContain('Could not split')
+    expect(segments()).toBe(2)
+    expect(rows()).toHaveLength(2)
   })
 
   it('shows its scrollbar only while the pointer is over it', async () => {
     await render()
-    const dialog = testId('inbox-usage')!
+    const dialog = testId('usage-models')!
     expect(dialog.classList.contains('hover-scrollbar')).toBe(true)
     expect(dialog.hasAttribute('data-scrollbar-shown')).toBe(false)
     await act(async () => { dialog.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, relatedTarget: document.body })) })

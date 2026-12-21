@@ -14,6 +14,7 @@ import { PROMPT_CONTROL_CHARACTERS, PROMPT_TEXT_LIMIT } from '@shared/prompt-tex
 import { worktreeBranchProblem } from '@shared/worktree-branch'
 import { ATTENTION_COUNT_LIMIT } from '@shared/taskbar-attention'
 import { DESKTOP_TOAST_DURATION_LIMIT, DESKTOP_TOAST_LIST_LIMIT, DESKTOP_TOAST_TEXT_LIMIT, TOAST_ICONS, TOAST_TONES } from '@shared/desktop-toasts'
+import { USAGE_HISTORY_SPANS } from '@shared/types'
 import { isTerminalRef, TERMINAL_READ_CHAR_LIMIT } from '@shared/terminal-references'
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
@@ -126,6 +127,9 @@ const commitHash: Validator = (value) => typeof value === 'string' && /^(?:[0-9a
 const graphLimit: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5000
 /** A moment as milliseconds since the epoch; whether it is in the future is the recorder's to check against its clock. */
 const epochMs: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= 8.64e15
+/** A stretch of time that ends after it starts. */
+const usageSpan: Validator = (value) => object({ from: epochMs, to: epochMs })(value) &&
+  (value as { from: number }).from < (value as { to: number }).to
 const browserTabId: Validator = (value) => typeof value === 'string' && /^brt_[0-9a-f-]{36}$/.test(value)
 const browserAddress = string(BROWSER_URL_LIMIT)
 /** A position or size on the window's page, in CSS pixels. */
@@ -485,6 +489,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.chatMcpSet]: (value) => object({ folderId: optional(inboxFolderId), threadId: optional(opencodeSessionId), server: mcpServerName, enabled: boolean })(value) &&
     exactlyOnePlace(value),
   [IpcChannels.chatUsage]: object({ folderId: inboxFolderId, since: optional(epochMs), timezone: optional(timezone) }),
+  [IpcChannels.chatUsageHistory]: object({ folderId: inboxFolderId, spans: array(usageSpan, USAGE_HISTORY_SPANS) }),
   [IpcChannels.chatInterrupt]: chatThread,
   [IpcChannels.chatCompact]: chatThread,
   [IpcChannels.chatGoal]: chatThread,

@@ -781,9 +781,12 @@ for the user to remove with `git worktree remove`. The renderer loads the list o
 so opening the Inbox never waits for OpenCode or Git.
 
 **Usage.** The **Usage** button at the foot of the Inbox's thread list opens `InboxUsageDialog`, an overview of OpenCode's
-own statistics (what `opencode stats` prints): token, cost, session and active-day totals, the token mix (input, cache
-read and write, output, reasoning), model calls per day as bars (per week, from Monday, for All time), and the models
-and tools used most. `chat:usage` names a folder; main asks that folder's OpenCode service for
+own statistics (what `opencode stats` prints): token, cost, model-call, session and active-day totals, a graph over time
+split by model (`UsageChart`: a column per day; for All time per week, from Monday, or per month beyond 53 weeks), the
+token mix (input, cache read and write, output, reasoning), every model used and, behind a tab, the tools
+(`UsageLists`). The Tokens, Cost and Model calls figures choose what the graph and the list measure. The six leading
+models get a colour each (`assignColors` in `lib/usage.ts` keeps a model's colour across ranges), the rest share a gray.
+Choosing a model shows it alone: its own graph, figures and token mix. `chat:usage` names a folder; main asks that folder's OpenCode service for
 `GET /api/experimental/session/stats` with `tools=detail`, the range's start (local midnight, `from`, epoch ms) and
 the renderer's IANA time zone, which OpenCode uses to cut days. `parseUsageStats` keeps the numbers, merges a model's
 variants into one row and orders models by tokens and tools by calls. Each OpenCode service counts only its own
@@ -795,6 +798,13 @@ over each message), so All time on a long history can take many seconds. The req
 `USAGE_TIMEOUT_MS` (3 minutes) instead of the usual 30 s, and while it runs the dialog shows a "Reading OpenCode's
 statistics…" pill (over the previous figures, dimmed, if any) with the seconds counted from 2 s and, after 5 s, a line
 saying why it takes a while.
+
+The statistics give days only a count of model calls. For the split, `chat:usage-history` takes up to 12 spans of time
+(`USAGE_HISTORY_SPANS`) and main counts each with a request of its own (`from`, `to`, `tools=none`), one after another.
+The dialog sends the columns that have activity in groups of that size, so closing it or choosing another range stops a
+long history after the group under way, and last the same length of time before the range, for the arrows beside the
+figures. Until the split is there, and if it fails or OpenCode ignores `to` (its answer's range then ends later than
+asked), the columns are plain model calls in gray.
 
 ### Inbox sidebar activity bar
 

@@ -87,6 +87,7 @@ const QUERY_PARAMETERS: Record<string, RegExp> = {
   'location[directory]': /^[^\u0000-\u001f\u007f-\u009f]{1,4096}$/,
   // The usage statistics: epoch ms, an IANA time zone, and how much about tools.
   from: /^\d{1,16}$/,
+  to: /^\d{1,16}$/,
   timezone: /^[A-Za-z][A-Za-z0-9_+\/-]{0,63}$/,
   tools: /^(none|summary|detail)$/,
   // A folder to list, relative to the directory; that it stays inside it is checked before the request.

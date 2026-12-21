@@ -129,6 +129,7 @@ const validPayloads = {
   [IpcChannels.chatMcp]: { threadId: 'ses_thread' },
   [IpcChannels.chatMcpSet]: { folderId: 'fld_1234', server: 'context 7', enabled: false },
   [IpcChannels.chatUsage]: { folderId: 'fld_1234', since: 1_700_000_000_000, timezone: 'Europe/Berlin' },
+  [IpcChannels.chatUsageHistory]: { folderId: 'fld_1234', spans: [{ from: 1_700_000_000_000, to: 1_700_086_400_000 }] },
   [IpcChannels.chatRevert]: { threadId: 'ses_thread', messageId: 'msg_1995ecb990017ppXoSN0T9zH6a', files: false },
   [IpcChannels.chatFork]: { threadId: 'ses_thread', messageId: 'msg_1995ecb990017ppXoSN0T9zH6a' },
   [IpcChannels.chatPermissionMode]: { threadId: 'ses_thread', mode: 'read-only' },
@@ -599,6 +600,11 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.chatUsage, { folderId: 'fld_1234', since: 1.5 })
     rejects(IpcChannels.chatUsage, { folderId: 'fld_1234', timezone: '../etc' })
     rejects(IpcChannels.chatUsage, { folderId: 'fld_1234', timezone: 'Europe/Berlin&tools=none' })
+    const span = { from: 1_700_000_000_000, to: 1_700_086_400_000 }
+    expect(() => assertIpcPayload(IpcChannels.chatUsageHistory, { folderId: 'fld_1234', spans: Array(12).fill(span) })).not.toThrow()
+    rejects(IpcChannels.chatUsageHistory, { folderId: 'fld_1234', spans: Array(13).fill(span) })
+    rejects(IpcChannels.chatUsageHistory, { folderId: 'fld_1234', spans: [{ from: span.to, to: span.from }] })
+    rejects(IpcChannels.chatUsageHistory, { folderId: 'fld_1234', spans: [{ from: span.from }] })
   })
 
   it('rejects getters without executing them and inherited/unknown nested fields', () => {

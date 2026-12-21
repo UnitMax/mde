@@ -1211,7 +1211,7 @@ function goalNote(text: string): { text: string; detail?: string; goal: ChatGoal
 
 /** The most days, models and tools a usage overview keeps; a real answer has far fewer models and tools. */
 const USAGE_DAYS = 5000
-const USAGE_MODELS = 100
+const USAGE_MODELS = 500
 const USAGE_TOOLS = 100
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
