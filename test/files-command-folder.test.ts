@@ -32,7 +32,8 @@ function folder(): { root: string; folder: CommandFolder } {
   }
 }
 
-describe.skipIf(process.platform === 'win32')('files of a folder reached through commands (a sandbox)', () => {
+// These run the container's GNU utilities and /proc/self/fd checks directly on the test host.
+describe.runIf(process.platform === 'linux')('files of a folder reached through commands (a sandbox)', () => {
   it('lists a folder without .git, and refuses paths that leave it', async () => {
     const { folder: place } = folder()
     const listing = await listCommandFolder(place, '')

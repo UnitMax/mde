@@ -13,7 +13,7 @@ afterEach(() => {
   for (const cleanup of cleanups.splice(0)) cleanup()
 })
 
-async function setup(platform?: NodeJS.Platform) {
+async function setup(platform: NodeJS.Platform = 'linux') {
   const dir = mkdtempSync(join(tmpdir(), 'mde-creation-'))
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
   const file = join(dir, 'sandboxes.json')
@@ -35,7 +35,7 @@ async function setup(platform?: NodeJS.Platform) {
   function open() {
     const manager = new SandboxManager({
       file, settings, proxyBinary: () => binary, opencodeBinary: async () => 'opencode', emit: () => undefined,
-      ...(platform ? { platform } : {}),
+      platform,
       git: () => async (args) => {
         gitCalls += 1
         if (args.includes('for-each-ref')) return result('refs/heads/main')
