@@ -2817,6 +2817,12 @@ it leaves (`beforeSend` of the service client, after the service was found). Whi
 is reviewed, and a subagent's request whose thread was still being looked up when the mode changed goes to the person.
 An approval already sent to OpenCode cannot be taken back.
 
+Deleting a thread ends its reviews too. `InboxChatService.forgetThread` (the thread's own delete, and each thread of a
+deleted sandbox) deletes the files kept for it, then calls `ReviewGate.forget` and removes the record in one step.
+`reviewSendCheck` also looks the thread up for every request to the model, the retry included, and refuses when it is
+no longer in the Inbox (it can also drop out as the oldest beyond the limit): a missing record never reads as "not a
+sandbox".
+
 How it looks (`components/inbox/ChatReview.tsx`): a permission carries its tool call ID (`ChatPermission.callId`, from
 `source.id`). While a call that has a row in the conversation is being reviewed, the row itself says so
 (`ReviewingRow`): a still shield, "Reviewing", the command, the reviewer's model and the time so far, and Allow and

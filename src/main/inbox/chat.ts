@@ -75,7 +75,7 @@ import { OpenCodeServiceError, type OpenCodeServiceClient } from '../opencode/se
 import { listBackgroundTasks } from '../opencode/service/background'
 import { BackgroundHold } from './background-hold'
 import { ReviewGate, type GateRequest } from './review-gate'
-import { ReviewerUnavailableError, type ReviewEndpoint } from './tool-reviewer'
+import { ReviewerUnavailableError, type ReviewEndpoint, type ReviewSendCheck } from './tool-reviewer'
 import { serviceTargetKey } from '../opencode/service/discovery'
 import { normalizeInboxFolderIcon } from '@shared/inbox-folder-icons'
 import { goalObjectiveProblem } from '@shared/goal'
@@ -763,10 +763,18 @@ export class InboxChatService {
     return { drafts: await store.list(), threads }
   }
 
-  async removeDraft(key: `thread:${string}`): Promise<void> { await this.dependencies.drafts?.remove(key) }
-  async removeAsides(threadId: string): Promise<void> { await this.dependencies.asides?.remove(threadId) }
-  /** Forgets the decisions on a thread's tool calls; they go with the thread. */
-  async removeReviews(threadId: string): Promise<void> { await this.reviews.remove(threadId) }
+  /**
+   * Deletes a thread from the Inbox with everything MDE keeps for it: its draft, side questions and the decisions on
+   * its tool calls. Its running reviews end in the same step as its record goes, so none outlives the thread, and none
+   * is lost when one of the files cannot be deleted and the thread stays.
+   */
+  async forgetThread(threadId: string): Promise<void> {
+    await this.dependencies.drafts?.remove(`thread:${threadId}`)
+    await this.dependencies.asides?.remove(threadId)
+    await this.reviews.remove(threadId)
+    this.gate.forget(threadId)
+    this.dependencies.recorder.remove(threadId)
+  }
 
   /**
    * Starts a thread. `spawnedBy` marks one an agent asked for through the MDE MCP: it is not the person's
@@ -1603,22 +1611,30 @@ export class InboxChatService {
 
   /**
    * MDE sends a sandbox thread's review requests from outside the sandbox, so its sandbox decides first: only to one of
-   * its model endpoints, within its upload limit, and logged with its connections. Other threads need no check.
+   * its model endpoints, within its upload limit, and logged with its connections. Other threads need no such check. The
+   * thread is looked up for each request: one no longer in the Inbox cannot say whether it was a sandbox's, so nothing
+   * is sent for it.
    */
-  private reviewSendCheck(threadId: string): ((url: string, bytes: number) => Promise<void>) | undefined {
-    const target = this.dependencies.store.get(threadId)?.target
-    if (target?.kind !== 'sandbox') return undefined
-    const sandboxId = target.sandbox
+  private reviewSendCheck(threadId: string): ReviewSendCheck {
+    const threadTarget = (): OpenCodeTarget => {
+      const thread = this.dependencies.store.get(threadId)
+      if (!thread) throw new ReviewerUnavailableError('The thread is no longer in the Inbox.')
+      return thread.target
+    }
     return async (url, bytes) => {
+      const target = threadTarget()
+      if (target.kind !== 'sandbox') return
       const sandboxes = this.dependencies.sandboxes
       if (!sandboxes) throw new ReviewerUnavailableError('Sandboxes are not available here.')
       const problem = await sandboxes.reviewerProblem(url)
       if (problem) throw new ReviewerUnavailableError(problem)
       try {
-        await sandboxes.sendReviewer(sandboxId, url, bytes)
+        await sandboxes.sendReviewer(target.sandbox, url, bytes)
       } catch (error) {
         throw new ReviewerUnavailableError(error instanceof Error && error.message ? error.message : 'The sandbox did not allow the review request.')
       }
+      // It may have gone while its sandbox decided.
+      threadTarget()
     }
   }
 

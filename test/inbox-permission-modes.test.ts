@@ -284,7 +284,7 @@ describe('Inbox reviewed permissions', () => {
       second.service.stop()
 
       // They go with the thread.
-      await second.service.removeReviews('ses_r')
+      await second.service.forgetThread('ses_r')
       await expect(readdir(directory)).resolves.toEqual([])
     } finally {
       await rm(directory, { recursive: true, force: true })

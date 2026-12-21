@@ -369,7 +369,7 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
       list: () => threads,
       remove: vi.fn((id: string) => { threads = threads.filter((thread) => thread.id !== id) }),
     }
-    const chat = { removeDraft: vi.fn(), removeAsides: vi.fn(), removeReviews: vi.fn() }
+    const chat = { forgetThread: vi.fn(async (id: string) => recorder.remove(id)) }
     const manager = { exists: vi.fn(async () => true), remove: vi.fn(async () => undefined), list: async () => [{ sandboxId }] }
     electronMock.handlers.clear()
     registerIpcHandlers(security, {} as never, {} as never, { recorder, chat, sandboxes: { manager } } as never)
@@ -380,9 +380,7 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
     const { manager, recorder, chat } = setup([first, fork, other])
     for (const { id } of [first, fork]) {
       await handler(IpcChannels.inboxRemove)(trustedEvent, { id })
-      expect(chat.removeDraft).toHaveBeenCalledWith(`thread:${id}`)
-      expect(chat.removeAsides).toHaveBeenCalledWith(id)
-      expect(chat.removeReviews).toHaveBeenCalledWith(id)
+      expect(chat.forgetThread).toHaveBeenLastCalledWith(id)
       expect(manager.remove).not.toHaveBeenCalled()
     }
     expect(manager.exists).not.toHaveBeenCalled()
@@ -405,12 +403,9 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
     manager.remove.mockRejectedValueOnce(new Error('Docker unavailable'))
     const remove = () => handler(IpcChannels.sandboxRemove)(trustedEvent, { sandboxId })
     await expect(remove()).rejects.toThrow('Docker unavailable')
-    expect(recorder.remove).not.toHaveBeenCalled()
-    expect(chat.removeDraft).not.toHaveBeenCalled()
-    expect(chat.removeAsides).not.toHaveBeenCalled()
-    expect(chat.removeReviews).not.toHaveBeenCalled()
+    expect(chat.forgetThread).not.toHaveBeenCalled()
     await expect(remove()).resolves.toEqual([first.id, fork.id])
-    expect(chat.removeReviews).toHaveBeenCalledWith(fork.id)
+    expect(chat.forgetThread.mock.calls).toEqual([[first.id], [fork.id]])
     expect(recorder.list()).toEqual([other])
   })
 })

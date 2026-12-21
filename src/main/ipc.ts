@@ -645,17 +645,11 @@ export function registerIpcHandlers(
   handle<InboxSetCustomTitleRequest, InboxThread | null>(IpcChannels.inboxSetCustomTitle, (req) =>
     inboxRecorder.setCustomTitle(req.id, req.customTitle)
   )
-  const forgetThread = async (id: string): Promise<void> => {
-    await chat.removeDraft(`thread:${id}`)
-    await chat.removeAsides(id)
-    await chat.removeReviews(id)
-    inboxRecorder.remove(id)
-  }
   handle<InboxRemoveRequest, void>(IpcChannels.inboxRemove, async (req) => {
     // Even the last thread leaves its sandbox intact. Sandbox deletion has its own sandbox:remove handler.
     // First, so that Git refusing (uncommitted changes) leaves the thread in place to try again.
     if (req.removeWorktree) await chat.removeThreadWorktree(req.id)
-    await forgetThread(req.id)
+    await chat.forgetThread(req.id)
   })
   handle<void, InboxFoldersState>(IpcChannels.inboxFolders, () => chat.folders())
   handle<InboxAddFolderRequest, InboxFolder>(IpcChannels.inboxFoldersAdd, async (req) => {
@@ -824,7 +818,7 @@ export function registerIpcHandlers(
     await sandboxes().manager.remove(req.sandboxId)
     // Include joins and forks that finished while deletion waited for the sandbox.
     const threads = sandboxThreads(req.sandboxId)
-    for (const id of threads) await forgetThread(id)
+    for (const id of threads) await chat.forgetThread(id)
     return threads
   })
   handle<AgentTerminalClaim, void>(IpcChannels.agentTerminalClaim, async (req) => {

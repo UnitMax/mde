@@ -18,7 +18,7 @@ const revisionOf = (request: Record<string, unknown>): string => parsePermission
 const wsl = { kind: 'wsl' as const, distro: 'Ubuntu-24.04' }
 const model = { id: 'model-1', providerId: 'provider-1' }
 
-function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees'], sandboxes?: InboxChatDependencies['sandboxes'], reviewer?: InboxChatDependencies['reviewer']) {
+function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees'], sandboxes?: InboxChatDependencies['sandboxes'], reviewer?: InboxChatDependencies['reviewer'], asides?: InboxChatDependencies['asides']) {
   let now = 1_000
   let enabled = true
   let nextId = 0
@@ -43,6 +43,7 @@ function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, draft
   const openEvents = vi.fn(() => new Promise<ReadableStream<Uint8Array>>(() => {}))
   const service = new InboxChatService({
     drafts,
+    asides,
     worktrees,
     sandboxes,
     ...(reviewer ? { reviewer } : {}),
@@ -2971,13 +2972,13 @@ describe('Inbox chat service sandboxes', () => {
     inside.service.stop()
   })
 
-  it('has the sandbox allow and count every review request of its threads, and leaves other threads alone', async () => {
+  it('has the sandbox allow and count every review request of its threads, and refuses one of a thread that is gone', async () => {
     const sandboxes = fake()
-    const { service, folder } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes, reviewerAt('https://llm.example/v1'))
+    const { service, folder, store } = setup({ 'session.create': { data: { id: 'ses_box' } } }, undefined, undefined, sandboxes, reviewerAt('https://llm.example/v1'))
     await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' } })
-    const checkOf = (threadId: string) => (service as unknown as { reviewSendCheck(id: string): ((url: string, bytes: number) => Promise<void>) | undefined }).reviewSendCheck(threadId)
-    expect(checkOf('ses_unknown')).toBeUndefined()
-    const check = checkOf('ses_box')!
+    const checkOf = (threadId: string) => (service as unknown as { reviewSendCheck(id: string): (url: string, bytes: number) => Promise<void> }).reviewSendCheck(threadId)
+    await expect(checkOf('ses_unknown')('https://llm.example/v1/chat/completions', 1)).rejects.toThrow(/no longer in the Inbox/)
+    const check = checkOf('ses_box')
     await check('https://llm.example/v1/chat/completions', 321)
     expect(sandboxes.sendReviewer).toHaveBeenCalledWith('sbx0123456789ab', 'https://llm.example/v1/chat/completions', 321)
     // A reviewer moved outside after the thread began is refused before anything is sent.
@@ -2985,7 +2986,143 @@ describe('Inbox chat service sandboxes', () => {
     expect(sandboxes.sendReviewer).toHaveBeenCalledTimes(1)
     sandboxes.sendReviewer.mockRejectedValueOnce(new Error('The sandbox refused it: upload limit reached.'))
     await expect(check('https://llm.example/v1/chat/completions', 10)).rejects.toThrow(/upload limit/)
+    // A thread outside a sandbox has none to ask.
+    store.put({ ...store.get('ses_box')!, id: 'ses_host', target: wsl })
+    await checkOf('ses_host')('https://cloud.example/v1/chat/completions', 10)
+    expect(sandboxes.sendReviewer).toHaveBeenCalledTimes(2)
     service.stop()
+  })
+
+  describe('reviews of a thread that is deleted', () => {
+    const deferred = <T = void>() => {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((done) => { resolve = done })
+      return { promise, resolve }
+    }
+    const flush = async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve)) }
+    const own = { id: 'per_1', sessionID: 'ses_box', action: 'shell', resources: ['npm test'] }
+    const child = { ...own, id: 'per_child', sessionID: 'ses_child' }
+    const allowed = () => new Response(JSON.stringify({ choices: [{ message: { content: '{"verdict":"allow","risk":"low","reason":"Runs the tests."}' } }] }))
+
+    /** A reviewed sandbox thread; `before` can hold an OpenCode call back, `answer` the reviewer. */
+    async function started(options: { before?: (operation: ServiceOperation) => Promise<void> | undefined; answer?: () => Promise<Response>; drafts?: { remove: () => Promise<void> }; asides?: { remove: () => Promise<void> } } = {}) {
+      const sandboxes = fake()
+      const fetcher = vi.fn(options.answer ?? (async () => allowed()))
+      const reviewer = { ...reviewerAt('https://llm.example/v1')!, fetch: fetcher as unknown as typeof fetch }
+      const context = setup({ 'session.create': { data: { id: 'ses_box' } } }, options.drafts as unknown as InboxDraftStore, undefined, sandboxes, reviewer, options.asides as unknown as InboxChatDependencies['asides'])
+      await context.service.create({ folderId: context.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' }, permissionMode: 'reviewed' })
+      context.request.mockImplementation(async (_target: unknown, operation: ServiceOperation, req: ServiceRequest = {}) => {
+        context.calls.push({ operation, request: req })
+        await options.before?.(operation)
+        switch (operation) {
+          case 'session.permission.list': return { data: req.params?.sessionID === 'ses_child' ? [child] : [own] }
+          case 'permission.request.list': return { data: [own, child] }
+          case 'session.get': return { data: { id: 'ses_child', title: 'Task', parentID: 'ses_box' } }
+          case 'session.message.list': return { data: [] }
+          default: return null
+        }
+      })
+      return {
+        ...context,
+        sandboxes,
+        fetcher,
+        ask: (request: { id: string; sessionID: string }) =>
+          (context.service as unknown as { onEvent(event: { type: string; data: Record<string, unknown> }, target: unknown): void })
+            .onEvent({ type: 'permission.asked', data: { id: request.id, sessionID: request.sessionID } }, { kind: 'sandbox', sandbox: 'sbx0123456789ab' }),
+        asked: (operation: ServiceOperation) => context.calls.some((call) => call.operation === operation),
+        replies: () => context.calls.filter((call) => call.operation === 'session.permission.reply'),
+      }
+    }
+
+    it.each([['its own', own], ['a subagent\'s', child]])('sends nothing for %s request once the thread is gone', async (_, request) => {
+      const messages = deferred()
+      const { service, store, sandboxes, fetcher, ask, asked, replies } = await started({
+        before: (operation) => operation === 'session.message.list' ? messages.promise : undefined,
+      })
+      ask(request)
+      await vi.waitFor(() => expect(asked('session.message.list')).toBe(true))
+      await service.forgetThread('ses_box')
+      expect(store.get('ses_box')).toBeUndefined()
+      messages.resolve()
+      await flush()
+      expect({ fetches: fetcher.mock.calls.length, sandboxChecks: sandboxes.sendReviewer.mock.calls.length }).toEqual({ fetches: 0, sandboxChecks: 0 })
+      expect(replies()).toEqual([])
+      service.stop()
+    })
+
+    it('sends nothing when the thread goes while its sandbox decides', async () => {
+      const decision = deferred()
+      const { service, sandboxes, fetcher, ask, replies } = await started()
+      sandboxes.sendReviewer.mockImplementationOnce(() => decision.promise as Promise<undefined>)
+      ask(own)
+      await vi.waitFor(() => expect(sandboxes.sendReviewer).toHaveBeenCalled())
+      await service.forgetThread('ses_box')
+      decision.resolve()
+      await flush()
+      expect(fetcher).not.toHaveBeenCalled()
+      expect(replies()).toEqual([])
+      service.stop()
+    })
+
+    it.each([
+      ['asks again without a response format', () => new Response('{}', { status: 400 })],
+      ['approves on a late answer', allowed],
+    ])('gives up a request on its way and never %s', async (_, late) => {
+      const answer = deferred<Response>()
+      const { service, sandboxes, fetcher, ask, replies } = await started({ answer: () => answer.promise })
+      ask(own)
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalled())
+      await service.forgetThread('ses_box')
+      const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit]
+      expect(init.signal?.aborted).toBe(true)
+      answer.resolve(late())
+      await flush()
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      expect(sandboxes.sendReviewer).toHaveBeenCalledTimes(1)
+      expect(replies()).toEqual([])
+      service.stop()
+    })
+
+    it('refuses the retry of a thread that dropped out of the Inbox without being deleted', async () => {
+      const answer = deferred<Response>()
+      const { service, store, sandboxes, fetcher, ask } = await started({ answer: () => answer.promise })
+      ask(own)
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalled())
+      store.remove('ses_box')
+      answer.resolve(new Response('{}', { status: 400 }))
+      await flush()
+      expect(fetcher).toHaveBeenCalledTimes(1)
+      expect(sandboxes.sendReviewer).toHaveBeenCalledTimes(1)
+      service.stop()
+    })
+
+    it('deletes the draft and side questions too, and keeps the thread and its review when that fails', async () => {
+      const drafts = { remove: vi.fn(async () => {}) }
+      const asides = { remove: vi.fn(async () => {}).mockRejectedValueOnce(new Error('disk')) }
+      const answer = deferred<Response>()
+      const { service, store, fetcher, ask, replies } = await started({ answer: () => answer.promise, drafts, asides })
+      ask(own)
+      await vi.waitFor(() => expect(fetcher).toHaveBeenCalled())
+      await expect(service.forgetThread('ses_box')).rejects.toThrow('disk')
+      expect(store.get('ses_box')).toBeDefined()
+      answer.resolve(allowed())
+      await vi.waitFor(() => expect(replies()).toHaveLength(1))
+      await service.forgetThread('ses_box')
+      expect(drafts.remove).toHaveBeenLastCalledWith('thread:ses_box')
+      expect(asides.remove).toHaveBeenLastCalledWith('ses_box')
+      expect(store.get('ses_box')).toBeUndefined()
+      service.stop()
+    })
+
+    it('has the sandbox check both the request and its retry while the thread is there', async () => {
+      const { service, sandboxes, fetcher, ask, replies } = await started()
+      fetcher.mockImplementationOnce(async () => new Response('{}', { status: 400 }))
+      ask(own)
+      await vi.waitFor(() => expect(replies()).toHaveLength(1))
+      expect(fetcher).toHaveBeenCalledTimes(2)
+      expect(sandboxes.sendReviewer.mock.calls.map(([id]) => id)).toEqual(['sbx0123456789ab', 'sbx0123456789ab'])
+      service.stop()
+    })
   })
 
   it('starts a thread in an existing sandbox of the project, beside its other threads', async () => {

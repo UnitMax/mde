@@ -27,8 +27,8 @@ export interface ReviewGateDependencies {
   /** The folder the thread works in and the person's latest messages in it. */
   context(threadId: string): Promise<{ directory: string; userMessages: string[] }>
   endpoint(): Promise<ReviewEndpoint | null>
-  /** A check run before each request leaves for the reviewer, for threads whose sandbox must allow and count it. */
-  sendCheck?(threadId: string): ReviewSendCheck | undefined
+  /** A check run before each request leaves for the reviewer; it throws when a thread's sandbox refuses it or the thread is gone. */
+  sendCheck?(threadId: string): ReviewSendCheck
   /**
    * Answers the request "once", refused when it changed since it was read (its revision). `assertCurrent` throws once
    * the review no longer counts; it must be called right before the answer is sent, after everything waited for.
@@ -47,7 +47,7 @@ export interface ReviewGateDependencies {
 interface Entry {
   threadId: string
   review: ChatPermissionReview
-  /** Aborted once the review no longer counts (answered or gone, or the thread left the mode): it sends and approves nothing. */
+  /** Aborted once the review no longer counts (answered or gone, the thread deleted or out of the mode): it sends and approves nothing. */
   stop: AbortController
 }
 
@@ -109,6 +109,7 @@ export class ReviewGate {
     return this.entries.get(requestId)?.review.state === 'reviewing'
   }
 
+  /** The thread is deleted: its reviews stop and nothing is kept or told of them. */
   forget(threadId: string): void {
     for (const [id, entry] of this.entries) if (entry.threadId === threadId) this.settle(id)
   }
@@ -156,7 +157,7 @@ export class ReviewGate {
     } catch {
       verdict = { verdict: 'unavailable', reason: 'MDE could not read the request for the reviewer.' }
     }
-    // Answered meanwhile, or let through when the thread left the mode: the result no longer counts.
+    // Answered meanwhile, let through when the thread left the mode, or gone with the thread: the result no longer counts.
     if (stop.aborted) return
     if (verdict.verdict === 'allow' && request) {
       try {
