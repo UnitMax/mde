@@ -144,6 +144,14 @@ function outerElement(node: Node): Element | null {
   return root instanceof ShadowRoot ? root.host : null
 }
 
+/** Sent up from a place in the conversation that is about to be shown, so that what is folded around it opens. */
+export const REVEAL_EVENT = 'chat-reveal'
+
+/** Opens the folded code the range is in, before the range is measured and scrolled to. */
+export function revealFolded(range: Range): void {
+  range.startContainer.parentElement?.dispatchEvent(new CustomEvent(REVEAL_EVENT, { bubbles: true }))
+}
+
 /**
  * Scrolls the boxes that scroll sideways around the range (a wide diagram, a wide table) so that the range shows,
  * centred when it was out of sight. Up and down is left to the caller.

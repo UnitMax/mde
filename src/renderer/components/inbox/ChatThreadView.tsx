@@ -36,6 +36,7 @@ import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/Cha
 import { registerThreadInput } from '@/lib/inbox-thread-input'
 import { selectedTextIn } from '@/lib/chat-menu'
 import { quoteBlock, tidySelection } from '@/lib/chat-quote'
+import { revealFolded } from '@/lib/chat-find'
 import { findQuoteRange, flashQuoteSource, quoteOccurrence, quoteSearchElements } from '@/lib/chat-quote-marks'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
 import { scrollBehavior, TIMELINE_MIN_PROMPTS, timelineEntries } from '@/lib/chat-timeline'
@@ -453,6 +454,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     }
     const range = findQuoteRange(elements, text, !drawnSource, drawnSource ? where.occurrence : undefined)
     if (!range) return
+    revealFolded(range)
     const box = range.getBoundingClientRect()
     const view = scroller.getBoundingClientRect()
     const wanted = scroller.scrollTop + box.top - view.top - Math.max(JUMP_MARGIN_PX, (view.height - box.height) / 3)

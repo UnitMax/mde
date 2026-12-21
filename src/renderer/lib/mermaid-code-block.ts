@@ -4,6 +4,8 @@ import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/termi
 
 /** A view-only replacement; the underlying document remains a code block. */
 export const MermaidCodeBlock = CodeBlock.extend({
+  // Tiptap drops a fence that still has a space before it, as one under a bullet in a numbered item does.
+  parseMarkdown: (token, helpers) => CodeBlock.config.parseMarkdown!({ ...token, raw: token.raw?.trimStart() }, helpers),
   addNodeView() {
     return ({ node }) => {
       const language = node.attrs.language

@@ -1542,12 +1542,27 @@ list with models is believed at once; eight tries, 0.25 seconds apart), and only
 the folder (or in a new worktree, below), records it as a chat thread, selects it, and sends the
 prompt.
 
-**Copying code blocks.** Inbox Markdown code blocks show a **Copy code** button in the upper right
-on hover or keyboard focus (always visible on devices without hover). It copies only the code,
-preserving whitespace, through the existing main-process clipboard channel, and briefly shows a
-checkmark after a successful copy. Each block copies its current contents, including while a reply
-streams. The button stays in place while long code scrolls sideways. Clipboard failures show an
-error toast. This also applies to expanded reasoning; Mermaid blocks keep their diagram preview.
+**Code blocks.** A code block in a reply (`ChatCodeBlock.tsx`) is a frameless sheet in the soft gray of
+inline code. Long lines wrap, and what does not fit goes on two characters further in than the line's
+own indent, so it does not read as a new line of code. For that each line is a box of its own: a
+ProseMirror mark (`lib/chat-code-lines.ts`) on the text, set when the Markdown is parsed, which changes
+neither the text nor any place in it. On hover or keyboard focus (always, on devices without hover) the
+upper right shows the language (for more than one line), a switch between wrapping and scrolling sideways
+(only where a line is too long; per block, not kept), and **Copy code**. Code that takes more than about
+25 rows when it is first drawn is folded to its first 18 with **Show all N lines** under it; code that
+grows while a reply streams stays open. Find and going to a quote's source open a folded block first
+(`revealFolded`). The language and the fold button's words are drawn by CSS from attributes, because as
+text they would be found, quoted and selected as part of the reply.
+
+**Copy code** copies only the code, preserving whitespace, through the existing main-process clipboard
+channel, and briefly shows a checkmark after a successful copy. Each block copies its current contents,
+including while a reply streams. Clipboard failures show an error toast. All of this also applies to
+expanded reasoning; Mermaid blocks keep their diagram preview.
+
+Tiptap's ordered-list parser leaves one space too many before each line of code inside a numbered item;
+`alignItemFences` (`lib/markdown-extensions.ts`) moves such code to where the parser expects it.
+It also drops a fence that is left with a space before it (code under a bullet in a numbered item), so
+`MermaidCodeBlock` takes that space off before the block is parsed.
 
 Fenced code blocks use their language label for syntax highlighting, reusing the installed CodeMirror
 language packs and the file viewer/diff preview's theme colors (`lib/syntax-style.ts`). Supported

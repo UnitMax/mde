@@ -4,6 +4,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMarkdown } from '../src/renderer/components/inbox/ChatMarkdown'
+import { matchRanges, revealFolded } from '../src/renderer/lib/chat-find'
 import { menuTarget } from '../src/renderer/lib/chat-menu'
 import { useToasts } from '../src/renderer/store/toasts'
 
@@ -137,5 +138,74 @@ describe('Inbox code block copy buttons', () => {
     await act(async () => new Promise((resolve) => window.setTimeout(resolve, 150)))
     await act(async () => button().click())
     expect(writeText).toHaveBeenLastCalledWith('flowchart TD\nA-->B')
+  })
+})
+
+describe('Inbox code block layout', () => {
+  const long = Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join('\n')
+  const more = (): HTMLButtonElement | null => container.querySelector('[data-testid="chat-code-more"]')
+  const wrap = (): HTMLButtonElement | null => container.querySelector('[data-testid="chat-code-wrap"]')
+  const hover = async (): Promise<void> => {
+    await act(async () => container.querySelector('.chat-code-fold')!.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })))
+  }
+
+  it('boxes each line, with its own indent, and adds no text of its own', async () => {
+    await render('```py\ndef a():\n    return 1\n```')
+    const lines = Array.from(container.querySelectorAll<HTMLElement>('.chat-code-line'))
+    expect(lines.map((line) => line.textContent)).toEqual(['def a():\n', '    return 1'])
+    expect(lines.map((line) => line.style.getPropertyValue('--hang'))).toEqual(['2', '6'])
+    expect(container.querySelector('.chat-code-tools')?.getAttribute('data-language')).toBe('Python')
+    expect(container.textContent).toBe('def a():\n    return 1')
+  })
+
+  it('folds long code, opens it by its button, and when find goes to a place in it', async () => {
+    await render(`\`\`\`\n${long}\n\`\`\``)
+    expect(more()?.getAttribute('aria-label')).toBe('Show all 30 lines')
+    expect(container.textContent).toBe(long)
+    await act(async () => more()!.click())
+    expect(container.querySelector('[data-folded]')).toBeNull()
+    await act(async () => more()!.click())
+    expect(container.querySelector('[data-folded]')).not.toBeNull()
+    const range = matchRanges(container, 'line 29')[0]!
+    await act(async () => {
+      revealFolded(range)
+      expect(container.querySelector('[data-folded]')).toBeNull()
+    })
+    expect(more()?.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('leaves code open that grows long while it is written', async () => {
+    await render('```\nline 1')
+    await render(`\`\`\`\n${long}`)
+    await act(async () => new Promise((resolve) => window.setTimeout(resolve, 150)))
+    expect(container.querySelector('pre code')?.textContent).toBe(long)
+    expect(more()).toBeNull()
+  })
+
+  it('offers the wrap switch only where a line is too long', async () => {
+    await render('```\nhello\n```')
+    const pre = container.querySelector('pre')!
+    await hover()
+    expect(wrap()).toBeNull()
+    Object.defineProperty(pre, 'scrollWidth', { value: 900 })
+    await hover()
+    const code = container.querySelector<HTMLElement>('pre code')!
+    expect(code.style.whiteSpace).toBe('pre-wrap')
+    await act(async () => wrap()!.click())
+    expect(code.style.whiteSpace).toBe('pre')
+    expect(wrap()?.getAttribute('aria-label')).toBe('Wrap long lines')
+  })
+
+  it.each([
+    ['1. One:\n\n   ```\n   a\n     b\n   ```\n2. Two', ['a\n  b']],
+    ['10. Ten:\n    ```\n    a\n    ```\n\n    ```\n    b\n    ```', ['a', 'b']],
+    ['1. One\n   - Bullet\n     ```\n     a\n     ```', ['a']],
+    ['1. One\n  - Bullet\n    ```\n    a\n    ```', ['a']],
+    ['1. One\n   1. Nested\n      ```\n      a\n      ```', ['a']],
+    ['- One\n  ```\n  a\n  ```', ['a']],
+  ])('adds no space to code inside a list item: %j', async (markdown, codes) => {
+    await render(`${markdown}\n\nAfter.`)
+    expect(Array.from(container.querySelectorAll('li pre code')).map((code) => code.textContent)).toEqual(codes)
+    expect(container.querySelector('.markdown-prose')?.lastElementChild?.textContent).toBe('After.')
   })
 })
