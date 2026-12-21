@@ -81,16 +81,56 @@ export function screenRequest(request: ReviewRequest, context: ReviewContext): R
       : null
   }
   if (request.action === 'shell') {
-    for (const command of request.resources) {
+    const steps = request.resources.map((command) => ({ command, target: heredocWrite(command) }))
+    for (const { command, target } of steps) {
+      // A file write is judged as an edit: by where it writes. Its text is data, so it is not searched for commands.
+      if (target !== null) {
+        if (SENSITIVE_PATH.test(target)) return { verdict: 'ask', by: 'rules', risk: 'high', reason: `Writes ${target}, which can hold secrets or run on its own.` }
+        continue
+      }
       const danger = DANGEROUS_SHELL.find((rule) => rule.test.test(command))
       if (danger) return { verdict: 'ask', by: 'rules', risk: danger.risk, reason: danger.reason }
     }
-    return request.resources.every((command) => readOnlyCommand(command))
-      ? { verdict: 'allow', by: 'rules', reason: 'Only reads inside the project.' }
-      : null
+    const fine = steps.every(({ command, target }) => target !== null ? insideFolder(target, context.directory) : readOnlyCommand(command))
+    if (!fine) return null
+    return steps.some(({ target }) => target !== null)
+      ? { verdict: 'allow', by: 'rules', reason: 'Writes files inside the project.' }
+      : { verdict: 'allow', by: 'rules', reason: 'Only reads inside the project.' }
   }
   return null
 }
+
+/**
+ * The file a shell command writes when all it does is write text to it: `cat > path <<'END'` (or `>>`, `<<-`, or
+ * `cat <<'END' > path`), the text, and the end line, with nothing else before or after. The end word must be quoted:
+ * bash then expands nothing in the text (no variables, no `$(...)`, no backticks), so the text is data, as an edit's
+ * content is. The path must be a plain word or a quoted string with nothing bash would expand in it. Anything else,
+ * including a missing end line, a carriage return or more commands on the first line, is null.
+ */
+export function heredocWrite(command: string): string | null {
+  if (command.length > HEREDOC_LIMIT || /[\r\0]/.test(command)) return null
+  const lines = command.split('\n')
+  const first = lines[0] ?? ''
+  let path: string
+  let strip: boolean
+  let end: string
+  const target = HEREDOC_TO_FILE.exec(first)
+  const marked = target ? null : HEREDOC_FROM_MARKER.exec(first)
+  if (target) [path, strip, end] = [target[1]!, target[2] === '-', target[4]!]
+  else if (marked) [path, strip, end] = [marked[4]!, marked[1] === '-', marked[3]!]
+  else return null
+  // The text runs to the first line that is the end word (after leading tabs, with <<-); nothing may follow it.
+  const close = lines.findIndex((line, index) => index > 0 && (strip ? line.replace(/^\t+/, '') : line) === end)
+  if (close < 0 || lines.slice(close + 1).some((line) => line.trim() !== '')) return null
+  const plain = /^(["']).*\1$/.test(path) ? path.slice(1, -1) : path
+  return plain === '' ? null : plain
+}
+
+const HEREDOC_LIMIT = 1_000_000
+/** `cat > path <<'END'`: path, dash, quote, end word. A quoted path holds nothing bash would expand. */
+const HEREDOC_TO_FILE = /^[ \t]*cat[ \t]+>>?[ \t]*("[^"$`\\!]*"|'[^']*'|[\w./-]+)[ \t]+<<(-?)[ \t]*(['"])([\w.-]+)\3[ \t]*$/
+/** `cat <<'END' > path`: dash, quote, end word, path. */
+const HEREDOC_FROM_MARKER = /^[ \t]*cat[ \t]+<<(-?)[ \t]*(['"])([\w.-]+)\2[ \t]+>>?[ \t]*("[^"$`\\!]*"|'[^']*'|[\w./-]+)[ \t]*$/
 
 /** Whether a path, relative to the folder or absolute, stays inside it. */
 export function insideFolder(path: string, directory: string): boolean {
@@ -124,6 +164,7 @@ export function readOnlyCommand(command: string): boolean {
     return plain.every((arg) => !arg.startsWith('-') || arg === '--' ||
       (name === 'ls' && /^-[alhA1]+$/.test(arg)) ||
       ((name === 'head' || name === 'tail') && /^-(n|\d+)$/.test(arg)) ||
+      (name === 'wc' && /^-[clmw]+$/.test(arg)) ||
       ((name === 'rg' || name === 'grep') && /^-[inwF]+$/.test(arg)))
   })
 }
@@ -301,10 +342,12 @@ export async function reviewRequest(
   // Without a reviewer the mode is "Ask first": the rules alone approve nothing.
   if (!endpoint) return { verdict: 'unavailable', reason: 'No reviewer is set up. Set one up in Settings → OpenCode.' }
   try {
-    const details = actionDetails(request)
+    // The rules first: they judge only the targets (paths, commands), which arrive whole, never the rest of the
+    // details, so a large edit or file write is not held back by a size limit meant for what the model is sent.
     const screened = screenRequest(request, context)
     const reviewAll = endpoint.reviewAll ?? Boolean(endpoint.customPrompt)
     if (screened && (screened.verdict === 'ask' || !reviewAll)) return screened
+    const details = actionDetails(request)
     const text = await askReviewModel(endpoint, formatPrompt(details, context), fetcher, REVIEW_TIMEOUT_MS, onSend)
     return readReviewAnswer(text, endpoint.askMediumRisk)
   } catch (error) {

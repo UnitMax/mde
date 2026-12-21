@@ -2702,11 +2702,17 @@ so an open conversation shows it (it can be answered meanwhile; `permission.repl
 `metadata` and `source.id` (the tool call ID), and the person's latest messages from one page of
 `session.message.list`, then calls `reviewRequest` (`src/main/inbox/tool-reviewer.ts`):
 
-1. No reviewer set up, incomplete request or oversized action means manual review. Serialized targets and metadata
-   each have a 4,000-character limit and saved patterns have a 500-character limit. These checks precede local approval.
+1. No reviewer set up or an incomplete request (targets MDE could not read whole) means manual review.
 2. `screenRequest`: fixed rules approve plain reading commands and ordinary in-folder edits, and ask about plainly
-   dangerous commands and secret, hook and CI paths, without the model.
-3. Otherwise `askReviewModel` posts to `<base URL>/chat/completions` (OpenAI-compatible, `temperature: 0`, a strict
+   dangerous commands and secret, hook and CI paths, without the model. They judge only the targets (paths and
+   commands), which arrive whole, so a large edit is settled here however big its diff. A shell command that only
+   writes text to a file (`heredocWrite`: `cat > path <<'END'`, `>>`, `<<-` or `cat <<'END' > path`, the text, the end
+   line, nothing before or after; the end word quoted, so bash expands nothing in the text; a path with nothing to
+   expand) counts as an edit of that path: its text is data and is not searched for dangerous commands. An unquoted
+   end word, more commands on the first line or after the end line, or a missing end line leave it to the model.
+3. What reaches the model must fit whole: serialized targets and metadata each have a 4,000-character limit and saved
+   patterns a 500-character limit; past them it is manual review, as a partial view must never approve the request.
+4. Otherwise `askReviewModel` posts to `<base URL>/chat/completions` (OpenAI-compatible, `temperature: 0`, a strict
    `json_schema` response format, asked again without it on a 400; `max_tokens` 2000 because thinking models spend
    it before answering) and `readReviewAnswer` reads the reply strictly.
 

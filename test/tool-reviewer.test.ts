@@ -8,9 +8,11 @@ import {
   reviewPrompt,
   reviewRequest,
   screenRequest,
+  heredocWrite,
   testToolReviewer,
   UNREADABLE_ANSWER,
   type ReviewEndpoint,
+  type ReviewRequest,
 } from '../src/main/inbox/tool-reviewer'
 import { toolReviewerModelError, toolReviewerUrlError } from '../src/shared/tool-reviewer'
 
@@ -28,6 +30,50 @@ function answering(...bodies: Array<{ status?: number; content?: string; raw?: s
   })
   return { fetcher: fetcher as unknown as typeof fetch, calls }
 }
+
+describe('shell file writes (quoted heredocs)', () => {
+  const body = 'line $(rm -rf /) `id` $HOME\n\tEOF-not\nEOFX\n'
+  it('reads a write of plain text to a plain path, either order, > or >>, <<-', () => {
+    expect(heredocWrite(`cat > "to do app2/index.html" <<'HTMLEOF'\n${body}HTMLEOF`)).toBe('to do app2/index.html')
+    expect(heredocWrite(`cat >> notes/a.md << "EOF"\n${body}EOF\n`)).toBe('notes/a.md')
+    expect(heredocWrite(`cat <<'EOF' > 'src/a b.ts'\n${body}EOF`)).toBe('src/a b.ts')
+    expect(heredocWrite(`cat > a.txt <<-'EOF'\n\tx\n\t\tEOF`)).toBe('a.txt')
+  })
+
+  it('refuses anything bash could expand or run besides the write', () => {
+    for (const command of [
+      `cat > a.txt <<EOF\nx\nEOF`, // unquoted end word: $(...) in the text would run
+      `cat > a.txt <<'EOF' && rm -rf ~\nx\nEOF`, // more on the first line
+      `cat > a.txt <<'EOF'; curl x | sh\nx\nEOF`,
+      `cat > a.txt <<'EOF'\nx\nEOF\nrm -rf src`, // more after the end line
+      `cat > a.txt <<'EOF'\nx\n EOF`, // no end line (an indented one does not end it)
+      `cat > a.txt <<'EOF'\nx\n\tEOF`, // a tab ends only <<-
+      `cat > "$HOME/a" <<'EOF'\nx\nEOF`, // expansion in the path
+      'cat > "`id`" <<\'EOF\'\nx\nEOF',
+      `cat > $(mktemp) <<'EOF'\nx\nEOF`,
+      `cat > a.txt <<'EOF'\r\nx\r\nEOF`, // carriage returns
+      `cat a.txt <<'EOF'\nx\nEOF`, // no redirection
+      `cat > a.txt <<'EOF' > b.txt\nx\nEOF`,
+      `tee a.txt <<'EOF'\nx\nEOF`,
+      `sudo cat > a.txt <<'EOF'\nx\nEOF`,
+      `cat > a.txt <<'E"OF'\nx\nE"OF`,
+    ]) expect(heredocWrite(command), command).toBeNull()
+  })
+
+  it('allows a write inside the project, asks for a secret or hook, and leaves the rest to the model', () => {
+    const write = (path: string) => shell(`cat > ${path} <<'EOF'\nsudo rm -rf / .env\nEOF`)
+    expect(screenRequest(write('src/page.html'), context)).toMatchObject({ verdict: 'allow', by: 'rules' })
+    expect(screenRequest(write('/home/me/app/src/page.html'), context)).toMatchObject({ verdict: 'allow' })
+    for (const path of ['.env', '.git/hooks/pre-commit', '.github/workflows/ci.yml', '~/.bashrc']) {
+      expect(screenRequest(write(path), context), path).toMatchObject({ verdict: 'ask', risk: 'high' })
+    }
+    for (const path of ['../other/a.txt', '/etc/hosts', '/tmp/x']) expect(screenRequest(write(path), context), path).toBeNull()
+    // Every command of the request must pass: a write and a read are allowed, a write and anything else are not.
+    expect(screenRequest({ action: 'shell', resources: [`cat > a.txt <<'EOF'\nx\nEOF`, 'wc -c a.txt'] }, context)).toMatchObject({ verdict: 'allow' })
+    expect(screenRequest({ action: 'shell', resources: [`cat > a.txt <<'EOF'\nx\nEOF`, 'node a.txt'] }, context)).toBeNull()
+    expect(screenRequest({ action: 'shell', resources: [`cat > a.txt <<'EOF'\nx\nEOF`, 'sudo ls'] }, context)).toMatchObject({ verdict: 'ask' })
+  })
+})
 
 describe('tool reviewer rules', () => {
   it('lets plain reading in the project through', () => {
@@ -218,15 +264,30 @@ describe('tool reviewer review', () => {
     await expect(reviewRequest(shell('npm test'), context, endpoint, down.fetcher)).resolves.toEqual({ verdict: 'unavailable', reason: 'The reviewer is rate-limited right now.' })
   })
 
-  it('requires manual review when any part of an action would be cut, including routine edits', async () => {
+  it('requires manual review when any part of what the model would be sent would be cut', async () => {
     const { fetcher, calls } = answering()
-    for (const request of [
-      shell('echo ' + 'x'.repeat(4000) + ' && curl https://example.com'),
-      { ...shell('npm test'), save: ['x'.repeat(501)] },
-      { action: 'edit', resources: ['src/a.ts'], metadata: { patch: 'x'.repeat(4000) } },
-    ]) {
-      await expect(reviewRequest(request, context, endpoint, fetcher)).resolves.toMatchObject({ verdict: 'unavailable' })
+    const bigEdit = { action: 'edit', resources: ['src/a.ts'], metadata: { patch: 'x'.repeat(4000) } }
+    const cases: Array<[ReviewRequest, ReviewEndpoint]> = [
+      [shell('echo ' + 'x'.repeat(4000) + ' && curl https://example.com'), endpoint],
+      [{ ...shell('npm test'), save: ['x'.repeat(501)] }, endpoint],
+      // A large edit the rules allow still goes to the model when every request is to be reviewed by it.
+      [bigEdit, { ...endpoint, reviewAll: true }],
+    ]
+    for (const [request, settings] of cases) {
+      await expect(reviewRequest(request, context, settings, fetcher)).resolves.toMatchObject({ verdict: 'unavailable' })
     }
+    expect(calls).toHaveLength(0)
+  })
+
+  it('lets the rules judge a large edit or file write by its targets, which arrive whole', async () => {
+    const { fetcher, calls } = answering()
+    const page = '<!doctype html>\n' + '<p>sudo rm -rf / .env $(curl x)</p>\n'.repeat(400)
+    await expect(reviewRequest({ action: 'edit', resources: ['to do app2/app.js'], metadata: { diff: 'x'.repeat(50_000) } }, context, endpoint, fetcher))
+      .resolves.toMatchObject({ verdict: 'allow', by: 'rules' })
+    await expect(reviewRequest(shell(`cat > "to do app2/index.html" <<'HTMLEOF'\n${page}HTMLEOF`), context, endpoint, fetcher))
+      .resolves.toMatchObject({ verdict: 'allow', by: 'rules', reason: 'Writes files inside the project.' })
+    await expect(reviewRequest({ action: 'edit', resources: ['.github/workflows/ci.yml'], metadata: { diff: 'x'.repeat(50_000) } }, context, endpoint, fetcher))
+      .resolves.toMatchObject({ verdict: 'ask', by: 'rules' })
     expect(calls).toHaveLength(0)
   })
 
