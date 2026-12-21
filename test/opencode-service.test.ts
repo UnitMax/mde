@@ -143,6 +143,27 @@ describe('OpenCode service client', () => {
     expect(seen).toEqual([{ method: 'DELETE', url: '/api/session/ses_one/revert', body: '', contentType: undefined }])
   })
 
+  it('checks right before sending, after the service was found, whether a request should still go out', async () => {
+    let found!: (endpoint: { url: string; password: string }) => void
+    const fetcher = vi.fn(async () => new Response(null, { status: 204 }))
+    const client = new OpenCodeServiceClient({
+      discover: () => new Promise((resolve) => { found = resolve }),
+      executable: () => 'opencode',
+      fetch: fetcher as unknown as typeof fetch,
+    })
+    let stopped = false
+    const beforeSend = () => { if (stopped) throw new Error('no longer wanted') }
+    const reply = { params: { sessionID: 'ses_one', requestID: 'per_1' }, body: { decision: 'once' }, beforeSend }
+    const pending = client.request(wsl, 'session.permission.reply', reply)
+    stopped = true
+    found({ url: 'http://127.0.0.1:1', password: 'p' })
+    await expect(pending).rejects.toThrow('no longer wanted')
+    expect(fetcher).not.toHaveBeenCalled()
+    stopped = false
+    await expect(client.request(wsl, 'session.permission.reply', reply)).resolves.toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(1)
+  })
+
   it('sends a revert stage as an authenticated POST with a fixed JSON body', async () => {
     const seen: unknown[] = []
     const url = await serve((request, response) => {

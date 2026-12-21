@@ -249,6 +249,8 @@ describe('Inbox reviewed permissions', () => {
     expect(calls.find((call) => call.operation === 'session.permission.reply')?.request).toEqual({
       params: { sessionID: 'ses_r', requestID: 'per_a' },
       body: { decision: 'once' },
+      // The client asks once more, right before it sends, whether the review still counts.
+      beforeSend: expect.any(Function),
     })
     expect(store.get('ses_r')?.status).toBe('working')
     const requests = await service.requests('ses_r')

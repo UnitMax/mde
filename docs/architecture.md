@@ -2809,6 +2809,14 @@ file below; read back as `ChatRequests.reviewedCalls`, with the model and how lo
 needs input) with the verdict on the card (`ChatPermission.review`: asked with risk, reason and whether rules or the
 model decided, or unavailable with why).
 
+Leaving the mode ends its reviews. `setPermissionMode` calls `ReviewGate.invalidate` before it tells OpenCode, so the
+thread's requests still being reviewed, its subagents' included, are let through as "Not reviewed" for the person to
+answer; the switch failing or the thread returning to the mode does not take them up again. Each review has an abort
+signal: the request to the model on its way is given up, no further one is sent, and an approval checks it right before
+it leaves (`beforeSend` of the service client, after the service was found). While the switch is under way nothing new
+is reviewed, and a subagent's request whose thread was still being looked up when the mode changed goes to the person.
+An approval already sent to OpenCode cannot be taken back.
+
 How it looks (`components/inbox/ChatReview.tsx`): a permission carries its tool call ID (`ChatPermission.callId`, from
 `source.id`). While a call that has a row in the conversation is being reviewed, the row itself says so
 (`ReviewingRow`): a still shield, "Reviewing", the command, the reviewer's model and the time so far, and Allow and

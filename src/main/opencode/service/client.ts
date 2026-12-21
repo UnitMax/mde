@@ -104,6 +104,8 @@ export interface ServiceRequest {
   body?: unknown
   /** How long to wait for the answer, for a request that makes the service call a model; the default is for quick reads. */
   timeoutMs?: number
+  /** Called right before each attempt is sent, after the service was found; what it throws stops the request. */
+  beforeSend?(): void
 }
 
 /** A non-2xx answer from the service; `message` is safe to show. */
@@ -267,6 +269,7 @@ export class OpenCodeServiceClient {
     const { method } = SERVICE_OPERATIONS[operation]
     const body = request.body === undefined ? undefined : JSON.stringify(request.body)
     if (body !== undefined && Buffer.byteLength(body) > (operation === 'session.prompt' ? 32 * 1024 * 1024 : SERVICE_MAX_BODY_BYTES)) throw new Error('The message is too large.')
+    request.beforeSend?.()
     const response = await this.fetch(url, {
       method,
       headers: {

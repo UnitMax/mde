@@ -739,6 +739,10 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
 - **The person stays in charge.** While a request is reviewed its card says so and can be answered; the review then
   gives way (`permission.replied` settles it). A request that arrived while MDE was not listening is shown
   unreviewed. Let-through calls are marked on their tool rows with the reason.
+- **Leaving the mode takes effect at once.** Choosing another mode stops the thread's running reviews (its
+  subagents' too) before OpenCode is told: nothing more is sent to the reviewer and no late answer approves anything,
+  also when the thread returns to the mode. Those requests stay open for the person. Only an approval already sent
+  to OpenCode still stands.
 - **Kept decisions are history, never permissions.** Who approved or rejected each call is saved per thread
   (`review-history.ts`, `inbox-reviews/<thread ID>.json`), written only by main and read strictly, so the row marks
   survive a restart. Nothing reads these records to answer a request: a changed or planted file can only change what a

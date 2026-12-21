@@ -52,7 +52,7 @@ describe('review gate', () => {
     expect(gate.holding('per_1')).toBe(true)
     expect(dependencies.changed).toHaveBeenCalledWith('ses_thread')
     await settle()
-    expect(dependencies.approve).toHaveBeenCalledWith('ses_thread', 'ses_thread', 'per_1', 'rev-1')
+    expect(dependencies.approve).toHaveBeenCalledWith('ses_thread', 'ses_thread', 'per_1', 'rev-1', expect.any(Function))
     expect(dependencies.release).not.toHaveBeenCalled()
     expect(gate.review('per_1')).toBeUndefined()
     expect(dependencies.remember).toHaveBeenCalledWith('ses_thread', { callId: 'call-1', reason: 'Runs the tests.', by: 'model', at: 5_000, ms: 0, model: 'm' })
@@ -63,7 +63,7 @@ describe('review gate', () => {
     gate.begin('ses_thread', 'ses_child', 'per_1')
     await settle()
     expect(dependencies.readRequest).toHaveBeenCalledWith('ses_thread', 'ses_child', 'per_1')
-    expect(dependencies.approve).toHaveBeenCalledWith('ses_thread', 'ses_child', 'per_1', 'rev-1')
+    expect(dependencies.approve).toHaveBeenCalledWith('ses_thread', 'ses_child', 'per_1', 'rev-1', expect.any(Function))
   })
 
   it('lets a risky request through with the reviewer\'s reason', async () => {
@@ -97,6 +97,46 @@ describe('review gate', () => {
     await settle()
     expect(dependencies.approve).not.toHaveBeenCalled()
     expect(dependencies.release).not.toHaveBeenCalled()
+    expect(gate.review('per_1')).toBeUndefined()
+  })
+
+  it('drops the reviews of a thread that leaves the mode, once, and leaves other threads\' alone', async () => {
+    const { gate, dependencies, settle } = setup()
+    gate.begin('ses_thread', 'ses_thread', 'per_1')
+    gate.begin('ses_thread', 'ses_child', 'per_2')
+    gate.begin('ses_other', 'ses_other', 'per_3')
+    gate.invalidate('ses_thread')
+    gate.invalidate('ses_thread')
+    expect(dependencies.release.mock.calls).toEqual([['ses_thread']])
+    expect(gate.holding('per_1')).toBe(false)
+    // Announced again, it is still not reviewed.
+    gate.begin('ses_thread', 'ses_thread', 'per_1')
+    await settle()
+    expect(dependencies.approve.mock.calls.map((call) => (call as unknown[])[0])).toEqual(['ses_other'])
+    expect(dependencies.release).toHaveBeenCalledTimes(1)
+    for (const id of ['per_1', 'per_2']) expect(gate.review(id)).toMatchObject({ state: 'unavailable' })
+    gate.settle('per_1')
+    expect(gate.review('per_1')).toBeUndefined()
+  })
+
+  it('keeps what the reviewer said about a request it already left to the person', async () => {
+    const { gate, dependencies, settle } = setup({ answer: '{"verdict":"ask","risk":"high","reason":"Uploads a file."}' })
+    gate.begin('ses_thread', 'ses_thread', 'per_1')
+    await settle()
+    gate.invalidate('ses_thread')
+    expect(gate.review('per_1')).toMatchObject({ state: 'asked', reason: 'Uploads a file.' })
+    expect(dependencies.release).toHaveBeenCalledTimes(1)
+  })
+
+  it('still marks a call whose approval was already sent when the thread left the mode', async () => {
+    let sent!: () => void
+    const { gate, dependencies, settle } = setup({ approve: () => new Promise<void>((resolve) => { sent = resolve }) })
+    gate.begin('ses_thread', 'ses_thread', 'per_1')
+    await settle()
+    gate.invalidate('ses_thread')
+    sent()
+    await settle()
+    expect(dependencies.remember).toHaveBeenCalledWith('ses_thread', expect.objectContaining({ callId: 'call-1', by: 'model', model: 'm' }))
     expect(gate.review('per_1')).toBeUndefined()
   })
 

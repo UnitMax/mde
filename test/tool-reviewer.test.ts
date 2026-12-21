@@ -228,6 +228,16 @@ describe('tool reviewer endpoint', () => {
     expect(refused.calls).toHaveLength(0)
   })
 
+  it('sends nothing once the review is stopped, also when that happens during the send check', async () => {
+    const { fetcher, calls } = answering({ content: 'ok' })
+    const stop = new AbortController()
+    await expect(askReviewModel(endpoint, 'p', fetcher, 20_000, async () => { stop.abort() }, stop.signal)).rejects.toThrow('stopped')
+    const check = vi.fn(async () => {})
+    await expect(askReviewModel(endpoint, 'p', fetcher, 20_000, check, stop.signal)).rejects.toThrow('stopped')
+    expect(check).not.toHaveBeenCalled()
+    expect(calls).toHaveLength(0)
+  })
+
   it('sends no Authorization header without a key', async () => {
     const { fetcher, calls } = answering({ content: '{}' })
     await askReviewModel({ ...endpoint, key: undefined }, 'p', fetcher)

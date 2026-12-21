@@ -358,6 +358,11 @@ export class InboxChatService {
   private readonly hold: BackgroundHold
   /** Holds the permission requests of "Auto (reviewed)" threads back for the tool reviewer. */
   private readonly gate: ReviewGate
+  /** Threads being switched out of "Auto (reviewed)", by how many such switches are under way: nothing is reviewed. */
+  private readonly leavingReviewed = new Map<string, number>()
+  /** Counts the permission mode changes, with the latest per thread, to tell a request asked before one. */
+  private modeChanges = 0
+  private readonly modeChangedAt = new Map<string, number>()
   /** Who decided about each tool call of a reviewed thread, for the call's mark. */
   private readonly reviews: ReviewHistory
 
@@ -368,13 +373,13 @@ export class InboxChatService {
       context: (threadId) => this.reviewContext(threadId),
       endpoint: async () => await dependencies.reviewer?.endpoint() ?? null,
       sendCheck: (threadId) => this.reviewSendCheck(threadId),
-      approve: (threadId, sessionId, requestId, revision) => this.answerPermission({
+      approve: (threadId, sessionId, requestId, revision, assertCurrent) => this.answerPermission({
         threadId,
         requestId,
         decision: 'once',
         revision,
         ...(sessionId !== threadId ? { sessionId } : {}),
-      }).then(() => undefined),
+      }, false, assertCurrent).then(() => undefined),
       release: (threadId) => this.hold.apply({ type: 'permission.asked', data: { sessionID: threadId } }),
       changed: (threadId) => {
         if (this.subscribed.has(threadId)) this.dependencies.send({ type: 'requests', threadId })
@@ -1456,6 +1461,9 @@ export class InboxChatService {
    * Gives a thread another permission mode. OpenCode keeps the rules with the session and reads them at every check,
    * so a working agent follows them from its next step; subagents already running keep the rules they started with.
    * The default mode clears the rules, which leaves the OpenCode configuration to decide alone.
+   *
+   * Leaving "Auto (reviewed)" ends its reviews at once, before OpenCode is told: requests still being reviewed go to
+   * the person, also when the switch then fails or the thread returns to the mode.
    */
   async setPermissionMode(request: ChatPermissionModeRequest): Promise<InboxThread> {
     this.assertEnabled()
@@ -1463,19 +1471,32 @@ export class InboxChatService {
     const thread = this.liveThread(request.threadId)
     if (thread.target.kind === 'sandbox' && request.mode === 'reviewed') await this.assertSandboxReviewer()
     this.streams.ensure(thread.target)
+    const leaving = request.mode !== 'reviewed'
+    if (leaving) {
+      this.leavingReviewed.set(thread.id, (this.leavingReviewed.get(thread.id) ?? 0) + 1)
+      this.modeChangedAt.set(thread.id, ++this.modeChanges)
+      this.gate.invalidate(thread.id)
+    }
     try {
       await this.dependencies.client.request(thread.target, 'session.update', {
         params: { sessionID: thread.id },
         body: { permissions: threadPermissionRules(request.mode) },
       })
+      this.modeChangedAt.set(thread.id, ++this.modeChanges)
+      return this.dependencies.recorder.setPermissionMode(thread.id, request.mode) ?? thread
     } catch (error) {
       // An OpenCode that does not know session permissions refuses the field it has never heard of.
       if (error instanceof OpenCodeServiceError && error.status === 400) {
         throw new Error('This OpenCode service does not support permissions per thread. Update OpenCode and try again.')
       }
       throw error
+    } finally {
+      if (leaving) {
+        const left = (this.leavingReviewed.get(thread.id) ?? 1) - 1
+        if (left > 0) this.leavingReviewed.set(thread.id, left)
+        else this.leavingReviewed.delete(thread.id)
+      }
     }
-    return this.dependencies.recorder.setPermissionMode(thread.id, request.mode) ?? thread
   }
 
   /**
@@ -1612,7 +1633,8 @@ export class InboxChatService {
 
   /** Whether a thread's permission requests go to the tool reviewer first. */
   private reviewed(threadId: string): boolean {
-    return this.dependencies.reviewer !== undefined && this.dependencies.store.get(threadId)?.permissionMode === 'reviewed'
+    return this.dependencies.reviewer !== undefined && !this.leavingReviewed.has(threadId) &&
+      this.dependencies.store.get(threadId)?.permissionMode === 'reviewed'
   }
 
   /**
@@ -1750,9 +1772,9 @@ export class InboxChatService {
   /**
    * Answers a permission request, after checking that one being approved is still what was shown. Gives back the
    * tool call it was for, when known; a rejection reads the request only when `needCall` asks for it, and never
-   * fails for it.
+   * fails for it. `assertCurrent` is the tool reviewer's: it throws when its approval must no longer be sent.
    */
-  private async answerPermission(request: ChatPermissionReplyRequest, needCall = false): Promise<string | undefined> {
+  private async answerPermission(request: ChatPermissionReplyRequest, needCall = false, assertCurrent?: () => void): Promise<string | undefined> {
     const thread = this.thread(request.threadId)
     const sessionId = await this.answeringSession(thread, request.sessionId)
     let callId: string | undefined
@@ -1771,9 +1793,12 @@ export class InboxChatService {
         .then((answer) => parsePermissions(answer).find((entry) => entry.id === request.requestId)?.callId)
         .catch(() => undefined)
     }
+    assertCurrent?.()
     await this.dependencies.client.request(thread.target, 'session.permission.reply', {
       params: { sessionID: sessionId, requestID: request.requestId },
       body: { decision: request.decision },
+      // Finding the service can take a while too, so the client checks again right before it sends.
+      ...(assertCurrent ? { beforeSend: assertCurrent } : {}),
     })
     return callId
   }
@@ -1968,10 +1993,13 @@ export class InboxChatService {
    * saved approvals.
    */
   private async forwardSubagentRequest(event: ServiceEvent, target: OpenCodeTarget, sessionId: string): Promise<void> {
+    const asked = this.modeChanges
     const owner = await this.sessionOwner(target, sessionId).catch(() => null)
     if (!owner) return
+    // A request asked before the thread's mode changed is the person's, whatever the mode is by now.
+    const modeKept = (this.modeChangedAt.get(owner.threadId) ?? 0) <= asked
     const requestId = typeof event.data.id === 'string' && /^per_[A-Za-z0-9_-]{1,200}$/.test(event.data.id) ? event.data.id : null
-    if (event.type === 'permission.asked' && requestId && this.reviewed(owner.threadId)) {
+    if (event.type === 'permission.asked' && requestId && modeKept && this.reviewed(owner.threadId)) {
       this.gate.begin(owner.threadId, sessionId, requestId)
       return
     }

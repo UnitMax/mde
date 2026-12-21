@@ -261,6 +261,7 @@ export type ReviewSendCheck = (url: string, bytes: number) => Promise<void>
 /**
  * Asks the model at `endpoint` about one request and returns its text. A response format is asked for; an endpoint
  * that refuses one (as some models do) is asked again without it, since the answer is read strictly either way.
+ * Once `stop` is aborted nothing more is sent, and a request on its way is given up.
  */
 export async function askReviewModel(
   endpoint: ReviewEndpoint,
@@ -268,6 +269,7 @@ export async function askReviewModel(
   fetcher: typeof fetch = fetch,
   timeoutMs = REVIEW_TIMEOUT_MS,
   onSend?: ReviewSendCheck,
+  stop?: AbortSignal,
 ): Promise<string> {
   const url = `${endpoint.baseUrl.trim().replace(/\/+$/, '')}/chat/completions`
   const base = {
@@ -281,8 +283,10 @@ export async function askReviewModel(
     const body = JSON.stringify(structured
       ? { ...base, response_format: { type: 'json_schema', json_schema: { name: 'review', strict: true, schema: REVIEW_SCHEMA } } }
       : base)
+    assertGoing(stop)
     // A sandbox thread's request is checked and counted by its sandbox first; a refusal there is the review's answer.
     if (onSend) await onSend(url, Buffer.byteLength(body))
+    assertGoing(stop)
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), timeoutMs)
     try {
@@ -293,7 +297,7 @@ export async function askReviewModel(
           ...(endpoint.key ? { Authorization: `Bearer ${endpoint.key}` } : {}),
         },
         body,
-        signal: controller.signal,
+        signal: stop ? AbortSignal.any([controller.signal, stop]) : controller.signal,
         redirect: 'error',
       })
       if (!response.ok) {
@@ -329,6 +333,10 @@ export async function askReviewModel(
   return content
 }
 
+function assertGoing(stop: AbortSignal | undefined): void {
+  if (stop?.aborted) throw new ReviewerUnavailableError('The review was stopped.')
+}
+
 function statusReason(status: number): string {
   if (status === 401 || status === 403) return 'The reviewer refused the API key.'
   if (status === 404) return 'The reviewer endpoint or model was not found.'
@@ -344,6 +352,7 @@ export async function reviewRequest(
   endpoint: ReviewEndpoint | null,
   fetcher: typeof fetch = fetch,
   onSend?: ReviewSendCheck,
+  stop?: AbortSignal,
 ): Promise<ReviewVerdict | { verdict: 'unavailable'; reason: string }> {
   // Without a reviewer the mode is "Ask first": the rules alone approve nothing.
   if (!endpoint) return { verdict: 'unavailable', reason: 'No reviewer is set up. Set one up in Settings → OpenCode.' }
@@ -354,7 +363,7 @@ export async function reviewRequest(
     const reviewAll = endpoint.reviewAll ?? Boolean(endpoint.customPrompt)
     if (screened && (screened.verdict === 'ask' || !reviewAll)) return screened
     const details = actionDetails(request)
-    const text = await askReviewModel(endpoint, formatPrompt(details, context), fetcher, REVIEW_TIMEOUT_MS, onSend)
+    const text = await askReviewModel(endpoint, formatPrompt(details, context), fetcher, REVIEW_TIMEOUT_MS, onSend, stop)
     return readReviewAnswer(text, endpoint.askMediumRisk)
   } catch (error) {
     return { verdict: 'unavailable', reason: error instanceof ReviewerUnavailableError ? error.message : 'The reviewer could not be asked.' }

@@ -2764,6 +2764,183 @@ describe('threads an agent starts through the MDE MCP', () => {
   })
 })
 
+describe('Inbox chat service reviews and permission modes', () => {
+  type Verdict = { verdict: string; risk: string; reason: string }
+  const deferred = <T = void>() => {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((done) => { resolve = done })
+    return { promise, resolve }
+  }
+  /** Lets everything that waits on nothing but promises run. */
+  const flush = async () => { for (let i = 0; i < 10; i += 1) await new Promise((resolve) => setImmediate(resolve)) }
+  const endpoint = { baseUrl: 'https://reviewer.example/v1', model: 'm', askMediumRisk: true }
+  const own = { id: 'per_1', sessionID: 'ses_new', action: 'shell', resources: ['npm test'] }
+  const child = { ...own, id: 'per_child', sessionID: 'ses_child' }
+
+  /** A thread in "Auto (reviewed)" with one open request of its own and one of its subagent's; `before` can hold a call back. */
+  async function started(options: {
+    before?: (operation: ServiceOperation, request: ServiceRequest) => Promise<void> | void
+    endpoint?: () => Promise<typeof endpoint>
+    answer?: () => Promise<Response>
+  } = {}) {
+    const allow: Verdict = { verdict: 'allow', risk: 'low', reason: 'Runs the tests.' }
+    const reviewer = {
+      endpoint: vi.fn(options.endpoint ?? (async () => endpoint)),
+      fetch: vi.fn(options.answer ?? (async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(allow) } }] })))),
+    }
+    const context = setup({ 'session.create': { data: { id: 'ses_new' } } }, undefined, undefined, undefined, reviewer as unknown as InboxChatDependencies['reviewer'])
+    await context.service.create({ folderId: context.folder.id, text: 'Hi', agent: 'build', model, permissionMode: 'reviewed' })
+    context.request.mockImplementation(async (_target: unknown, operation: ServiceOperation, req: ServiceRequest = {}) => {
+      context.calls.push({ operation, request: req })
+      await options.before?.(operation, req)
+      switch (operation) {
+        case 'session.permission.list': return { data: req.params?.sessionID === 'ses_child' ? [child] : [own] }
+        case 'permission.request.list': return { data: [own, child] }
+        case 'session.get': return { data: { id: 'ses_child', title: 'Task', parentID: 'ses_new' } }
+        case 'session.form.list': case 'form.list': case 'session.message.list': return { data: [] }
+        default: return null
+      }
+    })
+    const { service, calls, store } = context
+    return {
+      ...context,
+      reviewer,
+      ask: (request: { id: string; sessionID: string }) =>
+        (service as unknown as { onEvent(event: { type: string; data: Record<string, unknown> }, target: typeof wsl): void })
+          .onEvent({ type: 'permission.asked', data: { id: request.id, sessionID: request.sessionID } }, wsl),
+      switchTo: (mode: 'read-only' | 'reviewed' | 'ask') => service.setPermissionMode({ threadId: 'ses_new', mode }),
+      replies: () => calls.filter((call) => call.operation === 'session.permission.reply'),
+      status: () => store.get('ses_new')?.status,
+    }
+  }
+
+  it.each([['its own', own], ['a subagent\'s', child]])('does not review or approve %s request once the thread has left the mode', async (_, request) => {
+    const lookup = deferred<typeof endpoint>()
+    const { service, reviewer, ask, switchTo, replies, status } = await started({ endpoint: () => lookup.promise })
+    ask(request)
+    await vi.waitFor(() => expect(reviewer.endpoint).toHaveBeenCalled())
+    await switchTo('read-only')
+    // The request is the person's now, whatever the lookup does.
+    expect(status()).toBe('attention')
+    lookup.resolve(endpoint)
+    await flush()
+    expect(reviewer.fetch).not.toHaveBeenCalled()
+    expect(replies()).toEqual([])
+    const open = (await service.requests('ses_new')).permissions.find((permission) => permission.id === request.id)!
+    expect(open.review).toEqual({ state: 'unavailable', reason: expect.stringContaining('permission mode') })
+    await service.replyPermission({
+      threadId: 'ses_new', requestId: request.id, decision: 'once', revision: open.revision,
+      ...(request === child ? { sessionId: 'ses_child' } : {}),
+    })
+    expect(replies()).toHaveLength(1)
+    service.stop()
+  })
+
+  it('drops the reviewer\'s answer to a request that was already sent, and stops waiting for it', async () => {
+    const answer = deferred<Response>()
+    const { service, reviewer, ask, switchTo, replies } = await started({ answer: () => answer.promise })
+    ask(own)
+    await vi.waitFor(() => expect(reviewer.fetch).toHaveBeenCalled())
+    await switchTo('ask')
+    const [, init] = reviewer.fetch.mock.calls[0] as unknown as [string, RequestInit]
+    expect(init.signal?.aborted).toBe(true)
+    answer.resolve(new Response(JSON.stringify({ choices: [{ message: { content: '{"verdict":"allow","risk":"low","reason":"ok"}' } }] })))
+    await flush()
+    expect(replies()).toEqual([])
+    service.stop()
+  })
+
+  it('does not ask the reviewer a second time without a response format after the switch', async () => {
+    const answer = deferred<Response>()
+    const { service, reviewer, ask, switchTo, replies } = await started({ answer: () => answer.promise })
+    ask(own)
+    await vi.waitFor(() => expect(reviewer.fetch).toHaveBeenCalled())
+    await switchTo('read-only')
+    answer.resolve(new Response('{}', { status: 400 }))
+    await flush()
+    expect(reviewer.fetch).toHaveBeenCalledTimes(1)
+    expect(replies()).toEqual([])
+    service.stop()
+  })
+
+  it('does not send an approval that was still being checked at the switch', async () => {
+    const check = deferred()
+    let lists = 0
+    // The first list is the gate reading the request, the second the approval checking that it is unchanged.
+    const { service, ask, switchTo, replies } = await started({
+      before: (operation) => operation === 'session.permission.list' && ++lists === 2 ? check.promise : undefined,
+    })
+    ask(own)
+    await vi.waitFor(() => expect(lists).toBe(2))
+    await switchTo('read-only')
+    check.resolve()
+    await flush()
+    expect(replies()).toEqual([])
+    expect((await service.requests('ses_new')).permissions.find((permission) => permission.id === 'per_1')?.review)
+      .toMatchObject({ state: 'unavailable', reason: expect.stringContaining('permission mode') })
+    service.stop()
+  })
+
+  it('does not take a dropped review up again when the thread returns to the mode, but reviews new requests', async () => {
+    const lookup = deferred<typeof endpoint>()
+    const { service, reviewer, ask, switchTo, replies } = await started({ endpoint: () => lookup.promise })
+    ask(own)
+    await vi.waitFor(() => expect(reviewer.endpoint).toHaveBeenCalled())
+    await switchTo('read-only')
+    await switchTo('reviewed')
+    lookup.resolve(endpoint)
+    ask(own)
+    await flush()
+    expect(reviewer.fetch).not.toHaveBeenCalled()
+    expect(replies()).toEqual([])
+    ask(child)
+    await vi.waitFor(() => expect(replies()).toHaveLength(1))
+    expect(replies()[0]?.request.params).toEqual({ sessionID: 'ses_child', requestID: 'per_child' })
+    service.stop()
+  })
+
+  it('reviews nothing while the switch is on its way to OpenCode, and leaves it to the person if the switch fails', async () => {
+    const update = deferred()
+    const { service, reviewer, ask, switchTo, replies, status, store } = await started({
+      before: async (operation) => {
+        if (operation !== 'session.update') return
+        await update.promise
+        throw new Error('offline')
+      },
+    })
+    const switching = switchTo('read-only')
+    ask(own)
+    await flush()
+    expect(status()).toBe('attention')
+    update.resolve()
+    await expect(switching).rejects.toThrow('offline')
+    await flush()
+    expect(reviewer.fetch).not.toHaveBeenCalled()
+    expect(replies()).toEqual([])
+    // The mode stands, so what is asked from now on is reviewed again.
+    expect(store.get('ses_new')?.permissionMode).toBe('reviewed')
+    ask(child)
+    await vi.waitFor(() => expect(replies()).toHaveLength(1))
+    service.stop()
+  })
+
+  it('leaves a subagent\'s request to the person when the mode changed while its thread was looked up', async () => {
+    const lookup = deferred()
+    const { service, reviewer, ask, switchTo, replies, status } = await started({
+      before: (operation) => operation === 'session.get' ? lookup.promise : undefined,
+    })
+    ask(child)
+    await switchTo('read-only')
+    await switchTo('reviewed')
+    lookup.resolve()
+    await vi.waitFor(() => expect(status()).toBe('attention'))
+    await flush()
+    expect(reviewer.fetch).not.toHaveBeenCalled()
+    expect(replies()).toEqual([])
+    service.stop()
+  })
+})
+
 describe('Inbox chat service sandboxes', () => {
   const fake = () => ({
     withThread: <T>(_: string, work: () => Promise<T>) => work(),
