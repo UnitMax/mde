@@ -396,6 +396,7 @@ export class InboxChatService {
       now: () => dependencies.now(),
       ...(dependencies.reviewer?.fetch ? { fetch: dependencies.reviewer.fetch } : {}),
     })
+    dependencies.store.onEvicted((threadId) => this.forgetEvicted(threadId))
     this.hold = new BackgroundHold({
       thread: (id) => dependencies.store.get(id),
       countJobs: async (thread) => {
@@ -774,6 +775,19 @@ export class InboxChatService {
     await this.reviews.remove(threadId)
     this.gate.forget(threadId)
     this.dependencies.recorder.remove(threadId)
+  }
+
+  /**
+   * A thread dropped out as the oldest beyond the limit: its reviews stop and its kept decisions are deleted, as on a
+   * delete. Its unsent draft is the person's own text and is left alone here. Nobody waits for this, so a file that
+   * cannot be deleted never fails the thread that was just started.
+   */
+  private forgetEvicted(threadId: string): void {
+    this.gate.forget(threadId)
+    this.reviews.remove(threadId).catch((error: unknown) => {
+      // Without the path: it names the user's profile folder.
+      console.warn(`[inbox] Could not delete the review decisions of a thread beyond the limit (${(error as NodeJS.ErrnoException).code ?? 'error'}).`)
+    })
   }
 
   /**

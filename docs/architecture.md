@@ -795,11 +795,14 @@ thread and applies the OpenCode service events of the threads it holds:
 memory and in `inbox.json` in the user-data directory, written at most every 500 ms with the same
 temporary-file-and-rename write as `workspace.json`, and once more on quit. Loading validates
 every record, drops malformed ones, shows threads that were working when MDE closed as idle, and
-keeps the 1,000 most recent threads and 200 most recently used folders. A thread started in a
+keeps the 5,000 most recent threads and 200 most recently used folders. A thread started in a
 worktree also stores `worktree` (the folder's directory, the worktree's root, the new branch and
 the branch it was cut from); like `forkedFrom` it is optional, and a malformed one is dropped
-without losing the thread. A thread evicted by the 1,000-thread limit leaves its worktree on disk,
-for the user to remove with `git worktree remove`. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
+without losing the thread. A thread evicted by the 5,000-thread limit leaves its worktree on disk,
+for the user to remove with `git worktree remove`. `put` tells the chat service of each thread it evicts
+(`onEvicted`), which stops its reviews and deletes its review decisions; its draft and side questions are dropped when
+those files are next loaded. Threads left out while loading are not told, so an unreadable `inbox.json` never deletes
+review decisions. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
 so opening the Inbox never waits for OpenCode or Git.
 
 **Usage.** The **Usage** button at the foot of the Inbox's thread list opens `InboxUsageDialog`, an overview of OpenCode's
@@ -2846,7 +2849,7 @@ to write one. Writes are whole and atomic (`writeJsonAtomic`), changes during a 
 failed write is warned about once (without the path) and kept in memory. Reading is strict: a file over 2 MB, or any
 record with an unknown field value, a reviewer decision other than `once` or an over-long reason, is dropped, and the
 newest 500 are kept. File names come only from checked thread IDs. Removing a thread (its own delete, or with its
-sandbox) deletes its file in `forgetThread`, after any write still running, and a decision arriving late for it is
+sandbox) deletes its file in `forgetThread`, and evicting it beyond the limit in `forgetEvicted`, after any write still running, and a decision arriving late for it is
 dropped. The records are history only: nothing reads them to answer a request. Animations stop under reduced motion. Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
 model, key, risk threshold, one switch per built-in approval rule (greyed out while routine actions go to the model),
 review instructions and routine action switch through `tool-reviewer:settings`/`save`/`test`; main keeps them in

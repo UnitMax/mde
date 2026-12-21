@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -93,6 +93,19 @@ describe('review history', () => {
     await history.flush()
     expect(await readdir(directory)).toEqual(['ses_b.json'])
     expect(await new ReviewHistory(directory).list('ses_b')).toEqual([answer])
+  })
+
+  it('waits for removals when flushed, also for one that fails', async () => {
+    const history = new ReviewHistory(directory)
+    await history.add('ses_a', approval)
+    void history.remove('ses_a')
+    await history.flush()
+    expect(await readdir(directory)).toEqual([])
+    // A folder in the file's place cannot be deleted as a file.
+    await mkdir(join(directory, 'ses_b.json'))
+    const failed = expect(history.remove('ses_b')).rejects.toThrow()
+    await history.flush()
+    await failed
   })
 
   it('keeps decisions in memory without a directory', async () => {

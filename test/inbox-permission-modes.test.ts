@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
@@ -7,7 +7,7 @@ import { THREAD_PERMISSION_MODES, threadPermissionRules, type ThreadPermissionMo
 import type { ChatEvent } from '../src/shared/types'
 import { InboxChatService, type InboxChatDependencies } from '../src/main/inbox/chat'
 import { InboxRecorder } from '../src/main/inbox/recorder'
-import { InboxStore } from '../src/main/inbox/store'
+import { INBOX_MAX_THREADS, InboxStore } from '../src/main/inbox/store'
 import { ReviewHistory } from '../src/main/inbox/review-history'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 import { OpenCodeServiceError } from '../src/main/opencode/service/client'
@@ -289,6 +289,100 @@ describe('Inbox reviewed permissions', () => {
     } finally {
       await rm(directory, { recursive: true, force: true })
     }
+  })
+
+  describe('a reviewed thread dropping out beyond the limit', () => {
+    const approves = '{"verdict":"allow","risk":"low","reason":"Runs the tests."}'
+    async function reviewed(extra: Partial<InboxChatDependencies> = {}) {
+      const directory = await mkdtemp(join(tmpdir(), 'mde-reviews-'))
+      const reviews = new ReviewHistory(directory)
+      const context = setup(
+        { 'session.create': { data: { id: 'ses_r' } }, 'session.permission.list': asked('per_a', ['npm test']), 'session.message.list': messages, 'session.form.list': { data: [] } },
+        { reviewer: reviewer(approves), reviews, ...extra },
+      )
+      const thread = await context.service.create({ folderId: context.folder.id, text: 'Go', agent: 'build', model, permissionMode: 'reviewed' })
+      return {
+        ...context,
+        directory,
+        reviews,
+        /** Fills the Inbox with newer threads, the last of which pushes `ses_r` out. */
+        evict: () => {
+          for (let i = 0; i < INBOX_MAX_THREADS; i += 1) context.store.put({ ...thread, id: `ses_new${i}`, lastActivityAt: 2_000 + i })
+          expect(context.store.get('ses_r')).toBeUndefined()
+        },
+        done: async () => {
+          context.service.stop()
+          await rm(directory, { recursive: true, force: true })
+        },
+      }
+    }
+    const record = { callId: 'c', by: 'you', decision: 'once', at: 1 } as const
+
+    it('loses its decisions, also ones being written, and no other thread or draft does', async () => {
+      const drafts = { remove: vi.fn() }
+      const asides = { remove: vi.fn() }
+      const { reviews, directory, evict, done } = await reviewed({ drafts, asides } as unknown as Partial<InboxChatDependencies>)
+      drafts.remove.mockClear()
+      await reviews.add('ses_new5', record)
+      await reviews.add('ses_r', record)
+      void reviews.add('ses_r', record)
+      evict()
+      await reviews.flush()
+      expect(await readdir(directory)).toEqual(['ses_new5.json'])
+      expect(drafts.remove).not.toHaveBeenCalled()
+      expect(asides.remove).not.toHaveBeenCalled()
+      await done()
+    })
+
+    it('does not get its file back from an answer that finishes late', async () => {
+      const { service, request, reviews, directory, evict, done } = await reviewed()
+      let answered!: () => void
+      const usual = request.getMockImplementation()!
+      request.mockImplementation(async (target, operation, req) => {
+        if (operation === 'session.permission.reply') await new Promise<void>((resolve) => { answered = resolve })
+        return usual(target, operation, req)
+      })
+      const reply = service.replyPermission({ threadId: 'ses_r', requestId: 'per_a', decision: 'reject' })
+      await vi.waitFor(() => expect(answered).toBeDefined())
+      evict()
+      answered()
+      await reply
+      await reviews.flush()
+      expect(await readdir(directory)).toEqual([])
+      await done()
+    })
+
+    it('has its running review given up, which answers nothing', async () => {
+      let signal: AbortSignal | null | undefined
+      let answer!: (response: Response) => void
+      const held = { ...reviewer(approves), fetch: ((_url: string, init: RequestInit) => {
+        signal = init.signal
+        return new Promise<Response>((resolve) => { answer = resolve })
+      }) as unknown as typeof fetch }
+      const { service, calls, reviews, directory, evict, done } = await reviewed({ reviewer: held })
+      emit(service, 'permission.asked', { sessionID: 'ses_r', id: 'per_a' })
+      await vi.waitFor(() => expect(signal).toBeDefined())
+      evict()
+      expect(signal?.aborted).toBe(true)
+      answer(new Response(JSON.stringify({ choices: [{ message: { content: approves } }] })))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(calls.some((call) => call.operation === 'session.permission.reply')).toBe(false)
+      await reviews.flush()
+      expect(await readdir(directory)).toEqual([])
+      await done()
+    })
+
+    it('does not fail the new thread when its file cannot be deleted', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { reviews, directory, evict, done } = await reviewed()
+      await mkdir(join(directory, 'ses_r.json'))
+      evict()
+      await reviews.flush()
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
+      expect(warn.mock.calls[0]?.join(' ')).not.toContain(directory)
+      warn.mockRestore()
+      await done()
+    })
   })
 
   it('keeps no answers for threads in other modes', async () => {

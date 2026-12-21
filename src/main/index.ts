@@ -59,6 +59,7 @@ let inboxStore: InboxStore | null = null
 let inboxRecorder: InboxRecorder | null = null
 let inboxDrafts: InboxDraftStore | null = null
 let inboxAsides: InboxAsideHistory | null = null
+let inboxReviews: ReviewHistory | null = null
 let inboxAutomations: InboxAutomations | null = null
 let inboxChat: InboxChatService | null = null
 let toolReviewerSettings: ToolReviewerSettingsStore | null = null
@@ -101,7 +102,7 @@ async function prepareQuit(): Promise<void> {
   browser?.dispose()
   void mdeMcp?.close()
   // Save the last pane directories and Inbox state before exiting.
-  await Promise.all([terminalDirectories.flush(), inboxStore?.flush(), inboxDrafts?.flush(), inboxAsides?.flush(), inboxAutomations?.flush(), browser?.flush(), bridgeStandby?.pause()])
+  await Promise.all([terminalDirectories.flush(), inboxStore?.flush(), inboxDrafts?.flush(), inboxAsides?.flush(), inboxReviews?.flush(), inboxAutomations?.flush(), browser?.flush(), bridgeStandby?.pause()])
     .catch(() => console.warn('[app] Could not finish saving local state.'))
   quitPhase = 'ready'
   app.quit()
@@ -427,6 +428,7 @@ if (bridgeLaunch) {
     })
     inboxAsides = new InboxAsideHistory(join(app.getPath('userData'), 'inbox-asides.json'), (threadId) => Boolean(inboxStore?.get(threadId)))
     const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(join(app.getPath('userData'), 'tool-reviewer.json'), keyCipher)
+    inboxReviews = new ReviewHistory(join(app.getPath('userData'), 'inbox-reviews'))
     inboxChat = new InboxChatService({
       drafts: inboxDrafts,
       asides: inboxAsides,
@@ -445,7 +447,7 @@ if (bridgeLaunch) {
       },
       onMcpServers: (target, directory, servers) => bridgeStandby?.revive(target, directory, servers),
       reviewer: toolReviewer,
-      reviews: new ReviewHistory(join(app.getPath('userData'), 'inbox-reviews')),
+      reviews: inboxReviews,
       sandboxes: sandboxManager,
     })
     // Threads that were still working when MDE last quit start receiving their events again.

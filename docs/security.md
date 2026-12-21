@@ -744,7 +744,8 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
   also when the thread returns to the mode. Those requests stay open for the person. Only an approval already sent
   to OpenCode still stands.
 - **A deleted thread is not reviewed.** Deleting it stops its running reviews: no request or retry goes to the
-  reviewer and no late answer approves anything. A review whose thread is no longer in the Inbox is refused before
+  reviewer and no late answer approves anything. The same goes for a thread that drops out as the oldest beyond the
+  Inbox's limit; both delete its kept decisions. A review whose thread is no longer in the Inbox is refused before
   sending, as MDE can no longer tell which sandbox would have to allow and count it.
 - **Kept decisions are history, never permissions.** Who approved or rejected each call is saved per thread
   (`review-history.ts`, `inbox-reviews/<thread ID>.json`), written only by main and read strictly, so the row marks

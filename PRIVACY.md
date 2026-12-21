@@ -71,7 +71,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   which can mention a path or part of a command. The command, file contents and your messages are not saved: the
   record names the call by its ID, and the call itself stays in OpenCode's conversation. The newest 500 decisions per
   thread are kept, unencrypted, so a call's row still says who let it through after a restart. Written after each
-  decision; removing a thread in MDE deletes its file. They are history only: nothing reads them to approve an action.
+  decision; removing a thread in MDE deletes its file, and so does the thread dropping out of the Inbox as the
+  oldest beyond its 5,000-thread limit. They are history only: nothing reads them to approve an action.
 - `inbox-asides.json` under Electron's user-data directory: the answered `/btw` side questions of each
   Inbox thread (the question, the answer and when it arrived, the newest 20 per thread), so they can
   be read again after their card is closed and after a restart. Written when a side question is
@@ -145,7 +146,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   conversation's record also holds the start of the agent's last reply as plain text, at most 160 characters, which
   the list shows under the title; turning the line off deletes all of them. Apart from that it never holds prompts,
   messages or tool data. It keeps at
-  most 1,000 conversations; deleting a conversation from the Inbox removes only MDE's record.
+  most 5,000 conversations; the one with the oldest activity drops out when another is started, and its review
+  decisions are deleted with it. Dropping out, like deleting a conversation from the Inbox, leaves OpenCode's conversation alone.
 
 - `mcp-token` under Electron's user-data directory, once MDE has started on the Mac or Windows: a random
   secret (64 hex characters, readable only by your account) that the MDE MCP bridge must present. It
@@ -586,7 +588,8 @@ swap, diagnostics and crash dumps can contain process memory. Some console error
 command diagnostics; no remote MDE log uploader is configured.
 
 Parking a thread does not delete it. Removing a thread removes MDE's record, its draft, its side questions and its review decisions, not
-OpenCode's conversation history, provider data, shell history or backups. Removing a project leaves
+OpenCode's conversation history, provider data, shell history or backups. A thread that drops out beyond the 5,000-thread limit
+loses its review decisions at once, and its draft and side questions when MDE next loads them after a restart. Removing a project leaves
 its drafts. Worktrees and their branches have the separate lifecycle described above.
 
 To reset MDE's own storage, quit the app and its terminals, identify its actual Electron user-data

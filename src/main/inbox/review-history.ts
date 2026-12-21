@@ -101,6 +101,8 @@ export class ReviewHistory {
   private readonly writes = new Map<string, { running: Promise<void>; again: boolean }>()
   /** Threads removed while MDE runs: a decision that comes late for one is not kept, so it cannot bring its file back. */
   private readonly removed = new Set<string>()
+  /** Removals still under way, so quitting waits for them. */
+  private readonly removals = new Set<Promise<void>>()
   private failing = false
 
   constructor(private readonly directory: string | null) {}
@@ -145,7 +147,15 @@ export class ReviewHistory {
   }
 
   /** Forgets a thread's decisions and deletes its file; they go with the thread. */
-  async remove(threadId: string): Promise<void> {
+  remove(threadId: string): Promise<void> {
+    const removal = this.delete(threadId)
+    this.removals.add(removal)
+    const done = (): void => { this.removals.delete(removal) }
+    removal.then(done, done)
+    return removal
+  }
+
+  private async delete(threadId: string): Promise<void> {
     this.removed.add(threadId)
     this.threads.delete(threadId)
     // A write still running finishes first, so it cannot bring the file back.
@@ -187,8 +197,10 @@ export class ReviewHistory {
     })()
   }
 
-  /** Resolves once every write queued so far has finished (or failed). */
+  /** Resolves once every write and removal under way has finished (or failed). */
   async flush(): Promise<void> {
-    while (this.writes.size > 0) await Promise.all([...this.writes.values()].map((write) => write.running))
+    while (this.writes.size > 0 || this.removals.size > 0) {
+      await Promise.allSettled([...[...this.writes.values()].map((write) => write.running), ...this.removals])
+    }
   }
 }

@@ -20,7 +20,7 @@ import { writeJsonAtomic } from '../store/atomic-json'
 export const INBOX_FILE = 'inbox.json'
 export const INBOX_FILE_VERSION = 1
 /** Oldest threads (by last activity) are dropped beyond this many. */
-export const INBOX_MAX_THREADS = 1000
+export const INBOX_MAX_THREADS = 5000
 export const INBOX_MAX_FOLDERS = 200
 /** Worktree folders have a limit of their own, so a run of worktrees cannot push the folders out. */
 export const INBOX_MAX_WORKTREE_FOLDERS = 100
@@ -294,6 +294,7 @@ export class InboxStore {
   private readonly dependencies: InboxStoreDependencies
   private timer: ReturnType<typeof setTimeout> | null = null
   private writeQueue: Promise<void> = Promise.resolve()
+  private evicted: (id: string) => void = () => {}
 
   constructor(
     private readonly file: string,
@@ -375,10 +376,21 @@ export class InboxStore {
     return this.threads.get(id)
   }
 
+  /**
+   * Tells `listener` of each thread `put` drops for the limit, once it is gone, so what is kept for it elsewhere can go
+   * too. Threads left out while loading are not told: a file that could not be read says nothing about them.
+   */
+  onEvicted(listener: (id: string) => void): void {
+    this.evicted = listener
+  }
+
   put(thread: InboxThread): void {
     this.threads.set(thread.id, thread)
     if (this.threads.size > INBOX_MAX_THREADS) {
-      for (const stale of this.list().slice(INBOX_MAX_THREADS)) this.threads.delete(stale.id)
+      for (const stale of this.list().slice(INBOX_MAX_THREADS)) {
+        this.threads.delete(stale.id)
+        this.evicted(stale.id)
+      }
     }
     this.scheduleSave()
   }

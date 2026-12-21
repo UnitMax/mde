@@ -222,11 +222,39 @@ describe('inbox store', () => {
     expect(reloaded.list()).toEqual([thread({ pinned: true }), thread({ id: 'ses_two', status: 'idle', lastActivityAt: 50 })])
   })
 
+  it('reports no eviction for threads left out while loading', async () => {
+    const many = Array.from({ length: INBOX_MAX_THREADS + 1 }, (_, index) => thread({ id: `ses_${index}`, lastActivityAt: index }))
+    let source = JSON.stringify({ version: 1, threads: many })
+    const store = new InboxStore('/unused', { readFile: async () => source, writeFile: async () => {} })
+    const evicted = vi.fn()
+    store.onEvicted(evicted)
+    await store.load()
+    expect(store.list()).toHaveLength(INBOX_MAX_THREADS)
+    source = '{not json'
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await store.load()
+    warn.mockRestore()
+    expect(store.list()).toEqual([])
+    expect(evicted).not.toHaveBeenCalled()
+  })
+
   it('drops the oldest threads beyond the cap', () => {
     const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
-    for (let index = 0; index <= INBOX_MAX_THREADS; index += 1) {
+    const evicted: string[] = []
+    store.onEvicted((id) => {
+      expect(store.get(id)).toBeUndefined()
+      evicted.push(id)
+    })
+    for (let index = 0; index < INBOX_MAX_THREADS; index += 1) {
       store.put(thread({ id: `ses_${index}`, lastActivityAt: index + 1 }))
     }
+    // Neither a change to a thread nor a delete is an eviction.
+    store.put(thread({ id: 'ses_1', title: 'Renamed', lastActivityAt: 2 }))
+    store.remove('ses_2')
+    store.put(thread({ id: 'ses_2', lastActivityAt: 3 }))
+    expect(evicted).toEqual([])
+    store.put(thread({ id: `ses_${INBOX_MAX_THREADS}`, lastActivityAt: INBOX_MAX_THREADS + 1 }))
+    expect(evicted).toEqual(['ses_0'])
     expect(store.list()).toHaveLength(INBOX_MAX_THREADS)
     expect(store.get('ses_0')).toBeUndefined()
     void store.flush()
