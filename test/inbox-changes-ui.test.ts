@@ -763,6 +763,24 @@ describe('Tools tab', () => {
     expect(toolsPanel()?.querySelector('[data-testid="inbox-tool-t2"]')?.hasAttribute('data-failed')).toBe(true)
   })
 
+  it('marks the calls the tool reviewer let through or the person answered, with the reason in the opened row', async () => {
+    seed(conversation)
+    useInboxChat.setState((state) => ({ threads: { [thread.id]: { ...state.threads[thread.id]!, requests: {
+      permissions: [], forms: [],
+      reviewedCalls: { t3: { reason: 'Searches public issues.', by: 'model', model: 'm', ms: 1_200 } },
+      answeredCalls: { t2: 'reject' },
+    } } } }))
+    useInboxChanges.setState({ tab: 'tools' })
+    await sidebar()
+    const mark = (id: string) => container.querySelector(`[data-testid="inbox-tool-${id}"] [data-testid="chat-review-badge"]`)
+    expect(mark('t3')?.textContent).toBe('Reviewed')
+    expect(mark('t2')?.textContent).toBe('Rejected by you')
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-tools-filter-all"]')!.click())
+    expect(mark('t1')).toBeNull()
+    await act(async () => container.querySelector<HTMLButtonElement>('[data-testid="inbox-tool-t3"] button')!.click())
+    expect(container.querySelector('[data-testid="inbox-tool-t3"] [data-testid="inbox-tool-review-reason"]')?.textContent).toBe('Reviewer: Searches public issues.')
+  })
+
   it('narrows to MCP calls or failures, searches, and opens a call onto its input and output', async () => {
     seed(conversation)
     useInboxChanges.setState({ tab: 'tools' })

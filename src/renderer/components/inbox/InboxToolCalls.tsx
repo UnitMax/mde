@@ -22,7 +22,8 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react'
-import type { InboxThread } from '@shared/types'
+import type { ChatPermissionDecision, ChatReviewedCall, InboxThread } from '@shared/types'
+import { ReviewBadge } from '@/components/inbox/ChatReview'
 import { Arguments, Badge, Result } from '@/components/inbox/ChatMcpCall'
 import { ShellSteps } from '@/components/inbox/ShellSteps'
 import { Chip, CodeText, CopyButton, Glyph, Label, Surface, SurfaceHeader, TruncatedNote } from '@/components/inbox/chat-ui'
@@ -82,7 +83,25 @@ function walkRows(event: ReactKeyboardEvent<HTMLElement>): void {
 }
 
 /** What an opened row shows: what went in, what came out, and what went wrong. */
-function EntryDetail({ entry }: { entry: ToolEntry }): JSX.Element {
+/** What the tool reviewer or the person decided about a call of an "Auto (reviewed)" thread, if anything. */
+interface CallReview {
+  reviewed?: ChatReviewedCall
+  answer?: ChatPermissionDecision
+}
+
+/** The decisions of a thread by call ID, as its conversation marks them. */
+interface Reviews {
+  reviewed?: Readonly<Record<string, ChatReviewedCall>>
+  answers?: Readonly<Record<string, ChatPermissionDecision>>
+}
+
+function reviewOf(reviews: Reviews, callId: string): CallReview | undefined {
+  const reviewed = reviews.reviewed?.[callId]
+  const answer = reviews.answers?.[callId]
+  return reviewed || answer ? { ...(reviewed ? { reviewed } : {}), ...(answer ? { answer } : {}) } : undefined
+}
+
+function EntryDetail({ entry, review }: { entry: ToolEntry; review?: CallReview }): JSX.Element {
   const { part } = entry
   const script = entry.kind === 'execute' ? scriptOf(part) : null
   const output = part.output ? (entry.kind === 'shell' ? shellOutput(part.output) : part.output) : ''
@@ -96,6 +115,13 @@ function EntryDetail({ entry }: { entry: ToolEntry }): JSX.Element {
         )}
         {part.durationMs !== undefined && <span className="tabular-nums">{scriptDuration(part.durationMs)}</span>}
       </div>
+      {/* The person answered it themselves, or the reviewer let it through: why, without hovering. */}
+      {review && !review.answer && review.reviewed && (
+        <p className="min-w-0 text-[11.5px] leading-relaxed text-fg-muted" data-testid="inbox-tool-review-reason">
+          <span className="text-fg-subtle">{review.reviewed.by === 'model' ? 'Reviewer' : 'Rule'}: </span>
+          {review.reviewed.reason}
+        </p>
+      )}
       {entry.calls.length > 0 && (entry.kind === 'execute' || entry.calls.length > 1) && (
         <div className="min-w-0">
           <Label>Calls</Label>
@@ -178,7 +204,7 @@ function NameAndArgs({ entry }: { entry: ToolEntry }): JSX.Element {
 }
 
 /** One call: the icon stands for the kind of call, the row says what it did; the kind's name is in the tooltip and the detail. */
-function EntryRow({ entry, open, onToggle }: { entry: ToolEntry; open: boolean; onToggle: () => void }): JSX.Element {
+function EntryRow({ entry, review, open, onToggle }: { entry: ToolEntry; review?: CallReview; open: boolean; onToggle: () => void }): JSX.Element {
   const { part } = entry
   const icon = entry.calls.length > 0 ? Plug : ICONS[entry.kind]
   const time = part.durationMs !== undefined ? scriptDuration(part.durationMs) : ''
@@ -214,13 +240,18 @@ function EntryRow({ entry, open, onToggle }: { entry: ToolEntry; open: boolean; 
             )}
           />
         ) : <NameAndArgs entry={entry} />}
+        {review && (
+          <span className={cn('shrink-0 pl-1', tall && 'mt-px')} data-testid="inbox-tool-review">
+            <ReviewBadge {...review} />
+          </span>
+        )}
         {time && <span className="shrink-0 pl-1 text-[11px] tabular-nums text-fg-subtle">{time}</span>}
         <ChevronRight
           aria-hidden
           className={cn('h-3.5 w-3.5 shrink-0 text-fg-subtle transition-transform duration-150', tall && 'mt-[3px]', open ? 'rotate-90' : 'opacity-0 group-hover/row:opacity-100 group-focus-visible/row:opacity-100')}
         />
       </button>
-      {open && <EntryDetail entry={entry} />}
+      {open && <EntryDetail entry={entry} {...(review ? { review } : {})} />}
     </li>
   )
 }
@@ -231,8 +262,10 @@ function TurnSection({
   onFold,
   opened,
   onOpen,
+  reviews,
 }: {
   turn: ToolTurn
+  reviews: Reviews
   folded: boolean
   onFold: () => void
   opened: ReadonlySet<string>
@@ -258,7 +291,7 @@ function TurnSection({
       {!folded && (
         <ul className="flex min-w-0 flex-col px-1.5 py-1">
           {turn.entries.map((entry) => (
-            <EntryRow key={entry.id} entry={entry} open={opened.has(entry.id)} onToggle={() => onOpen(entry.id)} />
+            <EntryRow key={entry.id} entry={entry} review={reviewOf(reviews, entry.part.id)} open={opened.has(entry.id)} onToggle={() => onOpen(entry.id)} />
           ))}
         </ul>
       )}
@@ -283,6 +316,12 @@ export function InboxToolCalls({ thread }: { thread: InboxThread }): JSX.Element
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const messages = state?.messages
   const revert = state?.revert
+  const reviewedCalls = state?.requests.reviewedCalls
+  const answeredCalls = state?.requests.answeredCalls
+  const reviews = useMemo<Reviews>(() => ({
+    ...(reviewedCalls ? { reviewed: reviewedCalls } : {}),
+    ...(answeredCalls ? { answers: answeredCalls } : {}),
+  }), [reviewedCalls, answeredCalls])
   const turns = useMemo(
     () => toolTurns(hideReverted(messages ?? [], revert), servers, thread.directory),
     [messages, revert, servers, thread.directory],
@@ -438,7 +477,7 @@ export function InboxToolCalls({ thread }: { thread: InboxThread }): JSX.Element
         ) : !grouped ? (
           <ul className="flex min-w-0 flex-col px-1.5 py-1" data-testid="inbox-tools-flat">
             {shown.flatMap((turn) => turn.entries).map((entry) => (
-              <EntryRow key={entry.id} entry={entry} open={opened.has(entry.id)} onToggle={() => setOpened((current) => toggle(current, entry.id))} />
+              <EntryRow key={entry.id} entry={entry} review={reviewOf(reviews, entry.part.id)} open={opened.has(entry.id)} onToggle={() => setOpened((current) => toggle(current, entry.id))} />
             ))}
           </ul>
         ) : (
@@ -450,7 +489,7 @@ export function InboxToolCalls({ thread }: { thread: InboxThread }): JSX.Element
               onFold={() => setFolded((current) => toggle(current, turn.id))}
               opened={opened}
               onOpen={(id) => setOpened((current) => toggle(current, id))}
-             
+              reviews={reviews}
             />
           ))
         )}
