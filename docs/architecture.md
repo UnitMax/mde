@@ -171,8 +171,11 @@ The interface text is set in Inter, bundled with the app (`@fontsource-variable/
 letters; `--font-sans` falls back to Segoe UI and the system font. In Inbox chat replies (`.chat-markdown`)
 the text is 14px with a line height of 1.65 (the user's own messages match) and the width of the column is
 unchanged. A reply has two levels of text: its words use `--chat-text`, the theme's text color mixed a little
-toward the background, and its headings, bold and inline code use `--chat-strong`, a little brighter than the
-text color on a dark theme and the text color itself on a light one. The words start at 82% of the text color on
+toward the background, and its headings and bold use `--chat-strong`, a little brighter than the
+text color on a dark theme and the text color itself on a light one. Inline code keeps the color of the text it is
+in, on a soft chip (6% of the text color). Tables are drawn with hairlines only: no frame and no lines between
+columns, a muted head over one stronger rule, faint lines between rows, and digits of one width so a column the
+reply aligns right (`---:`) lines its numbers up. The words start at 82% of the text color on
 a dark theme and 90% on a light one, but never drop below 9:1 against the ground: `getChatTextMix`
 (`theme/themes.ts`) gives a theme whose text is already soft more of it (up to the full color, as on One Dark), and
 `applyApplicationTheme` hands the shares to the page as `--chat-text-mix` and the other `--chat-*-mix` variables.

@@ -39,11 +39,24 @@ describe('Inbox chat typography', () => {
     expect(sizes[0]! > sizes[1]! && sizes[1]! > sizes[2]! && sizes[2]! > 14).toBe(true)
   })
 
-  it('dims the words of a reply and brightens its headings, bold and inline code', () => {
+  it('dims the words of a reply and brightens its headings and bold, leaving inline code in the text color', () => {
     expect(read('src/renderer/components/inbox/ChatMarkdown.tsx')).toContain('text-[var(--chat-text)]')
     expect(css).toContain('--chat-text: color-mix(in oklab, var(--color-fg) var(--chat-text-mix, 82%), var(--color-bg))')
-    expect(rule(".chat-reply :is(h1, h2, h3, h4, h5, h6, strong),\n  .chat-reply :not(pre) > code")).toContain('color: var(--chat-strong)')
+    expect(rule('.chat-reply :is(h1, h2, h3, h4, h5, h6, strong)')).toContain('color: var(--chat-strong)')
+    expect(css).not.toContain(':not(pre) > code')
     // A high-contrast theme keeps its words at full contrast.
     expect(css).toMatch(/:root\[data-theme\^='high-contrast'\] \{\s*--chat-text: var\(--color-fg\);/)
+  })
+
+  it('draws tables with hairlines only: no frame, no column lines, a quiet head', () => {
+    const cells = rule('.chat-markdown th,\n  .chat-markdown td')
+    expect(cells).toContain('border: 0;')
+    expect(cells).toContain('border-bottom: 1px solid var(--color-line)')
+    const head = rule('.chat-markdown th')
+    expect(head).toContain('border-bottom-color: var(--color-line-strong)')
+    expect(head).toContain('background-color: transparent')
+    expect(head).toContain('color: var(--color-fg-muted)')
+    expect(rule('.chat-markdown tr:last-child > td')).toContain('border-bottom: 0')
+    expect(rule('.chat-markdown table')).toContain('font-variant-numeric: tabular-nums')
   })
 })
