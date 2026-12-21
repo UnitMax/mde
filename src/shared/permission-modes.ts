@@ -75,7 +75,7 @@ export const THREAD_PERMISSION_MODE_INFO: readonly ThreadPermissionModeInfo[] = 
   { id: 'default', label: 'Default permissions', description: 'Your OpenCode settings, global and project.' },
   { id: 'read-only', label: 'Read-only', description: 'Can read and search; no edits, commands, web or MCP tools.' },
   { id: 'ask', label: 'Ask first', description: 'Asks before edits, commands, web and MCP tools.' },
-  { id: 'reviewed', label: 'Auto (reviewed)', description: 'A reviewer model approves safe actions; risky ones ask you.' },
+  { id: 'reviewed', label: 'Auto (reviewed)', description: 'Edits and writes in the project go through; a reviewer model checks the rest, risky ones ask you.' },
   { id: 'auto-edit', label: 'Auto-accept edits', description: 'Edits go through; commands, web and MCP tools ask.' },
   { id: 'full', label: 'Full access', description: 'Nothing asks.' },
   { id: 'full-web-asks', label: 'Full access, web asks', description: 'Nothing asks except web fetch and search.' },

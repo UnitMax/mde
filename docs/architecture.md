@@ -2710,7 +2710,7 @@ so an open conversation shows it (it can be answered meanwhile; `permission.repl
    line, nothing before or after; the end word quoted, so bash expands nothing in the text; a path with nothing to
    expand) counts as an edit of that path: its text is data and is not searched for dangerous commands. An unquoted
    end word, more commands on the first line or after the end line, or a missing end line leave it to the model.
-3. What reaches the model must fit whole: serialized targets and metadata each have a 4,000-character limit and saved
+3. What reaches the model must fit whole: serialized targets and metadata each have a 12,000-character limit and saved
    patterns a 500-character limit; past them it is manual review, as a partial view must never approve the request.
 4. Otherwise `askReviewModel` posts to `<base URL>/chat/completions` (OpenAI-compatible, `temperature: 0`, a strict
    `json_schema` response format, asked again without it on a 400; `max_tokens` 2000 because thinking models spend

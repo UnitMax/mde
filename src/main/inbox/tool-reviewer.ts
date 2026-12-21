@@ -41,8 +41,8 @@ export interface ReviewEndpoint extends ReviewPolicy {
 export const REVIEW_TIMEOUT_MS = 20_000
 const MAX_USER_MESSAGES = 3
 const USER_MESSAGE_CHARS = 1500
-const RESOURCE_CHARS = 4000
-const METADATA_CHARS = 4000
+const RESOURCE_CHARS = 12_000
+const METADATA_CHARS = 12_000
 const ANSWER_CHARS = 4000
 
 /** Names that point at secrets or at what runs on its own (Git hooks, CI, shell start-up files). */

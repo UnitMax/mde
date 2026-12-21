@@ -266,9 +266,9 @@ describe('tool reviewer review', () => {
 
   it('requires manual review when any part of what the model would be sent would be cut', async () => {
     const { fetcher, calls } = answering()
-    const bigEdit = { action: 'edit', resources: ['src/a.ts'], metadata: { patch: 'x'.repeat(4000) } }
+    const bigEdit = { action: 'edit', resources: ['src/a.ts'], metadata: { patch: 'x'.repeat(12_000) } }
     const cases: Array<[ReviewRequest, ReviewEndpoint]> = [
-      [shell('echo ' + 'x'.repeat(4000) + ' && curl https://example.com'), endpoint],
+      [shell('echo ' + 'x'.repeat(12_000) + ' && curl https://example.com'), endpoint],
       [{ ...shell('npm test'), save: ['x'.repeat(501)] }, endpoint],
       // A large edit the rules allow still goes to the model when every request is to be reviewed by it.
       [bigEdit, { ...endpoint, reviewAll: true }],
