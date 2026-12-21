@@ -639,6 +639,7 @@ export function registerIpcHandlers(
   const forgetThread = async (id: string): Promise<void> => {
     await chat.removeDraft(`thread:${id}`)
     await chat.removeAsides(id)
+    await chat.removeReviews(id)
     inboxRecorder.remove(id)
   }
   handle<InboxRemoveRequest, void>(IpcChannels.inboxRemove, async (req) => {

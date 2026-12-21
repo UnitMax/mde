@@ -1,8 +1,7 @@
 import { createContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { ShieldAlert, ShieldCheck, ShieldX, Shield } from 'lucide-react'
-import type { ChatPermission, ChatPart, ChatReviewedCall } from '@shared/types'
-import type { ReviewAnswer } from '@/store/review-answers'
+import type { ChatPermission, ChatPermissionDecision, ChatPart, ChatReviewedCall } from '@shared/types'
 import { ACTIVITY_LINE } from '@/components/inbox/chat-ui'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
@@ -17,7 +16,7 @@ export interface CallRequest {
 export const CallRequestsContext = createContext<Readonly<Record<string, CallRequest>> | undefined>(undefined)
 
 /** The person's own answers in a reviewed thread, by tool call. */
-export const ReviewAnswersContext = createContext<Readonly<Record<string, ReviewAnswer>> | undefined>(undefined)
+export const ReviewAnswersContext = createContext<Readonly<Record<string, ChatPermissionDecision>> | undefined>(undefined)
 
 type ToolPart = Extract<ChatPart, { kind: 'tool' }>
 
@@ -205,7 +204,7 @@ function HoverNote({ children, note }: { children: ReactNode; note: ReactNode })
  * The verdict on a tool call, at the start of its line's small print: let through by the reviewer's model (green) or
  * by MDE's rules (quiet), or answered by the person. The pointer on it says who and why.
  */
-export function ReviewBadge({ reviewed, answer }: { reviewed?: ChatReviewedCall; answer?: ReviewAnswer }): JSX.Element | null {
+export function ReviewBadge({ reviewed, answer }: { reviewed?: ChatReviewedCall; answer?: ChatPermissionDecision }): JSX.Element | null {
   const pill = 'inline-flex h-[18px] items-center gap-1 rounded-full px-2 text-[11px] font-normal leading-none'
   if (answer) {
     const rejected = answer === 'reject'

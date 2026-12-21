@@ -31,6 +31,7 @@ function setup(options: {
     approve: vi.fn(options.approve ?? (async () => {})),
     release: vi.fn(),
     changed: vi.fn(),
+    remember: vi.fn(async () => {}),
     now: () => 5_000,
     fetch: fetcher as unknown as typeof fetch,
   } satisfies ReviewGateDependencies
@@ -54,7 +55,7 @@ describe('review gate', () => {
     expect(dependencies.approve).toHaveBeenCalledWith('ses_thread', 'ses_thread', 'per_1', 'rev-1')
     expect(dependencies.release).not.toHaveBeenCalled()
     expect(gate.review('per_1')).toBeUndefined()
-    expect(gate.reviewedCalls('ses_thread')).toEqual([{ callId: 'call-1', reason: 'Runs the tests.', by: 'model', at: 5_000, ms: 0, model: 'm' }])
+    expect(dependencies.remember).toHaveBeenCalledWith('ses_thread', { callId: 'call-1', reason: 'Runs the tests.', by: 'model', at: 5_000, ms: 0, model: 'm' })
   })
 
   it('answers a subagent\'s request under the subagent\'s session', async () => {
@@ -99,13 +100,23 @@ describe('review gate', () => {
     expect(gate.review('per_1')).toBeUndefined()
   })
 
+  it('still counts an approved call as answered when its mark cannot be kept', async () => {
+    const { gate, dependencies, settle } = setup()
+    dependencies.remember.mockRejectedValueOnce(new Error('disk full'))
+    gate.begin('ses_thread', 'ses_thread', 'per_1')
+    await settle()
+    expect(dependencies.approve).toHaveBeenCalled()
+    expect(dependencies.release).not.toHaveBeenCalled()
+    expect(gate.review('per_1')).toBeUndefined()
+  })
+
   it('lets the request through when the approval is refused, as for a request that changed', async () => {
     const { gate, dependencies, settle } = setup({ approve: async () => { throw new Error('This permission request changed.') } })
     gate.begin('ses_thread', 'ses_thread', 'per_1')
     await settle()
     expect(dependencies.release).toHaveBeenCalled()
     expect(gate.review('per_1')).toMatchObject({ state: 'unavailable', reason: expect.stringContaining('could not answer') })
-    expect(gate.reviewedCalls('ses_thread')).toEqual([])
+    expect(dependencies.remember).not.toHaveBeenCalled()
   })
 
   it('drops a request that is gone before it could be read, and asks about one it cannot read', async () => {

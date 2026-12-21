@@ -2,9 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ChatPart, ChatPermission, ChatReviewedCall } from '../src/shared/types'
+import type { ChatPart, ChatPermission, ChatPermissionDecision, ChatReviewedCall } from '../src/shared/types'
 import { CallRequestsContext, ReviewAnswersContext, type CallRequest } from '../src/renderer/components/inbox/ChatReview'
-import type { ReviewAnswer } from '../src/renderer/store/review-answers'
 import { PermissionCard } from '../src/renderer/components/inbox/ChatRequestCards'
 import { ToolCallView } from '../src/renderer/components/inbox/ChatTools'
 import { ReviewedCallsContext } from '../src/renderer/components/inbox/mcp-context'
@@ -74,7 +73,7 @@ describe('tool reviewer on tool rows', () => {
   const part: Extract<ChatPart, { kind: 'tool' }> = { kind: 'tool', id: 'call-1', name: 'bash', status: 'completed', input: '{"command":"npm test"}', durationMs: 4100 }
   const row = async (
     value: Extract<ChatPart, { kind: 'tool' }>,
-    contexts: { reviewed?: Record<string, ChatReviewedCall>; requests?: Record<string, CallRequest>; answers?: Record<string, ReviewAnswer> } = {},
+    contexts: { reviewed?: Record<string, ChatReviewedCall>; requests?: Record<string, CallRequest>; answers?: Record<string, ChatPermissionDecision> } = {},
   ): Promise<void> => {
     await act(async () => root.render(
       createElement(ReviewedCallsContext.Provider, { value: contexts.reviewed },

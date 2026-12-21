@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { PermissionRule } from '../src/shared/opencode-config'
 import { THREAD_PERMISSION_MODES, threadPermissionRules, type ThreadPermissionMode } from '../src/shared/permission-modes'
@@ -5,6 +8,7 @@ import type { ChatEvent } from '../src/shared/types'
 import { InboxChatService, type InboxChatDependencies } from '../src/main/inbox/chat'
 import { InboxRecorder } from '../src/main/inbox/recorder'
 import { InboxStore } from '../src/main/inbox/store'
+import { ReviewHistory } from '../src/main/inbox/review-history'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 import { OpenCodeServiceError } from '../src/main/opencode/service/client'
 
@@ -249,6 +253,47 @@ describe('Inbox reviewed permissions', () => {
     expect(store.get('ses_r')?.status).toBe('working')
     const requests = await service.requests('ses_r')
     expect(requests.reviewedCalls).toEqual({ 'call-per_a': { reason: 'Runs the tests.', by: 'model', model: expect.any(String), ms: expect.any(Number) } })
+    service.stop()
+  })
+
+  it('keeps the reviewer\'s approvals and the person\'s answers with the thread, across a restart', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'mde-reviews-'))
+    try {
+      const responses = { 'session.create': { data: { id: 'ses_r' } }, 'session.permission.list': asked('per_a', ['npm test']), 'session.message.list': messages, 'session.form.list': { data: [] } }
+      const kept = new ReviewHistory(directory)
+      const first = setup(responses, { reviewer: reviewer('{"verdict":"allow","risk":"low","reason":"Runs the tests."}'), reviews: kept })
+      await first.service.create({ folderId: first.folder.id, text: 'Run the tests.', agent: 'build', model, permissionMode: 'reviewed' })
+      first.service.subscribe('ses_r')
+      emit(first.service, 'permission.asked', { sessionID: 'ses_r', id: 'per_a' })
+      await vi.waitFor(() => expect(first.calls.some((call) => call.operation === 'session.permission.reply')).toBe(true))
+      // The person answers another call: its row says so, and the conversation hears of it.
+      responses['session.permission.list'] = asked('per_b', ['git push'])
+      await first.service.replyPermission({ threadId: 'ses_r', requestId: 'per_b', decision: 'reject' })
+      expect(first.events).toContainEqual({ type: 'requests', threadId: 'ses_r' })
+      first.service.stop()
+      await kept.flush()
+
+      // After a restart the same thread reads them back from its file.
+      const second = setup(responses, { reviews: new ReviewHistory(directory) })
+      await second.service.create({ folderId: second.folder.id, text: 'Run the tests.', agent: 'build', model, permissionMode: 'reviewed' })
+      const requests = await second.service.requests('ses_r')
+      expect(requests.reviewedCalls).toEqual({ 'call-per_a': { reason: 'Runs the tests.', by: 'model', model: 'm', ms: expect.any(Number) } })
+      expect(requests.answeredCalls).toEqual({ 'call-per_b': 'reject' })
+      second.service.stop()
+
+      // They go with the thread.
+      await second.service.removeReviews('ses_r')
+      await expect(readdir(directory)).resolves.toEqual([])
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps no answers for threads in other modes', async () => {
+    const { service, folder } = setup({ 'session.create': { data: { id: 'ses_r' } }, 'session.permission.list': asked('per_b', ['git push']), 'session.form.list': { data: [] } })
+    await service.create({ folderId: folder.id, text: 'Go', agent: 'build', model, permissionMode: 'ask' })
+    await service.replyPermission({ threadId: 'ses_r', requestId: 'per_b', decision: 'once', revision: (await service.requests('ses_r')).permissions[0]!.revision })
+    expect((await service.requests('ses_r')).answeredCalls).toBeUndefined()
     service.stop()
   })
 

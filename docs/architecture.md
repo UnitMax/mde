@@ -2716,8 +2716,8 @@ so an open conversation shows it (it can be answered meanwhile; `permission.repl
    `json_schema` response format, asked again without it on a 400; `max_tokens` 2000 because thinking models spend
    it before answering) and `readReviewAnswer` reads the reply strictly.
 
-An approval is sent as `replyPermission` "once" with the revision read, and remembered by call ID
-(`ChatRequests.reviewedCalls`, memory only, the newest 500 per thread, with the model and how long it took). Anything else lets the held event through to the recorder (the thread
+An approval is sent as `replyPermission` "once" with the revision read, and remembered by call ID (see the decisions
+file below; read back as `ChatRequests.reviewedCalls`, with the model and how long it took). Anything else lets the held event through to the recorder (the thread
 needs input) with the verdict on the card (`ChatPermission.review`: asked with risk, reason and whether rules or the
 model decided, or unavailable with why).
 
@@ -2731,8 +2731,21 @@ amber, "Needs your OK", the risk, and the reason with who gave it. A request who
 keeps the card while it is reviewed, in a calm checking state (a slowly turning border, the model, the time, Allow once
 and Reject). In a folded compact group, a call awaiting an answer is drawn below the group's line. Once a call ran,
 its row carries a chip (`ReviewBadge`, through `RowBadgeContext` in `ActivityRow`): Reviewed, Rule, Allowed by you,
-Always allowed or Rejected by you, with the reason, model and time on hover. The person's own answers are kept in
-memory only (`store/review-answers.ts`), for threads in this mode. Animations stop under reduced motion. Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
+Always allowed or Rejected by you, with the reason, model and time on hover.
+
+The decisions behind these chips are kept with the thread (`ReviewHistory`, `src/main/inbox/review-history.ts`): one
+file per thread, `inbox-reviews/<thread ID>.json` in the user data folder, each record holding the call ID, who decided
+(`rules`, `model` or `you`), the decision (the reviewer's always `once`), the reason (cut to 300 characters), the model,
+when and how long. Only main writes them: the gate's approvals through its `remember` dependency, and the person's
+answers in `replyPermission` once OpenCode took them, for threads in this mode (a rejection reads the request for its
+call ID only on a best-effort basis, so it is never refused for it); an open conversation is then sent `requests`.
+`requests()` reads them back as `reviewedCalls` and `answeredCalls` (the latest per call wins); the renderer has no way
+to write one. Writes are whole and atomic (`writeJsonAtomic`), changes during a write go out together after it, and a
+failed write is warned about once (without the path) and kept in memory. Reading is strict: a file over 2 MB, or any
+record with an unknown field value, a reviewer decision other than `once` or an over-long reason, is dropped, and the
+newest 500 are kept. File names come only from checked thread IDs. Removing a thread (its own delete, or with its
+sandbox) deletes its file in `forgetThread`, after any write still running, and a decision arriving late for it is
+dropped. The records are history only: nothing reads them to answer a request. Animations stop under reduced motion. Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
 model, key, risk threshold, review instructions and routine action switch through `tool-reviewer:settings`/`save`/`test`; main keeps them in
 `tool-reviewer.json` (`ToolReviewerSettingsStore`), the key encrypted with `safeStorage`. Saving a new origin drops the previous key.
 The editor starts with `DEFAULT_REVIEW_PROMPT`. It tells the model to rate possible disclosure of confidential

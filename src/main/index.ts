@@ -22,6 +22,7 @@ import { initWorkspaceStore } from './store/workspace'
 import { InboxStore, INBOX_FILE } from './inbox/store'
 import { InboxRecorder } from './inbox/recorder'
 import { InboxAsideHistory } from './inbox/asides'
+import { ReviewHistory } from './inbox/review-history'
 import { AUTOMATIONS_FILE, InboxAutomations } from './inbox/automations'
 import { InboxDraftStore } from './inbox/drafts'
 import { InboxChatService } from './inbox/chat'
@@ -433,6 +434,7 @@ if (bridgeLaunch) {
       },
       onMcpServers: (target, directory, servers) => bridgeStandby?.revive(target, directory, servers),
       reviewer: toolReviewer,
+      reviews: new ReviewHistory(join(app.getPath('userData'), 'inbox-reviews')),
       sandboxes: sandboxManager,
     })
     // Threads that were still working when MDE last quit start receiving their events again.

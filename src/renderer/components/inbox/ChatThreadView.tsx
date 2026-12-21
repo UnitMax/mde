@@ -1,5 +1,4 @@
 import { CallRequestsContext, ReviewAnswersContext, type CallRequest } from '@/components/inbox/ChatReview'
-import { useReviewAnswers } from '@/store/review-answers'
 import { ChatImagesProvider, useChatImages } from '@/components/inbox/ChatImages'
 import { registerChatReveal, type ChatImageScope } from '@/lib/chat-images'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -628,7 +627,6 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   }, [requests?.permissions, callIds, replyPermission, thread.id])
   const onItsLine = (permission: ChatPermission): boolean =>
     permission.review?.state === 'reviewing' && permission.callId !== undefined && callRequests[permission.callId] !== undefined
-  const reviewAnswers = useReviewAnswers((store) => store.answers[thread.id])
   const asking = (requests?.permissions.length ?? 0) + (requests?.forms.length ?? 0) > 0
   const phase = goalPhase(messages, { running, asking })
   const changeGoal = useCallback((change: { action: 'set'; objective: string } | { action: GoalAction }): Promise<void> => {
@@ -711,7 +709,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     <McpServerNamesContext.Provider value={mcpNames}>
     <ReviewedCallsContext.Provider value={requests?.reviewedCalls}>
     <CallRequestsContext.Provider value={callRequests}>
-    <ReviewAnswersContext.Provider value={reviewAnswers}>
+    <ReviewAnswersContext.Provider value={requests?.answeredCalls}>
     <SubagentOpenContext.Provider value={openSubagent}>
     <QuoteRevealContext.Provider value={revealSentQuote}>
     <div

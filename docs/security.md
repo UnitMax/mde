@@ -737,7 +737,12 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
   can still be swayed by it, which is why the rules above are applied first and the result only ever approves once.
 - **The person stays in charge.** While a request is reviewed its card says so and can be answered; the review then
   gives way (`permission.replied` settles it). A request that arrived while MDE was not listening is shown
-  unreviewed. Let-through calls are marked on their tool rows with the reason, in memory only.
+  unreviewed. Let-through calls are marked on their tool rows with the reason.
+- **Kept decisions are history, never permissions.** Who approved or rejected each call is saved per thread
+  (`review-history.ts`, `inbox-reviews/<thread ID>.json`), written only by main and read strictly, so the row marks
+  survive a restart. Nothing reads these records to answer a request: a changed or planted file can only change what a
+  row says, never what an agent may do. Lasting approvals remain OpenCode's own "Always allow". The file holds no
+  command, file content or message, only the call ID, who, what, when and a reason of at most 300 characters.
 - **Sandbox threads stay inside their sandbox's boundary.** MDE sends review requests from the host, past the
   sandbox's proxy, and the action's text (a command, a patch) comes from the agent. So for a sandbox thread the
   reviewer must be on the host of one of the sandbox's model endpoints, which already sees what the sandbox sends.

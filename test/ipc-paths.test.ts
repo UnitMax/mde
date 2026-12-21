@@ -369,7 +369,7 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
       list: () => threads,
       remove: vi.fn((id: string) => { threads = threads.filter((thread) => thread.id !== id) }),
     }
-    const chat = { removeDraft: vi.fn(), removeAsides: vi.fn() }
+    const chat = { removeDraft: vi.fn(), removeAsides: vi.fn(), removeReviews: vi.fn() }
     const manager = { exists: vi.fn(async () => true), remove: vi.fn(async () => undefined), list: async () => [{ sandboxId }] }
     electronMock.handlers.clear()
     registerIpcHandlers(security, {} as never, {} as never, { recorder, chat, sandboxes: { manager } } as never)
@@ -382,6 +382,7 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
       await handler(IpcChannels.inboxRemove)(trustedEvent, { id })
       expect(chat.removeDraft).toHaveBeenCalledWith(`thread:${id}`)
       expect(chat.removeAsides).toHaveBeenCalledWith(id)
+      expect(chat.removeReviews).toHaveBeenCalledWith(id)
       expect(manager.remove).not.toHaveBeenCalled()
     }
     expect(manager.exists).not.toHaveBeenCalled()
@@ -407,7 +408,9 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
     expect(recorder.remove).not.toHaveBeenCalled()
     expect(chat.removeDraft).not.toHaveBeenCalled()
     expect(chat.removeAsides).not.toHaveBeenCalled()
+    expect(chat.removeReviews).not.toHaveBeenCalled()
     await expect(remove()).resolves.toEqual([first.id, fork.id])
+    expect(chat.removeReviews).toHaveBeenCalledWith(fork.id)
     expect(recorder.list()).toEqual([other])
   })
 })

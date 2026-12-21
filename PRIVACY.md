@@ -63,7 +63,14 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   and its API key, which is stored only encrypted by the operating system (Electron
   `safeStorage`: the Keychain on macOS, DPAPI on Windows) and is never sent to the window; where the system offers no
   encryption, MDE refuses to save a key. Written when you save the reviewer settings; changing the endpoint origin removes
-  the old key. Emptying the URL and model turns the reviewer off. Its verdicts are kept only in memory while MDE runs.
+  the old key. Emptying the URL and model turns the reviewer off.
+- `inbox-reviews/<thread>.json` under Electron's user-data directory, one file per "Auto (reviewed)" thread: who
+  decided about each tool call (the reviewer's rules or model, or you), what (allowed once, always allowed or
+  rejected), when, the model's name and how long the review took, and the reviewer's reason, at most 300 characters,
+  which can mention a path or part of a command. The command, file contents and your messages are not saved: the
+  record names the call by its ID, and the call itself stays in OpenCode's conversation. The newest 500 decisions per
+  thread are kept, unencrypted, so a call's row still says who let it through after a restart. Written after each
+  decision; removing a thread in MDE deletes its file. They are history only: nothing reads them to approve an action.
 - `inbox-asides.json` under Electron's user-data directory: the answered `/btw` side questions of each
   Inbox thread (the question, the answer and when it arrived, the newest 20 per thread), so they can
   be read again after their card is closed and after a restart. Written when a side question is
@@ -566,7 +573,7 @@ Conversation caches and terminal scrollback are not intentionally persisted, but
 swap, diagnostics and crash dumps can contain process memory. Some console errors include paths or
 command diagnostics; no remote MDE log uploader is configured.
 
-Parking a thread does not delete it. Removing a thread removes MDE's record, its draft and its side questions, not
+Parking a thread does not delete it. Removing a thread removes MDE's record, its draft, its side questions and its review decisions, not
 OpenCode's conversation history, provider data, shell history or backups. Removing a project leaves
 its drafts. Worktrees and their branches have the separate lifecycle described above.
 

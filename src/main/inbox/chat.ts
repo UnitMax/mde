@@ -1,6 +1,7 @@
 import type { ChatDraftList, ChatDraftRequest, ImageReadResponse } from '@shared/types'
 import type { ChatImageRequest } from '@shared/ipc'
 import type { InboxAsideHistory } from './asides'
+import { ReviewHistory } from './review-history'
 import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggestion'
 import type { InboxDraftStore } from './drafts'
 import { imageResponse, MAX_IMAGE_BYTES, readSessionAttachment } from '../files/tree'
@@ -43,6 +44,8 @@ import type {
   ChatSavedPermissionRemoveRequest,
   ChatSavedPermissions,
   ChatRequests,
+  ChatPermissionDecision,
+  ChatReviewedCall,
   ChatSetDeliveryRequest,
   ChatRevert,
   ChatRevertRequest,
@@ -238,6 +241,8 @@ export interface InboxChatDependencies {
    * and how to reach it (tests pass a fake). Without it such threads ask about everything, like "Ask first".
    */
   reviewer?: { endpoint(): Promise<ReviewEndpoint | null>; fetch?: typeof fetch }
+  /** Where the decisions on reviewed threads' tool calls are kept; without it they last while MDE runs. */
+  reviews?: ReviewHistory
 }
 
 /** How many of the person's messages the tool reviewer is shown, read from this many of the newest messages. */
@@ -351,24 +356,36 @@ export class InboxChatService {
   private readonly hold: BackgroundHold
   /** Holds the permission requests of "Auto (reviewed)" threads back for the tool reviewer. */
   private readonly gate: ReviewGate
+  /** Who decided about each tool call of a reviewed thread, for the call's mark. */
+  private readonly reviews: ReviewHistory
 
   constructor(private readonly dependencies: InboxChatDependencies) {
+    this.reviews = dependencies.reviews ?? new ReviewHistory(null)
     this.gate = new ReviewGate({
       readRequest: (threadId, sessionId, requestId) => this.gateRequest(threadId, sessionId, requestId),
       context: (threadId) => this.reviewContext(threadId),
       endpoint: async () => await dependencies.reviewer?.endpoint() ?? null,
       sendCheck: (threadId) => this.reviewSendCheck(threadId),
-      approve: (threadId, sessionId, requestId, revision) => this.replyPermission({
+      approve: (threadId, sessionId, requestId, revision) => this.answerPermission({
         threadId,
         requestId,
         decision: 'once',
         revision,
         ...(sessionId !== threadId ? { sessionId } : {}),
-      }),
+      }).then(() => undefined),
       release: (threadId) => this.hold.apply({ type: 'permission.asked', data: { sessionID: threadId } }),
       changed: (threadId) => {
         if (this.subscribed.has(threadId)) this.dependencies.send({ type: 'requests', threadId })
       },
+      remember: (threadId, call) => this.reviews.add(threadId, {
+        callId: call.callId,
+        by: call.by,
+        decision: 'once',
+        reason: call.reason,
+        at: call.at,
+        ms: call.ms,
+        ...(call.model ? { model: call.model } : {}),
+      }),
       now: () => dependencies.now(),
       ...(dependencies.reviewer?.fetch ? { fetch: dependencies.reviewer.fetch } : {}),
     })
@@ -717,6 +734,8 @@ export class InboxChatService {
 
   async removeDraft(key: `thread:${string}`): Promise<void> { await this.dependencies.drafts?.remove(key) }
   async removeAsides(threadId: string): Promise<void> { await this.dependencies.asides?.remove(threadId) }
+  /** Forgets the decisions on a thread's tool calls; they go with the thread. */
+  async removeReviews(threadId: string): Promise<void> { await this.reviews.remove(threadId) }
 
   /**
    * Starts a thread. `spawnedBy` marks one an agent asked for through the MDE MCP: it is not the person's
@@ -1516,16 +1535,22 @@ export class InboxChatService {
       // A subagent's request that cannot be listed is no reason to hide the thread's own.
       this.subagentRequests(thread).catch((): ChatRequests => ({ permissions: [], forms: [] })),
     ])
-    const reviewedCalls = this.gate.reviewedCalls(threadId)
+    const decisions = await this.reviews.list(threadId)
+    const reviewedCalls: Record<string, ChatReviewedCall> = {}
+    const answeredCalls: Record<string, ChatPermissionDecision> = {}
+    // Oldest first, so a later decision on the same call is the one shown.
+    for (const { callId, by, decision, reason, model, ms } of decisions) {
+      if (by === 'you') answeredCalls[callId] = decision
+      else reviewedCalls[callId] = { reason: reason ?? '', by, ...(ms !== undefined ? { ms } : {}), ...(model ? { model } : {}) }
+    }
     return {
       permissions: [...parsePermissions(permissions), ...subagents.permissions].map((permission) => {
         const review = this.gate.review(permission.id)
         return review ? { ...permission, review } : permission
       }),
       forms: [...parseForms(forms), ...subagents.forms],
-      ...(reviewedCalls.length > 0
-        ? { reviewedCalls: Object.fromEntries(reviewedCalls.map((call) => [call.callId, { reason: call.reason, by: call.by, ms: call.ms, ...(call.model ? { model: call.model } : {}) }])) }
-        : {}),
+      ...(Object.keys(reviewedCalls).length > 0 ? { reviewedCalls } : {}),
+      ...(Object.keys(answeredCalls).length > 0 ? { answeredCalls } : {}),
     }
   }
 
@@ -1682,9 +1707,29 @@ export class InboxChatService {
     return sessionId
   }
 
+  /**
+   * The person's answer to a permission request. In an "Auto (reviewed)" thread it is kept beside the reviewer's
+   * decisions, so the call's row says the person answered it, also after a restart.
+   */
   async replyPermission(request: ChatPermissionReplyRequest): Promise<void> {
     const thread = this.thread(request.threadId)
+    const reviewed = thread.permissionMode === 'reviewed'
+    const callId = await this.answerPermission(request, reviewed)
+    if (!reviewed || !callId) return
+    await this.reviews.add(thread.id, { callId, by: 'you', decision: request.decision, at: this.dependencies.now() })
+      .catch(() => undefined)
+    if (this.subscribed.has(thread.id)) this.dependencies.send({ type: 'requests', threadId: thread.id })
+  }
+
+  /**
+   * Answers a permission request, after checking that one being approved is still what was shown. Gives back the
+   * tool call it was for, when known; a rejection reads the request only when `needCall` asks for it, and never
+   * fails for it.
+   */
+  private async answerPermission(request: ChatPermissionReplyRequest, needCall = false): Promise<string | undefined> {
+    const thread = this.thread(request.threadId)
     const sessionId = await this.answeringSession(thread, request.sessionId)
+    let callId: string | undefined
     if (request.decision !== 'reject') {
       const answer = await this.dependencies.client.request(thread.target, 'session.permission.list', { params: { sessionID: sessionId } })
       const permission = parsePermissions(answer).find((entry) => entry.id === request.requestId)
@@ -1693,11 +1738,18 @@ export class InboxChatService {
       if (request.decision === 'always' && permission.saveIncomplete) throw new Error('MDE cannot show what Always allow would save. Allow it once, or reject it.')
       // What the card showed is what is approved: a request that changed since must be looked at again.
       if (request.revision !== permission.revision) throw new Error('This permission request changed. Check it again before you answer.')
+      callId = permission.callId
+    } else if (needCall) {
+      // A rejection is always possible: a request that cannot be read only leaves its call unmarked.
+      callId = await this.dependencies.client.request(thread.target, 'session.permission.list', { params: { sessionID: sessionId } })
+        .then((answer) => parsePermissions(answer).find((entry) => entry.id === request.requestId)?.callId)
+        .catch(() => undefined)
     }
     await this.dependencies.client.request(thread.target, 'session.permission.reply', {
       params: { sessionID: sessionId, requestID: request.requestId },
       body: { decision: request.decision },
     })
+    return callId
   }
 
   /**

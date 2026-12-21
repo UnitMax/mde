@@ -35,6 +35,8 @@ export interface ReviewGateDependencies {
   release(threadId: string): void
   /** The thread's requests changed: an open conversation reads them again. */
   changed(threadId: string): void
+  /** Keeps a call the reviewer let through, for its conversation to mark it by. */
+  remember(threadId: string, call: ReviewedCall): Promise<void>
   now(): number
   fetch?: typeof fetch
 }
@@ -46,9 +48,6 @@ interface Entry {
   settled: boolean
 }
 
-/** How many let-through calls a thread keeps for its marks, newest kept. */
-const REVIEWED_PER_THREAD = 500
-
 /**
  * Holds back the permission requests of threads in the "Auto (reviewed)" mode until the tool reviewer has looked at
  * them. A request the reviewer finds safe is answered "once" and never shown; any other, and any whose review fails,
@@ -57,7 +56,6 @@ const REVIEWED_PER_THREAD = 500
  */
 export class ReviewGate {
   private readonly entries = new Map<string, Entry>()
-  private readonly reviewed = new Map<string, ReviewedCall[]>()
 
   constructor(private readonly dependencies: ReviewGateDependencies) {}
 
@@ -83,18 +81,12 @@ export class ReviewGate {
     return this.entries.get(requestId)?.review
   }
 
-  /** The tool calls of a thread the reviewer let through, oldest first. */
-  reviewedCalls(threadId: string): ReviewedCall[] {
-    return [...(this.reviewed.get(threadId) ?? [])]
-  }
-
   /** Whether a request is being held for its review, so its event is not passed on yet. */
   holding(requestId: string): boolean {
     return this.entries.get(requestId)?.review.state === 'reviewing'
   }
 
   forget(threadId: string): void {
-    this.reviewed.delete(threadId)
     for (const [id, entry] of this.entries) if (entry.threadId === threadId) this.settle(id)
   }
 
@@ -143,7 +135,9 @@ export class ReviewGate {
           const now = this.dependencies.now()
           const model = verdict.by === 'model' && entry.review.state === 'reviewing' ? entry.review.model : undefined
           const since = entry.review.state === 'reviewing' ? entry.review.since ?? now : now
-          this.remember(threadId, { callId: request.callId, reason: verdict.reason, by: verdict.by, at: now, ms: Math.max(0, now - since), ...(model ? { model } : {}) })
+          await this.dependencies.remember(threadId, { callId: request.callId, reason: verdict.reason, by: verdict.by, at: now, ms: Math.max(0, now - since), ...(model ? { model } : {}) })
+            // The call was answered: a mark that could not be kept is no reason to say otherwise.
+            .catch(() => undefined)
         }
         this.dependencies.changed(threadId)
         return
@@ -158,12 +152,5 @@ export class ReviewGate {
       : { state: 'unavailable', reason: verdict.verdict === 'unavailable' ? verdict.reason : 'The reviewer could not decide.' }
     this.dependencies.release(threadId)
     this.dependencies.changed(threadId)
-  }
-
-  private remember(threadId: string, call: ReviewedCall): void {
-    const calls = this.reviewed.get(threadId) ?? []
-    calls.push(call)
-    if (calls.length > REVIEWED_PER_THREAD) calls.splice(0, calls.length - REVIEWED_PER_THREAD)
-    this.reviewed.set(threadId, calls)
   }
 }

@@ -831,9 +831,11 @@ export interface ChatRequests {
   forms: ChatForm[]
   /**
    * The tool calls the tool reviewer let through without asking, by call ID, with its reason: the conversation marks
-   * them. Kept while MDE runs.
+   * them. Kept with the thread across restarts.
    */
   reviewedCalls?: Record<string, ChatReviewedCall>
+  /** The person's own answers to the requests of a reviewed thread, by call ID: the conversation marks those too. */
+  answeredCalls?: Record<string, ChatPermissionDecision>
 }
 
 export type ChatFormValue = string | number | boolean | string[]
@@ -1073,10 +1075,13 @@ export interface ChatSuggestion {
   text: string | null
 }
 
+/** An answer to a permission request: allow this once, allow it from now on (saved by OpenCode), or reject it. */
+export type ChatPermissionDecision = 'once' | 'always' | 'reject'
+
 export interface ChatPermissionReplyRequest {
   threadId: string
   requestId: string
-  decision: 'once' | 'always' | 'reject'
+  decision: ChatPermissionDecision
   /** The `revision` of the request as the card showed it; required to allow. */
   revision?: string
   /** The subagent session that asked, when it was not the thread itself. */
