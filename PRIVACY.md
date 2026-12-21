@@ -109,6 +109,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   `mde.inbox-compact-text` key left by an earlier version is read once to set it and then removed.
 - The renderer's local storage (`mde.inbox-expand-file-changes`): whether the Every step layout shows file
   writes and edits with their diffs open (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-full-file-paths`): whether the files a reply names show their
+  folders, not only their names (the word `on` or `off`).
 - The renderer's local storage (`mde.model-favorites`): provider and model identifiers for models
   starred in the Inbox model chooser. This does not store prompts or credentials.
 - The renderer's local storage (`mde.inbox-project-filter`): the project the Inbox's thread list is

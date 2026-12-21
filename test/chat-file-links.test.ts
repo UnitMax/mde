@@ -4,7 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatMarkdown } from '../src/renderer/components/inbox/ChatMarkdown'
 import { ChatFileSourceContext } from '../src/renderer/components/inbox/mcp-context'
-import { createFileLookup, fileReference, type ChatFileSource } from '../src/renderer/lib/chat-file-links'
+import { createFileLookup, fileKind, fileReference, folderLength, type ChatFileSource } from '../src/renderer/lib/chat-file-links'
+import { useInboxView } from '../src/renderer/store/inbox-view'
 
 describe('reading a file name in a reply', () => {
   const folder = '/home/me/project'
@@ -92,11 +93,17 @@ describe('links and files in a reply', () => {
       'Changed `src/a.ts:12` and [b.ts](/home/me/project/src/b.ts), not `src/gone.ts`. See http://localhost:3000.',
       files,
     )
-    const chips = Array.from(container.querySelectorAll<HTMLElement>('.chat-file-link'))
-    expect(chips.map((chip) => [chip.textContent, chip.dataset.filePath, chip.dataset.fileLine])).toEqual([
-      ['src/a.ts:12', 'src/a.ts', '12'],
-      ['b.ts', 'src/b.ts', undefined],
+    // Each chip is in pieces: the folders it was written with (shown only with full paths), the name, the line.
+    const pieces = Array.from(container.querySelectorAll<HTMLElement>('.chat-file-link'))
+    expect(pieces.map((piece) => [piece.className, piece.textContent, piece.dataset.filePath, piece.dataset.fileLine, piece.dataset.fileKind])).toEqual([
+      ['chat-file-link chat-file-dir', 'src/', 'src/a.ts', '12', 'code'],
+      ['chat-file-link chat-file-name', 'a.ts', 'src/a.ts', '12', 'code'],
+      ['chat-file-link chat-file-link-rest chat-file-line', ':12', 'src/a.ts', '12', 'code'],
+      ['chat-file-link', 'b.ts', 'src/b.ts', undefined, 'code'],
     ])
+    // All of it is still the text as written, so a copy has the whole path.
+    expect(container.textContent).toContain('Changed src/a.ts:12 and b.ts')
+    const chips = [pieces[1]!, pieces[3]!]
     // A name in code can be reached with Tab; a link already can.
     expect(chips[0]!.getAttribute('tabindex')).toBe('0')
     expect(chips[1]!.hasAttribute('tabindex')).toBe(false)
@@ -116,6 +123,23 @@ describe('links and files in a reply', () => {
     expect(files.open).toHaveBeenLastCalledWith({ path: 'src/b.ts' }, true)
     expect(middle.defaultPrevented).toBe(true)
     expect(open).not.toHaveBeenCalled()
+  })
+
+  it('shows the folders of a name only when full paths are asked for', async () => {
+    const container = await render('See `src/render/a.py`.', source(['src/render/a.py']))
+    expect(container.querySelector('[data-full-paths]')).toBeNull()
+    await act(async () => useInboxView.getState().setFullFilePaths(true))
+    expect(container.querySelector('[data-full-paths] .chat-file-dir')?.textContent).toBe('src/render/')
+    expect(localStorage.getItem('mde.inbox-full-file-paths')).toBe('on')
+    await act(async () => useInboxView.getState().setFullFilePaths(false))
+  })
+
+  it('names the kind of a file and where its folders end', () => {
+    expect(['a.py', 'b.json', 'c.png', 'd.md', 'Makefile'].map(fileKind)).toEqual(['code', 'data', 'image', 'text', 'other'])
+    expect(folderLength('src/render/a.py:51')).toBe('src/render/'.length)
+    expect(folderLength('a.py')).toBe(0)
+    expect(folderLength('C:\\work\\a.py')).toBe('C:\\work\\'.length)
+    expect(folderLength('docs/a.md#L3')).toBe('docs/'.length)
   })
 
   it('draws no chips without a folder to look in', async () => {

@@ -765,21 +765,64 @@
     --chat-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E");
   }
 
+  /*
+   * A file is an inline link in the text's own font: the accent, a touch bolder, after an icon for its kind tinted as
+   * the Files tree tints it (code in the accent, data amber, pictures green, the rest gray). No box: a reply that
+   * names five files reads as a sentence, not a row of buttons. Hovering washes it in the accent (below).
+   */
   .chat-markdown .chat-file-link {
-    --chat-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z'/%3E%3Cpath d='M14 2v4a2 2 0 0 0 2 2h4'/%3E%3C/svg%3E");
+    --chat-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/%3E%3Cpath d='M14 2v5a1 1 0 0 0 1 1h5'/%3E%3C/svg%3E");
+    --chat-file-tint: var(--color-fg-subtle);
     cursor: pointer;
     color: var(--color-accent);
-    border-radius: 0.3rem;
+    font-weight: 500;
+    text-decoration: none;
+  }
+
+  .chat-markdown .chat-file-link::before {
+    background-color: var(--chat-file-tint);
+  }
+
+  .chat-markdown .chat-file-link[data-file-kind='code'] {
+    --chat-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 12.15V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2h-3.35'/%3E%3Cpath d='M14 2v5a1 1 0 0 0 1 1h5'/%3E%3Cpath d='m5 16-3 3 3 3'/%3E%3Cpath d='m9 22 3-3-3-3'/%3E%3C/svg%3E");
+    --chat-file-tint: var(--color-accent);
+  }
+
+  .chat-markdown .chat-file-link[data-file-kind='data'] {
+    --chat-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/%3E%3Cpath d='M14 2v5a1 1 0 0 0 1 1h5'/%3E%3Cpath d='M10 12a1 1 0 0 0-1 1v1a1 1 0 0 1-1 1 1 1 0 0 1 1 1v1a1 1 0 0 0 1 1'/%3E%3Cpath d='M14 18a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1 1 1 0 0 1-1-1v-1a1 1 0 0 0-1-1'/%3E%3C/svg%3E");
+    --chat-file-tint: var(--color-warn);
+  }
+
+  .chat-markdown .chat-file-link[data-file-kind='text'] {
+    --chat-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z'/%3E%3Cpath d='M14 2v5a1 1 0 0 0 1 1h5'/%3E%3Cpath d='M10 9H8'/%3E%3Cpath d='M16 13H8'/%3E%3Cpath d='M16 17H8'/%3E%3C/svg%3E");
   }
 
   .chat-markdown .chat-file-link-rest::before {
     content: none;
   }
 
-  .chat-markdown .chat-file-link:hover {
-    text-decoration: underline;
-    text-decoration-thickness: 1px;
-    text-underline-offset: 0.18em;
+  /*
+   * The folders a file is written with (`src/render/` of `src/render/a.py`) are shown only when full paths are asked
+   * for (Settings → Inbox), dimmer than the name and carrying the icon. Otherwise they take no room but stay text, so
+   * a copy has the path as it was written; the name carries the icon, and hovering shows the whole path.
+   */
+  .chat-markdown .chat-file-dir {
+    font-size: 0;
+  }
+
+  [data-full-paths] .chat-markdown .chat-file-dir {
+    font-size: inherit;
+    color: var(--color-fg-subtle);
+    font-weight: 400;
+  }
+
+  [data-full-paths] .chat-markdown .chat-file-name::before {
+    content: none;
+  }
+
+  .chat-markdown .chat-file-line {
+    color: var(--color-fg-subtle);
+    font-weight: 400;
   }
 
   .chat-markdown .chat-file-link:focus-visible {
@@ -789,6 +832,7 @@
 
   /* A picture of the folder that a reply names is a chip with a picture icon; the pointer on it shows the picture. */
   .chat-markdown .chat-file-link[data-file-image] {
+    --chat-file-tint: var(--color-ok);
     --chat-link-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3' y='3' width='18' height='18' rx='2'/%3E%3Ccircle cx='9' cy='9' r='2'/%3E%3Cpath d='m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21'/%3E%3C/svg%3E");
     cursor: zoom-in;
   }
@@ -916,18 +960,25 @@
     font-weight: 600;
   }
 
-  /* The code or link a file name is written in becomes the chip around it. */
+  /*
+   * The code or link a file name is written in gives up its own look (the code font and box, the underline) and is
+   * the file link's hover target: a soft accent wash, reaching a little past the text without moving it.
+   */
   .chat-markdown code:has(> .chat-file-link),
   .chat-markdown a:has(.chat-file-link) {
-    border-radius: 0.25rem;
-    background-color: color-mix(in oklab, var(--color-accent) 12%, transparent);
-    padding: 0.1em 0.32em;
+    font-family: inherit;
+    font-size: inherit;
+    border-radius: 0.3rem;
+    background-color: transparent;
+    padding: 0.05em 0.18em;
+    margin: 0 -0.18em;
     text-decoration: none;
+    transition: background-color 150ms;
   }
 
   .chat-markdown code:has(> .chat-file-link):hover,
   .chat-markdown a:has(.chat-file-link):hover {
-    background-color: color-mix(in oklab, var(--color-accent) 20%, transparent);
+    background-color: color-mix(in oklab, var(--color-accent) 10%, transparent);
   }
 
   .markdown-prose ul[data-type='taskList'] {

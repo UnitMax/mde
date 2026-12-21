@@ -107,6 +107,18 @@ describe('Settings', () => {
     expect(row.getAttribute('aria-checked')).toBe('true')
   })
 
+  it('finds the full file paths switch of the Inbox, by its name and by a word only its keywords have', async () => {
+    useInboxView.setState({ fullFilePaths: false })
+    await show()
+    for (const query of ['full file paths', 'folder']) {
+      await type(query)
+      expect(q('[data-testid="settings-inbox-full-file-paths"]')).not.toBeNull()
+    }
+    await act(async () => q('[data-testid="settings-inbox-full-file-paths"]')!.click())
+    expect(useInboxView.getState().fullFilePaths).toBe(true)
+    useInboxView.setState({ fullFilePaths: false })
+  })
+
   it('finds single settings inside the larger panels, and a row by a word only its keywords have', async () => {
     await show()
     await type('volume')

@@ -17,6 +17,7 @@ export const INBOX_COMMAND_NAMES_STORAGE_KEY = 'mde.inbox-command-names'
 export const INBOX_COMPACT_TEXT_STORAGE_KEY = 'mde.inbox-compact-text'
 export const INBOX_GROUP_STEPS_STORAGE_KEY = 'mde.inbox-group-steps'
 export const INBOX_EXPAND_FILE_CHANGES_STORAGE_KEY = 'mde.inbox-expand-file-changes'
+export const INBOX_FULL_FILE_PATHS_STORAGE_KEY = 'mde.inbox-full-file-paths'
 /** The folded lines (Compact, and Every step with grouped steps) draw subagents as their cards instead of folding them into the lines. */
 export const INBOX_COMPACT_SUBAGENTS_STORAGE_KEY = 'mde.inbox-compact-subagents'
 export const INBOX_NEXT_SUGGESTION_STORAGE_KEY = 'mde.inbox-next-suggestion'
@@ -176,6 +177,15 @@ export function getInboxExpandFileChanges(): boolean {
 
 export function saveInboxExpandFileChanges(on: boolean): void {
   writeSwitch(INBOX_EXPAND_FILE_CHANGES_STORAGE_KEY, on)
+}
+
+/** Whether a file a reply names shows the folders it was written with, rather than its name alone. Off unless turned on. */
+export function getInboxFullFilePaths(): boolean {
+  return readSwitch(INBOX_FULL_FILE_PATHS_STORAGE_KEY)
+}
+
+export function saveInboxFullFilePaths(on: boolean): void {
+  writeSwitch(INBOX_FULL_FILE_PATHS_STORAGE_KEY, on)
 }
 
 export function getInboxCompactSubagents(): boolean {

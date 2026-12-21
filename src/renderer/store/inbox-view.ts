@@ -5,6 +5,7 @@ import {
   getInboxCommandNames,
   getInboxCompactChat,
   getInboxExpandFileChanges,
+  getInboxFullFilePaths,
   getInboxGroupSteps,
   getInboxCompactSubagents,
   getInboxDraftsCollapsed,
@@ -22,6 +23,7 @@ import {
   saveInboxCommandNames,
   saveInboxCompactChat,
   saveInboxExpandFileChanges,
+  saveInboxFullFilePaths,
   saveInboxGroupSteps,
   saveInboxCompactSubagents,
   saveInboxDraftsCollapsed,
@@ -67,6 +69,9 @@ interface Store {
   /** In the Every step layout, file writes and edits show their diffs open (a preference, off by default). */
   expandFileChanges: boolean
   setExpandFileChanges: (on: boolean) => void
+  /** A file a reply names shows its folders too, not its name alone (a preference, off by default). */
+  fullFilePaths: boolean
+  setFullFilePaths: (on: boolean) => void
   /** The lines of either layout draw subagents as their cards rather than folding them in. */
   compactSubagents: boolean
   setCompactSubagents: (on: boolean) => void
@@ -154,6 +159,11 @@ export const useInboxView = create<Store>((set) => ({
   setGroupSteps: (on) => {
     saveInboxGroupSteps(on)
     set({ groupSteps: on })
+  },
+  fullFilePaths: getInboxFullFilePaths(),
+  setFullFilePaths: (on) => {
+    saveInboxFullFilePaths(on)
+    set({ fullFilePaths: on })
   },
   expandFileChanges: getInboxExpandFileChanges(),
   setExpandFileChanges: (on) => {

@@ -3202,9 +3202,14 @@ Display math scrolls horizontally when wider than the reply. KaTeX's fonts and C
 from the network.
 In an Inbox chat, a web (http/https) link carries a globe icon before it, so a click that opens the browser
 is seen coming. A file of the thread's folder that a reply or its reasoning names, as inline code (`src/a.ts`,
-`src/a.ts:12`) or as a link (relative, absolute under the folder, `file://`, or `#L12`), becomes a chip with a
-file icon; clicking it, or Enter on it, opens the file in the file viewer (at its top: the viewer has no line
-jump). `src/renderer/lib/chat-file-links.ts` reads the written path, and a ProseMirror decoration marks it only
+`src/a.ts:12`) or as a link (relative, absolute under the folder, `file://`, or `#L12`), becomes an inline file
+link: no box and no code font, the name in the accent and a touch bolder after a small icon for its kind (`fileKind`:
+code in the accent, data files amber, pictures green, text and the rest gray, as the Files tree tints them), and a
+soft accent wash on hover. The decoration splits it into pieces: the folders it was written with (`.chat-file-dir`),
+the name, and a line it points at (`:12`, muted). The folders show only with **Full file paths** (Settings → Inbox →
+Replies, `mde.inbox-full-file-paths`, off by default, set on the reply as `data-full-paths`); otherwise they take no
+room (`font-size: 0`) but stay text, so a copy has the path as written, and the tooltip names the whole path.
+Clicking it, or Enter on it, opens the file in the file viewer (at its top: the viewer has no line jump). `src/renderer/lib/chat-file-links.ts` reads the written path, and a ProseMirror decoration marks it only
 once the file is found, by listing the folder it would be in through the same `files:list` channel as the Files
 tree (one listing per folder, kept 10 seconds). Folders, paths outside the thread's folder or climbing out of it,
 and bare words without an extension stay as written. A thread whose worktree was deleted shows no chips. The

@@ -259,6 +259,16 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
             onClick={() => setSidebarChanges(!sidebarChanges)}
           />
         </SettingsGroup>
+        <SettingsGroup title="Replies">
+          <SwitchRow
+            checked={inboxView.fullFilePaths}
+            label="Full file paths"
+            description="Show the folders of the files a reply names, such as src/render/mandelbrot.py. Off, each shows by its name, and hovering it shows where it is."
+            keywords="file chip link path folder directory name short long"
+            testId="settings-inbox-full-file-paths"
+            onClick={() => inboxView.setFullFilePaths(!inboxView.fullFilePaths)}
+          />
+        </SettingsGroup>
         <SettingsGroup title="Message box">
           <SwitchRow
             checked={inboxView.nextSuggestion}

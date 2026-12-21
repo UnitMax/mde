@@ -128,6 +128,8 @@ interface Candidate {
   from: number
   to: number
   raw: string
+  /** What the reply shows: the code itself, or a link's text. */
+  text: string
   /** Written as inline code, not as a link: it gets the chip's own focus and role. */
   code: boolean
 }
@@ -138,8 +140,8 @@ function candidates(doc: ProseMirrorNode): Candidate[] {
     if (!node.isText || !node.text) return
     for (const mark of node.marks) {
       const href = mark.type.name === 'link' && typeof mark.attrs.href === 'string' ? mark.attrs.href : null
-      if (href && !/^(?:https?|mailto):/i.test(href)) found.push({ from: pos, to: pos + node.nodeSize, raw: href, code: false })
-      else if (mark.type.name === 'code') found.push({ from: pos, to: pos + node.nodeSize, raw: node.text, code: true })
+      if (href && !/^(?:https?|mailto):/i.test(href)) found.push({ from: pos, to: pos + node.nodeSize, raw: href, text: node.text, code: false })
+      else if (mark.type.name === 'code') found.push({ from: pos, to: pos + node.nodeSize, raw: node.text, text: node.text, code: true })
       else continue
       break
     }
@@ -155,6 +157,27 @@ interface FileLinksState {
 
 const fileLinksKey = new PluginKey<FileLinksState>('chatFileLinks')
 
+/** What kind of file a name is, for the color of its chip's icon; the same groups as the Files tree. */
+export function fileKind(path: string): 'code' | 'data' | 'image' | 'text' | 'other' {
+  const extension = path.slice(path.lastIndexOf('/') + 1).split('.').pop()?.toLowerCase() ?? ''
+  if (isImagePath(path)) return 'image'
+  if (/^(ts|tsx|js|jsx|mjs|cjs|py|rs|go|css|scss|html|sh|bash|zsh|c|h|cpp|hpp|java|kt|rb|php|swift|cs|lua|sql|vue|svelte)$/.test(extension)) return 'code'
+  if (/^(json|jsonc|yaml|yml|toml|xml|csv|ini|env|lock)$/.test(extension)) return 'data'
+  if (/^(md|mdx|txt|rst|log)$/.test(extension)) return 'text'
+  return 'other'
+}
+
+/**
+ * Where the folders end in a path as a reply shows it (`src/render/a.py:51`): the length of `src/render/`, or 0 when
+ * it names no folder. What comes after `#` or `?` (a line, a query) is not looked in.
+ */
+export function folderLength(text: string): number {
+  const end = text.search(/[#?]/)
+  const path = end >= 0 ? text.slice(0, end) : text
+  const cut = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1
+  return cut < path.length ? cut : 0
+}
+
 function decorate(doc: ProseMirrorNode, found: ReadonlyMap<string, FileReference>): DecorationSet {
   if (found.size === 0) return DecorationSet.empty
   const decorations: Decoration[] = []
@@ -165,15 +188,29 @@ function decorate(doc: ProseMirrorNode, found: ReadonlyMap<string, FileReference
     previous = candidate
     const reference = found.get(candidate.raw)
     if (!reference) continue
-    decorations.push(Decoration.inline(candidate.from, candidate.to, {
-      class: continues ? 'chat-file-link chat-file-link-rest' : 'chat-file-link',
+    const attrs = {
       'data-file-path': reference.path,
+      'data-file-kind': fileKind(reference.path),
       ...(reference.line !== undefined ? { 'data-file-line': String(reference.line) } : {}),
       ...(isImagePath(reference.path) ? { 'data-file-image': '' } : {}),
       title: `Open ${reference.path}`,
-      // A link can already be reached with Tab; a name in code becomes one.
-      ...(candidate.code ? { role: 'link', tabindex: '0' } : {}),
-    }))
+    }
+    // A link can already be reached with Tab; a name in code becomes one.
+    const focus = candidate.code ? { role: 'link', tabindex: '0' } : {}
+    if (continues) {
+      decorations.push(Decoration.inline(candidate.from, candidate.to, { ...attrs, class: 'chat-file-link chat-file-link-rest' }))
+      continue
+    }
+    // The folders a name is written with are a piece of their own, which the chip shows only when full paths are
+    // asked for (`[data-full-paths]`); hidden, they are still text, so a copy has the path as it was written. A line
+    // it points at (`:51`) is a quieter piece at the end.
+    const folders = folderLength(candidate.text)
+    const line = candidate.text.length - (LINE_SUFFIX.exec(candidate.text)?.[0].length ?? 0)
+    const nameFrom = candidate.from + folders
+    const nameTo = candidate.from + Math.max(line, folders)
+    if (folders > 0) decorations.push(Decoration.inline(candidate.from, nameFrom, { ...attrs, class: 'chat-file-link chat-file-dir' }))
+    decorations.push(Decoration.inline(nameFrom, nameTo, { ...attrs, ...focus, class: folders > 0 ? 'chat-file-link chat-file-name' : 'chat-file-link' }))
+    if (nameTo < candidate.to) decorations.push(Decoration.inline(nameTo, candidate.to, { ...attrs, class: 'chat-file-link chat-file-link-rest chat-file-line' }))
   }
   return DecorationSet.create(doc, decorations)
 }

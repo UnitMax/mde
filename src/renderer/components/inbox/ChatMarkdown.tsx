@@ -15,6 +15,7 @@ import { externalLinkUrl } from '@/lib/file-viewer'
 import { openWebLink } from '@/lib/web-links'
 import { markdownPreviewExtensions } from '@/lib/markdown-extensions'
 import { cn } from '@/lib/utils'
+import { useInboxView } from '@/store/inbox-view'
 
 /** Streaming text is re-parsed at most this often. */
 const MARKDOWN_UPDATE_MS = 120
@@ -50,6 +51,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   imagesRef.current = useContext(ChatImagesContext)
   // The picture a file chip names, while the pointer rests on the chip.
   const [peek, setPeek] = useState<{ image: ViewerImage; anchor: DOMRect } | null>(null)
+  const fullPaths = useInboxView((view) => view.fullFilePaths)
   const peekTimer = useRef<number | null>(null)
   useEffect(() => () => { if (peekTimer.current !== null) window.clearTimeout(peekTimer.current) }, [])
   useEffect(() => {
@@ -206,6 +208,8 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       onKeyDown={onKeyDown}
       // The agent's replies are searched; its reasoning is not.
       data-chat-searchable={variant === 'message' ? '' : undefined}
+      // The files it names show their folders too (see `.chat-file-dir` in index.css).
+      data-full-paths={fullPaths ? '' : undefined}
     >
       <EditorContent editor={editor} />
     </div>
