@@ -1036,6 +1036,10 @@ export function samePlan(a: readonly RenderBlock[], b: readonly RenderBlock[]): 
  * finished: the agent finishes a step with every round of tool calls and takes a moment to start the next, and a line
  * that stopped for each of those moments would look done many times before it is. Only when it is in the last run,
  * though: with a message from the person or a note after it, the agent is no longer at that work.
+ *
+ * The run the agent is at work in keeps its words as they are (`showText`), whatever the options: a text it writes on
+ * its way would otherwise show while it is the last thing written and fold away as soon as the next tool call starts,
+ * a flash on every step. They fold with the rest once the turn is over.
  */
 export function compactPlans(
   messages: readonly ChatMessage[],
@@ -1047,7 +1051,8 @@ export function compactPlans(
   let run: FlowStep[] = []
   const flush = (last = false): void => {
     const steps = last ? run : run.map((step) => (step.live ? { ...step, live: false } : step))
-    for (const [id, blocks] of compactFlow(steps, options)) {
+    const working = last && steps.some((step) => step.live)
+    for (const [id, blocks] of compactFlow(steps, working ? { ...options, showText: true } : options)) {
       const before = previous?.get(id)
       plans.set(id, before && samePlan(before, blocks) ? before : blocks)
     }

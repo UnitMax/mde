@@ -320,20 +320,40 @@ describe('a conversation in compact mode', () => {
     expect(q('[data-testid="chat-said"]')).toBeNull()
   })
 
-  it('folds the words into the line once the agent goes on to more work, which is then at work again', async () => {
+  it('keeps the words the agent writes on its way while it works, and folds them once the turn is over', async () => {
+    const words = { kind: 'text', text: 'The test fails because the redirect is wrong.' } as const
     page = {
-      messages: [prompt, step('a1', [shell('npm test'), { kind: 'text', text: 'The test fails because the redirect is wrong.' }, shell('git diff', { status: 'running', exitCode: undefined, output: undefined })], false)],
+      messages: [prompt, step('a1', [shell('npm test'), words, shell('git diff', { status: 'running', exitCode: undefined, output: undefined })], false)],
       older: null,
       running: true,
     }
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
     useInboxView.setState({ compactChat: true })
     await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-message-a1"]')).not.toBeNull())
+    // While it works the words stay where they were written, between the work before and after them (one step each,
+    // so drawn as its row), so they do not flash up and fold away as the next step starts.
+    const message = q('[data-testid="chat-message-a1"]')!
+    expect(text(message)).toContain('The test fails')
+    expect(q('[data-testid="chat-activity"]')).toBeNull()
+    const rows = all('[data-testid^="chat-tool-"][data-status]')
+    expect(rows.map((row) => row.getAttribute('data-status'))).toEqual(['completed', 'running'])
+    expect(text(message).indexOf('npm test')).toBeLessThan(text(message).indexOf('The test fails'))
+    expect(text(message).indexOf('The test fails')).toBeLessThan(text(message).indexOf('git diff'))
+  })
+
+  it('folds the words on the way into the line once the turn is over', async () => {
+    page = {
+      messages: [prompt, step('a1', [shell('npm test'), { kind: 'text', text: 'The test fails because the redirect is wrong.' }, shell('git diff')]), step('a2', [{ kind: 'text', text: 'Fixed it.' }])],
+      older: null,
+      running: false,
+    }
+    useInboxView.setState({ compactChat: true })
+    await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-message-a1"]'))).not.toContain('The test fails')
-    expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(true)
-    // Live, the shut line says only what is under way now.
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Running git diff')
+    expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Wrote an update and ran 2 commands')
   })
 
   it('puts the steps back when compact is turned off, and folds them again when it is turned on', async () => {

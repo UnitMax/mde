@@ -2294,8 +2294,11 @@ becomes a group however short, so a single read or a lone thought is one line
 ("Read 1 file") rather than a row. That includes the words the agent wrote on its way: models often think
 out loud in their text, so any text before the turn's last piece of work (a tool call or a thought) is a
 step of the group too, shown inside it as a "Said …" row that opens onto the whole text and counted in the
-line ("wrote 2 updates"), and only the text after the last piece of work, the answer, is drawn as it is. A
-text still being written after the work is the answer so far, and joins the line if more work follows it.
+line ("wrote 2 updates"), and only the text after the last piece of work, the answer, is drawn as it is.
+That folding waits until the turn is over: while the agent is at work, the run it works in is laid out as
+**Compact with text** does (`compactPlans`), every text it writes drawn as it is between the lines of the work
+around it, because a text would otherwise show while it is the last thing written and fold away the moment
+the next tool call starts. Once the turn ends its words on the way fold into the line with the rest.
 A question the agent asks (the `question` tool) is a stopping point like the answer: the text since the
 last tool call before it, which the question is usually about, is drawn as it is, the question is drawn
 on its own (the answered-question card once answered), and the stretch ends there, so the work before the
