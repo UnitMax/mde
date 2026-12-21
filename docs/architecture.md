@@ -2356,7 +2356,7 @@ a shown text does, but still counts as work, so Compact folds the words before i
 also counts the turn's tool calls (`Worked for 2m 35s · 53.1 tok/s · 14 tool calls`, a Code Mode script counting
 each call) and ends in a chevron, and only the answer, the text after the last thing that is not text, is drawn
 under it, together with any view the agent drew (`show_view`), which shows the person something as the answer does. Routine notes OpenCode writes after the answer (its instructions being updated) fold away without moving
-where the answer starts, and a turn with nothing to fold (a reply alone) has the line without a chevron. Opening the line (`aria-expanded`) draws the rest of the turn: its steps, the questions it
+where the answer starts, and a turn with nothing to fold (a reply alone, even with such a note after it) has the line without a chevron. Opening the line (`aria-expanded`) draws the rest of the turn: its steps, the questions it
 asked and the words that led up to them, with every step a row at once (`flat` activity blocks, drawn without
 their summary line, and the words written on the way drawn as words rather than "Said" rows, as the other
 layouts draw them), so opening a turn is the one click it takes. `turnFolds` in `lib/chat-tools.ts` works out what each message of a shut

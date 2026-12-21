@@ -879,6 +879,17 @@ describe('turnFolds', () => {
     expect(folds.foldable.has('u2')).toBe(false)
   })
 
+  it('has nothing to open in a reply whose only company is a routine note after it', () => {
+    const notice = { kind: 'note', id: 'n1', time: 3, tone: 'info', text: 'Instructions updated', activity: 'notice' } as ChatMessage
+    const messages = [user('u1'), step('a1', [text('Here is the Rust code.')]), notice, user('u2')]
+    const plans = compactPlans(messages, undefined)
+    const folds = turnFolds(messages, plans, new Set(['u1']))
+    expect(folds.foldable.has('u1')).toBe(false)
+    // The note still folds away, and the answer stays.
+    expect(folds.folded.get('n1')).toEqual([])
+    expect(folds.folded.get('a1')).toEqual(plans.get('a1'))
+  })
+
   it('keeps a view the agent drew in a shut turn, as it does the answer', () => {
     const view = { kind: 'tool', id: 'v1', name: VIEW_TOOL_PART, status: 'completed', input: '{"view":{}}' } as ChatPart
     const failed = { ...view, id: 'v2', status: 'error', error: 'Bad view' } as ChatPart

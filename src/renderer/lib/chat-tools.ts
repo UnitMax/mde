@@ -1124,7 +1124,9 @@ export function turnFolds(
     const answer = new Set(blocks.slice(cut, end).map((entry) => entry.block))
     // A view the agent drew (show_view) is something it shows the person, like its answer, so a shut turn keeps it too.
     for (const { block } of blocks) if (block.kind === 'part' && isShownView(block.part)) answer.add(block)
-    if (answer.size < blocks.length) folds.foldable.add(start)
+    // Only what came before the answer makes the turn worth opening: routine notes after it fold away all the same, but
+    // a reply followed by one (OpenCode updating its instructions, even days later) has nothing to show when opened.
+    if (blocks.slice(0, end).some((entry) => !answer.has(entry.block))) folds.foldable.add(start)
     for (const id of members) {
       const kept = blocks.filter((entry) => entry.id === id && answer.has(entry.block)).map((entry) => entry.block)
       const before = previous?.folded.get(id)
