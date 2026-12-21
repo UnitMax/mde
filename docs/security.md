@@ -721,21 +721,23 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
   (20 s per attempt through the response body), an HTTP error, a redirect, an answer that is not exactly `{verdict, risk, reason}` with known values: the
   request is shown as usual with the reason it was not reviewed. Only `allow` at low risk (or medium, when the person
   turned that switch off) approves.
-- **Complete actions only.** Oversized targets, save patterns and metadata go to manual review before any approval.
-  The editable instructions are sent with fixed data handling and JSON requirements. Draft tests take only a sample
-  ID and policy settings over IPC and use the saved provider. A sample is never executed.
-- **Fixed rules first.** A few shell commands that only read inside the project (`ls`, `cat`, `rg`, `git status`,
-  ...; no substitution, redirection or path outside the folder) and edits of ordinary files inside the folder are
-  eligible for local approval. Only a narrow set of arguments qualifies. Ambiguous commands go to the model.
-  Each of these approvals (edits, heredoc file writes, reading commands, Git reading commands) can be turned off on
-  its own in the settings; its actions then go to the model. Enabling review of routine actions skips all local approvals. Plainly dangerous commands (piping a download into a shell, `sudo`, force-push,
-  recursive deletes outside the folder, raw network tools) and anything touching `.env` files, keys, `.ssh`, Git
-  hooks or CI files are asked about without the model, whatever it would say.
-- **The model sees only what the person wrote and what is asked.** The prompt holds the person's last three
-  messages (OpenCode's `user` messages, not the synthetic ones subagent reports and goal nudges use) and the request.
-  It never contains tool output, the agent's text or the request's own explanation, so text planted in a file or a
-  web page has no channel to the reviewer; the action's own text (a command, a patch) is marked as data, but a model
-  can still be swayed by it, which is why the rules above are applied first and the result only ever approves once.
+- **Incomplete requests require manual review.** If MDE cannot read all targets or “Always allow” patterns,
+  `ReviewGate` skips both the local rules and the model.
+- **Fixed rules first.** MDE checks command syntax and paths for routine reads, edits and heredoc file writes.
+  You can disable individual approval rules or enable model review of all routine actions. Rules that ask for
+  confirmation stay active. When a request matches one of these rules (for example, a force-push or an edit
+  to a Git hook), MDE asks the person without contacting the model. These checks cover specific patterns and
+  cannot detect every dangerous command or sensitive file.
+- **Size limits apply when calling the model.** Local rules can approve a large edit or a recognized heredoc
+  write based on its destination without judging the contents. For actions needing model review, `actionDetails`
+  checks the JSON lengths of targets and metadata (12,000 characters each) and “Always allow” patterns (500).
+  Exceeding any limit leaves the decision to the person without sending a partial action.
+- **Reviewer input can contain sensitive or untrusted text.** The prompt includes the project folder, up to
+  three recent user messages (1,500 characters each, excluding synthetic messages), and the action, including
+  OpenCode's metadata. MDE does not append assistant replies or tool output separately. Commands, patches and
+  tool inputs can themselves quote such material. The fixed instructions mark these inputs as data, but they
+  can still influence the model. Draft tests take only a sample ID and policy settings over IPC and use the
+  saved provider. A sample is never executed.
 - **The person stays in charge.** While a request is reviewed its card says so and can be answered; the review then
   gives way (`permission.replied` settles it). A request that arrived while MDE was not listening is shown
   unreviewed. Let-through calls are marked on their tool rows with the reason.
@@ -750,8 +752,8 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
 - **Kept decisions are history, never permissions.** Who approved or rejected each call is saved per thread
   (`review-history.ts`, `inbox-reviews/<thread ID>.json`), written only by main and read strictly, so the row marks
   survive a restart. Nothing reads these records to answer a request: a changed or planted file can only change what a
-  row says, never what an agent may do. Lasting approvals remain OpenCode's own "Always allow". The file holds no
-  command, file content or message, only the call ID, who, what, when and a reason of at most 300 characters.
+  row says, never what an agent may do. Lasting approvals remain OpenCode's own "Always allow". The record identifies
+  the call by ID. The reason (up to 300 characters) can quote a command, file content or user message.
 - **Sandbox threads stay inside their sandbox's boundary.** MDE sends review requests from the host, past the
   sandbox's proxy, and the action's text (a command, a patch) comes from the agent. So for a sandbox thread the
   reviewer must be on the host of one of the sandbox's model endpoints, which already sees what the sandbox sends.

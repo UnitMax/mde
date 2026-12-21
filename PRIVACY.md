@@ -20,9 +20,9 @@ Model files are read in place, so a file on a network share uses the operating s
 ## Summary
 
 MDE contains no telemetry, analytics, remote crash uploader, automatic update checks, or remote MCP
-client. Its application HTTP client connects to OpenCode's loopback service. The one direct model call MDE makes
-is the tool reviewer, and only once you set one up in Settings → OpenCode: it sends the actions of threads in the
-"Auto (reviewed)" permission mode to the endpoint you entered (see the network section). Sandbox threads, when you
+client. MDE connects to OpenCode's loopback service for chat. If you configure the tool reviewer in
+Settings → OpenCode, MDE can also contact that model endpoint directly for permission requests in
+"Auto (reviewed)" threads and for draft tests (see the network section). Sandbox threads, when you
 start one, add Docker image builds and a proxy that connects to the model endpoints and hosts you allowed (see
 **Inbox sandboxes**). This does not guarantee that using MDE produces no external traffic: MDE invokes Git,
 shells and OpenCode, and reads paths through the operating system. MDE's Git calls now deny remote transports and
@@ -68,8 +68,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
 - `inbox-reviews/<thread>.json` under Electron's user-data directory, one file per "Auto (reviewed)" thread: who
   decided about each tool call (the reviewer's rules or model, or you), what (allowed once, always allowed or
   rejected), when, the model's name and how long the review took, and the reviewer's reason, at most 300 characters,
-  which can mention a path or part of a command. The command, file contents and your messages are not saved: the
-  record names the call by its ID, and the call itself stays in OpenCode's conversation. The newest 500 decisions per
+  which can quote parts of a command, file or message. MDE stores the call ID without separate fields for the
+  command, file contents or messages. The call itself stays in OpenCode's conversation. The newest 500 decisions per
   thread are kept, unencrypted, so a call's row still says who let it through after a restart. Written after each
   decision; removing a thread in MDE deletes its file, and so does the thread dropping out of the Inbox as the
   oldest beyond its 5,000-thread limit. They are history only: nothing reads them to approve an action.
@@ -507,20 +507,29 @@ restored thread activity. Provider and MCP connections resulting from these Open
 made by OpenCode. The accepted `localhost` name still depends on OS name resolution, and MDE does
 not install an application-wide firewall or independently verify the actual socket peer.
 
-The tool reviewer, once you enter an endpoint and model in Settings → OpenCode, is the one place MDE talks to a
-model directly. For each permission request of a thread in the "Auto (reviewed)" mode that MDE's fixed rules do not
-settle, the main process sends a request to `<endpoint>/chat/completions` with: the folder the thread works in, your
-latest three messages in that thread (each cut to 1,500 characters), and the action asked for (its kind, its targets
-such as the shell command, file paths or URL, the patterns "Always allow" would save, and the details OpenCode
-attached, such as an edit's patch or an MCP tool's input), the review instructions and your saved API key if present.
-Oversized actions require manual review. Editing the default instructions enables sending routine edits and reads
-to the model too. You can turn this off before saving. Nothing else from the conversation is sent: no replies of the agent and no tool output. The request uses https
-(plain http only for `localhost`), refuses redirects and gives up after 20 seconds per attempt. **Test draft** uses
-your draft instructions and a selected fictional sample, including a sample user message. If the rules settle it,
-nothing is sent. Otherwise both go to the saved endpoint. The sample never runs. Which provider then sees and keeps this data is up to the endpoint you chose; a local server
-such as Ollama or LM Studio keeps it on your machine. Threads in other modes send nothing to it. A sandbox thread
-uses the reviewer only when it runs on the host of one of the sandbox's model endpoints, and each attempt is listed
-in its network log. MDE counts the review request body against the sandbox's upload limit before sending it.
+The **tool reviewer** is the only feature that calls a model directly from MDE's main process. You configure its
+endpoint and model in Settings → OpenCode. In **Auto (reviewed)** threads, built-in rules run first. They can ask
+you to decide or approve routine actions locally without contacting the model. For example, a rule can approve a
+large edit based on its file path alone, regardless of the size or contents of the patch. Editing the default
+instructions turns on model review of routine actions too. You can turn this off before saving.
+
+When an action needs model review, MDE checks that the full action fits before sending anything. The targets and
+metadata can each contain up to 12,000 characters and the “Always allow” patterns up to 500, measured as JSON.
+If any limit is exceeded, MDE asks you to decide and sends nothing to the reviewer.
+
+For actions that pass these checks, MDE sends the review instructions, project folder, up to three recent user
+messages (each cut to 1,500 characters), and the action to `<endpoint>/chat/completions`. The action includes its
+kind, targets (such as commands, paths or URLs), “Always allow” patterns and metadata from OpenCode. MDE does
+not attach assistant replies or tool results separately, but the action itself can contain sensitive text such as
+a patch or an MCP tool's input. If you saved an API key, MDE sends it in the authorization header. It uses HTTPS, allows
+HTTP only for `localhost`, `127.0.0.1` or `[::1]`, refuses redirects and times out after 20 seconds per attempt.
+
+**Test draft** uses your draft instructions and a fictional sample, including a sample user message. If the rules
+settle it, nothing is sent. Otherwise both go to the saved endpoint. The sample never runs. The provider you
+choose determines how it handles and retains this data. Threads in other modes send nothing to the reviewer.
+For sandbox threads, the reviewer must run on the host of one of the sandbox's model endpoints. Before each
+attempt, the sandbox proxy checks the destination, counts the request body against the upload limit and logs
+the attempt in the sandbox's network log.
 
 The MDE browser in the Inbox sidebar loads the pages you open in it. Its pages can connect only to local
 addresses (`localhost` and its subdomains, `127.0.0.0/8`, `[::1]`, `0.0.0.0`) and to the hosts you allowed in
@@ -600,7 +609,6 @@ shared directories merely because their name resembles an MDE artifact.
 
 ## Audit conclusion
 
-No hidden MDE telemetry or direct provider client was found in the source review. MDE's Git
-operations now deny remote transports and configured external filters. This does not establish
-a universal no-traffic guarantee: OS filesystem services, launched programs and packaged network
-behavior still require separate assessment and platform verification.
+The source review found no hidden MDE telemetry. The optional tool reviewer contacts the model endpoint you
+configure for eligible permission requests and draft tests. OpenCode handles ordinary chat requests. Network
+behavior also depends on operating-system services, launched programs and the packaged application on each platform.
