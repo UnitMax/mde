@@ -93,6 +93,12 @@ jobs:
           architecture: arm64
           package-manager-cache: false
 
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.14'
+          cache: false
+
       - name: Validate version and runner
         id: release
         run: |
@@ -172,6 +178,12 @@ jobs:
           architecture: x64
           package-manager-cache: false
 
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.14'
+          cache: false
+
       - name: Validate version and runner
         id: release
         run: |
@@ -219,6 +231,7 @@ jobs:
         run: |
           npm run licenses:check
           npm run typecheck
+          npm run sandbox-proxy
           npm run compile
           npx --no-install electron-builder --win zip --x64 --publish never
           npm run audit:package
@@ -234,6 +247,8 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $extracted
           $required = @(
             'mde.exe', 'resources/app.asar', 'resources/LICENSE', 'resources/THIRD_PARTY_NOTICES.md',
+            'resources/sandbox-proxy/amd64/mde-sandbox-proxy',
+            'resources/sandbox-proxy/arm64/mde-sandbox-proxy',
             'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty.node',
             'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty/conpty.dll',
             'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe'

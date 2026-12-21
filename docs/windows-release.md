@@ -29,10 +29,11 @@ hand on the default branch. The version in `package.json` and both root version 
 `package-lock.json` must agree; the tag `v<version>` is made by the workflow, on the
 built commit, once both builds pass.
 
+Both platform jobs use the same pinned Go toolchain as CI to build the Linux sandbox proxy for amd64 and arm64.
 Both platform jobs run tests, the dependency audit, license checks, typechecking,
 and the package audit with publishing explicitly disabled. The Windows job extracts
 the ZIP and checks all files against the audited `win-unpacked` tree, including
-required ConPTY files. After both builds succeed, a final job verifies their
+both proxy binaries and the required ConPTY files. After both builds succeed, a final job verifies their
 checksums and attaches the ZIP, DMG, SHA-256 checksum files, `LICENSE`, and
 `THIRD_PARTY_NOTICES.md` to one draft GitHub Release for that tag. It never publishes
 it. Review the draft and complete the Windows behavior checks below before manually
