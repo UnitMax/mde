@@ -143,6 +143,20 @@ describe('the recorder and previews', () => {
     await vi.waitFor(() => expect(store.get('ses_one')?.preview).toBe('Said in ses_one.'))
   })
 
+  it('reads a preview again when asked after a failed read, as when a sandbox was stopped', async () => {
+    let fail = true
+    const { store, recorder, read } = setup(async () => {
+      if (fail) throw new Error('not running')
+      return 'Now it runs.'
+    })
+    recorder.setPreviews(true, ['ses_one'])
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    fail = false
+    recorder.setPreviews(true, ['ses_one'])
+    await vi.waitFor(() => expect(store.get('ses_one')?.preview).toBe('Now it runs.'))
+  })
+
   it('drops a preview that arrives after the line was turned off', async () => {
     let release: (value: string) => void = () => {}
     const { store, recorder, emit } = setup(() => new Promise((resolve) => { release = resolve }))

@@ -556,8 +556,10 @@ message that has any, as plain words on one line (`plainPreview` in `src/main/in
 images, emphasis or list marks, table rules or control characters; links keep their text; cut at a word to at most
 160 characters). A reply with no text, or a failed read, leaves the old preview. A fork starts with its source's.
 Threads in view with no preview yet are asked for through `inbox:load-previews` (at most 200 IDs, validated) while
-the switch is on, a few at a time and each once per run of MDE; nothing is read while it is off. A thread with
-nothing said yet keeps an empty second line, so every row is as tall as the others.
+the switch is on, a few at a time and each once per run of MDE (a read that failed may be asked again); nothing is
+read while it is off. A thread with nothing said yet keeps an empty second line, so every row is as tall as the
+others. A sandbox thread's conversation is in its container, so while the sandbox is not running a thread with no
+preview says "Start the sandbox to see its last reply", and its preview is read as soon as the sandbox runs.
 
 **Hover card.** Resting the pointer on a row for 650 ms (or reaching it by keyboard) opens a card beside it
 (`ThreadHoverCard`) that says in words what the row draws or leaves out: the project, the full title, the status

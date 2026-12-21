@@ -23,6 +23,7 @@ import type { InboxThread } from '@shared/types'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { InboxChangesBadge } from '@/components/inbox/InboxChanges'
 import { SandboxThreadMark } from '@/components/inbox/SandboxThreadMark'
+import { useSandboxSummary } from '@/store/sandbox-status'
 import { InboxDraftsSection, SECTION_HEADER } from '@/components/inbox/InboxDrafts'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
@@ -260,6 +261,14 @@ function InboxThreadRow({
   const checkout = useInboxChanges((state) => state.entries[inboxChangesKey(thread.id)]?.value)
   const branch = checkout?.available ? checkout.branch : thread.branch
   const cueAt = useWorkspace((state) => state.inboxCues[thread.id])
+  // A sandbox thread's conversation is in its container: while that is not running there is no reply to show.
+  const sandbox = useSandboxSummary(preview && thread.target.kind === 'sandbox' ? thread.target.sandbox : null)
+  const sandboxDown = preview && thread.target.kind === 'sandbox' && sandbox?.containers !== 'running'
+  // Once it runs again, a thread still without a preview has it read.
+  const sandboxUp = preview && thread.target.kind === 'sandbox' && sandbox?.containers === 'running'
+  useEffect(() => {
+    if (sandboxUp && thread.preview === undefined) void window.api.inbox.previews({ enabled: true, ids: [thread.id] }).catch(() => undefined)
+  }, [sandboxUp, thread.preview, thread.id])
   // An unsent message waits in this thread's box. The open thread is left out: its box is right there.
   const hasDraft = useInboxDrafts((state) => !selected && state.threadDrafts.includes(thread.id))
   // Done is what a thread normally is; anything else is said where the time is (a finished thread back from a snooze too).
@@ -379,7 +388,9 @@ function InboxThreadRow({
                 data-testid={`inbox-thread-preview-${thread.id}`}
                 className={cn('block w-full min-w-0 truncate text-[12.5px] leading-[17px] text-fg-muted', showProject && 'pl-6')}
               >
-                {thread.preview ?? '\u00a0'}
+                {thread.preview ?? (sandboxDown
+                  ? <span className="text-fg-subtle" data-testid={`inbox-thread-preview-sandbox-${thread.id}`}>Start the sandbox to see its last reply</span>
+                  : '\u00a0')}
               </span>
             )}
           </button>

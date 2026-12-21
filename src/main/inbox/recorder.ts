@@ -484,7 +484,9 @@ export class InboxRecorder {
       // said keeps what it had.
       if (current && preview && this.previewsEnabled) this.save(current, { ...current, preview })
     } catch {
-      // The service may be down; the next turn, or the next run of MDE, tries again.
+      // The service may be down, or the thread's sandbox stopped; asking again (the list does once it is running), the
+      // next turn or the next run of MDE tries again.
+      this.previewsAsked.delete(thread.id)
     } finally {
       this.previewReads.delete(thread.id)
     }

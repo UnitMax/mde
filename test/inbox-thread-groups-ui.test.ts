@@ -277,6 +277,29 @@ describe('Inbox preview line', () => {
     expect(loadPreviews).not.toHaveBeenCalled()
   })
 
+  it('says to start a stopped sandbox to see its last reply, and reads it once the sandbox runs', async () => {
+    const sandboxed = thread({
+      id: 'ses_box', target: { kind: 'sandbox', sandbox: 'sbx0123456789ab' }, branch: 'mde/sandbox-01234567',
+      sandbox: { stack: 'node', branch: 'mde/sandbox-01234567', base: 'main' },
+    })
+    const summary = (containers: 'running' | 'stopped') => ({
+      sandboxId: 'sbx0123456789ab', folderId: 'fld_app', stack: 'node' as const, branch: 'mde/sandbox-01234567', base: 'main', createdAt: 1,
+      host: 'This computer', status: 'stopped' as const, containers, questions: 0, uploaded: 0, allow: [], directModel: false, threadIds: ['ses_box'],
+    })
+    useWorkspace.setState({ inboxThreads: [sandboxed, ...useWorkspace.getState().inboxThreads] })
+    useSandboxStatus.setState({ summaries: [summary('stopped')] })
+    useInboxView.setState({ previews: true })
+    await render()
+    expect(q('inbox-thread-preview-ses_box')?.textContent).toBe('Start the sandbox to see its last reply')
+    // A thread outside a sandbox with nothing yet keeps an empty line.
+    expect(q('inbox-thread-preview-sandbox-ses_new')).toBeNull()
+    loadPreviews.mockClear()
+    await act(async () => useSandboxStatus.setState({ summaries: [summary('running')] }))
+    expect(q('inbox-thread-preview-sandbox-ses_box')).toBeNull()
+    expect(loadPreviews).toHaveBeenCalledWith({ enabled: true, ids: ['ses_box'] })
+    useSandboxStatus.setState({ summaries: null })
+  })
+
   it('is a switch in the toolbar menu, with the other display settings and the tools', async () => {
     await render()
     await openInboxMoreMenu(container)
