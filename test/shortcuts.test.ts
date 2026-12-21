@@ -41,7 +41,7 @@ describe('the list of shortcuts', () => {
     const found = files('src').filter((file) => !file.endsWith(join('shared', 'shortcuts.ts'))).flatMap((file) =>
       readFileSync(file, 'utf8')
         .replace(/\/\*[\s\S]*?\*\//g, (comment) => comment.replace(/[^\n]/g, ''))
-        .split('\n')
+        .split(/\r?\n/)
         .flatMap((line, index) => (line.replace(/(^|\s)\/\/.*$/, '').match(/\b(?:(?:Ctrl|Cmd|Alt|Shift)\+)+[A-Z0-9↑↓[\]][A-Za-z]*|[⌘⌃⌥][^\s'"`]|\bF(?:[2-9]|1[0-2])\b/g) ?? [])
           .filter((key) => !fixed.has(key))
           .map((key) => `${file}:${index + 1} ${key}`)))
