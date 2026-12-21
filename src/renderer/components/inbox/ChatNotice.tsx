@@ -40,12 +40,12 @@ export function ChatNotice({
       data-testid={testId}
       data-notice={tone}
       role={tone === 'error' ? 'alert' : undefined}
-      className="group/notice flex min-w-0 items-start gap-2 rounded-md px-1.5 py-[5px] text-[13px] leading-5"
+      className="group/notice flex min-w-0 items-start gap-2 rounded-md px-1.5 py-[5px] text-[14px] leading-5"
     >
       <Icon aria-hidden strokeWidth={1.75} className={cn('mt-[3px] h-[15px] w-[15px] shrink-0', className)} />
       <div className="min-w-0 flex-1">
         <Clamp text={text} className={className} testId={testId && `${testId}-text`} />
-        {detail && <Clamp text={detail} className="mt-0.5 text-[12.5px] text-[var(--chat-text)] opacity-85" testId={testId && `${testId}-detail`} />}
+        {detail && <Clamp text={detail} className="mt-0.5 text-[13.5px] text-[var(--chat-text)] opacity-85" testId={testId && `${testId}-detail`} />}
       </div>
       <span className="flex h-5 shrink-0 items-center gap-2 pl-2 text-[11px] text-fg-subtle">
         <span className="flex items-center gap-1 opacity-0 transition-opacity group-focus-within/notice:opacity-100 group-hover/notice:opacity-100">

@@ -110,7 +110,7 @@ export function useStuck(sentinel: RefObject<HTMLElement>, active: boolean): boo
 }
 
 /** The line every row of activity is drawn on, and the summary line of a folded run of them. */
-export const ACTIVITY_LINE = 'chat-aside-line group/row flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-[5px] text-left text-[13px] leading-5'
+export const ACTIVITY_LINE = 'chat-aside-line group/row flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-[5px] text-left text-[14px] leading-5'
 
 /** What a row that opens, or leads somewhere, adds to the line: it answers the pointer as a button does. */
 export const ACTIVITY_BUTTON = 'cursor-pointer transition-colors hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none'

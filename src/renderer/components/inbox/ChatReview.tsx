@@ -99,7 +99,7 @@ export function ReviewingRow({ part, request }: { part: ToolPart; request: CallR
           <Shield strokeWidth={1.75} className="h-[15px] w-[15px]" />
         </span>
         <span className="shrink-0 text-fg-muted">Reviewing</span>{' '}
-        <span className="inbox-code-font min-w-0 flex-1 truncate text-[12.5px] text-[var(--chat-step)]" title={permission.resources.join('\n')}>{subject}</span>
+        <span className="inbox-code-font min-w-0 flex-1 truncate text-[13px] text-[var(--chat-step)]" title={permission.resources.join('\n')}>{subject}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2 text-[11.5px] tabular-nums text-fg-subtle">
           {(model || elapsed) && (
             <span data-testid="chat-review-status" title={review?.model ? `The tool reviewer (${review.model}) is checking this call` : 'The tool reviewer is checking this call'}>
@@ -150,7 +150,7 @@ export function WaitingRow({ part, request }: { part: ToolPart; request: CallReq
       <button type="button" onClick={goToCard} title="Go to the request" className={cn(ACTIVITY_LINE, 'cursor-pointer transition-colors hover:bg-hover/70')}>
         <ShieldAlert aria-hidden strokeWidth={1.75} className="h-[15px] w-[15px] shrink-0 text-warn" />
         <span className="shrink-0 text-fg">Waiting for you</span>{' '}
-        <span className="inbox-code-font min-w-0 flex-1 truncate text-[12.5px] text-[var(--chat-step)]">{subject}</span>
+        <span className="inbox-code-font min-w-0 flex-1 truncate text-[13px] text-[var(--chat-step)]">{subject}</span>
         <span className="ml-auto shrink-0 pl-2 text-[11.5px] text-fg-subtle">Answer below ↓</span>
       </button>
     </div>

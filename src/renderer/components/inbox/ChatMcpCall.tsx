@@ -156,8 +156,8 @@ export function McpCallView({ part, calls }: { part: ToolPart; calls: McpCall[] 
         <span className="flex min-w-0 items-center gap-1.5">
           <Badge call={first} />
           <span className="shrink-0 font-medium">{first.tool}</span>
-          <span className="inbox-code-font min-w-0 truncate text-[11.5px] text-fg-muted">{argsPreview(first.input)}</span>
-          {answer && <span className="inbox-code-font max-w-[45%] shrink-0 truncate text-[11.5px]" title={answer}>→ {answer}</span>}
+          <span className="inbox-code-font min-w-0 truncate text-[12.5px] text-fg-muted">{argsPreview(first.input)}</span>
+          {answer && <span className="inbox-code-font max-w-[45%] shrink-0 truncate text-[12.5px]" title={answer}>→ {answer}</span>}
           {part.error && <span className="min-w-0 truncate text-danger"> — {part.error}</span>}
         </span>
       ) : (

@@ -207,7 +207,7 @@ export function ActivityGroup({
             <span
               data-testid="chat-activity-commands"
               title={names.join(', ')}
-              className="inbox-code-font -ml-0.5 min-w-0 flex-1 basis-0 truncate text-[12px] text-fg-subtle transition-colors group-hover/row:text-fg-muted"
+              className="inbox-code-font -ml-0.5 min-w-0 flex-1 basis-0 truncate text-[13px] text-fg-subtle transition-colors group-hover/row:text-fg-muted"
             >
               {' '}
               <span aria-hidden className="font-sans">·</span>{' '}

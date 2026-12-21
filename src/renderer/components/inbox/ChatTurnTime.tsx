@@ -76,14 +76,14 @@ export function TurnDuration({
           type="button"
           aria-expanded={open}
           data-testid="chat-turn-toggle"
-          className="-mx-1 flex max-w-full cursor-pointer flex-wrap items-center gap-x-1.5 rounded px-1 text-[13px] leading-6 text-fg-muted transition-colors hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+          className="-mx-1 flex max-w-full cursor-pointer flex-wrap items-center gap-x-1.5 rounded px-1 text-[14px] leading-6 text-fg-muted transition-colors hover:text-fg focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           onClick={onToggle}
         >
           {words}
           <ChevronRight aria-hidden className={cn('h-3.5 w-3.5 shrink-0 transition-transform motion-reduce:transition-none', open && 'rotate-90')} />
         </button>
       ) : (
-        <div className="flex flex-wrap items-center gap-x-1.5 text-[13px] leading-6 text-fg-muted">{words}</div>
+        <div className="flex flex-wrap items-center gap-x-1.5 text-[14px] leading-6 text-fg-muted">{words}</div>
       )}
       <TurnDivider />
     </div>
@@ -97,7 +97,7 @@ export function TurnDuration({
 export function WorkingFor({ since }: { since: number | null }): JSX.Element {
   return (
     <div data-testid="chat-working" {...flowAttrs('header')}>
-      <div className="flex flex-wrap items-center gap-x-1.5 text-[13px] leading-6 text-fg-muted">
+      <div className="flex flex-wrap items-center gap-x-1.5 text-[14px] leading-6 text-fg-muted">
         <span className="shrink-0">
           Working for <ElapsedTime since={since} className="tabular-nums" />
         </span>

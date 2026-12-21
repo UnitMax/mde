@@ -157,7 +157,7 @@ export function FileDiffCard({
       status={status}
       verb={verb}
       subject={
-        <span className="inbox-code-font text-[12px]" title={change.path}>
+        <span className="inbox-code-font text-[13px]" title={change.path}>
           <span className="text-fg-subtle">{dir}</span>
           {base}
         </span>

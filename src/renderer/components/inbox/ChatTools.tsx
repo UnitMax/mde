@@ -84,7 +84,7 @@ interface ViewProps {
   directory: string
 }
 
-const MONO = 'inbox-code-font text-[12px]'
+const MONO = 'inbox-code-font text-[13px]'
 
 /** A tool that has started and not ended: it still carries a verb in the present tense. */
 function finished(part: ToolPart): boolean {
