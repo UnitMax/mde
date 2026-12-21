@@ -561,7 +561,7 @@ read while it is off. A thread with nothing said yet keeps an empty second line,
 others. A sandbox thread's conversation is in its container, so while the sandbox is not running a thread with no
 preview says "Start the sandbox to see its last reply", and its preview is read as soon as the sandbox runs.
 
-**Hover card.** Resting the pointer on a row for 650 ms (or reaching it by keyboard) opens a card beside it
+**Hover card.** Resting the pointer on a row for 325 ms (or reaching it by keyboard) opens a card beside it
 (`ThreadHoverCard`) that says in words what the row draws or leaves out: the project, the full title, the status
 (Done included), when it was last active and started, an error from its first message, where it runs (this
 computer, the WSL distro, or a sandbox by its ID), its worktree by the name of the worktree's own folder (what tells

@@ -46,7 +46,7 @@ import { useSandboxSummary } from '@/store/sandbox-status'
 import { useWorkspace } from '@/store/workspace'
 
 /** Long enough that running the pointer down the list opens nothing; the changes chip's own list opens sooner. */
-const OPEN_DELAY_MS = 650
+const OPEN_DELAY_MS = 325
 const CARD_WIDTH = 328
 const GAP = 10
 const MARGIN = 8

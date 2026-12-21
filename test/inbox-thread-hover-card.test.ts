@@ -69,9 +69,10 @@ describe('the thread hover card', () => {
     const card = (): Element | null => document.body.querySelector('[data-testid="inbox-thread-hover-card"]')
 
     await act(async () => { row.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })) })
+    // It waits a third of a second, so running the pointer down the list opens nothing.
     await act(async () => { vi.advanceTimersByTime(300) })
     expect(card()).toBeNull()
-    await act(async () => { vi.advanceTimersByTime(400) })
+    await act(async () => { vi.advanceTimersByTime(30) })
     expect(card()).not.toBeNull()
     expect(card()?.getAttribute('aria-hidden')).toBe('true')
 
@@ -80,7 +81,7 @@ describe('the thread hover card', () => {
     expect(card()).toBeNull()
 
     await act(async () => { row.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })) })
-    await act(async () => { vi.advanceTimersByTime(700) })
+    await act(async () => { vi.advanceTimersByTime(350) })
     expect(card()).not.toBeNull()
     await act(async () => { row.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' })) })
     expect(card()).toBeNull()
