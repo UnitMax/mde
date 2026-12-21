@@ -82,6 +82,19 @@ it('clears keys across origins and keeps a newly supplied replacement', async ()
   expect(await store.endpoint()).not.toHaveProperty('key')
 })
 
+it('keeps the built-in rules the person turned off, and drops names it does not know', async () => {
+  const path = await file()
+  const store = new ToolReviewerSettingsStore(path, cipher())
+  const settings = { baseUrl: 'https://a.example/v1', model: 'm', askMediumRisk: true }
+  await store.save({ ...settings, disabledRules: ['git-reads', 'edits', 'nonsense' as never, 'edits'] })
+  const reopened = new ToolReviewerSettingsStore(path, cipher())
+  expect(await reopened.get()).toMatchObject({ disabledRules: ['edits', 'git-reads'] })
+  expect(await reopened.endpoint()).toMatchObject({ disabledRules: ['edits', 'git-reads'] })
+  // Saving with none turns them all back on.
+  await reopened.save(settings)
+  expect(await reopened.get()).not.toHaveProperty('disabledRules')
+})
+
 it('round trips a policy, including opting out of routine reviews, and clears the override', async () => {
   const path = await file()
   const store = new ToolReviewerSettingsStore(path, cipher())

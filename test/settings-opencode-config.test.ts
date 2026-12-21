@@ -145,6 +145,22 @@ describe('Settings → OpenCode', () => {
       expect(button('tool-reviewer-remove-key')).not.toBeNull()
     })
 
+    it('turns built-in approval rules off one by one, and greys them out while routine actions go to the model', async () => {
+      toolReviewer.settings.mockResolvedValueOnce({ baseUrl: 'https://example.com', model: 'm', askMediumRisk: true, hasKey: true })
+      await show('darwin')
+      for (const id of ['edits', 'file-writes', 'read-commands', 'git-reads']) {
+        expect(button(`tool-reviewer-rule-${id}`)?.getAttribute('aria-checked')).toBe('true')
+      }
+      await act(async () => button('tool-reviewer-rule-git-reads')!.click())
+      await act(async () => button('tool-reviewer-rule-edits')!.click())
+      expect(button('tool-reviewer-rule-edits')?.getAttribute('aria-checked')).toBe('false')
+      await act(async () => button('tool-reviewer-save')!.click())
+      expect(toolReviewer.save).toHaveBeenCalledWith({ baseUrl: 'https://example.com', model: 'm', askMediumRisk: true, reviewAll: false, disabledRules: ['edits', 'git-reads'] })
+      await act(async () => button('tool-reviewer-all')!.click())
+      expect(button('tool-reviewer-rule-read-commands')?.disabled).toBe(true)
+      expect(button('tool-reviewer-rule-read-commands')?.getAttribute('aria-checked')).toBe('false')
+    })
+
     it('says what is wrong with the URL before saving', async () => {
       await show('darwin')
       await type('tool-reviewer-url', 'http://reviewer.example/v1')

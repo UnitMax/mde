@@ -1,5 +1,6 @@
 import { promises as fs } from 'node:fs'
 import {
+  disabledReviewRules,
   sameReviewerOrigin,
   type ReviewPolicy,
   TOOL_REVIEWER_LIMITS,
@@ -31,7 +32,12 @@ function policy(settings: ReviewPolicy): ReviewPolicy {
   if (customPrompt !== undefined && (!customPrompt.trim() || customPrompt.length > TOOL_REVIEWER_LIMITS.prompt)) {
     throw new Error('Enter review instructions within the character limit.')
   }
-  return { ...(customPrompt ? { customPrompt } : {}), ...(customPrompt || reviewAll ? { reviewAll } : {}) }
+  const disabledRules = disabledReviewRules(settings.disabledRules)
+  return {
+    ...(customPrompt ? { customPrompt } : {}),
+    ...(customPrompt || reviewAll ? { reviewAll } : {}),
+    ...(disabledRules ? { disabledRules } : {}),
+  }
 }
 
 const EMPTY: Stored = { baseUrl: '', model: '', askMediumRisk: true }
@@ -105,6 +111,7 @@ export class ToolReviewerSettingsStore {
       ...policy({
         customPrompt: typeof value.customPrompt === 'string' ? value.customPrompt : undefined,
         reviewAll: typeof value.reviewAll === 'boolean' ? value.reviewAll : undefined,
+        disabledRules: disabledReviewRules(value.disabledRules),
       }),
       baseUrl: text(value.baseUrl, TOOL_REVIEWER_LIMITS.baseUrl),
       model: text(value.model, TOOL_REVIEWER_LIMITS.model),

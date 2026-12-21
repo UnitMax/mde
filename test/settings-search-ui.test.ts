@@ -147,6 +147,17 @@ describe('Settings', () => {
     expect(q('[data-testid="alert-desktop-toasts"]')).not.toBeNull()
   })
 
+  it('finds each of the tool reviewer\'s built-in approvals on its own, and all of them by what they are', async () => {
+    useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false } })
+    Object.assign(window.api, { toolReviewer: { settings: async () => ({ baseUrl: '', model: '', askMediumRisk: true, hasKey: false }) } })
+    await show()
+    await type('git reading')
+    expect(q('[data-testid="tool-reviewer-rule-git-reads"]')).not.toBeNull()
+    expect(q('[data-testid="tool-reviewer-rule-edits"]')).toBeNull()
+    await type('auto approve')
+    for (const id of ['edits', 'file-writes', 'read-commands', 'git-reads']) expect(q(`[data-testid="tool-reviewer-rule-${id}"]`), id).not.toBeNull()
+  })
+
   it('finds keyboard shortcuts by what they do', async () => {
     await show()
     await type('another thread')

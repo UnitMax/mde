@@ -1,5 +1,5 @@
 import { isAbsolute, posix, win32 } from 'node:path'
-import { DEFAULT_REVIEW_PROMPT, REVIEW_SAMPLES, type ReviewPolicy, type ToolReviewerTestRequest, type ToolReviewerTestResult, type ToolReviewRisk } from '@shared/tool-reviewer'
+import { DEFAULT_REVIEW_PROMPT, REVIEW_SAMPLES, disabledReviewRules, type ReviewPolicy, type ToolReviewRuleId, type ToolReviewerTestRequest, type ToolReviewerTestResult, type ToolReviewRisk } from '@shared/tool-reviewer'
 
 /**
  * The tool reviewer's judgement of one permission request: a few fixed rules settle the plain cases, and a model
@@ -69,14 +69,16 @@ const DANGEROUS_SHELL: { test: RegExp; risk: ToolReviewRisk; reason: string }[] 
 
 /**
  * What the rules alone make of a request: allowed, asked about, or null when it is for the model to judge. Only plain
- * reading in the project and edits of ordinary project files are allowed here.
+ * reading in the project and edits of ordinary project files are allowed here, each by a rule the person can turn off
+ * (`disabled`); one that is off leaves the request to the model. The rules that ask always apply.
  */
-export function screenRequest(request: ReviewRequest, context: ReviewContext): ReviewVerdict | null {
+export function screenRequest(request: ReviewRequest, context: ReviewContext, disabled: readonly ToolReviewRuleId[] = []): ReviewVerdict | null {
   if (request.resources.length === 0) return null
+  const on = (rule: ToolReviewRuleId) => !disabled.includes(rule)
   if (request.action === 'edit') {
     const sensitive = request.resources.find((path) => SENSITIVE_PATH.test(path))
     if (sensitive) return { verdict: 'ask', by: 'rules', risk: 'high', reason: `Edits ${sensitive}, which can hold secrets or run on its own.` }
-    return request.resources.every((path) => insideFolder(path, context.directory))
+    return on('edits') && request.resources.every((path) => insideFolder(path, context.directory))
       ? { verdict: 'allow', by: 'rules', reason: 'Edits files inside the project.' }
       : null
   }
@@ -91,7 +93,9 @@ export function screenRequest(request: ReviewRequest, context: ReviewContext): R
       const danger = DANGEROUS_SHELL.find((rule) => rule.test.test(command))
       if (danger) return { verdict: 'ask', by: 'rules', risk: danger.risk, reason: danger.reason }
     }
-    const fine = steps.every(({ command, target }) => target !== null ? insideFolder(target, context.directory) : readOnlyCommand(command))
+    const fine = steps.every(({ command, target }) => target !== null
+      ? on('file-writes') && insideFolder(target, context.directory)
+      : readOnlyCommand(command, disabled))
     if (!fine) return null
     return steps.some(({ target }) => target !== null)
       ? { verdict: 'allow', by: 'rules', reason: 'Writes files inside the project.' }
@@ -145,12 +149,14 @@ export function insideFolder(path: string, directory: string): boolean {
  * Whether a shell command only reads, inside the project: every step a known reading command, nothing written to a
  * file, nothing substituted, no path that leads out of the folder or to a secret.
  */
-export function readOnlyCommand(command: string): boolean {
+export function readOnlyCommand(command: string, disabled: readonly ToolReviewRuleId[] = []): boolean {
   // Recognise only simple tokens and explicit options. Delegate shell syntax and unfamiliar flags to the model.
   if (command.length > 2000 || /[\r\n]/.test(command)) return false
   return command.split(/&&|\|\||[;|]/).every((step) => {
     const [name, ...args] = step.trim().split(/[ \t]+/)
     if (!name) return false
+    // Git's reading commands have a rule of their own; every other reading command belongs to `read-commands`.
+    if (disabled.includes(name === 'git' ? 'git-reads' : 'read-commands')) return false
     if (name === 'find') {
       const [folder, flag, pattern] = args
       return args.length === 3 && !!folder && /^(?:\.|\w[\w-]*)$/.test(folder) &&
@@ -344,7 +350,7 @@ export async function reviewRequest(
   try {
     // The rules first: they judge only the targets (paths, commands), which arrive whole, never the rest of the
     // details, so a large edit or file write is not held back by a size limit meant for what the model is sent.
-    const screened = screenRequest(request, context)
+    const screened = screenRequest(request, context, endpoint.disabledRules)
     const reviewAll = endpoint.reviewAll ?? Boolean(endpoint.customPrompt)
     if (screened && (screened.verdict === 'ask' || !reviewAll)) return screened
     const details = actionDetails(request)
@@ -369,11 +375,12 @@ export async function testToolReviewer(
   if (!endpoint) return { ok: false, reason: 'Save an endpoint URL and a model first.' }
   const started = now()
   const { sample, customPrompt, reviewAll, askMediumRisk } = draft
+  const disabledRules = disabledReviewRules(draft.disabledRules)
   const { action, target, message } = REVIEW_SAMPLES[sample]
   const answer = await reviewRequest(
     { action, resources: [target] },
     { directory: '/home/me/app', userMessages: [message] },
-    { ...endpoint, customPrompt, reviewAll, askMediumRisk },
+    { ...endpoint, customPrompt, reviewAll, askMediumRisk, ...(disabledRules ? { disabledRules } : { disabledRules: [] }) },
     fetcher,
   )
   if (answer.verdict === 'unavailable') return { ok: false, reason: answer.reason }

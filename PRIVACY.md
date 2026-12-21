@@ -59,7 +59,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   (Settings → Browser, or the ⋯ menu of the Browser tab) deletes it with the rest of the browsing data; turning the
   browser off keeps it.
 - `tool-reviewer.json` under Electron's user-data directory: the tool reviewer's endpoint URL, model ID, whether
-  medium-risk actions still ask, whether to review routine actions, any custom instructions in plain text,
+  medium-risk actions still ask, whether to review routine actions, which built-in approvals you turned off, any
+  custom instructions in plain text,
   and its API key, which is stored only encrypted by the operating system (Electron
   `safeStorage`: the Keychain on macOS, DPAPI on Windows) and is never sent to the window; where the system offers no
   encryption, MDE refuses to save a key. Written when you save the reviewer settings; changing the endpoint origin removes

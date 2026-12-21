@@ -4,11 +4,13 @@ import {
   DEFAULT_REVIEW_PROMPT,
   REVIEW_SAMPLES,
   TOOL_REVIEWER_LIMITS,
+  TOOL_REVIEW_RULES,
   sameReviewerOrigin,
   toolReviewerModelError,
   toolReviewerUrlError,
   type ToolReviewerSettings as Settings,
   type ToolReviewerTestResult,
+  type ToolReviewRuleId,
 } from '@shared/tool-reviewer'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -29,6 +31,7 @@ export function ToolReviewerSettings(): JSX.Element {
   const [askMediumRisk, setAskMediumRisk] = useState(true)
   const [prompt, setPrompt] = useState(DEFAULT_REVIEW_PROMPT)
   const [reviewAll, setReviewAll] = useState(false)
+  const [disabledRules, setDisabledRules] = useState<ToolReviewRuleId[]>([])
   const [sample, setSample] = useState<keyof typeof REVIEW_SAMPLES>('tests')
   const [busy, setBusy] = useState<'save' | 'test' | 'remove-key' | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -41,6 +44,7 @@ export function ToolReviewerSettings(): JSX.Element {
     setAskMediumRisk(settings.askMediumRisk)
     setPrompt(settings.customPrompt ?? DEFAULT_REVIEW_PROMPT)
     setReviewAll(settings.reviewAll ?? Boolean(settings.customPrompt))
+    setDisabledRules(settings.disabledRules ?? [])
     setKey('')
   }
 
@@ -51,13 +55,21 @@ export function ToolReviewerSettings(): JSX.Element {
   const off = !baseUrl.trim() && !model.trim()
   const example = REVIEW_SAMPLES[sample]
   const custom = prompt !== DEFAULT_REVIEW_PROMPT
-  const policy = { ...(custom ? { customPrompt: prompt } : {}), reviewAll, askMediumRisk }
+  const policy = { ...(custom ? { customPrompt: prompt } : {}), reviewAll, askMediumRisk, ...(disabledRules.length > 0 ? { disabledRules } : {}) }
   const problem = !prompt.trim() ? 'Enter instructions or restore the default.'
     : off ? null : toolReviewerUrlError(baseUrl) ?? toolReviewerModelError(model)
   const providerChanged = !saved || baseUrl !== saved.baseUrl || model !== saved.model || key.trim() !== ''
   const clearsKey = saved?.hasKey && !sameReviewerOrigin(saved.baseUrl, baseUrl)
   const dirty = saved !== null && (providerChanged || askMediumRisk !== saved.askMediumRisk ||
-    prompt !== (saved.customPrompt ?? DEFAULT_REVIEW_PROMPT) || reviewAll !== Boolean(saved.reviewAll))
+    prompt !== (saved.customPrompt ?? DEFAULT_REVIEW_PROMPT) || reviewAll !== Boolean(saved.reviewAll) ||
+    disabledRules.join() !== (saved.disabledRules ?? []).join())
+
+  const toggleRule = (id: ToolReviewRuleId): void => {
+    const next = disabledRules.includes(id) ? disabledRules.filter((rule) => rule !== id) : [...disabledRules, id]
+    // Kept in the rules' order, so the same choice compares equal to what was saved.
+    setDisabledRules(TOOL_REVIEW_RULES.map((rule) => rule.id).filter((rule) => next.includes(rule)))
+    setTest(null)
+  }
 
   const changePrompt = (text: string): void => {
     if (!custom && text !== DEFAULT_REVIEW_PROMPT) setReviewAll(true)
@@ -154,6 +166,20 @@ export function ToolReviewerSettings(): JSX.Element {
             setTest(null)
           }}
         />
+        {TOOL_REVIEW_RULES.map((rule) => (
+          <SwitchRow
+            key={rule.id}
+            checked={!reviewAll && !disabledRules.includes(rule.id)}
+            disabled={reviewAll}
+            label={rule.label}
+            description={reviewAll
+              ? `${rule.description} Sent to the model while “Send routine actions to the model too” is on.`
+              : `${rule.description} Off sends them to the model.`}
+            keywords="tool reviewer built-in rules auto approve routine reads edits writes git commands auto reviewed"
+            testId={`tool-reviewer-rule-${rule.id}`}
+            onClick={() => toggleRule(rule.id)}
+          />
+        ))}
         <SettingRow
           title="Review instructions"
           description="These instructions go to your reviewer. Leave out secrets. MDE keeps the response format and mandatory safety checks."

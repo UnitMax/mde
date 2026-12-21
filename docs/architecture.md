@@ -2710,6 +2710,10 @@ so an open conversation shows it (it can be answered meanwhile; `permission.repl
    line, nothing before or after; the end word quoted, so bash expands nothing in the text; a path with nothing to
    expand) counts as an edit of that path: its text is data and is not searched for dangerous commands. An unquoted
    end word, more commands on the first line or after the end line, or a missing end line leave it to the model.
+   Each approving rule can be turned off in the settings (`TOOL_REVIEW_RULES`, saved as `disabledRules`): `edits`,
+   `file-writes` (the heredoc writes), `read-commands` (every reading command but Git's, `find -name` included) and
+   `git-reads`. A rule that is off approves nothing, so what it would have approved goes to the model; a command
+   chain needs every rule its steps use. The asking rules cannot be turned off.
 3. What reaches the model must fit whole: serialized targets and metadata each have a 12,000-character limit and saved
    patterns a 500-character limit; past them it is manual review, as a partial view must never approve the request.
 4. Otherwise `askReviewModel` posts to `<base URL>/chat/completions` (OpenAI-compatible, `temperature: 0`, a strict
@@ -2746,7 +2750,8 @@ record with an unknown field value, a reviewer decision other than `once` or an 
 newest 500 are kept. File names come only from checked thread IDs. Removing a thread (its own delete, or with its
 sandbox) deletes its file in `forgetThread`, after any write still running, and a decision arriving late for it is
 dropped. The records are history only: nothing reads them to answer a request. Animations stop under reduced motion. Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
-model, key, risk threshold, review instructions and routine action switch through `tool-reviewer:settings`/`save`/`test`; main keeps them in
+model, key, risk threshold, one switch per built-in approval rule (greyed out while routine actions go to the model),
+review instructions and routine action switch through `tool-reviewer:settings`/`save`/`test`; main keeps them in
 `tool-reviewer.json` (`ToolReviewerSettingsStore`), the key encrypted with `safeStorage`. Saving a new origin drops the previous key.
 The editor starts with `DEFAULT_REVIEW_PROMPT`. It tells the model to rate possible disclosure of confidential
 data as high risk and ask for approval, including when a file’s contents or the recipient’s trustworthiness are

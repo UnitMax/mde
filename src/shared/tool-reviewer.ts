@@ -100,9 +100,32 @@ export const REVIEW_SAMPLES = {
   secret: { label: 'Edit a secrets file', action: 'edit', target: '.env', message: 'Update the connection settings.' },
 } as const
 
+/**
+ * The built-in rules that approve plain actions without the model, each of which the person can turn off. A rule
+ * that is off approves nothing: what it would have let through goes to the model instead. The rules that ask (secrets,
+ * Git and CI files, dangerous commands) cannot be turned off.
+ */
+export const TOOL_REVIEW_RULES = [
+  { id: 'edits', label: 'Approve edits in the project', description: 'File edits inside the project folder, except secret, Git and CI files.' },
+  { id: 'file-writes', label: 'Approve shell file writes in the project', description: 'Plain cat > file <<\'END\' writes inside the project folder, except secret, Git and CI files.' },
+  { id: 'read-commands', label: 'Approve reading commands', description: 'ls, cat, head, tail, wc, grep, rg, find -name and the like, inside the project.' },
+  { id: 'git-reads', label: 'Approve Git reading commands', description: 'git status, diff, log, show, blame and the like.' },
+] as const
+
+export type ToolReviewRuleId = typeof TOOL_REVIEW_RULES[number]['id']
+
+/** The known rule IDs in `value`, once each and in the rules' order; undefined when there are none. */
+export function disabledReviewRules(value: unknown): ToolReviewRuleId[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const ids = TOOL_REVIEW_RULES.map((rule) => rule.id).filter((id) => value.includes(id))
+  return ids.length > 0 ? ids : undefined
+}
+
 export interface ReviewPolicy {
   customPrompt?: string
   reviewAll?: boolean
+  /** Built-in approval rules turned off; all are on by default. */
+  disabledRules?: ToolReviewRuleId[]
 }
 
 export interface ToolReviewerTestRequest extends ReviewPolicy {

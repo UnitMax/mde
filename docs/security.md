@@ -727,7 +727,8 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
 - **Fixed rules first.** A few shell commands that only read inside the project (`ls`, `cat`, `rg`, `git status`,
   ...; no substitution, redirection or path outside the folder) and edits of ordinary files inside the folder are
   eligible for local approval. Only a narrow set of arguments qualifies. Ambiguous commands go to the model.
-  Enabling review of routine actions skips local approvals. Plainly dangerous commands (piping a download into a shell, `sudo`, force-push,
+  Each of these approvals (edits, heredoc file writes, reading commands, Git reading commands) can be turned off on
+  its own in the settings; its actions then go to the model. Enabling review of routine actions skips all local approvals. Plainly dangerous commands (piping a download into a shell, `sudo`, force-push,
   recursive deletes outside the folder, raw network tools) and anything touching `.env` files, keys, `.ssh`, Git
   hooks or CI files are asked about without the model, whatever it would say.
 - **The model sees only what the person wrote and what is asked.** The prompt holds the person's last three

@@ -123,6 +123,28 @@ describe('tool reviewer rules', () => {
     expect(screenRequest({ action: 'edit', resources: ['../other/file.ts'] }, context)).toBeNull()
   })
 
+  it('lets each built-in approval be turned off, leaving those actions to the model, while the asking rules stay', () => {
+    const edit = { action: 'edit', resources: ['src/login.ts'] }
+    const write = shell(`cat > notes.txt <<'END'\nhi\nEND`)
+    expect(screenRequest(edit, context, ['edits'])).toBeNull()
+    expect(screenRequest(edit, context, ['file-writes', 'read-commands', 'git-reads'])).toMatchObject({ verdict: 'allow' })
+    expect(screenRequest(write, context, ['file-writes'])).toBeNull()
+    expect(screenRequest(write, context, ['edits'])).toMatchObject({ verdict: 'allow' })
+    expect(screenRequest(shell('ls -la'), context, ['read-commands'])).toBeNull()
+    expect(screenRequest(shell('find src -name "*.ts"'), context, ['read-commands'])).toBeNull()
+    expect(screenRequest(shell('git status'), context, ['read-commands'])).toMatchObject({ verdict: 'allow' })
+    expect(screenRequest(shell('git status'), context, ['git-reads'])).toBeNull()
+    expect(screenRequest(shell('ls'), context, ['git-reads'])).toMatchObject({ verdict: 'allow' })
+    // A chain needs every rule it uses.
+    expect(screenRequest(shell('git status && ls'), context, ['git-reads'])).toBeNull()
+    expect(screenRequest({ action: 'shell', resources: [`cat > a.txt <<'END'\nx\nEND`, 'wc -c a.txt'] }, context, ['read-commands'])).toBeNull()
+    // With every approval off, what must ask still asks.
+    const all = ['edits', 'file-writes', 'read-commands', 'git-reads'] as const
+    expect(screenRequest({ action: 'edit', resources: ['.env'] }, context, all)).toMatchObject({ verdict: 'ask', risk: 'high' })
+    expect(screenRequest(shell(`cat > .env <<'END'\nx\nEND`), context, all)).toMatchObject({ verdict: 'ask' })
+    expect(screenRequest(shell('sudo ls'), context, all)).toMatchObject({ verdict: 'ask' })
+  })
+
   it('leaves the web, MCP tools and the unknown to the model', () => {
     expect(screenRequest({ action: 'webfetch', resources: ['https://example.com'] }, context)).toBeNull()
     expect(screenRequest({ action: 'github_create_issue', resources: ['*'] }, context)).toBeNull()
@@ -254,6 +276,10 @@ describe('tool reviewer review', () => {
     const { fetcher, calls } = answering()
     await expect(reviewRequest(shell('git status'), context, endpoint, fetcher)).resolves.toMatchObject({ verdict: 'allow', by: 'rules' })
     await expect(reviewRequest(shell('sudo rm x'), context, endpoint, fetcher)).resolves.toMatchObject({ verdict: 'ask', by: 'rules' })
+    // A built-in approval turned off in the settings sends the action to the model.
+    const model = answering({ content: '{"verdict":"ask","risk":"medium","reason":"Checks first."}' })
+    await expect(reviewRequest(shell('git status'), context, { ...endpoint, disabledRules: ['git-reads'] }, model.fetcher)).resolves.toMatchObject({ verdict: 'ask', by: 'model' })
+    expect(model.calls).toHaveLength(1)
     expect(calls).toHaveLength(0)
   })
 
