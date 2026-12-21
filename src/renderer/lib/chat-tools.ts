@@ -650,6 +650,109 @@ export function activitySummary(parts: readonly ActivityPart[], live = false): s
   return text ? `${text[0]!.toUpperCase()}${text.slice(1)}` : 'Activity'
 }
 
+/**
+ * How the dots that stand for running work move (see `WorkDots`): twinkling while the model thinks, sweeping like a
+ * cursor while something runs, scanning line by line while it reads or looks things up, and filling in reading order
+ * while it writes.
+ */
+export type WorkPattern = 'think' | 'run' | 'read' | 'write'
+
+export function categoryWork(category: ActivityCategory): WorkPattern {
+  switch (category) {
+    case 'thinking':
+      return 'think'
+    case 'read':
+    case 'search':
+    case 'list':
+    case 'web':
+      return 'read'
+    case 'write':
+    case 'edit':
+    case 'patch':
+    case 'update':
+    case 'todo':
+      return 'write'
+    default:
+      return 'run'
+  }
+}
+
+
+/** What a stretch of activity is doing at this moment, for its shut line while the agent is at it. */
+export interface ActivityNow {
+  /** Changes when the line should move on to the next action. */
+  key: string
+  verb: string
+  subject: string | null
+  work: WorkPattern
+}
+
+const NOW_VERBS: Record<ActivityCategory, string> = {
+  thinking: 'Thinking',
+  update: 'Writing an update',
+  read: 'Reading',
+  search: 'Searching',
+  list: 'Listing',
+  web: 'Fetching',
+  write: 'Writing',
+  edit: 'Editing',
+  patch: 'Applying a patch',
+  shell: 'Running',
+  subagent: 'Delegating',
+  question: 'Asking for input',
+  skill: 'Loading',
+  todo: 'Updating the to-do list',
+  tool: 'Calling',
+  notice: 'Working',
+}
+
+/** What a running step is about, in a few words: the command's name, the file, the pattern, the host. */
+function nowSubject(part: ToolPart, category: ActivityCategory): string | null {
+  const input = toolInputOf(part)
+  switch (category) {
+    case 'shell':
+      return commandName(shellInfo(part).command)
+    case 'read':
+    case 'write':
+    case 'edit':
+    case 'list': {
+      const path = toolPath(part)
+      return path ? splitPath(path.replace(/[\\/]+$/, '')).base || path : null
+    }
+    case 'search':
+      return inputText(input, 'pattern', 'query')
+    case 'web': {
+      const url = inputText(input, 'url')
+      return url ? urlParts(url).host : null
+    }
+    case 'subagent':
+      return inputText(input, 'description')
+    case 'skill':
+      return inputText(input, 'name')
+    case 'tool':
+      return toolNames(part)[0] ?? humanizeTool(part.name)
+    default:
+      return null
+  }
+}
+
+/**
+ * The one thing these steps are doing now: the latest running step, the thought or update still being written at
+ * their end, or thinking when nothing runs (the pause between two rounds of steps, while the model writes the next).
+ */
+export function activityNow(parts: readonly ActivityPart[]): ActivityNow {
+  for (let index = parts.length - 1; index >= 0; index--) {
+    const part = parts[index]!
+    if (part.kind !== 'tool' || !isActiveTool(part)) continue
+    const category = activityCategory(part)
+    return { key: part.id, verb: NOW_VERBS[category], subject: nowSubject(part, category), work: categoryWork(category) }
+  }
+  const last = parts[parts.length - 1]
+  if (last?.kind === 'text') return { key: `update:${parts.length - 1}`, verb: NOW_VERBS.update, subject: null, work: 'write' }
+  // One thought after another, or the pause after one, is still the same "Thinking": the line stays put.
+  return { key: 'thinking', verb: NOW_VERBS.thinking, subject: null, work: 'think' }
+}
+
 /** Words in front of the command that only change how it runs. */
 const COMMAND_WRAPPERS = new Set(['sudo', 'doas', 'env', 'time', 'nohup', 'exec', 'command', 'builtin', 'nice', 'ionice', 'timeout', 'stdbuf'])
 /** Steps of a chain that only set up for the command that follows. */

@@ -428,7 +428,8 @@ describe('changes to files', () => {
     const row = q('[data-testid="chat-diff"]', view)!
     expect(row.getAttribute('data-status')).toBe('running')
     expect(text(q(':scope > button', row))).toContain('Creating src/a.ts')
-    expect(q('svg.animate-spin', row)).not.toBeNull()
+    // A file being written: its dots fill in reading order.
+    expect(q('[data-testid="work-dots"]', row)?.getAttribute('data-pattern')).toBe('write')
   })
 
   it('keeps a failed edit as a row with the reason and the input', async () => {
@@ -596,9 +597,33 @@ describe('a run of steps', () => {
     const group = q('[data-testid="chat-activity"]', view)!
     expect(group.hasAttribute('data-open')).toBe(false)
     expect(group.hasAttribute('data-live')).toBe(true)
-    expect(text(q('[data-testid="chat-activity-summary"]', group))).toBe('Read 2 files and running 1 command')
+    expect(text(q('[data-testid="chat-activity-summary"]', group))).toBe('Running npm test')
     await open(group)
     expect(q(`[data-testid="chat-tool-${running.id}"]`, group)?.getAttribute('data-status')).toBe('running')
+  })
+
+  it('moves on to the next action with a roll, held a moment, and sums the work up once it is done', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    try {
+      const test = tool('shell', { command: 'npm test' }, { id: 'call_test', status: 'running' })
+      const view = await mount(compacted(assistant([read('a.ts'), test], { completed: false }), true))
+      const line = () => text(q('[data-testid="chat-activity-summary"]', view))
+      expect(line()).toBe('Running npm test')
+      // The next action waits until the last one has been up long enough to read.
+      const build = tool('shell', { command: 'npm run build' }, { id: 'call_build', status: 'running' })
+      await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, build], { completed: false }), true))
+      expect(line()).toBe('Running npm test')
+      await act(async () => vi.advanceTimersByTime(800))
+      expect(line()).toBe('Running npm run build')
+      // The old words roll out beside the new ones.
+      expect(q('.chat-roll-out', view)?.textContent).toBe('Running npm test')
+      expect(q('[data-testid="chat-activity-summary"]', view)!.classList.contains('chat-roll-in')).toBe(true)
+      // Done, it says everything at once.
+      await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, { ...build, status: 'completed', exitCode: 0 }])))
+      expect(line()).toBe('Read 1 file and ran 2 commands')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('keeps what the person chose when the work goes on', async () => {
@@ -678,7 +703,7 @@ describe('notes', () => {
   it('shows a compaction that is running', async () => {
     const view = await message(note({ text: 'Compacting the conversation', compaction: { status: 'running', reason: 'auto' } }))
     expect(q('[data-compaction="running"]', view)).not.toBeNull()
-    expect(q('svg.animate-spin', view)).not.toBeNull()
+    expect(q('[data-testid="work-dots"]', view)).not.toBeNull()
   })
 
   it('shows a goal note with its text when opened', async () => {

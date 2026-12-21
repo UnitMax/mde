@@ -28,7 +28,7 @@ import { Arguments, Badge, Result } from '@/components/inbox/ChatMcpCall'
 import { ShellSteps } from '@/components/inbox/ShellSteps'
 import { Chip, CodeText, CopyButton, Glyph, Label, Surface, SurfaceHeader, TruncatedNote } from '@/components/inbox/chat-ui'
 import { hideReverted } from '@/lib/chat'
-import { shellInfo, shellOutput, type ToolKind } from '@/lib/chat-tools'
+import { activityCategory, categoryWork, shellInfo, shellOutput, type ToolKind } from '@/lib/chat-tools'
 import { mcpKey, scriptDuration, scriptOf } from '@/lib/mcp'
 import { filterTurns, rowText, toolCounts, toolTurns, type ToolEntry, type ToolFilter, type ToolTurn } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
@@ -228,7 +228,7 @@ function EntryRow({ entry, review, open, onToggle }: { entry: ToolEntry; review?
           open && 'bg-hover/50',
         )}
       >
-        <Glyph icon={icon} status={part.status} failed={entry.failed} className={cn(tall && 'mt-[3px]')} />
+        <Glyph icon={icon} status={part.status} failed={entry.failed} work={categoryWork(activityCategory(part))} className={cn(tall && 'mt-[3px]')} />
         {command ? (
           <ShellSteps
             view={command}

@@ -1,19 +1,23 @@
-import { useContext, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Brain, ChevronRight, Info, LoaderCircle, MessageSquareText } from 'lucide-react'
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { AlertTriangle, Brain, ChevronRight, Info, MessageSquareText } from 'lucide-react'
 import type { ChatMessage, ChatModel, ChatPart } from '@shared/types'
 import { ACTIVITY_BUTTON, ACTIVITY_LINE, ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
+import { WorkDots } from '@/components/inbox/WorkDots'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { StepImageThumbs } from '@/components/inbox/ChatImages'
 import { CallRequestsContext } from '@/components/inbox/ChatReview'
 import { ToolCallView } from '@/components/inbox/ChatTools'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
 import { isSubagentCall } from '@/lib/chat'
-import { activityNames, activityNamesText, activitySummary, isActiveTool, reasoningLead, reasoningPreview, reasoningTitle, textHeadline, toolFailed, type ActivityItem } from '@/lib/chat-tools'
+import { activityNames, activityNamesText, activityNow, type ActivityNow, activitySummary, isActiveTool, reasoningLead, reasoningPreview, reasoningTitle, textHeadline, toolFailed, type ActivityItem } from '@/lib/chat-tools'
 import { cn } from '@/lib/utils'
 import { useInboxView } from '@/store/inbox-view'
 
 /** How long one line of the preview stays up before the next one may take its place. */
 export const PREVIEW_HOLD_MS = 2600
+
+/** How long the shut line shows one action before it moves on to the next, so a quick run of reads is not a flicker. */
+const NOW_HOLD_MS = 700
 
 /**
  * A value that stays put: when `value` changes, the change is shown at once if the last one has been up for `holdMs`,
@@ -53,6 +57,7 @@ export function ThoughtRow({ text, live, truncated }: { text: string; live: bool
       testId="chat-reasoning"
       icon={Brain}
       status={live ? 'running' : 'completed'}
+      work="think"
       verb={live ? 'Thinking' : 'Thought'}
       subject={subject ? <span key={subject} className={cn(live ? 'chat-swap text-fg-subtle' : 'text-fg-muted')}>{subject}</span> : undefined}
       detail={<ChatMarkdown text={text} variant="reasoning" truncated={truncated} />}
@@ -94,8 +99,46 @@ export function NoteRow({ message }: { message: Extract<ChatMessage, { kind: 'no
 }
 
 /**
+ * A line whose words roll over when what it says moves on: the old words rise out and fade while the new ones rise in
+ * from below (`.chat-roll-in`, `.chat-roll-out`). A change within the same `itemKey` is written over in place.
+ */
+function RollingText({ itemKey, children, className, testId }: { itemKey: string; children: ReactNode; className?: string; testId?: string }): JSX.Element {
+  const last = useRef({ key: itemKey, node: children })
+  const [leaving, setLeaving] = useState<{ key: string; node: ReactNode } | null>(null)
+  useLayoutEffect(() => {
+    if (last.current.key !== itemKey) setLeaving(last.current)
+    last.current = { key: itemKey, node: children }
+  })
+  return (
+    <span className={cn('grid min-w-0 overflow-hidden', className)}>
+      {leaving && (
+        <span
+          key={`out:${leaving.key}`}
+          aria-hidden
+          className="chat-roll-out min-w-0 truncate [grid-area:1/1]"
+          onAnimationEnd={(event) => event.target === event.currentTarget && setLeaving(null)}
+        >
+          {leaving.node}
+        </span>
+      )}
+      <span key={itemKey} data-testid={testId} className={cn('min-w-0 truncate [grid-area:1/1]', leaving && 'chat-roll-in')}>{children}</span>
+    </span>
+  )
+}
+
+/** The one action under way, as the shut line says it while the agent is at it: "Running npm test". */
+function NowText({ now }: { now: ActivityNow }): JSX.Element {
+  return (
+    <>
+      <span className="chat-shimmer">{now.verb}</span>
+      {now.subject && <> <span className="text-[var(--chat-step)]">{now.subject}</span></>}
+    </>
+  )
+}
+
+/**
  * A run of steps (thoughts, reads, searches, commands) folded into one line that sums them up, in the compact layouts.
- * It is never open of itself: a live one spins and shimmers. A click on it is the person's choice, and stays. A run of
+ * It is never open of itself: a live one shows its working dots and shimmers. A click on it is the person's choice, and stays. A run of
  * one step is that step's own row: it takes the same room and says more ("Ran npm test" rather than "Ran 1 command"),
  * and it opens onto the step in one click rather than two. A subagent, whose card is more than a row, keeps its line,
  * and so does a step that is done while the agent works on: its row would stand still, and look like the end.
@@ -128,7 +171,14 @@ export function ActivityGroup({
   const requests = useContext(CallRequestsContext)
   const failed = parts.filter(toolFailed).length
   const namesOn = useInboxView((view) => view.commandNames)
-  const names = namesOn ? activityNames(parts) : []
+  // Live, the line says only what is under way now, each action held a moment; done, it sums up all of them.
+  const current = activityNow(parts)
+  const heldKey = useHeldValue(live ? current.key : null, NOW_HOLD_MS)
+  const seen = useRef(new Map<string, ActivityNow>())
+  if (live) seen.current.set(current.key, current)
+  const now = live ? (heldKey === current.key ? current : seen.current.get(heldKey ?? '') ?? current) : null
+  if (!live && seen.current.size > 0) seen.current.clear()
+  const names = namesOn && !live ? activityNames(parts) : []
   const rows: Array<
     { kind: 'item'; item: ActivityItem; position: number }
     | { kind: 'subagents'; parts: Extract<ChatPart, { kind: 'tool' }>[]; messageId?: string }
@@ -195,13 +245,17 @@ export function ActivityGroup({
           className={cn(ACTIVITY_LINE, ACTIVITY_BUTTON)}
         >
           {live ? (
-            <LoaderCircle aria-hidden strokeWidth={1.75} className="h-[15px] w-[15px] shrink-0 animate-spin text-accent motion-reduce:animate-none" />
+            <WorkDots pattern={now?.work ?? 'think'} />
           ) : (
             <ChevronRight aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90')} />
           )}
-          <span data-testid="chat-activity-summary" className={cn('min-w-0 truncate', names.length === 0 && 'flex-1', live ? 'chat-shimmer' : 'text-fg-muted transition-colors group-hover/row:text-fg')}>
-            {activitySummary(parts, live)}
-          </span>
+          <RollingText
+            itemKey={now ? `now:${now.key}` : 'summary'}
+            testId="chat-activity-summary"
+            className={cn(names.length === 0 && 'flex-1', !now && 'text-fg-muted transition-colors group-hover/row:text-fg')}
+          >
+            {now ? <NowText now={now} /> : activitySummary(parts)}
+          </RollingText>
           {/* The names give way first when the line is short of room; the summary keeps its words. */}
           {names.length > 0 && (
             <span

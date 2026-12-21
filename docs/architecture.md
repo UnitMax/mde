@@ -2096,7 +2096,7 @@ OpenCode writes the compaction into the conversation as a message that goes from
 *completed* (with the summary, which is Markdown, the model, and the tokens the summarizing call used)
 or *failed* (with the reason: nothing to compact yet, a provider error). `parseMessage` maps these to
 notes that carry a `compaction` status, and the service events `session.compaction.started`, `ended` and
-`failed` refetch the conversation so the note changes as it goes. A running note shows a spinner
+`failed` refetch the conversation so the note changes as it goes. A running note shows the working dots
 ("Compacting the conversation…"); a completed one is a row that opens to the summary rendered as
 Markdown, with the size of the summary beside it (the tokens the call wrote, which is about what the
 summary takes); a failed one is an error row with the reason, without the provider's response body.
@@ -2234,8 +2234,13 @@ found missing, as prose. The instructions that OpenCode wraps around them are no
 (`chat-ui.tsx`) so that it reads as one family. A step is a row (`ActivityRow`): a mark for its kind
 of work, a verb in muted text ("Read", "Ran", "Searched"), what it was about in the code font with a
 folder dimmed and the file bright, and small print at the right (a count, an exit code, the time).
-Quiet when it went well; while it runs the mark spins and the verb shimmers (a plain brighter verb
-with reduced motion), and a failure turns the mark, the verb and the reason red. A row with something
+Quiet when it went well; while it runs the mark gives way to a 3×3 grid of small accent dots
+(`WorkDots`, `.work-dots` in `index.css`) and the verb shimmers (still half-lit dots and a plain
+brighter verb with reduced motion). The dots move by the kind of work (`WorkPattern`, from the step's
+category by `categoryWork`): they twinkle while the model thinks, sweep column by column like a cursor
+while a command or other tool runs, scan row by row while it reads, searches, lists or fetches, and fill
+in reading order while it writes or edits. A tool call sets the pattern for its rows through
+`WorkPatternContext`; the animation is CSS alone, so a running row costs no renders. A failure turns the mark, the verb and the reason red. A row with something
 to show opens on a click, with its chevron appearing on hover, onto a panel hung from a rail under
 its mark: a terminal for a command, a numbered and syntax-colored preview for a file read (24 lines
 then "Show N lines more", copied without its numbers from the right-click menu), results grouped by
@@ -2270,7 +2275,7 @@ A failure turns only the mark red (and adds the `exit N` chip or OpenCode's reas
 What a row opens onto starts with the same strip for every kind (`ResultHeader`): the kind's mark, what it is about (the
 command, pattern, file or address) and the small print, with Copy at the right. A command too long for the strip is written
 out in full under it. While a command runs, the last two lines it printed show under its row. A step that starts rises in
-(`.chat-rise`), the mark that replaces its spinner when it ends settles in (`.chat-settle`, only on that change, never for a
+(`.chat-rise`), the mark that replaces its dots when it ends settles in (`.chat-settle`, only on that change, never for a
 row drawn already finished), and the shimmer of running words takes 2.4 s a pass; all of them are off under reduced motion.
 Notes (agent switches, errors, goals) are quiet rows of the same kind, and a finished compaction is a
 rule across the conversation that opens onto the summary.
@@ -2305,8 +2310,14 @@ goal notices and context-compaction notices end the run and remain visible. A st
 on across the messages. The group is drawn in the message where it
 starts, and a message left with nothing to draw (and no error) renders nothing. Layouts are reused when
 they did not change, so streaming does not redraw the earlier messages. The group never opens by itself,
-not even while the agent is at it: it spins and shimmers in the present tense ("Running 2 commands"),
-keeps the failed count, and opens on a click. It goes on spinning in the pauses between the agent's steps
+not even while the agent is at it. While it is live the line says only the one action under way (`activityNow`):
+the latest running step with what it is about ("Running npm test", "Reading parser.ts", "Searching TODO"),
+"Writing an update" when the agent's words come last, and "Thinking" while it thinks and in the pauses when
+nothing runs. Its dots move by that action's kind and its words shimmer. Each action stays up at least 700 ms,
+so a quick run of reads is not a flicker, and when the next one takes its place the old words rise out and blur
+away while the new ones rise in (`RollingText`, `.chat-roll-in`/`.chat-roll-out`; a plain swap under reduced
+motion). Only once the work is done does the line sum it all up ("Read 3 files and ran 2 commands") and name the
+commands. It keeps the failed count and opens on a click onto every step. It stays live in the pauses between the agent's steps
 (a finished round of tool calls, the next message not yet begun), so that it does not look done before it
 is: the last group of the last run is live for as long as the thread is running and nothing is drawn after
 it, and stops when the answer begins, a question is asked or the turn ends. A single finished step, which

@@ -1333,6 +1333,148 @@
   animation: mde-shimmer 2.4s linear infinite;
 }
 
+/*
+ * Running work (WorkDots): nine dots that light up in a pattern by the kind of work. Each dot runs the same beat (lit,
+ * fading, out) and its delay sets where it falls in the pattern: by column for a command (a sweep), by row for reading
+ * (a scan), in reading order for writing, and at its own pace for thinking (a twinkle). The delays are negative so a row
+ * starts mid-pattern rather than dark.
+ */
+.work-dots {
+  display: grid;
+  grid-template-columns: repeat(3, 3px);
+  grid-auto-rows: 3px;
+  gap: 2px;
+  place-content: center;
+}
+
+.work-dots > i {
+  border-radius: 1px;
+  background: currentColor;
+  box-shadow: 0 0 2px color-mix(in oklab, currentColor 40%, transparent);
+  opacity: 0.12;
+  animation: mde-dot-beat var(--period) ease-out infinite;
+  animation-delay: calc(var(--step) * var(--at) - var(--period));
+}
+
+.work-dots[data-pattern='run'] > i {
+  --period: 680ms;
+  --step: 170ms;
+  --at: var(--c);
+}
+
+.work-dots[data-pattern='read'] > i {
+  --period: 800ms;
+  --step: 200ms;
+  --at: var(--r);
+}
+
+.work-dots[data-pattern='write'] > i {
+  --period: 1080ms;
+  --step: 90ms;
+  --at: var(--i);
+  animation-name: mde-dot-type;
+}
+
+.work-dots[data-pattern='think'] > i {
+  --step: 0ms;
+  --at: 0;
+  animation-name: mde-dot-twinkle;
+  animation-timing-function: ease-in-out;
+}
+
+/* Each dot twinkles at its own pace, the paces chosen so the grid never lights the same way twice in a row. */
+.work-dots[data-pattern='think'] > i:nth-child(1) { --period: 1.9s; animation-delay: -0.3s; }
+.work-dots[data-pattern='think'] > i:nth-child(2) { --period: 2.6s; animation-delay: -1.7s; }
+.work-dots[data-pattern='think'] > i:nth-child(3) { --period: 1.4s; animation-delay: -0.9s; }
+.work-dots[data-pattern='think'] > i:nth-child(4) { --period: 2.2s; animation-delay: -1.2s; }
+.work-dots[data-pattern='think'] > i:nth-child(5) { --period: 3s; animation-delay: -2.4s; }
+.work-dots[data-pattern='think'] > i:nth-child(6) { --period: 1.7s; animation-delay: -0.1s; }
+.work-dots[data-pattern='think'] > i:nth-child(7) { --period: 2.4s; animation-delay: -1.9s; }
+.work-dots[data-pattern='think'] > i:nth-child(8) { --period: 1.6s; animation-delay: -0.6s; }
+.work-dots[data-pattern='think'] > i:nth-child(9) { --period: 2.8s; animation-delay: -1.4s; }
+
+@keyframes mde-dot-beat {
+  0% {
+    opacity: 1;
+  }
+  25% {
+    opacity: 0.45;
+  }
+  50%,
+  100% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes mde-dot-type {
+  0% {
+    opacity: 1;
+  }
+  15% {
+    opacity: 0.45;
+  }
+  30%,
+  100% {
+    opacity: 0.12;
+  }
+}
+
+@keyframes mde-dot-twinkle {
+  0%,
+  55%,
+  100% {
+    opacity: 0.12;
+  }
+  75% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .work-dots > i {
+    animation: none;
+    opacity: 0.55;
+  }
+}
+
+/*
+ * The shut activity line moving on to the next action (RollingText in ChatActivity): the old words rise out and blur
+ * away while the new ones rise in from below, both clipped to the line.
+ */
+.chat-roll-in {
+  animation: mde-roll-in 280ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.chat-roll-out {
+  animation: mde-roll-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes mde-roll-in {
+  from {
+    opacity: 0;
+    transform: translateY(70%);
+    filter: blur(2px);
+  }
+}
+
+@keyframes mde-roll-out {
+  to {
+    opacity: 0;
+    transform: translateY(-70%);
+    filter: blur(2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-roll-in {
+    animation: none;
+  }
+
+  .chat-roll-out {
+    display: none;
+  }
+}
+
 /* A line that is replaced (the preview of the thought being written) is faded in, not cut over. */
 .chat-swap {
   animation: mde-swap 420ms ease-out;

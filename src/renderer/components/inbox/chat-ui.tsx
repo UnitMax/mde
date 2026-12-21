@@ -1,7 +1,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, LoaderCircle, type LucideIcon } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, type LucideIcon } from 'lucide-react'
 import type { ChatToolStatus } from '@shared/types'
-import { plural } from '@/lib/chat-tools'
+import { plural, type WorkPattern } from '@/lib/chat-tools'
+import { WorkDots } from '@/components/inbox/WorkDots'
 import { cn } from '@/lib/utils'
 
 /*
@@ -116,17 +117,24 @@ export const ACTIVITY_LINE = 'chat-aside-line group/row flex w-full min-w-0 item
 export const ACTIVITY_BUTTON = 'cursor-pointer transition-colors hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none'
 
 /** The mark in front of a row: its kind of work, a spinner while it runs, a warning when it went wrong. */
+/** What kind of work the rows inside are, for the dots of one that runs (a tool call sets it from its kind). */
+export const WorkPatternContext = createContext<WorkPattern>('run')
+
 export function Glyph({
   icon: Icon,
   status = 'completed',
   failed = false,
+  work,
   className,
 }: {
   icon: LucideIcon
   status?: ChatToolStatus
   failed?: boolean
+  /** How the dots move while it runs; else the kind the surrounding call set. */
+  work?: WorkPattern
   className?: string
 }): JSX.Element {
+  const around = useContext(WorkPatternContext)
   // The mark that takes the spinner's place when the work ends settles in rather than cutting over.
   const was = useRef(status)
   const settled = (was.current === 'running' || was.current === 'pending') && status !== 'running' && status !== 'pending'
@@ -134,7 +142,7 @@ export function Glyph({
     was.current = status
   })
   if (status === 'running') {
-    return <LoaderCircle aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 animate-spin text-accent motion-reduce:animate-none', className)} />
+    return <WorkDots pattern={work ?? around} className={className} />
   }
   if (status === 'pending') {
     return <CircleDashed aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-accent/70', className)} />
@@ -185,6 +193,8 @@ export interface ActivityRowProps {
   shimmer?: boolean
   /** The row says something in passing rather than something that was done, such as a note. */
   quiet?: boolean
+  /** How the dots move while it runs, where the row knows better than the call around it (a thought). */
+  work?: WorkPattern
   /** Classes for the icon, such as a color for a row that stands for something. */
   iconClassName?: string
   /** Attributes for the row's container, such as the `data-` ones a test or a style looks for. */
@@ -193,7 +203,7 @@ export interface ActivityRowProps {
 
 /**
  * One line of activity. Quiet when it went well, the icon and the verb tell what happened and the subject what it
- * was about; running work shimmers and spins, and a failure turns the whole line red. The chevron shows on hover.
+ * was about; running work shimmers beside its working dots, and a failure turns the whole line red. The chevron shows on hover.
  */
 export function ActivityRow({
   icon,
@@ -213,6 +223,7 @@ export function ActivityRow({
   className,
   shimmer = false,
   quiet = false,
+  work,
   attrs,
   iconClassName,
 }: ActivityRowProps): JSX.Element {
@@ -230,7 +241,7 @@ export function ActivityRow({
   const bad = failed || status === 'error'
   const line = (
     <>
-      <Glyph icon={icon} status={status} failed={failed} className={iconClassName} />
+      <Glyph icon={icon} status={status} failed={failed} {...(work ? { work } : {})} className={iconClassName} />
       {/* Without a subject the verb is the whole line (a note's text): it wraps rather than run past the column. */}
       <span className={cn(subject === undefined || subject === null ? 'min-w-0 break-words' : 'shrink-0', quiet ? 'text-fg-subtle' : 'text-fg-muted', (active || shimmer) && 'chat-shimmer')}>{verb}</span>
       {subject !== undefined && subject !== null && (

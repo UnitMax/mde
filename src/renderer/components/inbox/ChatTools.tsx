@@ -40,12 +40,15 @@ import {
   SurfaceHeader,
   TruncatedNote,
   RowBadgeContext,
+  WorkPatternContext,
 } from '@/components/inbox/chat-ui'
 import { displayPath, skillCall } from '@/lib/chat'
 import { isViewPart } from '@/lib/chat-views'
 import { isViewCall } from '@shared/view-tool'
 import {
+  activityCategory,
   answeredQuestions,
+  categoryWork,
   humanizeTool,
   inputNumber,
   inputText,
@@ -962,7 +965,12 @@ export function ToolCallView({ part, directory }: ViewProps): JSX.Element {
       ? <ReviewingRow part={part} request={request} />
       : <WaitingRow part={part} request={request} />
   }
-  const plain = <ToolCallRow part={part} directory={directory} />
+  // A running call's dots move by what kind of call it is, in whichever of its rows they show.
+  const plain = (
+    <WorkPatternContext.Provider value={categoryWork(activityCategory(part))}>
+      <ToolCallRow part={part} directory={directory} />
+    </WorkPatternContext.Provider>
+  )
   // The pictures the tool gave the agent sit small at the end of its line.
   const row = part.images?.length
     ? (

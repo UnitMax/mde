@@ -3,6 +3,7 @@ import type { ChatMessage, ChatPart } from '../src/shared/types'
 import { VIEW_TOOL_PART } from '../src/shared/view-tool'
 import {
   activitySummary,
+  activityNow,
   commandName,
   activityNames,
   activityNamesText,
@@ -40,6 +41,33 @@ type ToolPart = Extract<ChatPart, { kind: 'tool' }>
 function tool(name: string, input: unknown = {}, extra: Partial<ToolPart> = {}): ToolPart {
   return { kind: 'tool', id: `call_${name}`, name, status: 'completed', input: typeof input === 'string' ? input : JSON.stringify(input), ...extra }
 }
+
+describe('activityNow', () => {
+  const now = (parts: ChatPart[]) => {
+    const { verb, subject, work } = activityNow(parts)
+    return [verb, subject, work]
+  }
+
+  it('names the latest running step, with what it is about, and moves the dots by its kind', () => {
+    const done = tool('bash', { command: 'ls' }, { id: 'a' })
+    expect(now([done, tool('read', { filePath: '/home/me/app/src/parser.ts' }, { id: 'b', status: 'running' })])).toEqual(['Reading', 'parser.ts', 'read'])
+    expect(now([tool('grep', { pattern: 'TODO' }, { id: 'b', status: 'running' })])).toEqual(['Searching', 'TODO', 'read'])
+    expect(now([tool('edit', { filePath: '/a/lexer.ts' }, { id: 'b', status: 'running' })])).toEqual(['Editing', 'lexer.ts', 'write'])
+    expect(now([tool('read', {}, { id: 'a', status: 'running' }), tool('bash', { command: 'cd app && npm run build' }, { id: 'b', status: 'running' })]))
+      .toEqual(['Running', 'npm run build', 'run'])
+    expect(activityNow([done, tool('bash', { command: 'npm test' }, { id: 'b', status: 'running' })]).key).toBe('b')
+  })
+
+  it('says thinking when no step runs, between two steps as well, and keeps one key for it', () => {
+    expect(now([tool('bash', {}, { id: 'a' })])).toEqual(['Thinking', null, 'think'])
+    expect(now([{ kind: 'reasoning', text: 'Hmm' }])).toEqual(['Thinking', null, 'think'])
+    expect(activityNow([{ kind: 'reasoning', text: 'Hmm' }]).key).toBe(activityNow([tool('bash', {}, { id: 'a' })]).key)
+  })
+
+  it('says an update is being written when the words come last', () => {
+    expect(now([tool('bash', {}, { id: 'a' }), { kind: 'text', text: 'Now the build.' }])).toEqual(['Writing an update', null, 'write'])
+  })
+})
 
 describe('toolKind', () => {
   it('reads the names OpenCode renamed as the same tool', () => {

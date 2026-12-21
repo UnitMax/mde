@@ -332,7 +332,8 @@ describe('a conversation in compact mode', () => {
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-message-a1"]'))).not.toContain('The test fails')
     expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(true)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Wrote an update and running 2 commands')
+    // Live, the shut line says only what is under way now.
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Running git diff')
   })
 
   it('puts the steps back when compact is turned off, and folds them again when it is turned on', async () => {
@@ -509,15 +510,16 @@ describe('a conversation in compact mode', () => {
     expect(all('.file-diff-row')).toHaveLength(3)
   })
 
-  it('keeps the line spinning in the pause between two steps', async () => {
+  it('keeps the line working in the pause between two steps', async () => {
     page = { messages: [prompt, step('a1', [shell('npm test')]), step('a2', [shell('npm run build')])], older: null, running: true }
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
     useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(true)
-    expect(q('[data-testid="chat-activity"] .animate-spin')).not.toBeNull()
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Ran 2 commands')
+    // Nothing runs between the steps, so the dots show the model thinking.
+    expect(q('[data-testid="chat-activity"] [data-testid="work-dots"]')?.getAttribute('data-pattern')).toBe('think')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Thinking')
   })
 
   it('draws a single finished step as the spinning line while the agent works on', async () => {
@@ -542,7 +544,8 @@ describe('a conversation in compact mode', () => {
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     const group = q('[data-testid="chat-activity"]')!
     expect(group.hasAttribute('data-live')).toBe(true)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Running 2 commands')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Running npm run build')
+    expect(q('[data-testid="chat-activity-commands"]')).toBeNull()
     expect(group.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
   })
