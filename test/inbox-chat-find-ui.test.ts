@@ -122,18 +122,18 @@ beforeEach(() => {
 })
 
 describe('find in a conversation', () => {
-  it('opens with Ctrl+F from the page and takes the focus', async () => {
+  it('opens with Cmd+F from the page and takes the focus', async () => {
     await render()
     expect(q('[data-testid="chat-find"]')).toBeNull()
-    await press({ key: 'f', ctrlKey: true })
+    await press({ key: 'f', metaKey: true })
     expect(q('[data-testid="chat-find"]')).not.toBeNull()
     expect(document.activeElement).toBe(input())
   })
 
-  it('opens with Cmd+F too, and leaves other letters and a held Shift alone', async () => {
+  it('leaves other letters and a held Shift alone', async () => {
     await render()
-    await press({ key: 'g', ctrlKey: true })
-    await press({ key: 'f', ctrlKey: true, shiftKey: true })
+    await press({ key: 'g', metaKey: true })
+    await press({ key: 'f', metaKey: true, shiftKey: true })
     expect(q('[data-testid="chat-find"]')).toBeNull()
     await press({ key: 'f', metaKey: true })
     expect(q('[data-testid="chat-find"]')).not.toBeNull()
@@ -144,14 +144,14 @@ describe('find in a conversation', () => {
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'dialog')
     document.body.append(dialog)
-    await press({ key: 'f', ctrlKey: true }, dialog)
+    await press({ key: 'f', metaKey: true }, dialog)
     dialog.remove()
     expect(q('[data-testid="chat-find"]')).toBeNull()
   })
 
   it('counts and paints what the user and the agent wrote, and not the thinking or the tools', async () => {
     await render()
-    await press({ key: 'f', ctrlKey: true })
+    await press({ key: 'f', metaKey: true })
     // "redirect" is in the prompt, in the reply, and in the agent's reasoning, which is left out.
     await type('redirect')
     await vi.waitFor(() => expect(status()).toMatch(/of 2$/))
@@ -165,7 +165,7 @@ describe('find in a conversation', () => {
 
   it('steps through the matches with Enter and Shift+Enter, around the ends', async () => {
     await render()
-    await press({ key: 'f', ctrlKey: true })
+    await press({ key: 'f', metaKey: true })
     await type('redirect')
     await vi.waitFor(() => expect(status()).toMatch(/of 2$/))
     const start = Number(status().split(' ')[0])
@@ -180,14 +180,14 @@ describe('find in a conversation', () => {
 
   it('is case-insensitive', async () => {
     await render()
-    await press({ key: 'f', ctrlKey: true })
+    await press({ key: 'f', metaKey: true })
     await type('FIX')
     await vi.waitFor(() => expect(status()).toMatch(/of 2$/))
   })
 
   it('closes with Escape and clears the painting', async () => {
     await render()
-    await press({ key: 'f', ctrlKey: true })
+    await press({ key: 'f', metaKey: true })
     await type('fix')
     await vi.waitFor(() => expect(painted.size).toBeGreaterThan(0))
     await press({ key: 'Escape' }, input()!)
@@ -200,7 +200,7 @@ describe('find in a conversation', () => {
     page = { messages: turn(), older: 'cursor-1', running: false }
     api.chat.messages.mockImplementation(async (request?: { cursor?: string }) => (request?.cursor ? { messages: [earlier], older: null, running: false } : page))
     await render()
-    await press({ key: 'f', ctrlKey: true })
+    await press({ key: 'f', metaKey: true })
     await type('pagination')
     await vi.waitFor(() => expect(status()).toBe('1 of 1'))
     expect(api.chat.messages).toHaveBeenCalledWith(expect.objectContaining({ cursor: 'cursor-1' }))

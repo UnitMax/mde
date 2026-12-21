@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatSearchResponse, InboxFolder, InboxThread } from '../src/shared/types'
 import { InboxSearchDialog } from '../src/renderer/components/inbox/InboxSearchDialog'
-import { isInboxSearchShortcut, searchRows } from '../src/renderer/lib/inbox-search'
+import { searchRows } from '../src/renderer/lib/inbox-search'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxFind } from '../src/renderer/store/inbox-find'
 import { useWorkspace } from '../src/renderer/store/workspace'
@@ -26,20 +26,6 @@ const answer = (overrides: Partial<ChatSearchResponse> = {}): ChatSearchResponse
   ],
   indexed: 2, total: 2, truncated: false, leftOut: 0,
   ...overrides,
-})
-
-describe('isInboxSearchShortcut', () => {
-  const input = { key: 'F', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true }
-  it('is Ctrl+Shift+F and Cmd+Shift+F', () => {
-    expect(isInboxSearchShortcut(input)).toBe(true)
-    expect(isInboxSearchShortcut({ ...input, key: 'f', ctrlKey: false, metaKey: true })).toBe(true)
-  })
-  it('is not plain Ctrl+F, other letters, or with Alt held', () => {
-    expect(isInboxSearchShortcut({ ...input, shiftKey: false })).toBe(false)
-    expect(isInboxSearchShortcut({ ...input, key: 'g' })).toBe(false)
-    expect(isInboxSearchShortcut({ ...input, altKey: true })).toBe(false)
-    expect(isInboxSearchShortcut({ ...input, ctrlKey: false })).toBe(false)
-  })
 })
 
 describe('searchRows', () => {

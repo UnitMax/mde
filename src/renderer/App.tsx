@@ -16,7 +16,7 @@ import { Sidebar } from '@/components/Sidebar'
 import { SessionSwitcher } from '@/components/SessionSwitcher'
 import { InboxThreadSwitcher } from '@/components/inbox/InboxThreadSwitcher'
 import { InboxFilePicker } from '@/components/inbox/InboxFilePicker'
-import { inTerminal, isFilePickerShortcut } from '@/lib/inbox-file-picker'
+import { inTerminal } from '@/lib/inbox-file-picker'
 import { TerminalView } from '@/components/TerminalView'
 import { TitleBar } from '@/components/TitleBar'
 import { WslResourceMeter } from '@/components/WslResourceMeter'
@@ -33,10 +33,8 @@ import { OpenCodeConfigDialog } from '@/components/inbox/OpenCodeConfigDialog'
 import { TodoSearch } from '@/components/TodoSearch'
 import { TodoProjectSettingsDialog } from '@/components/TodoProjectSettingsDialog'
 import { TodoTaskDialog } from '@/components/TodoTaskDialog'
-import { isSessionSwitcherShortcut } from '@/lib/session-switcher'
-import { isInboxSearchShortcut } from '@/lib/inbox-search'
 import { InboxSearchDialog } from '@/components/inbox/InboxSearchDialog'
-import { isTodoNewTaskShortcut, isTodoSearchShortcut } from '@/lib/todo-search'
+import { isShortcut, sendShortcuts } from '@/store/shortcuts'
 import { startAlerts } from '@/lib/alert-controller'
 import { startToasts } from '@/lib/toast-controller'
 import { startDesktopToasts } from '@/lib/desktop-toasts'
@@ -345,7 +343,7 @@ export function App(): JSX.Element {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        !isSessionSwitcherShortcut(event) ||
+        !isShortcut(event, 'switcher') ||
         sessionSwitcherOpen ||
         threadSwitcherOpen ||
         filePickerOpen ||
@@ -383,12 +381,12 @@ export function App(): JSX.Element {
     todoTaskDialogOpen
   ])
 
-  // Ctrl+Shift+F searches the text of every Inbox thread. Terminal fullscreen is Ctrl+Shift+Enter, so the two never share a chord.
+  // Ctrl+Shift+F searches the text of every Inbox thread.
   useEffect(() => {
     if (activeWorkspaceView !== 'inbox') return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        !isInboxSearchShortcut(event) ||
+        !isShortcut(event, 'search-threads') ||
         inboxSearchOpen ||
         sessionSwitcherOpen ||
         newSessionOpen ||
@@ -412,7 +410,7 @@ export function App(): JSX.Element {
     if (!todoSearchAvailable) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        !isTodoSearchShortcut(event) ||
+        !isShortcut(event, 'find') ||
         todoSearchOpen ||
         sessionSwitcherOpen ||
         newSessionOpen ||
@@ -448,7 +446,7 @@ export function App(): JSX.Element {
     if (!todoSearchAvailable) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        !isTodoNewTaskShortcut(event) ||
+        !isShortcut(event, 'new-task') ||
         event.repeat ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
@@ -700,6 +698,8 @@ export function App(): JSX.Element {
   }, [inboxRoot, inboxThreads])
   const filePickerAvailable = inboxFilePlace !== null
 
+  // The main process catches some shortcuts itself (F9 and the like below), so it has to know the keys that were changed.
+  useEffect(sendShortcuts, [])
   // F9 puts the keyboard in the message box from anywhere in the Inbox: a terminal or a browser page included, so
   // the main process catches the key. Pressed in the box, it goes to the terminal instead, while one is on screen. What lies over the conversation (a file, a diff, a Git graph) is closed so the
   // box can be seen; an open dialog keeps the keyboard.
@@ -780,7 +780,7 @@ export function App(): JSX.Element {
     if (!filePickerAvailable) return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        !isFilePickerShortcut(event) ||
+        !isShortcut(event, 'go-to-file') ||
         // In a terminal Ctrl+P is the shell's: the previous command.
         inTerminal(document.activeElement) ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')

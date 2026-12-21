@@ -2,15 +2,15 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { maxRecordingSeconds, type VoiceOptions } from '@shared/voice'
 import { createWaveformMeter } from './waveform'
+import { isShortcut } from '@/store/shortcuts'
 
 interface Preferences extends VoiceOptions {
   enabled: boolean
-  shortcut: 'M' | 'D'
   hold: boolean
 }
 
 export const preferences = create<Preferences>()(persist<Preferences>(() => ({
-  enabled: false, shortcut: 'M', hold: false, device: '', backend: 'auto', language: '', idle: '5',
+  enabled: false, hold: false, device: '', backend: 'auto', language: '', idle: '5',
 }), { name: 'mde.voice' }))
 
 interface Composer {
@@ -154,7 +154,7 @@ export async function toggle(element: HTMLElement | null): Promise<void> {
 export function installVoiceKeys(): void {
   let held = ''
   window.addEventListener('keydown', (event) => {
-    const { enabled, shortcut, hold } = preferences.getState()
+    const { enabled, hold } = preferences.getState()
     const { phase } = state.getState()
     if (event.key === 'Escape' && phase !== 'idle') {
       event.stopImmediatePropagation()
@@ -162,8 +162,7 @@ export function installVoiceKeys(): void {
       cancel()
       return
     }
-    if (!enabled || !event.ctrlKey || !event.shiftKey || event.altKey || event.metaKey ||
-        event.code !== 'Key' + shortcut) return
+    if (!enabled || !isShortcut(event, 'dictate')) return
     let element = document.activeElement as HTMLElement | null
     while (element && !composers.has(element)) element = element.parentElement
     if (!element) return

@@ -286,6 +286,10 @@ const api: RendererApi = {
     setActive: (active) => ipcRenderer.invoke(IpcChannels.floatingTerminalActive, { active }),
     onToggle: (listener) => subscribe<void>(IpcEvents.floatingTerminalToggle, () => listener())
   },
+  shortcuts: {
+    set: (overrides) => ipcRenderer.invoke(IpcChannels.shortcutsSet, { overrides }),
+    setRecording: (active) => ipcRenderer.invoke(IpcChannels.shortcutsRecording, { active }),
+  },
   inboxComposerKey: {
     setActive: (active) => ipcRenderer.invoke(IpcChannels.inboxComposerKeyActive, { active }),
     onFocus: (listener) => subscribe<void>(IpcEvents.inboxComposerFocus, () => listener()),

@@ -1,3 +1,5 @@
+import type { ShortcutInput, ShortcutKeys } from './shortcut-keys'
+
 export const DEFAULT_ZOOM_FACTOR = 1
 export const MIN_ZOOM_FACTOR = 0.5
 export const MAX_ZOOM_FACTOR = 2
@@ -5,37 +7,12 @@ export const ZOOM_STEP = 0.1
 
 export type ZoomAction = 'in' | 'out' | 'reset'
 
-interface ZoomInput {
-  type: string
-  key: string
-  code?: string
-  control: boolean
-  meta: boolean
-  alt: boolean
-}
+const ACTIONS = { 'zoom-in': 'in', 'zoom-out': 'out', 'zoom-reset': 'reset' } as const
 
 /** Returns the zoom action represented by a browser keyboard event. */
-export function getZoomAction(input: ZoomInput): ZoomAction | null {
-  if (input.type !== 'keyDown' || input.alt || (!input.control && !input.meta)) return null
-
-  if (
-    input.key === '+' ||
-    input.key === '=' ||
-    input.code === 'Equal' ||
-    input.code === 'NumpadAdd'
-  ) {
-    return 'in'
-  }
-  if (
-    input.key === '-' ||
-    input.key === '_' ||
-    input.code === 'Minus' ||
-    input.code === 'NumpadSubtract'
-  ) {
-    return 'out'
-  }
-  if (input.key === '0' || input.code === 'Digit0' || input.code === 'Numpad0') return 'reset'
-  return null
+export function getZoomAction(input: ShortcutInput, keys: ShortcutKeys): ZoomAction | null {
+  const id = keys.find(input, ['zoom-in', 'zoom-out', 'zoom-reset'])
+  return id && ACTIONS[id]
 }
 
 export function adjustZoomFactor(factor: number, action: ZoomAction): number {

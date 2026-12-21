@@ -9,7 +9,7 @@ import { AboutSettingsPanel } from '@/components/AboutSettingsPanel'
 import { BrowserSettings } from '@/components/BrowserSettings'
 import { SandboxSettingsPanel } from '@/components/inbox/SandboxSettings'
 import { FancyModeSettings } from '@/components/FancyModeSettings'
-import { KeyboardShortcutsSettings } from '@/components/KeyboardShortcutsSettings'
+import { KeyboardShortcutsSettings, ResetShortcuts, ShortcutNotice } from '@/components/KeyboardShortcutsSettings'
 import { NotificationSettings } from '@/components/NotificationSettings'
 import { InboxTerminalSettings } from '@/components/inbox/InboxTerminalSettings'
 import { ThemePicker } from '@/components/settings/ThemePicker'
@@ -20,6 +20,8 @@ import { SwitchRow } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { useInboxChanges } from '@/store/inbox-changes'
 import { useInboxView } from '@/store/inbox-view'
+import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
+import { useShortcutEditor } from '@/store/shortcut-editor'
 import { useWorkspace, type SettingsSection } from '@/store/workspace'
 import { applyTerminalSettings, fitSession, getSession } from '@/terminal/sessions'
 import { isOsc52Policy, OSC52_POLICIES, type Osc52Policy } from '@/terminal/osc52'
@@ -106,6 +108,8 @@ function RowSelect({ value, onChange, children, testId }: { value: string; onCha
  */
 export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.Element {
   const open = useWorkspace((state) => state.settingsDialog.open)
+  const searchThreadsKey = useShortcutLabel('search-threads')
+  const terminalKey = useShortcutLabel('toggle-terminal').text
   const requestedSection = useWorkspace((state) => state.settingsDialog.section)
   const openSettings = useWorkspace((state) => state.openSettings)
   const closeSettings = useWorkspace((state) => state.closeSettings)
@@ -236,8 +240,14 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
       </SettingsPage>
     ),
     shortcuts: () => (
-      <SettingsPage title="Keyboard shortcuts" searching={searching} icon={<Keyboard aria-hidden className="h-3.5 w-3.5" />}>
-        <KeyboardShortcutsSettings platform={platform?.platform ?? 'other'} escapeExitsFullscreen={settings.escapeExitsFullscreen} />
+      <SettingsPage
+        title="Keyboard shortcuts"
+        description={`Click a shortcut, then press the new keys.${platform?.platform === 'darwin' ? ' For an F-key, hold Fn unless your Mac uses them as standard function keys.' : ''}`}
+        searching={searching}
+        icon={<Keyboard aria-hidden className="h-3.5 w-3.5" />}
+        action={<ResetShortcuts />}
+      >
+        <KeyboardShortcutsSettings escapeExitsFullscreen={settings.escapeExitsFullscreen} />
       </SettingsPage>
     ),
     inbox: () => (
@@ -282,7 +292,7 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
           <SwitchRow
             checked={settings.searchParkedThreads}
             label="Search parked threads"
-            description="Also read parked threads when you search all threads (Ctrl+Shift+F). They are left out by default, which keeps the search quicker and lighter on memory."
+            description={`Also read parked threads when you search all threads${searchThreadsKey.hint}. They are left out by default, which keeps the search quicker and lighter on memory.`}
             testId="inbox-search-parked-setting"
             onClick={() => updateSettings({ searchParkedThreads: !settings.searchParkedThreads })}
           />
@@ -343,7 +353,7 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
           <SwitchRow
             checked={inboxView.terminalTile}
             label="Terminal tile"
-            description="A small picture of the terminal in the conversation’s bottom-left corner while shells run: click it to show or hide the terminal, right-click it to move it to the sidebar, the bottom or a floating window. F11 and the sidebar do the same without it."
+            description={`A small picture of the terminal in the conversation’s bottom-left corner while shells run: click it to show or hide the terminal, right-click it to move it to the sidebar, the bottom or a floating window. ${terminalKey ? `${terminalKey} and the sidebar do` : 'The sidebar does'} the same without it.`}
             keywords="terminal switcher corner indicator layers show hide"
             testId="settings-terminal-tile"
             onClick={() => inboxView.setTerminalTile(!inboxView.terminalTile)}
@@ -473,14 +483,18 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
       <DialogContent
         className="flex h-[min(46rem,calc(100vh-3rem))] w-[calc(100vw-3rem)] max-w-[72rem] overflow-hidden rounded-2xl border-line p-0"
         onEscapeKeyDown={(event) => {
-          // Escape clears a search first; the next one closes Settings.
+          // Escape first leaves what the shortcuts are in the middle of, then clears a search; the next one closes Settings.
+          if (useShortcutEditor.getState().escape()) {
+            event.preventDefault()
+            return
+          }
           if (!search) return
           event.preventDefault()
           setSearch('')
         }}
         onKeyDown={(event) => {
           // Ctrl+F (Cmd+F) goes to the search, wherever the focus is in Settings.
-          if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
+          if (isShortcut(event.nativeEvent, 'find')) {
             event.preventDefault()
             searchRef.current?.focus()
             searchRef.current?.select()
@@ -551,6 +565,7 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
             </SettingsQueryContext.Provider>
           </div>
         </div>
+        <ShortcutNotice />
       </DialogContent>
     </Dialog>
   )

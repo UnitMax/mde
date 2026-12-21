@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent a
 import { CornerDownRight, FoldVertical, GripVertical, UnfoldVertical } from 'lucide-react'
 import { ChatQuoteCard, QuoteNumber } from '@/components/inbox/ChatQuoteCard'
 import { cn } from '@/lib/utils'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 /** Where a quote in the message box was taken from. */
 export interface QuoteSource {
@@ -114,6 +115,9 @@ export function ChatQuotePairs({
   onMove: (id: number, to: number) => void
   onClear: () => void
 }): JSX.Element {
+  const quoteUp = useShortcutLabel('quote-up').text
+  const quoteDown = useShortcutLabel('quote-down').text
+  const moveKeys = [quoteUp, quoteDown].filter(Boolean).join(', ')
   // Whether every card is shown open, folded, or left to the count (`null`).
   const [unfold, setUnfold] = useState<boolean | null>(null)
   const folding = unfold === null ? quotes.length > QUOTE_FOLD_AFTER : !unfold
@@ -222,7 +226,7 @@ export function ChatQuotePairs({
                     actions={quotes.length > 1 ? (
                       <span
                         aria-hidden
-                        title="Drag to reorder (Alt+Up, Alt+Down)"
+                        title={`Drag to reorder${moveKeys && ` (${moveKeys})`}`}
                         data-testid="chat-quote-grip"
                         onPointerDown={() => setArmed(quote.id)}
                         onPointerUp={() => setArmed(null)}

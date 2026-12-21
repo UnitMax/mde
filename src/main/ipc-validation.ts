@@ -15,6 +15,7 @@ import { worktreeBranchProblem } from '@shared/worktree-branch'
 import { ATTENTION_COUNT_LIMIT } from '@shared/taskbar-attention'
 import { DESKTOP_TOAST_DURATION_LIMIT, DESKTOP_TOAST_LIST_LIMIT, DESKTOP_TOAST_TEXT_LIMIT, TOAST_ICONS, TOAST_TONES } from '@shared/desktop-toasts'
 import { USAGE_HISTORY_SPANS } from '@shared/types'
+import { isChord, MAX_SHORTCUT_KEYS, SHORTCUT_COMMANDS } from '@shared/shortcuts'
 import { isTerminalRef, TERMINAL_READ_CHAR_LIMIT } from '@shared/terminal-references'
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
@@ -88,6 +89,8 @@ function array(validate: Validator, max: number): Validator {
   }
 }
 
+/** The changed shortcuts: known commands only, each with a few well-formed chords. */
+const shortcutOverrides = object(Object.fromEntries(SHORTCUT_COMMANDS.map((command) => [command.id, optional(array(isChord, MAX_SHORTCUT_KEYS))])))
 const positiveInteger: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 100_000_000
 const attentionCount: Validator = (value) =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= ATTENTION_COUNT_LIMIT
@@ -536,6 +539,8 @@ export const ipcPayloadValidators = {
   [IpcChannels.inboxComposerKeyActive]: object({ active: boolean }),
   [IpcChannels.workspaceViewKeyActive]: object({ active: boolean }),
   [IpcChannels.fileViewerOpen]: object({ open: boolean }),
+  [IpcChannels.shortcutsSet]: object({ overrides: shortcutOverrides }),
+  [IpcChannels.shortcutsRecording]: object({ active: boolean }),
   [IpcChannels.browserState]: noPayload,
   [IpcChannels.browserSetEnabled]: object({ enabled: boolean }),
   [IpcChannels.browserSetWebRTC]: object({ allowed: boolean }),

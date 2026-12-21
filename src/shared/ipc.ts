@@ -3,6 +3,7 @@ import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTest
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
 import type { DesktopToast } from './desktop-toasts'
+import type { ShortcutOverrides } from './shortcuts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
@@ -320,6 +321,8 @@ export const IpcChannels = {
   /** The renderer is ready, so F6, F7 and F8 should open its sections. */
   workspaceViewKeyActive: 'workspace-view-key:active',
   fileViewerOpen: 'file-viewer:open',
+  shortcutsSet: 'shortcuts:set',
+  shortcutsRecording: 'shortcuts:recording',
 
   browserState: 'browser:state',
   browserSetEnabled: 'browser:set-enabled',
@@ -982,6 +985,12 @@ export interface RendererApi {
     setActive(active: boolean): Promise<void>
     /** F11 was pressed while there is one: show it, or hide it. */
     onToggle(listener: () => void): () => void
+  }
+  shortcuts: {
+    /** Hands the main process the keys a person changed, for the shortcuts it catches itself. */
+    set(overrides: ShortcutOverrides): Promise<void>
+    /** Says whether Settings waits for the keys of a new shortcut, so that none of them does anything meanwhile. */
+    setRecording(active: boolean): Promise<void>
   }
   inboxComposerKey: {
     /** Says whether the Inbox is on screen, so the main process hands F9 and F10 to it instead of letting them through. */

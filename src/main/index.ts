@@ -10,6 +10,7 @@ import { TitleBarController } from './window-chrome'
 import { TaskbarAttention } from './taskbar-attention'
 import { DesktopToasts } from './desktop-toasts'
 import { registerToastWindowIpc, toastPageUrl, toastWindowFactory } from './toast-window'
+import { ShortcutKeys } from './shortcut-keys'
 import { FloatingTerminalKey } from './floating-terminal-key'
 import { ComposerKey } from './composer-key'
 import { WorkspaceViewKey } from './workspace-view-key'
@@ -144,11 +145,13 @@ const titleBar = new TitleBarController({
 })
 
 /** Whether F11 belongs to the Inbox's terminal; the renderer says so while the Inbox is open. */
-const floatingTerminalKey = new FloatingTerminalKey()
-const composerKey = new ComposerKey()
+/** The keys a person set, for the ones caught here; the classes below ask it what a press stands for. */
+const shortcutKeys = new ShortcutKeys()
+const floatingTerminalKey = new FloatingTerminalKey(shortcutKeys)
+const composerKey = new ComposerKey(shortcutKeys)
 /** Whether F6, F7 and F8 open the title bar's sections; the renderer says so when it is ready. */
-const workspaceViewKey = new WorkspaceViewKey()
-const fileViewerKey = new FileViewerKey()
+const workspaceViewKey = new WorkspaceViewKey(shortcutKeys)
+const fileViewerKey = new FileViewerKey(shortcutKeys)
 /** Reads WSL's CPU and memory while the renderer shows the title bar meter. */
 const wslResources = new WslResourceMonitor((sample) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.wslResources, sample)
@@ -183,8 +186,8 @@ const ptyManager = new PtyManager({
   }
 }, terminalDirectories, () => app.getLocale())
 /**
- * The floating terminal's (F11), the Inbox message box's (F9) and sidebar's (F10), and the
- * section keys (F6 Sessions, F7 To Do, F8 Inbox), which work whichever page has the keyboard: the window's, or a page of the MDE browser. True when the key was taken.
+ * The keys (F6 to F11 unless changed) of the Inbox's terminal, message box and sidebar, and of the title bar's sections,
+ * which work whichever page has the keyboard: the window's, or a page of the MDE browser. True when the key was taken.
  */
 function windowKey(input: Electron.Input): boolean {
   const floatingTerminalAction = floatingTerminalKey.action(input)
@@ -271,6 +274,8 @@ function createWindow(): void {
   mainWindow.webContents.on('did-start-loading', () => floatingTerminalKey.setActive(false))
   mainWindow.webContents.on('did-start-loading', () => composerKey.setActive(false))
   mainWindow.webContents.on('did-start-loading', () => workspaceViewKey.setActive(false))
+  // Nor is it recording a shortcut.
+  mainWindow.webContents.on('did-start-loading', () => shortcutKeys.setRecording(false))
   // Nor a file viewer.
   mainWindow.webContents.on('did-start-loading', () => fileViewerKey.setOpen(false))
   // Nor a meter: the page asks for the readings again when it shows one.
@@ -278,6 +283,7 @@ function createWindow(): void {
   // Nor a browser panel, so no page is left over a window that is loading again.
   mainWindow.webContents.on('did-start-loading', () => browser?.setBounds(null))
   mainWindow.webContents.on('before-input-event', (event, input) => {
+    if (input.type === 'keyDown') mainWindow?.webContents.setIgnoreMenuShortcuts(shortcutKeys.overridesMenu(input))
     if (windowKey(input)) {
       event.preventDefault()
       return
@@ -290,7 +296,7 @@ function createWindow(): void {
       return
     }
 
-    const action = getZoomAction(input)
+    const action = getZoomAction(input, shortcutKeys)
     if (!action) return
 
     event.preventDefault()
@@ -535,6 +541,7 @@ if (bridgeLaunch) {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.browserChanged, state)
       },
       windowKey,
+      shortcuts: shortcutKeys,
     })
     await browser.load()
     browser.install()
@@ -553,7 +560,8 @@ if (bridgeLaunch) {
       desktopToasts ? {
         focused: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()),
         update: (toasts) => desktopToasts.update(toasts),
-      } : undefined
+      } : undefined,
+      shortcutKeys
     )
     if (desktopToasts) registerToastWindowIpc(() => toastWindows.webContents(), toastPage, desktopToasts)
     createWindow()

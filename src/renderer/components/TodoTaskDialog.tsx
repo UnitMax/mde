@@ -24,6 +24,7 @@ import { Label } from '@/components/ui/label'
 import { MarkdownEditor, type MarkdownEditorHandle } from '@/components/MarkdownEditor'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useWorkspace } from '@/store/workspace'
+import { isShortcut } from '@/store/shortcuts'
 
 interface TodoTaskDialogProps {
   project: TodoProject
@@ -127,10 +128,7 @@ export function TodoTaskDialog({
               onKeyDownCapture={(event) => {
                 // Ctrl+Enter (Cmd+Enter) in the description saves the task. Caught before the editor, whose own
                 // Mod-Enter would insert a line break; plain Enter still starts a new paragraph.
-                if (
-                  event.key !== 'Enter' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey ||
-                  event.nativeEvent.isComposing
-                ) return
+                if (!isShortcut(event.nativeEvent, 'save-task')) return
                 event.preventDefault()
                 event.stopPropagation()
                 void save()

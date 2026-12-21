@@ -70,7 +70,6 @@ import {
   type TerminalResizeAxis,
 } from '@/terminal/layout'
 import {
-  isTerminalFullscreenShortcut,
   shouldExitTerminalFullscreen,
   terminalFullscreenPane
 } from '@/terminal/fullscreen'
@@ -92,6 +91,7 @@ import { SessionTabStrip } from '@/components/SessionTabStrip'
 import { TerminalPaneHeader } from '@/components/TerminalPaneHeader'
 import { TerminalPaneOverlay } from '@/components/TerminalPaneOverlay'
 import { TerminalStrike } from '@/components/TerminalStrike'
+import { isShortcut } from '@/store/shortcuts'
 
 const FALLBACK_SIZE: PtySize = { cols: 80, rows: 24 }
 const noop = (): void => {}
@@ -1423,17 +1423,7 @@ export function TerminalView({
       if (target instanceof Element && target.closest('[role="dialog"]')) return
       if (!handlesKey(event)) return
 
-      if (!isTerminalFullscreenShortcut({
-        type: event.type,
-        key: event.key,
-        code: event.code,
-        control: event.ctrlKey,
-        meta: event.metaKey,
-        alt: event.altKey,
-        shift: event.shiftKey
-      })) {
-        return
-      }
+      if (!isShortcut(event, 'terminal-fullscreen')) return
 
       const focusedPane = terminalFullscreenPane(
         terminalLayout.panes,

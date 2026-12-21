@@ -139,13 +139,35 @@ belongs in the new one: the selected session's focused terminal (not while a fil
 message box (`focusInboxComposerWhenReady`, which waits a few frames for the box to mount). F2 stays the rename key and
 F5 the MDE browser's reload.
 
-Keyboard shortcuts are listed in the app under Settings → Keyboard shortcuts, grouped by where they work
-(Everywhere, Inbox, Terminal, Files and To Do) and searchable; that list is defined in
-`src/renderer/terminal/keyboard-shortcuts.ts`. It holds only shortcuts worth looking up: the keys every
-list, menu and dialog answers to (arrows, Enter, Esc) are one footnote, and longer explanations live in
-this document. A chord may repeat across groups (Ctrl+F finds in the Inbox and in the file viewer) but never
-within a group or between Everywhere and another group; `test/keyboard-shortcuts.test.ts` fails otherwise.
-Ctrl+Shift+F is the Inbox's search over all threads and Ctrl+Shift+Enter is terminal fullscreen.
+#### Keyboard shortcuts
+
+Every shortcut is an entry of `src/shared/shortcuts.ts`: its name, group, the places it answers in, and its keys on
+Windows/Linux and on a Mac. The renderer, the main process and Settings → Keyboard shortcuts all read that list, and
+nothing else spells a changeable key out: `test/shortcuts.test.ts` fails on a key typed into any other source file.
+(This document names the keys MDE comes with.)
+
+- **Matching.** `chordOf` turns a key press into a text such as `Ctrl+Shift+F`: the letter the layout gives, or the
+  US letter of the key's place where that is no Latin letter; digits by their place; Shift is part of Plus and Minus.
+  In the page, `isShortcut(event, id)` (`store/shortcuts.ts`) compares it with the keys in force. What each handler
+  does with the key, and when it stands back (in a terminal, under a dialog), stays with the handler.
+- **Showing.** `useShortcutLabel(id)` gives the key for a tooltip, a keycap and `aria-keyshortcuts`, and follows every
+  change; it is empty for a command without a key, so the mention goes away.
+- **Storing.** Only differences from the defaults are kept, in the renderer's `localStorage` (`mde.shortcuts`), checked
+  on reading. An empty list is a command without a key. A chosen key wins over another command's default, so a new
+  default in a later version never takes a key away.
+- **The main process** (`src/main/shortcut-keys.ts`) catches the commands marked `main`, which must work in a terminal or
+  a browser page. It starts with the defaults; the renderer sends the changes when it starts and after each
+  one (`shortcuts:set`, validated: known commands, at most three well-formed chords each). The window menu has keys of its own (Ctrl+R reloads, Ctrl+W
+  closes); for a key a page command has, it is told to stand back (`setIgnoreMenuShortcuts`).
+- **Setting keys.** A row (`components/settings/ShortcutRow.tsx`, also Voice's Dictation shortcut) records through
+  `lib/use-key-capture.ts`: while it waits, `shortcuts:recording` and the store's `recording` flag turn every shortcut
+  off, in both processes, until the keys are let go. Esc cancels, Backspace removes the key. `refuseChord` says no to
+  keys of the system, of text editing, of plain typing, and to the fixed ones (`fixedShortcuts`: Ctrl+1–9, copy and
+  paste in a terminal and the like, listed folded at the end of the page).
+- **Clashes.** Two commands may share a key when they have no place in common (Ctrl+Enter in the message box and in a
+  terminal). Otherwise the row asks (`store/shortcut-editor.ts`): Swap gives the other command the key being given up,
+  Replace takes it away from it. Resetting a command asks the same when its default was given to another. Swaps, removals and
+  Reset all can be undone for a few seconds. A row also says when its key takes something from terminal programs.
 
 ### Settings
 

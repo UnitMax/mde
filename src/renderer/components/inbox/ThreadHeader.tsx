@@ -74,6 +74,7 @@ import { useInboxHistory, useInboxHistoryAvailable } from '@/store/inbox-history
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { useUnreportedSubagents } from '@/store/subagent-unreported'
 import { useWorkspace } from '@/store/workspace'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 /** How much room the floating header takes at the top of the conversation; the transcript starts below it. */
 export const THREAD_HEADER_SPACE = '3.25rem'
@@ -127,16 +128,15 @@ function originBadge(thread: InboxThread): { icon: LucideIcon; label: string } |
  */
 export function HistoryButtons({ backTitle }: { backTitle?: string }): JSX.Element {
   const available = useInboxHistoryAvailable()
-  const mac = useWorkspace((state) => state.platform?.platform === 'darwin')
-  const back = mac ? '⌘[' : 'Alt+Left'
-  const forward = mac ? '⌘]' : 'Alt+Right'
+  const back = useShortcutLabel('back')
+  const forward = useShortcutLabel('forward')
   return (
     <span className="flex items-center @max-[34rem]/thread:hidden">
       <Button
         variant="ghost"
         size="icon"
         aria-label="Back"
-        title={backTitle ? `${backTitle} (Esc, ${back})` : `Back to the thread opened before (${back})`}
+        title={backTitle ? `${backTitle} (Esc${back.text && `, ${back.text}`})` : `Back to the thread opened before${back.hint}`}
         data-testid="inbox-history-back"
         disabled={!available.back}
         className="text-fg-subtle hover:text-fg disabled:opacity-35"
@@ -148,7 +148,7 @@ export function HistoryButtons({ backTitle }: { backTitle?: string }): JSX.Eleme
         variant="ghost"
         size="icon"
         aria-label="Forward"
-        title={`Forward (${forward})`}
+        title={`Forward${forward.hint}`}
         data-testid="inbox-history-forward"
         disabled={!available.forward}
         className="text-fg-subtle hover:text-fg disabled:opacity-35"

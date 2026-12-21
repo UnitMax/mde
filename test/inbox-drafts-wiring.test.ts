@@ -567,7 +567,7 @@ describe('Save as draft', () => {
     await render(createElement(InboxThreadView))
     await vi.waitFor(() => expect(button()).not.toBeNull())
     expect(button().getAttribute('aria-label')).toBe('Save as draft')
-    expect(button().title).toBe('Save as draft (Cmd+S)')
+    expect(button().title).toBe('Save as draft (⌘S)')
     expect(button().disabled).toBe(true)
     await setMessageText(messageInput(document.body), '   ')
     expect(button().disabled).toBe(true)
@@ -597,7 +597,7 @@ describe('Save as draft', () => {
     expect(button().disabled).toBe(true)
   })
 
-  it('does the same from the keyboard, with Ctrl or Cmd and S', async () => {
+  it('does the same from the keyboard, with Cmd+S', async () => {
     await render(withSidebar())
     await pickersReady()
     await setMessageText(messageInput(document.body), 'Fix the login')
@@ -608,7 +608,7 @@ describe('Save as draft', () => {
     await vi.waitFor(() => expect(q(`[data-testid="inbox-draft-${first}"]`)).not.toBeNull())
     await setMessageText(messageInput(document.body), 'Second idea')
     const second = page_().id
-    await pressMessageKey(messageInput(document.body), 'S', { ctrlKey: true })
+    await pressMessageKey(messageInput(document.body), 'S', { metaKey: true })
     await vi.waitFor(() => expect(page_().id).not.toBe(second))
     await vi.waitFor(() => expect(q(`[data-testid="inbox-draft-${second}"]`)).not.toBeNull())
   })
@@ -617,10 +617,10 @@ describe('Save as draft', () => {
     await render(withSidebar())
     await pickersReady()
     const first = page_().id
-    const empty = await pressMessageKey(messageInput(document.body), 's', { ctrlKey: true })
+    const empty = await pressMessageKey(messageInput(document.body), 's', { metaKey: true })
     expect(empty.defaultPrevented).toBe(true)
     await setMessageText(messageInput(document.body), 'Fix the login')
-    for (const init of [{ ctrlKey: true, shiftKey: true }, { ctrlKey: true, altKey: true }, {}]) {
+    for (const init of [{ metaKey: true, shiftKey: true }, { metaKey: true, altKey: true }, {}]) {
       const event = await pressMessageKey(messageInput(document.body), 's', init)
       expect(event.defaultPrevented).toBe(false)
     }

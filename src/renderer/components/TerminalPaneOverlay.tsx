@@ -1,3 +1,5 @@
+import { useShortcutLabel } from '@/store/shortcuts'
+
 export function TerminalPaneOverlay({
   visible,
   number,
@@ -10,6 +12,7 @@ export function TerminalPaneOverlay({
   active: boolean
   isFullscreen: boolean
 }): JSX.Element | null {
+  const fullscreenKey = useShortcutLabel('terminal-fullscreen').text
   if (!visible || (number === null && !active)) return null
 
   return (
@@ -35,7 +38,7 @@ export function TerminalPaneOverlay({
           data-testid="terminal-pane-overlay-fullscreen"
           className="rounded-md border border-accent/40 bg-panel/95 px-2 py-1 text-xs font-medium text-accent shadow"
         >
-          {`Ctrl+Shift+Enter · ${isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}`}
+          {`${fullscreenKey && `${fullscreenKey} · `}${isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}`}
         </span>
       )}
     </div>

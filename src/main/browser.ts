@@ -31,6 +31,7 @@ import {
 import { BROWSER_HISTORY_FILE, BrowserHistory } from './browser-history'
 import { safeExternalWebUrl } from './external-links'
 import { installPermissionPolicy } from './permissions'
+import { ShortcutKeys } from './shortcut-keys'
 import { writeJsonAtomic } from './store/atomic-json'
 
 /** The browser's own session, kept on disk so logins to the apps being developed last; never the window's. */
@@ -138,7 +139,15 @@ export interface MdeBrowserOptions {
    * took the key, which the page then does not get.
    */
   windowKey?: (input: Input) => boolean
+  /** The keys in force for the page's own shortcuts (reload, back, forward, developer tools). */
+  shortcuts?: ShortcutKeys
 }
+
+/** What each of the page's own shortcuts does. */
+const PAGE_ACTIONS = {
+  'browser-reload': 'reload', 'browser-devtools': 'devtools', 'browser-back': 'back', 'browser-forward': 'forward',
+} as const
+const PAGE_COMMANDS = ['browser-reload', 'browser-devtools', 'browser-back', 'browser-forward'] as const
 
 interface Tab {
   id: string
@@ -188,7 +197,10 @@ export class MdeBrowser {
   private installed = false
   private readonly visited: BrowserHistory
 
+  private readonly shortcuts: ShortcutKeys
+
   constructor(private readonly options: MdeBrowserOptions) {
+    this.shortcuts = options.shortcuts ?? new ShortcutKeys()
     this.visited = new BrowserHistory(options.historyFile ?? join(dirname(options.file), BROWSER_HISTORY_FILE))
   }
 
@@ -819,22 +831,14 @@ export class MdeBrowser {
         event.preventDefault()
         return
       }
-      if (input.type !== 'keyDown') return
-      const key = input.key.toLowerCase()
-      const modifier = input.control || input.meta
-      if (input.key === 'F5' || (modifier && !input.shift && key === 'r')) {
-        event.preventDefault()
-        this.act(tab.id, 'reload')
-      } else if (modifier && input.shift && key === 'i') {
-        event.preventDefault()
-        this.act(tab.id, 'devtools')
-      } else if (input.alt && input.key === 'ArrowLeft') {
-        event.preventDefault()
-        this.act(tab.id, 'back')
-      } else if (input.alt && input.key === 'ArrowRight') {
-        event.preventDefault()
-        this.act(tab.id, 'forward')
+      const id = this.shortcuts.find(input, PAGE_COMMANDS)
+      if (!id) {
+        // A key taken away from the page does nothing; the window menu would otherwise reload MDE itself on Ctrl+R.
+        if (this.shortcuts.retired(input, PAGE_COMMANDS)) event.preventDefault()
+        return
       }
+      event.preventDefault()
+      this.act(tab.id, PAGE_ACTIONS[id])
     })
     contents.on('context-menu', (_event, params) => {
       const items: MenuItemConstructorOptions[] = []

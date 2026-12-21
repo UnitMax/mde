@@ -20,17 +20,6 @@ interface SearchField {
   weight: number
 }
 
-export interface SessionSwitcherShortcutInput {
-  type?: string
-  key: string
-  code?: string
-  ctrlKey: boolean
-  metaKey: boolean
-  altKey: boolean
-  shiftKey: boolean
-  isComposing?: boolean
-}
-
 function fieldsFor(item: SessionSearchItem): SearchField[] {
   const { session } = item
   return [
@@ -70,15 +59,4 @@ export function searchSessions(items: readonly SessionSearchItem[], query: strin
       return [{ item, score, matches }]
     })
     .sort((left, right) => right.score - left.score || left.item.order - right.item.order)
-}
-
-export function isSessionSwitcherShortcut(input: SessionSwitcherShortcutInput): boolean {
-  return (
-    (input.type === undefined || input.type === 'keydown') &&
-    input.key.toLocaleLowerCase() === 'o' &&
-    (input.ctrlKey || input.metaKey) &&
-    !input.altKey &&
-    !input.shiftKey &&
-    !input.isComposing
-  )
 }

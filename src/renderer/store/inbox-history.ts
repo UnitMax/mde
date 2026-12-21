@@ -91,17 +91,3 @@ export function useInboxHistoryAvailable(): { back: boolean; forward: boolean } 
   const present = (ids: string[]): boolean => ids.some((id) => threads.some((thread) => thread.id === id))
   return { back: inSubagent || present(back), forward: subagentAhead || present(forward) }
 }
-
-/**
- * Whether a key goes back or forward: Alt+Left and Alt+Right, or Cmd+[ and Cmd+] on a Mac, where Alt+Left moves by
- * a word in text.
- */
-export function inboxHistoryKey(event: KeyboardEvent, mac: boolean): 'back' | 'forward' | null {
-  if (event.isComposing || event.shiftKey) return null
-  if (mac) {
-    if (!event.metaKey || event.altKey || event.ctrlKey) return null
-    return event.key === '[' ? 'back' : event.key === ']' ? 'forward' : null
-  }
-  if (!event.altKey || event.ctrlKey || event.metaKey) return null
-  return event.key === 'ArrowLeft' ? 'back' : event.key === 'ArrowRight' ? 'forward' : null
-}

@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { INBOX_FILTERS, type InboxFilter, type InboxProjectSummary } from '@/lib/inbox'
 import { cn } from '@/lib/utils'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 /** The value of the "All projects" row; a project's own value is its folder ID. */
 const ALL = ''
@@ -116,6 +117,7 @@ export function InboxToolbar({
   unread: number
   onProjectChange: (projectId: string | null) => void
 }): JSX.Element {
+  const newThreadKey = useShortcutLabel('new-thread')
   const narrowed = filter !== 'all' || project !== null
   const filterLabel = INBOX_FILTERS.find((option) => option.id === filter)?.label ?? ''
   return (
@@ -214,7 +216,7 @@ export function InboxToolbar({
           type="button"
           data-testid="inbox-new-thread-button"
           aria-label="New thread"
-          title="New thread (Ctrl+N)"
+          title={`New thread${newThreadKey.hint}`}
           aria-current={newThreadActive || undefined}
           onClick={onNewThread}
           className={cn(BUTTON, 'text-fg', newThreadActive && 'bg-active')}

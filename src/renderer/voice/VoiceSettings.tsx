@@ -5,6 +5,7 @@ import { SwitchRow } from '@/components/ui/switch'
 import type { VoiceGpuStatus, VoiceOptions } from '@shared/voice'
 import { SettingRow, SettingsGroup, SettingsPage, useSettingVisible } from '@/components/settings/settings-ui'
 import { cancel, preferences, state } from './dictation'
+import { ShortcutRow } from '@/components/settings/ShortcutRow'
 
 const models = [
   ['Parakeet Unified English Q8_0 · NVIDIA Open Model License', 'handy-computer/parakeet-unified-en-0.6b-gguf'],
@@ -116,7 +117,7 @@ export function VoiceSettings({ searching }: { searching: boolean }) {
       </div>} />
       <SettingRow title="Speech language" description="Use automatic detection unless your model supports a language hint."
         control={choice('Speech language', options.language, { '': 'Automatic', en: 'English', de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', zh: 'Chinese', ja: 'Japanese' }, (language) => update({ language }))} />
-      <SettingRow title="Dictation shortcut" keywords="hotkey keyboard" control={choice('Dictation shortcut', options.shortcut, { M: 'Ctrl+Shift+M', D: 'Ctrl+Shift+D' }, (key) => update({ shortcut: key === 'M' ? 'M' : 'D' }))} />
+      <ShortcutRow id="dictate" place="voice" title="Dictation shortcut" detail="Works while the message box has the keyboard." />
       <SwitchRow label="Hold to record" description="Release the shortcut to transcribe. Otherwise press it again to stop." keywords="toggle push to talk" testId="voice-hold" checked={options.hold} onClick={() => update({ hold: !options.hold })} />
     </SettingsGroup>
   </SettingsPage>

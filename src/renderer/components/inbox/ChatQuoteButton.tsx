@@ -3,6 +3,7 @@ import { Quote } from 'lucide-react'
 import { selectedTextIn } from '@/lib/chat-menu'
 import { quoteBlock } from '@/lib/chat-quote'
 import { QUOTE_BUTTON_HEIGHT, QUOTE_BUTTON_WIDTH, quoteButtonPlace } from '@/lib/quote-button-place'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 interface Offer {
   /** The selected text, which is what a click quotes. */
@@ -117,6 +118,7 @@ export function ChatQuoteButton({
     }
   }, [transcriptRef])
 
+  const quoteKey = useShortcutLabel('quote')
   return (
     <div ref={layer} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {offer && (
@@ -124,7 +126,7 @@ export function ChatQuoteButton({
           type="button"
           data-testid="chat-quote-button"
           aria-label="Quote the selected text"
-          title="Quote in your message (Q)"
+          title={`Quote in your message${quoteKey.hint}`}
           // The selection must still be there when the click arrives, and the box must be left to take the focus.
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => {
@@ -137,7 +139,7 @@ export function ChatQuoteButton({
         >
           <Quote aria-hidden className="h-3.5 w-3.5 text-accent" />
           Quote
-          <kbd aria-hidden className="ml-0.5 rounded border border-line-strong px-1 font-sans text-[10.5px] leading-[15px] text-fg-subtle">Q</kbd>
+          {quoteKey.text && <kbd aria-hidden className="ml-0.5 rounded border border-line-strong px-1 font-sans text-[10.5px] leading-[15px] text-fg-subtle">{quoteKey.text}</kbd>}
         </button>
       )}
     </div>

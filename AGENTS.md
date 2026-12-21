@@ -35,7 +35,7 @@ Use two-space indentation, single quotes, no semicolons, and trailing commas for
 
 Vitest runs Node-environment tests matched by `test/**/*.test.ts`. Name tests after the behavior or module under test (for example, `wsl.test.ts`). Add focused regression coverage for launch, path, parsing, validation, IPC, and workspace changes; run `npm test` and `npm run typecheck` before submitting.
 
-Keep `src/renderer/terminal/keyboard-shortcuts.ts` in sync whenever a keyboard shortcut is added or changed.
+Every keyboard shortcut is an entry in `src/shared/shortcuts.ts`. Match it with `isShortcut` (or `ShortcutKeys` in the main process) and show it with `useShortcutLabel`; never compare a changeable key or type its name by hand, because people can change it in Settings. A test enforces this.
 
 Every setting in the Settings dialog must be findable by its search. Build settings from `src/renderer/components/settings/settings-ui.tsx`: `SettingRow` or `SwitchRow` inside a `SettingsGroup`, with `keywords` for other words someone might search it by. Anything that belongs to a setting but is drawn outside its row (a warning, a preview, a list it governs) is shown only when `useSettingVisible` says its setting is. Use `SettingsBlock`, which the search only finds as a whole, for content that is not a setting (such as About) or a single control drawn its own way (such as the theme tiles). Add the new setting to a search test (`test/settings-search-ui.test.ts`).
 

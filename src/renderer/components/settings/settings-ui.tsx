@@ -53,9 +53,12 @@ export function SettingsPage({
   searching,
   children,
   testId,
+  action,
 }: {
   title: string
   description?: string
+  /** At the right of the title, for something that concerns the whole page. Not shown while searching. */
+  action?: ReactNode
   icon?: ReactNode
   searching: boolean
   children: ReactNode
@@ -73,9 +76,12 @@ export function SettingsPage({
           {title}
         </h3>
       ) : (
-        <header>
-          <h2 className="text-[20px] font-semibold tracking-tight text-fg">{title}</h2>
-          {description && <p className="mt-1 text-[13px] text-fg-muted">{description}</p>}
+        <header className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <h2 className="text-[20px] font-semibold tracking-tight text-fg">{title}</h2>
+            {description && <p className="mt-1 text-[13px] text-fg-muted">{description}</p>}
+          </div>
+          {action}
         </header>
       )}
       {children}

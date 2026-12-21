@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { FileViewerKey, isCloseKey } from '../src/main/file-viewer-key'
+import { FileViewerKey } from '../src/main/file-viewer-key'
+import { ShortcutKeys } from '../src/main/shortcut-keys'
+import type { HostPlatform } from '../src/shared/types'
 
 const press = (init: Partial<{ type: string; key: string; code: string; control: boolean; meta: boolean; alt: boolean; shift: boolean }> = {}) => ({
   type: 'keyDown', key: 'w', code: 'KeyW', control: false, meta: false, alt: false, shift: false, ...init,
 })
+
+function isCloseKey(input: ReturnType<typeof press>, platform: HostPlatform): boolean {
+  const key = new FileViewerKey(new ShortcutKeys(platform))
+  key.setOpen(true)
+  return key.closes(input)
+}
 
 describe('the close key', () => {
   it('is Ctrl+W on Windows and Linux and Cmd+W on a Mac', () => {
@@ -25,7 +33,7 @@ describe('the close key', () => {
 
 describe('the file viewer key', () => {
   it('takes the close key only while a file viewer is open', () => {
-    const key = new FileViewerKey('win32')
+    const key = new FileViewerKey(new ShortcutKeys('win32'))
     expect(key.closes(press({ control: true }))).toBe(false)
     key.setOpen(true)
     expect(key.closes(press({ control: true }))).toBe(true)

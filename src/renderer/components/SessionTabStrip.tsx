@@ -4,6 +4,7 @@ import type { Session, SessionTab } from '@shared/types'
 import { scrollBehavior } from '@/lib/chat-timeline'
 import { cn } from '@/lib/utils'
 import { sessionTabs } from '@/terminal/tabs'
+import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
 
 /** Width of the fade where tabs run off the end of the strip; a tab brought into view clears it. */
 const EDGE_FADE_PX = 24
@@ -48,6 +49,7 @@ export function SessionTabStrip({
   onRename,
   onClose
 }: SessionTabStripProps): JSX.Element {
+  const renameKey = useShortcutLabel('rename').text
   const tabs = sessionTabs(session)
   const closable = tabs.length > 1
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null)
@@ -190,13 +192,13 @@ export function SessionTabStrip({
                     beginRename(tab)
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === 'F2') {
+                    if (isShortcut(event.nativeEvent, 'rename')) {
                       event.preventDefault()
                       beginRename(tab)
                     }
                   }}
                   className={cn('h-full min-w-0 flex-1 truncate rounded-md pl-3 text-left text-xs focus-visible:outline-none', !closable && 'pr-3')}
-                  title={`${tab.name} · Double-click or press F2 to rename`}
+                  title={`${tab.name} · Double-click${renameKey && ` or press ${renameKey}`} to rename`}
                 >
                   {tab.name}
                 </button>

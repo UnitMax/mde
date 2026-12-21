@@ -33,6 +33,7 @@ import {
   saveMarkdownPreviewWidth,
   type MarkdownPreviewWidth
 } from '@/lib/markdown-preview-width'
+import { isShortcut } from '@/store/shortcuts'
 
 type LoadState =
   | { status: 'loading' }
@@ -179,7 +180,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
   // Ctrl+F (Cmd+F on a Mac) searches the file from anywhere in the viewer, in the rendered Markdown and in source.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key.toLowerCase() !== 'f' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return
+      if (!isShortcut(event, 'find') || event.defaultPrevented) return
       const root = rootRef.current
       const active = document.activeElement
       if (!root || !active || !root.contains(active)) return

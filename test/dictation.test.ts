@@ -67,7 +67,7 @@ it('keeps recording when MDE loses focus', async () => {
 })
 
 it('transcribes a hold-to-record dictation when focus leaves before the key-up', async () => {
-  preferences.setState({ hold: true, shortcut: 'M' })
+  preferences.setState({ hold: true })
   const remove = registerComposer({ element, insert: insertText })
   const input = document.createElement('textarea')
   element.append(input)

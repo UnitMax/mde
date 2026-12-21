@@ -59,7 +59,8 @@ for English. For other languages, Settings also links to Whisper and Qwen3 ASR. 
 file offline. MDE reads the selected file in place. **Forget** removes the reference and leaves the
 file alone. No account, model download service or CUDA installation is required.
 
-In an Inbox message box, click the microphone or press **Ctrl+Shift+M**.
+In an Inbox message box, click the microphone or press **Ctrl+Shift+M** (every shortcut
+can be changed in **Settings → Keyboard shortcuts**).
 Repeat to stop, or press Escape to discard. Recording continues while MDE is minimized or another
 application is in front. In hold-to-record mode, switching away stops and transcribes it.
 The recording icon in the system tray or menu bar lets you show MDE or discard the recording.

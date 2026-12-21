@@ -64,6 +64,7 @@ import { SettingsButton } from '@/components/SettingsButton'
 import { useThreadListPeek } from '@/components/inbox/thread-list-peek'
 import { useThreadListResize } from '@/components/inbox/ThreadListResize'
 import { useInboxView } from '@/store/inbox-view'
+import { isShortcut } from '@/store/shortcuts'
 
 function customSessionColor(color: Session['color']): Session['color'] {
   return color && color !== DEFAULT_SESSION_COLOR ? color : undefined
@@ -170,7 +171,7 @@ function SessionRow({
               onDragOver={onDragOver}
               onDrop={onDrop}
               onKeyDown={(event) => {
-                if (event.key === 'F2' && event.target === event.currentTarget) {
+                if (isShortcut(event.nativeEvent, 'rename') && event.target === event.currentTarget) {
                   event.preventDefault()
                   startRename()
                   return

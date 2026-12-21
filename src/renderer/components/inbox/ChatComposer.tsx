@@ -35,6 +35,7 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
 import type { OptionsState } from '@/store/inbox-chat'
 import { useWorkspace } from '@/store/workspace'
+import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
 
 function AgentIcon({ id, className }: { id: string; className?: string }): JSX.Element {
   if (id === 'build') return <Hammer className={className} />
@@ -88,6 +89,7 @@ export function AgentPicker({
   onChange: (agent: string) => void
   disabled?: boolean
 }): JSX.Element {
+  const agentKey = useShortcutLabel('next-agent').text
   const size = useComposerSize()
   const ordered = useMemo(() => orderAgents(agents), [agents])
   const segments = ordered.slice(0, AGENT_SEGMENTS)
@@ -104,7 +106,7 @@ export function AgentPicker({
       role="radiogroup"
       aria-label="Agent"
       data-testid="chat-agent-picker"
-      title="Agent (Shift+Tab to switch)"
+      title={agentKey ? `Agent (${agentKey} to switch)` : 'Agent'}
       className="flex shrink-0 items-center gap-0.5 rounded-lg bg-hover p-0.5"
     >
       {segments.map((agent) => {
@@ -412,7 +414,9 @@ export const ChatComposer = forwardRef(function ChatComposer({
     if (draftKey && draftMeta) void mutate({ key: draftKey, action: 'flush' }).catch(() => undefined)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftMeta])
-  const mac = useWorkspace((state) => state.platform?.platform === 'darwin')
+  const dictateKey = useShortcutLabel('dictate')
+  const draftSaveKey = useShortcutLabel('save-draft')
+  const backgroundKey = useShortcutLabel('send-background')
   useEffect(() => {
     resetHistory()
     return resetHistory
@@ -1002,7 +1006,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.isComposing) return
-    if (event.key === 'Tab' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !disabled && options?.status === 'ready') {
+    if (isShortcut(event, 'next-agent') && !disabled && options?.status === 'ready') {
       const agents = orderAgents(options.value.agents)
       if (agents.length > 1) {
         event.preventDefault()
@@ -1011,12 +1015,12 @@ export const ChatComposer = forwardRef(function ChatComposer({
         return
       }
     }
-    if (onSaveDraft && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's') {
+    if (onSaveDraft && isShortcut(event, 'save-draft')) {
       event.preventDefault()
       if (canSave) onSaveDraft()
       return
     }
-    if (allowBackgroundSend && event.key === 'Enter' && (event.ctrlKey || (mac && event.metaKey)) && !event.shiftKey && !event.altKey) {
+    if (allowBackgroundSend && isShortcut(event, 'send-background')) {
       event.preventDefault()
       void (voiceActive ? sendDictation(true) : send(true))
       return
@@ -1078,7 +1082,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       recallMessage(event)
       if (event.defaultPrevented) return
     }
-    if ((event.key === 'Enter' && event.shiftKey) || (event.key.toLowerCase() === 'j' && event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey)) {
+    if (isShortcut(event, 'newline') || (event.key === 'Enter' && event.shiftKey)) {
       event.preventDefault()
       messageRef.current?.insertNewline()
       return
@@ -1110,9 +1114,10 @@ export const ChatComposer = forwardRef(function ChatComposer({
       else messageRef.current?.focus()
       return
     }
-    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    const up = isShortcut(event.nativeEvent, 'quote-up')
+    if (up || isShortcut(event.nativeEvent, 'quote-down')) {
       event.preventDefault()
-      moveQuote(quote.id, index + (event.key === 'ArrowUp' ? -1 : 1))
+      moveQuote(quote.id, index + (up ? -1 : 1))
       return
     }
     if (bare && !event.shiftKey && collapsed) {
@@ -1139,19 +1144,24 @@ export const ChatComposer = forwardRef(function ChatComposer({
       messageRef.current?.focus()
       return
     }
-    if (onSaveDraft && (event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's') {
+    if (onSaveDraft && isShortcut(event.nativeEvent, 'save-draft')) {
       event.preventDefault()
       if (canSave) onSaveDraft()
       return
     }
+    if (allowBackgroundSend && isShortcut(event.nativeEvent, 'send-background')) {
+      event.preventDefault()
+      void send(true)
+      return
+    }
+    // The browser adds a line on Shift+Enter by itself; any other key for it has to be told.
+    if (isShortcut(event.nativeEvent, 'newline') && !(event.key === 'Enter' && event.shiftKey)) {
+      event.preventDefault()
+      document.execCommand('insertText', false, '\n')
+      return
+    }
     if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
-      if (event.ctrlKey || event.metaKey) {
-        if (allowBackgroundSend && (event.ctrlKey || mac)) {
-          event.preventDefault()
-          void send(true)
-        }
-        return
-      }
+      if (event.ctrlKey || event.metaKey) return
       event.preventDefault()
       if (invocation) void runCommand(invocation)
       else void send()
@@ -1320,7 +1330,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
         <ComposerSizeContext.Provider value={toolbarBox}>
           <div ref={toolbarRef} className="flex min-w-0 items-center gap-2 px-2 pb-2">
             <div className="flex min-w-0 flex-1 items-center gap-0.5">
-              {voiceActive ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={'Dictate (Ctrl+Shift+' + voice.shortcut + ')'} className={iconButton} disabled={disabled || sending || !loaded} onMouseDown={(event) => event.preventDefault()} onClick={() => void toggle(composerRef.current)}><Mic className="size-4" /></button>}
+              {voiceActive ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={`Dictate${dictateKey.hint}`} className={iconButton} disabled={disabled || sending || !loaded} onMouseDown={(event) => event.preventDefault()} onClick={() => void toggle(composerRef.current)}><Mic className="size-4" /></button>}
               {draftKey && <button type="button" aria-label="Attach files" title="Attach files" disabled={disabled || sending || adding || !loaded} className={iconButton} onClick={() => inputRef.current?.click()}><Paperclip className="h-4 w-4" /></button>}
               {unavailable ? (
                 <span data-testid="chat-composer-unavailable" className="flex min-w-0 items-center gap-2 px-2 text-[12.5px] text-fg-muted">
@@ -1358,7 +1368,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
                   type="button"
                   data-testid="chat-save-draft"
                   aria-label="Save as draft"
-                  title={`Save as draft (${mac ? 'Cmd' : 'Ctrl'}+S)`}
+                  title={`Save as draft${draftSaveKey.hint}`}
                   disabled={!canSave}
                   onClick={onSaveDraft}
                   className={iconButton}
@@ -1384,7 +1394,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
                   onDeliveryChange={setDelivery}
                   disabled={voiceActive ? !canSendDictation : invocation ? !canRun || missingArgument || strayArgument : !canSend}
                   sending={sending || !!voiceSend}
-                  backgroundShortcut={allowBackgroundSend ? `${mac ? 'Cmd' : 'Ctrl'}+Enter` : undefined}
+                  backgroundShortcut={allowBackgroundSend ? backgroundKey.text || undefined : undefined}
                   scheduled={invocation ? undefined : scheduled}
                   command={invocation ? { name: invocation.command.name, icon: <SlashCommandIcon name={invocation.command.name} className="h-4 w-4" /> } : undefined}
                   onSend={() => void (voiceActive ? sendDictation() : invocation ? runCommand(invocation) : send())}

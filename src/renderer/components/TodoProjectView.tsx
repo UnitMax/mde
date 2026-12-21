@@ -5,6 +5,7 @@ import { todoTaskIdentifier } from '@shared/todo'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/store/workspace'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 interface TodoProjectViewProps {
   project: TodoProject | null
@@ -33,7 +34,7 @@ export function TodoProjectView({
   onOpenSettings
 }: TodoProjectViewProps): JSX.Element {
   const moveTodoTask = useWorkspace((state) => state.moveTodoTask)
-  const searchShortcut = useWorkspace((state) => state.platform?.platform) === 'darwin' ? 'Cmd+F' : 'Ctrl+F'
+  const searchShortcut = useShortcutLabel('find').text
   const [draggingTaskId, setDraggingTaskId] = useState<string | null>(null)
   const [draggedTaskHeight, setDraggedTaskHeight] = useState<number | null>(null)
   const [dropTarget, setDropTarget] = useState<TodoTaskDropTarget | null>(null)
@@ -167,12 +168,12 @@ export function TodoProjectView({
     <div className="flex h-full min-h-0 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-5">
         <h1 className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{project.name}</h1>
-        <span className="shrink-0 text-[11px] text-fg-subtle" data-testid="todo-search-hint">
+        {searchShortcut && <span className="shrink-0 text-[11px] text-fg-subtle" data-testid="todo-search-hint">
           <kbd className="rounded border border-line-strong px-1.5 font-sans text-[10px] leading-4">
             {searchShortcut}
           </kbd>{' '}
           to search
-        </span>
+        </span>}
         <span className="rounded border border-line-strong px-1.5 py-0.5 font-mono text-[10px] text-fg-subtle">
           {project.shorthand}
         </span>

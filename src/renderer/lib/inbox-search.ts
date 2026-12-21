@@ -1,27 +1,5 @@
 import type { ChatSearchHit, ChatSearchResponse, InboxFolder, InboxThread } from '@shared/types'
 
-interface ShortcutInput {
-  type?: string
-  key: string
-  ctrlKey: boolean
-  metaKey: boolean
-  altKey: boolean
-  shiftKey: boolean
-  isComposing?: boolean
-}
-
-/** Ctrl+Shift+F (Cmd+Shift+F on a Mac): search the text of all threads. */
-export function isInboxSearchShortcut(input: ShortcutInput): boolean {
-  return (
-    (input.type === undefined || input.type === 'keydown') &&
-    input.key.toLocaleLowerCase() === 'f' &&
-    (input.ctrlKey || input.metaKey) &&
-    input.shiftKey &&
-    !input.altKey &&
-    !input.isComposing
-  )
-}
-
 /** One message found, with the thread it is in. The overlay lists these and moves between them. */
 export interface InboxSearchRow {
   thread: InboxThread

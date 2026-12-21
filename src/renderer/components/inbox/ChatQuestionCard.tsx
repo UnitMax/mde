@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { ArrowRight, Bot, Check, LoaderCircle, MessageCircleQuestion, PencilLine } from 'lucide-react'
 import type { ChatForm, ChatFormField, ChatFormValue } from '@shared/types'
 import { Button } from '@/components/ui/button'
@@ -16,6 +16,8 @@ import {
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useWorkspace } from '@/store/workspace'
 import { cn } from '@/lib/utils'
+import { isShortcut, useShortcutKeys } from '@/store/shortcuts'
+import { chordCaps } from '@shared/shortcuts'
 
 /** Number keys pick the first nine options. */
 const KEYED_OPTIONS = 9
@@ -23,11 +25,11 @@ const KEYED_OPTIONS = 9
 /** A key the open question card answers from anywhere: an option's number, or on to the next question / send. */
 export type QuestionShortcut = number | 'next'
 
-/** Ctrl+1–9 and Ctrl+Enter (Cmd on a Mac); null for any other key. */
+/** Ctrl+1–9 (Cmd on a Mac) and the "Send in the background" key; null for any other key. */
 export function questionShortcut(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>, mac: boolean): QuestionShortcut | null {
+  if (isShortcut(event, 'send-background')) return 'next'
   if (event.altKey || event.shiftKey) return null
   if (mac ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return null
-  if (event.key === 'Enter') return 'next'
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)?.[1] ?? (/^[1-9]$/.test(event.key) ? event.key : undefined)
   return digit ? Number(digit) : null
 }
@@ -95,6 +97,9 @@ export function QuestionCard({
   // Set when the card itself moved to another question, so the keyboard follows; never taken from elsewhere.
   const follow = useRef(false)
   const mac = useWorkspace((state) => state.platform?.platform === 'darwin')
+  const { keys, platform } = useShortcutKeys()
+  const nextKey = keys['send-background'][0]
+  const nextCaps = nextKey ? chordCaps(nextKey, platform) : null
   // The latest answer to Ctrl+1–9 and Ctrl+Enter, which work wherever the keyboard is (the message box above all).
   const shortcut = useRef<(key: QuestionShortcut, inside: boolean) => boolean>(() => false)
 
@@ -333,10 +338,9 @@ export function QuestionCard({
                   <Key>1</Key>–<Key>{Math.min(choicesOf(fields[shown]!).length, KEYED_OPTIONS)}</Key> pick
                 </span>
               )}
-              <span className="flex items-center gap-1">
-                <Key>{mac ? '⌘' : 'Ctrl'}</Key>+
-                <Key>↵</Key>{shown !== null && !single && done < fields.length ? 'next' : 'send'}
-              </span>
+              {nextCaps && <span className="flex items-center gap-1">
+                {nextCaps.map((cap, index) => <Fragment key={index}>{index > 0 && '+'}<Key>{cap === 'Enter' ? '↵' : cap}</Key></Fragment>)}{shown !== null && !single && done < fields.length ? 'next' : 'send'}
+              </span>}
             </p>
           )}
           <Button type="submit" size="sm" className="ml-auto h-8 cursor-pointer px-3 text-[12.5px]" disabled={sending}>

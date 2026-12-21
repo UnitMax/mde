@@ -83,7 +83,7 @@ describe('the send button', () => {
 
   it.each([
     ['win32', 'Ctrl+Enter'],
-    ['darwin', 'Cmd+Enter'],
+    ['darwin', '⌘ Enter'],
   ] as const)('shows the background shortcut on the new-thread page on %s', async (platform, shortcut) => {
     useWorkspace.setState({ platform: { platform, isWindows: platform === 'win32' } })
     const { box, onSend } = await setup({ allowBackgroundSend: true })

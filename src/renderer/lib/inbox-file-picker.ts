@@ -5,7 +5,6 @@
 
 import type { ChatFileEntry } from '@shared/types'
 import { matchSubsequence, queryTokens } from '@/lib/fuzzy-search'
-import type { SessionSwitcherShortcutInput } from '@/lib/session-switcher'
 
 /** One file in the list: its name, the folder it is in, and which of their letters the query matched. */
 export interface FilePickerRow {
@@ -14,17 +13,6 @@ export interface FilePickerRow {
   /** The folder the file is in, ending in `/`, or empty at the top of the project. */
   folder: string
   matches: { name: number[]; folder: number[] }
-}
-
-export function isFilePickerShortcut(input: SessionSwitcherShortcutInput): boolean {
-  return (
-    (input.type === undefined || input.type === 'keydown') &&
-    input.key.toLocaleLowerCase() === 'p' &&
-    (input.ctrlKey || input.metaKey) &&
-    !input.altKey &&
-    !input.shiftKey &&
-    !input.isComposing
-  )
 }
 
 /** Whether the keyboard is in a terminal, where Ctrl+P belongs to the shell (the previous command). */

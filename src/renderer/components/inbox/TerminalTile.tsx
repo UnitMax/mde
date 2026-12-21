@@ -8,6 +8,7 @@ import { useInboxView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { placeTerminal, TERMINAL_PLACES } from './TerminalHeader'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 /** How long an agent's new terminal is announced, before the tile goes back to its quiet dot. */
 export const AGENT_ARRIVAL_MS = 4000
@@ -111,6 +112,7 @@ export function TerminalTile(): JSX.Element | null {
 }
 
 function Tile({ panes }: { panes: number }): JSX.Element {
+  const terminalKey = useShortcutLabel('toggle-terminal')
   const shown = useInboxTerminalShown()
   const place = useInboxFloatingTerminal((state) => state.filledFrom ?? state.placement)
   const news = useHiddenTerminalNews()
@@ -148,8 +150,8 @@ function Tile({ panes }: { panes: number }): JSX.Element {
         aria-pressed={shown}
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={`${said}${shown ? 'Hide' : 'Show'} the terminal, in the ${placeName} (F11). Right-click to move it`}
-        title={`${shown ? 'Hide' : 'Show'} the terminal (F11). Right-click to move it`}
+        aria-label={`${said}${shown ? 'Hide' : 'Show'} the terminal, in the ${placeName}${terminalKey.hint}. Right-click to move it`}
+        title={`${shown ? 'Hide' : 'Show'} the terminal${terminalKey.hint}. Right-click to move it`}
         onClick={() => {
           if (!shown) focusInboxTerminalWhenShown()
           useInboxFloatingTerminal.getState().toggle()

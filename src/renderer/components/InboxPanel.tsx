@@ -84,6 +84,7 @@ import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useInboxView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
+import { isShortcut } from '@/store/shortcuts'
 
 /** Re-renders on an interval so "5m ago" labels stay current. */
 export function useInboxClock(): number {
@@ -724,8 +725,7 @@ export function InboxPanel(): JSX.Element {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         lock || useWorkspace.getState().activeWorkspaceView !== 'inbox' || event.defaultPrevented ||
-        event.isComposing || event.repeat || !event.ctrlKey || event.altKey || event.metaKey || event.shiftKey ||
-        event.key.toLowerCase() !== 'n' || document.querySelector('[role="dialog"], [role="alertdialog"]')
+        event.repeat || !isShortcut(event, 'new-thread') || document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) return
       event.preventDefault()
       event.stopPropagation()

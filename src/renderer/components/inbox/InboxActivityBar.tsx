@@ -11,6 +11,7 @@ import { subagentTally } from '@/lib/subagent-list'
 import { countThreadImages } from '@/lib/chat-images'
 import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'changes', 'tools', 'subagents', 'images'] as const
 export type SidebarTab = (typeof SIDEBAR_TABS)[number]
@@ -48,6 +49,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   /** The sidebar is hidden: only this bar is on screen, and no view is marked as shown. */
   collapsed: boolean
 }): JSX.Element {
+  const terminalKey = useShortcutLabel('toggle-terminal')
   const changed = useInboxChanges((s) => {
     const value = threadId ? s.entries[inboxChangesKey(threadId)]?.value : undefined
     return value?.available ? value.fileCount : 0
@@ -142,7 +144,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
               aria-controls={shown ? `inbox-${item}-panel` : undefined}
               aria-label={name}
               title={elsewhere
-                ? `${awayShown ? 'Hide' : 'Show'} the terminal, in ${where} (F11)`
+                ? `${awayShown ? 'Hide' : 'Show'} the terminal, in ${where}${terminalKey.hint}`
                 : shown ? `${name} (click to hide the sidebar)` : name}
               tabIndex={item === tab ? 0 : -1}
               onClick={(event) => choose(item, event.detail > 0)}
@@ -187,6 +189,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
 }
 
 function InboxSidebarToggle({ collapsed }: { collapsed: boolean }): JSX.Element {
+  const sidebarKey = useShortcutLabel('toggle-sidebar')
   const label = collapsed ? 'Show the sidebar' : 'Hide the sidebar'
   const Icon = collapsed ? PanelRightOpen : PanelRightClose
   return (
@@ -194,7 +197,7 @@ function InboxSidebarToggle({ collapsed }: { collapsed: boolean }): JSX.Element 
       type="button"
       data-testid="inbox-sidebar-toggle"
       onClick={toggleInboxSidebar}
-      title={`${label} (F10)`}
+      title={`${label}${sidebarKey.hint}`}
       aria-label={label}
       aria-expanded={!collapsed}
       className="mt-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"

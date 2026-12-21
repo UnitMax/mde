@@ -24,6 +24,7 @@ import {
   GraphThreadMarker, GraphThreadsMenu, placeGraphThreads, saveGraphThreadsShown, storedGraphThreadsShown, threadCheckouts,
   type PlacedThread,
 } from './GitGraphThreads'
+import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
 
 /** Commits read at first, and added each time the list nears its end. */
 export const GRAPH_PAGE = 400
@@ -756,12 +757,6 @@ export interface GitGraphPanelProps {
   onFocusTaken?: () => void
 }
 
-/** Whether a key is Ctrl+Shift+G (Cmd+Shift+G on a Mac), which shows and hides the graph. */
-export function isGraphKey(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, mac: boolean): boolean {
-  const primary = mac ? event.metaKey : event.ctrlKey
-  return primary && event.shiftKey && !event.altKey && (event.key.toLowerCase() === 'g' || event.code === 'KeyG')
-}
-
 /**
  * The Git graph of an Inbox thread's checkout, laid over the conversation. It gives way to a file opened
  * from the tree, and closes when the thread is left. Ctrl+Shift+G shows and hides it.
@@ -770,7 +765,6 @@ export function GitGraphView({ threadId }: { threadId: string }): JSX.Element | 
   const open = useInboxChanges((s) => s.graphThreadId === threadId)
   const treeFile = useWorkspace((s) => s.openFiles[threadId])
   const changes = useInboxChanges((s) => s.entries[inboxChangesKey(threadId)]?.value)
-  const mac = useWorkspace((s) => s.platform?.platform === 'darwin')
   const focus = useInboxChanges((s) => (s.graphFocus?.threadId === threadId ? s.graphFocus : null))
   const source = useMemo(() => ({ threadId }), [threadId])
   useEffect(() => {
@@ -782,7 +776,7 @@ export function GitGraphView({ threadId }: { threadId: string }): JSX.Element | 
   }, [threadId])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!isGraphKey(event, mac) || event.defaultPrevented) return
+      if (!isShortcut(event, 'git-graph') || event.defaultPrevented) return
       if (useWorkspace.getState().activeWorkspaceView !== 'inbox') return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('.xterm, [role="dialog"], [role="menu"]')) return
@@ -793,7 +787,7 @@ export function GitGraphView({ threadId }: { threadId: string }): JSX.Element | 
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [threadId, mac])
+  }, [threadId])
   return (
     <GitGraphPanel
       open={open}
@@ -827,6 +821,7 @@ type Panel = { level: 'details' } | { level: 'diff'; path: string }
  * commit to the list, the list back to what the graph was opened from. Each level keeps its place.
  */
 export function GitGraphPanel({ open, identity, source, onClose, backLabel = 'Back', workingCount, refreshKey, onOpenThread, focus, onFocusTaken }: GitGraphPanelProps): JSX.Element | null {
+  const findKey = useShortcutLabel('find')
   const [scope, setScope] = useState<GitGraphScope>(storedScope)
   const [columns, setColumns] = useState(storedColumns)
   const [limit, setLimit] = useState(GRAPH_PAGE)
@@ -1377,7 +1372,7 @@ export function GitGraphPanel({ open, identity, source, onClose, backLabel = 'Ba
       data-level={level}
       style={{ '--inbox-code-font': codeViewerFontFamily(family) } as CSSProperties}
       onKeyDown={(event) => {
-        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+        if (isShortcut(event.nativeEvent, 'find')) {
           event.preventDefault()
           event.stopPropagation()
           setFind((current) => current ?? { query: '', only: false })
@@ -1418,7 +1413,7 @@ export function GitGraphPanel({ open, identity, source, onClose, backLabel = 'Ba
               type="button"
               className={cn(tool, 'w-7 justify-center')}
               aria-pressed={Boolean(find)}
-              title="Find (Ctrl+F)"
+              title={`Find${findKey.hint}`}
               aria-label="Find commits"
               data-testid="git-graph-find-button"
               onClick={() => {

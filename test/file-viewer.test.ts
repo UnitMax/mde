@@ -760,7 +760,7 @@ describe('FileViewer', () => {
       read.mockResolvedValue(file({ content: '# Title\n\nSome **bold** text and more text.', size: 40 }))
       const container = await renderViewer('README.md')
 
-      await press({ key: 'f', metaKey: true })
+      await press({ key: 'f', ctrlKey: true })
       await type(container, 'text')
       expect(findStatus(container)).toBe('1 of 2')
       // Markup is not text in the preview.

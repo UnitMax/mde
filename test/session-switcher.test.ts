@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Session } from '../src/shared/types'
 import {
-  isSessionSwitcherShortcut,
   searchSessions,
   type SessionSearchItem
 } from '../src/renderer/lib/session-switcher'
@@ -55,29 +54,5 @@ describe('session search', () => {
 
     expect(searchSessions(items, '').map((result) => result.item.session.id)).toEqual(['a', 'b'])
     expect(searchSessions(items, 'does-not-exist')).toEqual([])
-  })
-})
-
-describe('session switcher shortcut', () => {
-  const base = {
-    key: 'o',
-    ctrlKey: false,
-    metaKey: false,
-    altKey: false,
-    shiftKey: false,
-    type: 'keydown'
-  }
-
-  it('accepts Ctrl+O and Cmd+O', () => {
-    expect(isSessionSwitcherShortcut({ ...base, ctrlKey: true })).toBe(true)
-    expect(isSessionSwitcherShortcut({ ...base, metaKey: true })).toBe(true)
-  })
-
-  it('rejects unrelated keys, extra modifiers, and non-keydown events', () => {
-    expect(isSessionSwitcherShortcut({ ...base, key: 'p', ctrlKey: true })).toBe(false)
-    expect(isSessionSwitcherShortcut({ ...base, ctrlKey: true, shiftKey: true })).toBe(false)
-    expect(isSessionSwitcherShortcut({ ...base, ctrlKey: true, altKey: true })).toBe(false)
-    expect(isSessionSwitcherShortcut({ ...base, ctrlKey: true, type: 'keyup' })).toBe(false)
-    expect(isSessionSwitcherShortcut({ ...base, ctrlKey: true, isComposing: true })).toBe(false)
   })
 })

@@ -60,6 +60,7 @@ import { SubagentOpenContext, useSubagentNav, type SubagentCrumb } from '@/store
 import { useSubagentUnreported } from '@/store/subagent-unreported'
 import { useWorkspace } from '@/store/workspace'
 import { codeViewerFontFamily, getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
+import { isShortcut } from '@/store/shortcuts'
 
 const NO_SERVERS: readonly string[] = []
 
@@ -179,8 +180,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // Q with text selected in the conversation quotes it, as the button by the selection does.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key !== 'q' && event.key !== 'Q') return
-      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || event.defaultPrevented) return
+      if (!isShortcut(event, 'quote') || event.defaultPrevented) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .xterm, [role="dialog"], [role="menu"]')) return
       const transcript = scrollRef.current
@@ -378,7 +378,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // Ctrl+F (Cmd+F on a Mac) searches this conversation, from the message box or anywhere else in the thread's pane.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key.toLowerCase() !== 'f' || !(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.isComposing || event.defaultPrevented) return
+      if (!isShortcut(event, 'find') || event.defaultPrevented) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('[role="dialog"], [role="alertdialog"]')) return
       const root = rootRef.current

@@ -4,22 +4,12 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatFileEntry } from '../src/shared/types'
 import { InboxFilePicker } from '../src/renderer/components/inbox/InboxFilePicker'
-import { filePickerRows, inTerminal, isFilePickerShortcut } from '../src/renderer/lib/inbox-file-picker'
+import { filePickerRows, inTerminal } from '../src/renderer/lib/inbox-file-picker'
 import { useWorkspace } from '../src/renderer/store/workspace'
 
 const file = (path: string): ChatFileEntry => ({ path, directory: false })
 
 describe('the Ctrl+P shortcut', () => {
-  const key = (init: Partial<KeyboardEventInit & { type: string }>) => ({ key: 'p', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...init })
-  it('is Ctrl+P or Cmd+P, without Shift or Alt', () => {
-    expect(isFilePickerShortcut(key({ ctrlKey: true }))).toBe(true)
-    expect(isFilePickerShortcut(key({ metaKey: true, key: 'P' }))).toBe(true)
-    expect(isFilePickerShortcut(key({}))).toBe(false)
-    expect(isFilePickerShortcut(key({ ctrlKey: true, shiftKey: true }))).toBe(false)
-    expect(isFilePickerShortcut(key({ ctrlKey: true, altKey: true }))).toBe(false)
-    expect(isFilePickerShortcut(key({ ctrlKey: true, type: 'keyup' }))).toBe(false)
-  })
-
   it('leaves a terminal its Ctrl+P', () => {
     document.body.innerHTML = '<div class="xterm"><textarea id="term"></textarea></div><textarea id="box"></textarea>'
     expect(inTerminal(document.getElementById('term'))).toBe(true)

@@ -32,17 +32,6 @@ export interface TodoDescriptionSnippet {
   positions: number[]
 }
 
-export interface TodoSearchShortcutInput {
-  type?: string
-  key: string
-  code?: string
-  ctrlKey: boolean
-  metaKey: boolean
-  altKey: boolean
-  shiftKey: boolean
-  isComposing?: boolean
-}
-
 const TITLE_WEIGHT = 100
 const IDENTIFIER_WEIGHT = 80
 const DESCRIPTION_WEIGHT = 20
@@ -155,27 +144,4 @@ export function todoDescriptionSnippet(match: TodoDescriptionMatch): TodoDescrip
     text: `…${match.line.slice(start)}`,
     positions: match.positions.map((position) => position - start + 1)
   }
-}
-
-/** Ctrl+N (Cmd+N on macOS) in a To Do project opens the new-task dialog, like the + button. */
-export function isTodoNewTaskShortcut(input: TodoSearchShortcutInput): boolean {
-  return (
-    (input.type === undefined || input.type === 'keydown') &&
-    (input.key.toLocaleLowerCase() === 'n' || input.code === 'KeyN') &&
-    (input.ctrlKey || input.metaKey) &&
-    !input.altKey &&
-    !input.shiftKey &&
-    !input.isComposing
-  )
-}
-
-export function isTodoSearchShortcut(input: TodoSearchShortcutInput): boolean {
-  return (
-    (input.type === undefined || input.type === 'keydown') &&
-    (input.key.toLocaleLowerCase() === 'f' || input.code === 'KeyF') &&
-    (input.ctrlKey || input.metaKey) &&
-    !input.altKey &&
-    !input.shiftKey &&
-    !input.isComposing
-  )
 }

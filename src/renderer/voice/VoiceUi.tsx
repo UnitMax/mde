@@ -1,5 +1,6 @@
 import { LoaderCircle, Square, TriangleAlert, X } from 'lucide-react'
-import { cancel, LEVEL_HISTORY, preferences, state, stop } from './dictation'
+import { cancel, LEVEL_HISTORY, state, stop } from './dictation'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
@@ -11,7 +12,7 @@ export function VoiceStopPill(): JSX.Element {
   const phase = state((s) => s.phase)
   const seconds = state((s) => s.seconds)
   const levels = state((s) => s.levels)
-  const shortcut = preferences((s) => s.shortcut)
+  const shortcut = useShortcutLabel('dictate')
   const busy = phase === 'transcribing'
   const recent = Array.from({ length: 5 }, (_, i) => levels[levels.length - 5 + i] ?? 0)
   return (
@@ -19,7 +20,7 @@ export function VoiceStopPill(): JSX.Element {
       type="button"
       data-testid="voice-stop"
       aria-label={busy ? 'Transcribing' : 'Stop dictation'}
-      title={busy ? 'Transcribing…' : `Stop dictation (Ctrl+Shift+${shortcut})`}
+      title={busy ? 'Transcribing…' : `Stop dictation${shortcut.hint}`}
       disabled={busy}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => void stop()}

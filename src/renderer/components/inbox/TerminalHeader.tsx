@@ -6,6 +6,7 @@ import { cn } from '@/lib/utils'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useInboxTerminal } from '@/store/inbox-terminal'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 export const TERMINAL_PLACES: readonly { id: InboxTerminalPlacement; label: string; icon: LucideIcon }[] = [
   { id: 'sidebar', label: 'Sidebar', icon: PanelRight },
@@ -28,6 +29,7 @@ export function TerminalHeader({ className, inSidebar = false, ...props }: HTMLA
   /** As the sidebar's Terminal view's title row: no icon, the name as the other views have theirs. */
   inSidebar?: boolean
 }): JSX.Element {
+  const terminalKey = useShortcutLabel('toggle-terminal')
   const placement = useInboxFloatingTerminal((state) => state.filledFrom ?? state.placement)
   const filled = useInboxFloatingTerminal((state) => state.placement === 'floating' && state.maximized)
   const panes = useInboxTerminal((state) => state.layout.panes.length)
@@ -91,7 +93,7 @@ export function TerminalHeader({ className, inSidebar = false, ...props }: HTMLA
         variant="ghost"
         size="icon-sm"
         className="shrink-0 text-fg-subtle hover:text-fg"
-        title="Hide (F11)"
+        title={`Hide${terminalKey.hint}`}
         aria-label="Hide terminal"
         data-testid="terminal-hide"
         onClick={() => useInboxFloatingTerminal.getState().hide()}

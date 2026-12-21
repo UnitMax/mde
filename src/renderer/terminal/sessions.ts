@@ -31,6 +31,7 @@ import {
   type ApplicationThemeId
 } from '@/theme/themes'
 import { terminalKeyboardAction } from './keyboard'
+import { isShortcut } from '@/store/shortcuts'
 
 export type RendererKind = 'webgl' | 'dom'
 
@@ -271,15 +272,7 @@ function createSession(
   term.attachCustomKeyEventHandler((event) => {
     noteUserInput()
     const compatibilityInput = terminalKeyboardAction(
-      {
-        type: event.type,
-        key: event.key,
-        code: event.code,
-        control: event.ctrlKey,
-        meta: event.metaKey,
-        alt: event.altKey,
-        shift: event.shiftKey
-      },
+      isShortcut(event, 'terminal-newline'),
       term.buffer.active.type === 'alternate'
     )
     if (compatibilityInput) {

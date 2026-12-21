@@ -178,11 +178,13 @@ import type { InboxRecorder } from './inbox/recorder'
 import type { InboxAutomations } from './inbox/automations'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from '@shared/automations'
 import type { TaskbarAttention } from './taskbar-attention'
+import type { ShortcutKeys } from './shortcut-keys'
 import type { FloatingTerminalKey } from './floating-terminal-key'
 import type { ComposerKey } from './composer-key'
 import type { WorkspaceViewKey } from './workspace-view-key'
 import type { FileViewerKey } from './file-viewer-key'
 import type { WslResourceMonitor } from './wsl/resources'
+import type { ShortcutOverrides } from '@shared/shortcuts'
 import type { TaskbarAttentionRequest } from '@shared/taskbar-attention'
 import type { DesktopToast } from '@shared/desktop-toasts'
 import type { InboxChatService } from './inbox/chat'
@@ -454,7 +456,8 @@ export function registerIpcHandlers(
   composerKey?: ComposerKey,
   workspaceViewKey?: WorkspaceViewKey,
   /** Absent where toasts stay inside the window (anywhere but Windows). */
-  desktopToasts?: { focused(): boolean; update(toasts: DesktopToast[]): void }
+  desktopToasts?: { focused(): boolean; update(toasts: DesktopToast[]): void },
+  shortcutKeys?: ShortcutKeys
 ): void {
   const inboxRecorder = inbox.recorder
   const chat = inbox.chat
@@ -955,6 +958,8 @@ export function registerIpcHandlers(
   }))
   handle<DesktopToastsUpdate, void>(IpcChannels.desktopToastsUpdate, (req) => desktopToasts?.update(req.toasts))
   handle<{ active: boolean }, void>(IpcChannels.floatingTerminalActive, ({ active }) => floatingTerminalKey?.setActive(active))
+  handle<{ overrides: ShortcutOverrides }, void>(IpcChannels.shortcutsSet, ({ overrides }) => shortcutKeys?.setOverrides(overrides))
+  handle<{ active: boolean }, void>(IpcChannels.shortcutsRecording, ({ active }) => shortcutKeys?.setRecording(active))
   handle<{ open: boolean }, void>(IpcChannels.fileViewerOpen, ({ open }) => fileViewerKey?.setOpen(open))
   handle<{ active: boolean }, void>(IpcChannels.inboxComposerKeyActive, ({ active }) => composerKey?.setActive(active))
   handle<{ active: boolean }, void>(IpcChannels.workspaceViewKeyActive, ({ active }) => workspaceViewKey?.setActive(active))

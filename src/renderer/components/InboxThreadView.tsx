@@ -8,9 +8,10 @@ import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { NewThreadView } from '@/components/inbox/NewThreadView'
 import { SubagentView } from '@/components/inbox/SubagentView'
 import { useSubagentNav } from '@/store/subagent-nav'
-import { inboxHistoryKey, useInboxHistory } from '@/store/inbox-history'
+import { useInboxHistory } from '@/store/inbox-history'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/store/workspace'
+import { isShortcut } from '@/store/shortcuts'
 
 /** The area under the thread's header, which the conversation (or the new-thread page) fills. */
 function ThreadArea({ page = false, children }: { page?: boolean; children: ReactNode }): JSX.Element {
@@ -28,8 +29,7 @@ function useInboxHistoryKeys(): void {
       return activeWorkspaceView === 'inbox'
     }
     const onKeyDown = (event: KeyboardEvent): void => {
-      const mac = useWorkspace.getState().platform?.platform === 'darwin'
-      const direction = inboxHistoryKey(event, mac)
+      const direction = isShortcut(event, 'back') ? 'back' : isShortcut(event, 'forward') ? 'forward' : null
       if (!direction || event.defaultPrevented || !inInbox()) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('.xterm, [role="dialog"], [role="alertdialog"], [role="menu"]')) return

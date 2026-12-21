@@ -27,6 +27,7 @@ import { cn } from '@/lib/utils'
 import { openInSystemBrowser } from '@/lib/web-links'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { useWorkspace } from '@/store/workspace'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 const ICON = 'h-3.5 w-3.5'
 
@@ -82,6 +83,7 @@ function coveredPanel(panel: HTMLElement, rect: DOMRect): Cover | null {
  * and a resize under it would stretch it. The floating terminal stays until moved, so the box says why then.
  */
 function BrowserViewport({ tabId }: { tabId: string }): JSX.Element {
+  const terminalKey = useShortcutLabel('toggle-terminal').text
   const ref = useRef<HTMLDivElement>(null)
   const [cover, setCover] = useState<Cover | null>(null)
   useLayoutEffect(() => {
@@ -135,8 +137,8 @@ function BrowserViewport({ tabId }: { tabId: string }): JSX.Element {
       {cover === 'floating-terminal' && (
         <div data-testid="inbox-browser-covered" className="pointer-events-none absolute inset-0 flex items-center justify-center px-4">
           <p className="max-w-xs rounded-md border border-line bg-panel px-3 py-2 text-center text-[12px] text-fg-muted shadow-sm">
-            The page is hidden while the floating terminal covers it. Move the terminal off the panel, or press F11 to
-            hide it.
+            The page is hidden while the floating terminal covers it. Move the terminal off the panel, or{' '}
+            {terminalKey ? `press ${terminalKey} to hide it` : 'hide it'}.
           </p>
         </div>
       )}
@@ -315,6 +317,10 @@ function BrowserTabStrip({ tabs, activeId }: { tabs: BrowserTab[]; activeId: str
 /** Back, forward, reload, the address and the page's tools. */
 function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
   const store = useInboxBrowser()
+  const backKey = useShortcutLabel('browser-back')
+  const forwardKey = useShortcutLabel('browser-forward')
+  const reloadKey = useShortcutLabel('browser-reload')
+  const devtoolsKey = useShortcutLabel('browser-devtools')
   const openSettings = useWorkspace((state) => state.openSettings)
   const [address, setAddress] = useState(tab.url)
   const [editing, setEditing] = useState(false)
@@ -336,10 +342,10 @@ function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
   const live = Boolean(tab.url) && !tab.blocked
   return (
     <form className="flex items-center gap-0.5 px-2 pb-2" onSubmit={submit}>
-      <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" title="Back (Alt+Left)" aria-label="Back" disabled={!tab.canGoBack} onClick={() => void store.act(tab.id, 'back')}>
+      <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" title={`Back${backKey.hint}`} aria-label="Back" disabled={!tab.canGoBack} onClick={() => void store.act(tab.id, 'back')}>
         <ArrowLeft className={ICON} />
       </Button>
-      <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" title="Forward (Alt+Right)" aria-label="Forward" disabled={!tab.canGoForward} onClick={() => void store.act(tab.id, 'forward')}>
+      <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" title={`Forward${forwardKey.hint}`} aria-label="Forward" disabled={!tab.canGoForward} onClick={() => void store.act(tab.id, 'forward')}>
         <ArrowRight className={ICON} />
       </Button>
       <Button
@@ -347,7 +353,7 @@ function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
         variant="ghost"
         size="icon-sm"
         className="shrink-0"
-        title={tab.loading ? 'Stop' : 'Reload (F5)'}
+        title={tab.loading ? 'Stop' : `Reload${reloadKey.hint}`}
         aria-label={tab.loading ? 'Stop' : 'Reload'}
         data-testid="inbox-browser-reload"
         disabled={!live}
@@ -399,7 +405,7 @@ function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
           <DropdownMenuItem data-testid="inbox-browser-devtools" disabled={!live} onSelect={() => void store.act(tab.id, 'devtools')}>
             <Bug aria-hidden className={ICON} />
             <span className="flex-1">Developer tools</span>
-            <span className="text-[11px] text-fg-subtle">Ctrl+Shift+I</span>
+            <span className="text-[11px] text-fg-subtle">{devtoolsKey.text}</span>
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!tab.url} onSelect={() => openInSystemBrowser(tab.url)}>
             <ExternalLink aria-hidden className={ICON} />

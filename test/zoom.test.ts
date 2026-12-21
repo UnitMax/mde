@@ -6,6 +6,10 @@ import {
   MAX_ZOOM_FACTOR,
   MIN_ZOOM_FACTOR
 } from '../src/main/zoom'
+import { ShortcutKeys } from '../src/main/shortcut-keys'
+
+const windows = new ShortcutKeys('win32')
+const mac = new ShortcutKeys('darwin')
 
 function input(overrides: Partial<Parameters<typeof getZoomAction>[0]> = {}) {
   return {
@@ -15,32 +19,34 @@ function input(overrides: Partial<Parameters<typeof getZoomAction>[0]> = {}) {
     control: true,
     meta: false,
     alt: false,
+    shift: false,
     ...overrides
   }
 }
 
 describe('getZoomAction', () => {
   it('recognises control plus and minus in browser keyboard events', () => {
-    expect(getZoomAction(input({ key: '+' }))).toBe('in')
-    expect(getZoomAction(input({ key: '=' }))).toBe('in')
-    expect(getZoomAction(input({ code: 'Equal' }))).toBe('in')
-    expect(getZoomAction(input({ key: '-' }))).toBe('out')
-    expect(getZoomAction(input({ key: '_' }))).toBe('out')
-    expect(getZoomAction(input({ code: 'Minus' }))).toBe('out')
+    expect(getZoomAction(input({ key: '+' }), windows)).toBe('in')
+    expect(getZoomAction(input({ key: '=' }), windows)).toBe('in')
+    expect(getZoomAction(input({ code: 'Equal' }), windows)).toBe('in')
+    expect(getZoomAction(input({ key: '-' }), windows)).toBe('out')
+    expect(getZoomAction(input({ key: '_' }), windows)).toBe('out')
+    expect(getZoomAction(input({ code: 'Minus' }), windows)).toBe('out')
   })
 
   it('recognises the numeric keypad and reset shortcuts', () => {
-    expect(getZoomAction(input({ code: 'NumpadAdd' }))).toBe('in')
-    expect(getZoomAction(input({ code: 'NumpadSubtract' }))).toBe('out')
-    expect(getZoomAction(input({ key: '0' }))).toBe('reset')
-    expect(getZoomAction(input({ code: 'Numpad0' }))).toBe('reset')
+    expect(getZoomAction(input({ code: 'NumpadAdd' }), windows)).toBe('in')
+    expect(getZoomAction(input({ code: 'NumpadSubtract' }), windows)).toBe('out')
+    expect(getZoomAction(input({ key: '0' }), windows)).toBe('reset')
+    expect(getZoomAction(input({ code: 'Numpad0' }), windows)).toBe('reset')
   })
 
   it('supports command on macOS and ignores unrelated modifiers/events', () => {
-    expect(getZoomAction(input({ control: false, meta: true, key: '+' }))).toBe('in')
-    expect(getZoomAction(input({ key: '+', alt: true }))).toBeNull()
-    expect(getZoomAction(input({ key: '+', type: 'keyUp' }))).toBeNull()
-    expect(getZoomAction(input({ key: 'a' }))).toBeNull()
+    expect(getZoomAction(input({ control: false, meta: true, key: '+' }), mac)).toBe('in')
+    expect(getZoomAction(input({ key: '+', shift: true }), windows)).toBe('in')
+    expect(getZoomAction(input({ key: '+', alt: true }), windows)).toBeNull()
+    expect(getZoomAction(input({ key: '+', type: 'keyUp' }), windows)).toBeNull()
+    expect(getZoomAction(input({ key: 'a' }), windows)).toBeNull()
   })
 })
 

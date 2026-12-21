@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatForm, ChatFormValue } from '@shared/types'
 import { QuestionCard, questionShortcut } from '../src/renderer/components/inbox/ChatQuestionCard'
+import { useWorkspace } from '../src/renderer/store/workspace'
 
 let container: HTMLDivElement
 let root: Root
@@ -198,7 +199,9 @@ describe('question card', () => {
     expect(questionShortcut(key({ metaKey: true }), true)).toBe(1)
     expect(questionShortcut(key({ ctrlKey: true }), true)).toBeNull()
     expect(questionShortcut(key({ ctrlKey: true, key: 'Enter', code: 'Enter' }), false)).toBe('next')
+    useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false } })
     expect(questionShortcut(key({ metaKey: true, key: 'Enter', code: 'NumpadEnter' }), true)).toBe('next')
+    useWorkspace.setState({ platform: { platform: 'win32', isWindows: true } })
     expect(questionShortcut(key({ key: 'Enter', code: 'Enter' }), false)).toBeNull()
     expect(questionShortcut(key({ ctrlKey: true, shiftKey: true, key: 'Enter', code: 'Enter' }), false)).toBeNull()
   })

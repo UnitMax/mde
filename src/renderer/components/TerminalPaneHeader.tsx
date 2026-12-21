@@ -35,6 +35,7 @@ import {
   type TerminalSplitSide
 } from '@/terminal/layout'
 import { getSession } from '@/terminal/sessions'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 const ACTION_BUTTON_CLASS =
   'pointer-events-auto text-fg-muted hover:bg-hover hover:text-fg active:bg-active data-[state=open]:bg-active data-[state=open]:text-fg'
@@ -76,6 +77,7 @@ export function TerminalPaneHeader({
   onClose,
   onSplit
 }: TerminalPaneHeaderProps): JSX.Element {
+  const fullscreenKey = useShortcutLabel('terminal-fullscreen')
   const terminalId = pane.terminalId
   const platform = useWorkspace((state) => state.platform)
   const wslAvailable = useWorkspace((state) => state.wslAvailable)
@@ -197,8 +199,8 @@ export function TerminalPaneHeader({
           aria-pressed={isFullscreen}
           data-testid={`terminal-fullscreen-toggle-${terminalId}`}
           title={isFullscreen
-            ? 'Exit terminal fullscreen (Ctrl+Shift+Enter)'
-            : 'Enter terminal fullscreen (Ctrl+Shift+Enter)'}
+            ? `Exit terminal fullscreen${fullscreenKey.hint}`
+            : `Enter terminal fullscreen${fullscreenKey.hint}`}
           onClick={onToggleFullscreen}
         >
           {isFullscreen

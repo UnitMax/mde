@@ -202,6 +202,8 @@ const validPayloads = {
   [IpcChannels.inboxComposerKeyActive]: { active: true },
   [IpcChannels.workspaceViewKeyActive]: { active: true },
   [IpcChannels.fileViewerOpen]: { open: true },
+  [IpcChannels.shortcutsSet]: { overrides: { 'new-thread': ['Ctrl+Shift+N'], 'toggle-sidebar': [] } },
+  [IpcChannels.shortcutsRecording]: { active: true },
   [IpcChannels.browserState]: undefined,
   [IpcChannels.browserSetEnabled]: { enabled: true },
   [IpcChannels.browserSetWebRTC]: { allowed: false },
@@ -654,6 +656,12 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.floatingTerminalActive, {})
     rejects(IpcChannels.inboxComposerKeyActive, { active: 1 })
     rejects(IpcChannels.workspaceViewKeyActive, { active: 'yes' })
+    rejects(IpcChannels.shortcutsRecording, { active: 1 })
+    rejects(IpcChannels.shortcutsSet, {})
+    rejects(IpcChannels.shortcutsSet, { overrides: { unknown: ['Ctrl+K'] } })
+    rejects(IpcChannels.shortcutsSet, { overrides: { find: 'Ctrl+K' } })
+    rejects(IpcChannels.shortcutsSet, { overrides: { find: ['Shift+Ctrl+K'] } })
+    rejects(IpcChannels.shortcutsSet, { overrides: { find: ['Ctrl+A', 'Ctrl+B', 'Ctrl+D', 'Ctrl+E'] } })
     rejects(IpcChannels.wslResourcesWatch, { enabled: 1 })
     rejects(IpcChannels.wslResourcesWatch, undefined)
     expect(() => assertIpcPayload(IpcChannels.attentionUpdate, { indicator: null })).not.toThrow()

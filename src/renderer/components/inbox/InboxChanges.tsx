@@ -26,6 +26,7 @@ import { cn } from '@/lib/utils'
 import { useInboxChanges, inboxChangesKey, type ChangesState } from '@/store/inbox-changes'
 import { useWorkspace } from '@/store/workspace'
 import { codeViewerFontFamily, getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
+import { useShortcutLabel } from '@/store/shortcuts'
 
 export { ChangeCounts, ChangeDiffBody, StatusMark }
 
@@ -70,6 +71,7 @@ export function ChangesView({ threadId, state, fill = false, autoFocus = false, 
   /** What shows the view closes when a diff or the graph is opened (a peek, a popover). */
   onLeave?: () => void
 }): JSX.Element {
+  const graphKey = useShortcutLabel('git-graph')
   const selectedPath = useInboxChanges((s) => s.selectedPath)
   const graphOpen = useInboxChanges((s) => s.graphThreadId === threadId)
   const listRef = useRef<HTMLDivElement>(null)
@@ -158,7 +160,7 @@ export function ChangesView({ threadId, state, fill = false, autoFocus = false, 
             type="button"
             data-testid={graphTestId}
             aria-pressed={graphOpen}
-            title={graphOpen ? 'Close the Git graph (Ctrl+Shift+G)' : 'Open these changes in the Git graph (Ctrl+Shift+G)'}
+            title={graphOpen ? `Close the Git graph${graphKey.hint}` : `Open these changes in the Git graph${graphKey.hint}`}
             onClick={() => {
               const store = useInboxChanges.getState()
               if (graphOpen) { store.closeGraph(); return }
@@ -655,6 +657,7 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
  * and Ctrl+Down in the diff, go from file to file; Escape goes back to the conversation.
  */
 export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Element | null {
+  const graphKey = useShortcutLabel('git-graph')
   const selected = useInboxChanges((s) => s.selectedPath)
   const state = useInboxChanges((s) => s.entries[inboxChangesKey(threadId)])
   // A file opened from the tree lands beneath this review; it takes over.
@@ -762,7 +765,7 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
               type="button"
               className={cn(reviewTool, 'px-2')}
               data-testid="inbox-review-graph"
-              title="Show this file in the Git graph, with the history around it (Ctrl+Shift+G)"
+              title={`Show this file in the Git graph, with the history around it${graphKey.hint}`}
               onClick={() => useInboxChanges.getState().openGraph(threadId, { working: true, path: file.path })}
             >
               <GitGraph className="h-4 w-4" />
