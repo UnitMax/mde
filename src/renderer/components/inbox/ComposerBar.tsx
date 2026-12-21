@@ -7,8 +7,9 @@ export const barTrigger =
   'hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-hover data-[state=open]:text-fg'
 
 /**
- * The strip tucked under the new-thread message box, which holds the choices about how a thread starts
- * without crowding the box's own toolbar: whether it runs on a schedule and, in a Git folder, where it runs.
+ * The quiet line under the new-thread message box, drawn like the status line under an open thread's box: no frame,
+ * just its chips. It holds the choices about how a thread starts without crowding the box's own toolbar: whether it
+ * runs on a schedule and, in a Git folder, where it runs.
  */
 export function ComposerBar({
   testId,
@@ -23,7 +24,7 @@ export function ComposerBar({
     <div
       data-testid={testId}
       className={cn(
-        '-mt-1.5 mx-5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 rounded-b-xl border border-t-0 border-line bg-elevated/50 px-1.5 pb-1 pt-2',
+        '-mt-0.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-2',
         className,
       )}
     >

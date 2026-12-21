@@ -436,11 +436,12 @@ export function NewThreadView(): JSX.Element {
                         type="button"
                         data-testid="inbox-folder-picker"
                         title={folderTitle(folder, folders)}
-                        className="inline-flex max-w-[min(28rem,70vw)] items-baseline gap-1 rounded align-bottom underline decoration-fg-subtle decoration-dotted decoration-2 underline-offset-[6px] outline-none hover:decoration-fg-muted focus-visible:ring-2 focus-visible:ring-accent/60"
+                        className="group/folder inline-flex max-w-[min(28rem,70vw)] cursor-pointer items-baseline gap-1 rounded align-bottom outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
                       >
                         {/* A worktree's entry has no picture of its own; the project it was cut from has. */}
                         <ProjectIcon icon={headingProject?.icon} name={headingProject?.name} size="lg" className="self-center text-fg-muted" />
-                        <span className="truncate">{folder.name}</span>
+                        {/* Only the name is underlined: under the picture the dots read as a stray mark. */}
+                        <span className="truncate underline decoration-fg-subtle decoration-dotted decoration-2 underline-offset-[6px] group-hover/folder:decoration-fg-muted">{folder.name}</span>
                         <ChevronDown className="h-4 w-4 shrink-0 self-center text-fg-subtle" />
                       </button>
                     </DropdownMenuTrigger>
