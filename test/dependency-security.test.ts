@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer, type Server } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { describe, expect, it } from 'vitest'
 
@@ -73,4 +73,75 @@ describe('Electron builder downloader compatibility', () => {
       await rm(directory, { recursive: true, force: true })
     }
   }, 15_000)
+})
+
+describe('patched plist compatibility with the macOS packaging tools', () => {
+  const signRequire = createRequire(builderRequire.resolve('@electron/osx-sign'))
+  const universalRequire = createRequire(builderRequire.resolve('@electron/universal'))
+  const info = {
+    CFBundleIdentifier: 'dev.mde.test',
+    CFBundleName: 'Fixture & <friends> é',
+    CFBundleDocumentTypes: [{ CFBundleTypeName: 'Folder', LSHandlerRank: 'None' }],
+    LSMinimumSystemVersion: '12.0',
+    NSHighResolutionCapable: true,
+    Count: 3,
+    Ratio: 1.5,
+  }
+
+  it('round-trips an Info.plist through the builder and every packager copy of plist', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'mde-plist-test-'))
+    try {
+      const file = join(directory, 'Info.plist')
+      const { savePlistFile, parsePlistFile } = builderRequire('app-builder-lib/out/util/plist')
+      await savePlistFile(file, info)
+      expect(await parsePlistFile(file)).toEqual(info)
+      const text = await readFile(file, 'utf8')
+      for (const load of [signRequire, universalRequire]) {
+        const plist = load('plist')
+        expect(plist.parse(text)).toEqual(info)
+        expect(plist.build(plist.parse(text))).toBe(text)
+      }
+      expect(universalRequire('@electron/universal').makeUniversalApp).toBeTypeOf('function')
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('updates entitlements with the signing tool', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'mde-entitlements-test-'))
+    let updated: string | undefined
+    try {
+      const app = join(directory, 'Fixture.app')
+      const entitlements = join(directory, 'entitlements.plist')
+      const plist = signRequire('plist')
+      await mkdir(join(app, 'Contents'), { recursive: true })
+      await writeFile(join(app, 'Contents', 'Info.plist'), plist.build(info))
+      await writeFile(entitlements, plist.build({ 'com.apple.security.app-sandbox': true }))
+      const { preAutoEntitlements } = signRequire('./util-entitlements.js')
+      updated = await preAutoEntitlements(
+        { app, platform: 'mas' },
+        { entitlements },
+        { identity: { name: 'Fixture (TEAM123456)' } },
+      )
+      expect(plist.parse(await readFile(updated!, 'utf8'))).toEqual({
+        'com.apple.security.app-sandbox': true,
+        'com.apple.application-identifier': 'TEAM123456.dev.mde.test',
+        'com.apple.developer.team-identifier': 'TEAM123456',
+        'com.apple.security.application-groups': ['TEAM123456.dev.mde.test'],
+      })
+      expect(plist.parse(await readFile(join(app, 'Contents', 'Info.plist'), 'utf8')))
+        .toEqual({ ...info, ElectronTeamID: 'TEAM123456' })
+    } finally {
+      if (updated) await rm(dirname(updated), { recursive: true, force: true })
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('patched parse5 in jsdom', () => {
+  it('parses consecutive low surrogates', () => {
+    const { JSDOM } = require('jsdom')
+    const text = '\udc00\udc00'
+    expect(new JSDOM(`<p>${text}</p>`).window.document.querySelector('p')?.textContent).toBe(text)
+  })
 })

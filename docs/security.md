@@ -1065,6 +1065,9 @@ The lockfile includes patched `http-cache-semantics` 4.3.0 and `source-map-js`
 The lockfile pins the three `undici` copies used by `node-gyp`, `@electron/get`
 and `jsdom` to 8.14.1, 7.30.1 and 8.12.3, within their parents' ranges.
 
+It also takes `jsdom`'s `parse5` to 8.1.1, within jsdom's range, for the crash on
+[unpaired surrogates](https://github.com/advisories/GHSA-wp8c-jm64-5g84). Only tests use jsdom.
+
 ### Packaging dependency overrides
 
 The builder and universal merger use the named minimatch API. Older callers in
@@ -1085,6 +1088,7 @@ packaging remain release checks.
 | @electron/asar → 4.3.4 and glob → 14.0.9 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
 | tar 7 → 8.1.7 | Updates archive handling in the builder. | The builder accepts patched tar releases. |
 | @electron/rebuild → node-gyp 13.2.0 | Uses the tar 8 streaming API when downloading uncached Electron headers. | The rebuild tool selects a compatible node-gyp version. |
+| plist → 5.2.2 | The builder pins 3.1.0, and its signing and universal-merge tools ask for 3.x, all inside the range of the [binary parser advisory](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). 5.1.2 completes the 5.0.1 fix, and 5.2 writes whole-second dates as 3.1.0 did. plist 5 is ESM only; the packagers `require()` it, which needs Node 20.19, 22.12 or later. | The builder, `@electron/osx-sign` and `@electron/universal` accept a patched plist release. |
 | Mermaid → KaTeX 0.18.2 | Fixes [inherited trust options](https://github.com/advisories/GHSA-238p-pmpm-9mq7). Mermaid's declared 0.16.x range excludes the fix. | Mermaid adopts a patched KaTeX release. |
 | @electron/get → global-agent 4.1.3 | Removes the roarr → sprintf-js chain affected by [unbounded formatting precision](https://github.com/advisories/GHSA-hp3w-g68c-fv3c). global-agent 4 no longer depends on roarr and retains the downloader's `bootstrap()` API. | Electron builder's downloader adopts a version without the vulnerable chain. |
 
@@ -1101,6 +1105,8 @@ HTML labels disabled and sanitizes diagram SVGs.
 `test/dependency-security.test.ts` exercises Electron builder's actual downloader
 in a child process with a local HTTP proxy and with `NO_PROXY` bypass, without
 changing the test runner's global HTTP agents.
+It also reads and writes an `Info.plist` through the builder, signing and universal-merge
+copies of plist, runs the signing tool's entitlement update, and parses unpaired surrogates in jsdom.
 
 When updating these overrides, rerun those tests, the full test suite, typecheck,
 compilation, the dependency audit, and the Windows build. Regenerate third-party
