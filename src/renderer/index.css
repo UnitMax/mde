@@ -204,6 +204,28 @@
     border-color: var(--color-line-strong);
   }
 
+  /*
+   * Menus (dropdown, right-click and select lists): the same family as the message box, a hairline and a soft lift
+   * rather than a dark halo, lifted a little more than a card since a menu lies over whatever is under it.
+   */
+  .soft-menu {
+    border-color: var(--color-line);
+    box-shadow:
+      0 1px 2px color-mix(in srgb, var(--color-shade) 6%, transparent),
+      0 12px 28px -14px color-mix(in srgb, var(--color-shade) 18%, transparent);
+  }
+
+  :root[data-mode='dark'] .soft-menu {
+    border-color: color-mix(in oklab, var(--color-fg) 9%, transparent);
+    box-shadow:
+      inset 0 1px 0 color-mix(in oklab, var(--color-fg) 5%, transparent),
+      0 18px 40px -18px color-mix(in srgb, var(--color-shade) 85%, transparent);
+  }
+
+  :root[data-theme^='high-contrast'] .soft-menu {
+    border-color: var(--color-line-strong);
+  }
+
   /* A peek from the thread header's counts lies over the conversation, so it stands further off it than a card. */
   .soft-card.header-peek {
     box-shadow:

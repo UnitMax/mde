@@ -2515,6 +2515,10 @@ the last input was a key (`lib/input-modality.ts`, which watches the window's ke
 menu that sets its own `onCloseAutoFocus` (the model menu returning to the message box, the Sessions
 menus) is not affected.
 
+Menus look like the message box: dropdown menus, right-click menus and select lists (`components/ui/dropdown-menu.tsx`,
+`context-menu.tsx`, `select.tsx`) wear `.soft-menu` in `index.css`, a hairline border and a soft lift a little
+above `.soft-card`'s (on a dark ground a faint top edge and a deep, diffuse shadow), not a dark halo.
+
 **Time worked.** A finished turn opens with a line saying how long the agent worked on it (`TurnDuration`,
 `ChatTurnTime.tsx`), such as `Worked for 1m 30s`, right under the message that began it, as Codex places it.
 The line is plain muted text over a hairline that sets the answer apart (in Compact it also opens the

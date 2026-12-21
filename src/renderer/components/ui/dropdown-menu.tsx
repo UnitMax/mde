@@ -19,8 +19,8 @@ export const DropdownMenuContent = React.forwardRef<
       // A menu closed with the mouse must not leave the focus ring on its button (see quietCloseFocus); a menu can still say otherwise.
       onCloseAutoFocus={quietCloseFocus}
       className={cn(
-        'z-50 min-w-[10rem] overflow-hidden rounded-md border border-line-strong bg-elevated p-1',
-        'shadow-xl shadow-shade/50 [animation:mde-menu-in_90ms_ease-out]',
+        'z-50 min-w-[10rem] overflow-hidden rounded-md border bg-elevated p-1',
+        'soft-menu [animation:mde-menu-in_90ms_ease-out]',
         className
       )}
       {...props}
