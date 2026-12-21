@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Bot, LoaderCircle, ShieldAlert, ShieldCheck } from 'lucide-react'
+import { Bot, LoaderCircle, Shield, ShieldAlert } from 'lucide-react'
 import type { ChatPermission, ChatRequestSubagent } from '@shared/types'
 import type { ChatPermissionReview } from '@shared/tool-reviewer'
 import { alwaysAllowHint, hasHiddenCharacters, visibleSegments } from '@/lib/saved-permissions'
@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { permissionTitle } from '@/lib/chat'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
+import { reviewElapsed, reviewerModelName } from '@/components/inbox/ChatReview'
 
 export function RequestCard({
   icon,
@@ -54,7 +55,12 @@ export function RequestCard({
  */
 export const PERMISSION_CHANGE_HOLD_MS = 1500
 
-/** Asks the user to allow or reject something the agent wants to do. */
+/**
+ * Asks the user to allow or reject something the agent wants to do. It is drawn like the question card: a quiet card at
+ * the end of the conversation. In the "Auto (reviewed)" mode it is neutral while the reviewer still looks (only for a
+ * call not shown in the conversation, such as a subagent's; a shown call says so on its own line) and turns amber once
+ * the person is needed, with the reviewer's reason.
+ */
 export function PermissionCard({
   permission,
   onReply,
@@ -91,91 +97,132 @@ export function PermissionCard({
       setPending(null)
     }
   }
+  const review = permission.review
+  const checking = review?.state === 'reviewing'
+  const action = permissionTitle(permission.action)
+  const from = permission.subagent ? `Subagent${permission.subagent.title ? ` “${permission.subagent.title}”` : ''}` : null
+  // Without the reviewer the card says what is asked, as before; with it, what it needs from the person.
+  const title = !review ? `Permission: ${action}` : checking ? 'Checking before it runs' : 'Needs your OK'
   return (
-    <RequestCard
-      testId={`chat-permission-${permission.id}`}
-      icon={<ShieldAlert className="h-4 w-4 text-warn" />}
-      title={`Permission: ${permissionTitle(permission.action)}`}
-      {...(permission.subagent ? { subagent: permission.subagent } : {})}
+    <section
+      data-testid={`chat-permission-${permission.id}`}
+      data-subagent={permission.subagent?.sessionId}
+      data-review={review?.state}
+      aria-label={from ? `${from}: ${title}` : title}
+      className={cn(
+        'relative overflow-hidden rounded-[14px] border bg-panel',
+        checking
+          ? 'review-checking border-line-strong shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-accent)_6%,transparent)]'
+          : 'border-warn/45 shadow-[0_0_0_3px_color-mix(in_oklab,var(--color-warn)_7%,transparent)]',
+      )}
     >
-      {permission.message && (
-        <div data-testid="chat-permission-message" className="mb-2 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[13px] text-fg-muted">
-          <VisibleText text={permission.message} multiline />
-          {permission.messageShortened && <p className="mt-1 text-[12px] text-fg-subtle">MDE shortened this explanation; what is asked is shown in full below.</p>}
+      {from && (
+        <p className="flex min-w-0 items-center gap-1.5 px-4 pt-2.5 text-[11.5px] text-fg-muted" data-testid="chat-request-subagent">
+          <Bot aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
+          <span className="min-w-0 truncate" title={from}>{from} asks</span>
+        </p>
+      )}
+      <h3 className="flex min-w-0 items-center gap-2 px-4 py-2.5 text-[13px] font-semibold text-fg">
+        {checking
+          ? <span aria-hidden className="review-orb relative grid h-4 w-4 shrink-0 place-items-center text-accent"><Shield className="h-3.5 w-3.5" /></span>
+          : <ShieldAlert aria-hidden className="h-4 w-4 shrink-0 text-warn" />}
+        <span className="min-w-0 truncate">{title}</span>
+        {review?.state === 'asked' && <RiskPill risk={review.risk} />}
+        {checking && review.model && <span className="shrink-0 rounded-full bg-active px-2 py-px text-[11px] font-normal text-fg-muted">{reviewerModelName(review.model)}</span>}
+        <span className="ml-auto shrink-0 pl-2 text-[11.5px] font-normal text-fg-subtle">
+          {checking && review.since ? <Elapsed since={review.since} /> : review ? action : null}
+        </span>
+      </h3>
+      <div className="border-t border-line px-4 pb-3.5 pt-3">
+        {permission.message && (
+          <div data-testid="chat-permission-message" className="mb-2.5 max-h-48 overflow-auto whitespace-pre-wrap break-words text-[13px] text-fg-muted">
+            <VisibleText text={permission.message} multiline />
+            {permission.messageShortened && <p className="mt-1 text-[12px] text-fg-subtle">MDE shortened this explanation; what is asked is shown in full below.</p>}
+          </div>
+        )}
+        {changed && (
+          <p role="alert" data-testid="chat-permission-changed" className="mb-2.5 rounded-md border border-warn/60 bg-warn/10 px-2 py-1 text-[13px] font-medium text-warn">
+            This request changed while it was open. Check it again before you answer.
+          </p>
+        )}
+        {review && <ReviewLine review={review} />}
+        {permission.incomplete && <p role="alert" className="mb-2.5 text-[13px] text-warn">MDE cannot read this permission request. Reject it here, or answer it in an OpenCode terminal.</p>}
+        {hidden && <p role="alert" data-testid="chat-permission-hidden" className="mb-2.5 text-[13px] text-warn">This request contains invisible characters. Each one is shown as a marked code such as U+202E.</p>}
+        {permission.resources.length > 0 && (
+          <ul className={cn('mb-3 flex flex-col gap-0.5', permission.resources.length > 8 && 'max-h-72 overflow-auto')} data-testid="chat-permission-resources">
+            {permission.resources.map((resource, index) => (
+              <li key={index} className={cn('max-h-48 shrink-0 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-bg px-2.5 py-1.5 font-mono text-[12px] text-fg-muted', checking && 'review-reading')}>
+                <VisibleText text={resource} multiline />
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {checking && <span className="mr-auto text-[11.5px] text-fg-subtle">Usually a second or two. Or decide now:</span>}
+          <Button size="sm" variant={checking ? 'secondary' : 'default'} className="cursor-pointer" disabled={pending !== null || holding || permission.incomplete} onClick={() => void reply('once')}>
+            {pending === 'once' && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
+            Allow once
+          </Button>
+          {!checking && (
+            <Button size="sm" variant="secondary" className="cursor-pointer" disabled={pending !== null || holding || permission.incomplete || permission.saveIncomplete} onClick={() => void reply('always')}>
+              {pending === 'always' && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
+              Always allow
+            </Button>
+          )}
+          <Button size="sm" variant="ghost" className="cursor-pointer text-danger hover:bg-danger/10 hover:text-danger" disabled={pending !== null} onClick={() => void reply('reject')}>
+            {pending === 'reject' && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
+            Reject
+          </Button>
         </div>
-      )}
-      {changed && (
-        <p role="alert" data-testid="chat-permission-changed" className="mb-2 rounded border border-warn/60 bg-warn/10 px-2 py-1 text-[13px] font-medium text-warn">
-          This request changed while it was open. Check it again before you answer.
-        </p>
-      )}
-      {permission.review && <ReviewLine review={permission.review} />}
-      {permission.incomplete && <p role="alert" className="mb-2 text-[13px] text-warn">MDE cannot read this permission request. Reject it here, or answer it in an OpenCode terminal.</p>}
-      {hidden && <p role="alert" data-testid="chat-permission-hidden" className="mb-2 text-[13px] text-warn">This request contains invisible characters. Each one is shown as a marked code such as U+202E.</p>}
-      {permission.resources.length > 0 && (
-        <ul className={cn('mb-3 flex flex-col gap-0.5', permission.resources.length > 8 && 'max-h-72 overflow-auto')} data-testid="chat-permission-resources">
-          {permission.resources.map((resource, index) => (
-            <li key={index} className="max-h-48 shrink-0 overflow-auto whitespace-pre-wrap break-all rounded bg-bg px-2 py-1 font-mono text-[12px] text-fg-muted">
-              <VisibleText text={resource} multiline />
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="flex flex-wrap gap-1.5">
-        <Button size="sm" disabled={pending !== null || holding || permission.incomplete} onClick={() => void reply('once')}>
-          {pending === 'once' && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-          Allow once
-        </Button>
-        <Button size="sm" variant="secondary" disabled={pending !== null || holding || permission.incomplete || permission.saveIncomplete} onClick={() => void reply('always')}>
-          {pending === 'always' && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-          Always allow
-        </Button>
-        <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => void reply('reject')}>
-          {pending === 'reject' && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-          Reject
-        </Button>
+        {permission.saveIncomplete && !permission.incomplete && !checking && (
+          <p data-testid="chat-permission-save-unreadable" className="mt-2 text-[12px] leading-snug text-fg-subtle">
+            Always allow is off: MDE cannot read what it would save. Allow once still works.
+          </p>
+        )}
+        {!checking && <AlwaysAllowHint permission={permission} />}
+        {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
       </div>
-      {permission.saveIncomplete && !permission.incomplete && (
-        <p data-testid="chat-permission-save-unreadable" className="mt-2 text-[12px] leading-snug text-fg-subtle">
-          Always allow is off: MDE cannot read what it would save. Allow once still works.
-        </p>
-      )}
-      <AlwaysAllowHint permission={permission} />
-      {error && <p role="alert" className="mt-2 text-xs text-danger">{error}</p>}
-    </RequestCard>
+    </section>
   )
 }
 
 const RISK_LABEL: Record<'low' | 'medium' | 'high', string> = { low: 'Low risk', medium: 'Medium risk', high: 'High risk' }
 
+function RiskPill({ risk }: { risk: 'low' | 'medium' | 'high' }): JSX.Element {
+  return (
+    <span data-testid="chat-permission-risk" className={cn('shrink-0 rounded-full px-2 py-px text-[11px] font-normal', risk === 'high' ? 'bg-danger/12 text-danger' : 'bg-warn/12 text-warn')}>
+      {RISK_LABEL[risk]}
+    </span>
+  )
+}
+
+/** Seconds since the review began, counting up. */
+function Elapsed({ since }: { since: number }): JSX.Element {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [])
+  return <span className="tabular-nums">{reviewElapsed(now - since)}</span>
+}
+
 /**
  * What the tool reviewer made of the request, in the "Auto (reviewed)" mode: still looking (the person may answer
  * meanwhile), why it asks, or why it could not judge.
  */
-function ReviewLine({ review }: { review: ChatPermissionReview }): JSX.Element {
-  if (review.state === 'reviewing') {
-    return (
-      <p data-testid="chat-permission-review" data-state="reviewing" className="mb-2 flex items-center gap-1.5 text-[12.5px] text-fg-muted">
-        <LoaderCircle aria-hidden className="h-3.5 w-3.5 shrink-0 animate-spin" />
-        The reviewer is looking at this. You can answer it yourself meanwhile.
-      </p>
-    )
-  }
+function ReviewLine({ review }: { review: ChatPermissionReview }): JSX.Element | null {
+  if (review.state === 'reviewing') return null
   if (review.state === 'unavailable') {
     return (
-      <p data-testid="chat-permission-review" data-state="unavailable" className="mb-2 text-[12.5px] leading-snug text-fg-muted">
+      <p data-testid="chat-permission-review" data-state="unavailable" className="mb-2.5 border-l-2 border-warn/60 py-0.5 pl-2.5 text-[12.5px] leading-snug text-fg-muted">
         <span className="font-medium text-fg">Not reviewed:</span> {review.reason}
       </p>
     )
   }
   return (
-    <p data-testid="chat-permission-review" data-state="asked" data-risk={review.risk} className="mb-2 flex gap-1.5 text-[12.5px] leading-snug text-fg-muted">
-      <ShieldCheck aria-hidden className={cn('mt-0.5 h-3.5 w-3.5 shrink-0', review.risk === 'high' ? 'text-danger' : 'text-warn')} />
-      <span>
-        <span className={cn('font-medium', review.risk === 'high' ? 'text-danger' : 'text-warn')}>{RISK_LABEL[review.risk]}</span>
-        {' · '}
-        {review.by === 'rules' ? 'MDE’s rules' : 'Reviewer'}: <VisibleText text={review.reason} />
-      </span>
+    <p data-testid="chat-permission-review" data-state="asked" data-risk={review.risk} className={cn('mb-2.5 border-l-2 py-0.5 pl-2.5 text-[12.5px] leading-snug text-fg-muted', review.risk === 'high' ? 'border-danger/60' : 'border-warn/60')}>
+      <VisibleText text={review.reason} />
+      <span className="text-fg-subtle"> — {review.by === 'rules' ? 'MDE’s rules' : review.model ? reviewerModelName(review.model) : 'reviewer'}</span>
     </p>
   )
 }

@@ -1524,7 +1524,7 @@ export class InboxChatService {
       }),
       forms: [...parseForms(forms), ...subagents.forms],
       ...(reviewedCalls.length > 0
-        ? { reviewedCalls: Object.fromEntries(reviewedCalls.map((call) => [call.callId, { reason: call.reason, by: call.by }])) }
+        ? { reviewedCalls: Object.fromEntries(reviewedCalls.map((call) => [call.callId, { reason: call.reason, by: call.by, ms: call.ms, ...(call.model ? { model: call.model } : {}) }])) }
         : {}),
     }
   }

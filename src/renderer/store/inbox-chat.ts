@@ -1,3 +1,4 @@
+import { useReviewAnswers } from '@/store/review-answers'
 import { refreshSandboxStatus } from '@/store/sandbox-status'
 import { create } from 'zustand'
 import type { ThreadPermissionMode } from '@shared/permission-modes'
@@ -653,7 +654,8 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
 
     replyPermission: async (threadId, requestId, decision, revision) => {
       // A subagent's request is answered in the subagent's session.
-      const sessionId = get().threads[threadId]?.requests.permissions.find((item) => item.id === requestId)?.subagent?.sessionId
+      const permission = get().threads[threadId]?.requests.permissions.find((item) => item.id === requestId)
+      const sessionId = permission?.subagent?.sessionId
       try {
         await window.api.chat.replyPermission({
           threadId, requestId, decision,
@@ -667,6 +669,9 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
       }
       // "Always allow" saved an approval for the project; the event says so too, but not before this returns.
       if (decision === 'always') void useInboxSavedPermissions.getState().load(threadId)
+      // In a reviewed thread the call's row says the person answered it, beside the reviewer's own verdicts.
+      const mode = useWorkspace.getState().inboxThreads.find((thread) => thread.id === threadId)?.permissionMode
+      if (permission?.callId && mode === 'reviewed') useReviewAnswers.getState().record(threadId, permission.callId, decision)
       patchThread(threadId, (thread) => ({
         requests: { ...thread.requests, permissions: thread.requests.permissions.filter((item) => item.id !== requestId) },
       }))

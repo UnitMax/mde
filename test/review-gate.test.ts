@@ -46,14 +46,15 @@ describe('review gate', () => {
   it('shows the request as being reviewed, then answers a safe one once and never lets it through', async () => {
     const { gate, dependencies, settle } = setup()
     gate.begin('ses_thread', 'ses_thread', 'per_1')
-    expect(gate.review('per_1')).toEqual({ state: 'reviewing' })
+    // It says when the review began, and, once the settings are read, which model looks.
+    expect(gate.review('per_1')).toEqual({ state: 'reviewing', since: 5_000 })
     expect(gate.holding('per_1')).toBe(true)
     expect(dependencies.changed).toHaveBeenCalledWith('ses_thread')
     await settle()
     expect(dependencies.approve).toHaveBeenCalledWith('ses_thread', 'ses_thread', 'per_1', 'rev-1')
     expect(dependencies.release).not.toHaveBeenCalled()
     expect(gate.review('per_1')).toBeUndefined()
-    expect(gate.reviewedCalls('ses_thread')).toEqual([{ callId: 'call-1', reason: 'Runs the tests.', by: 'model', at: 5_000 }])
+    expect(gate.reviewedCalls('ses_thread')).toEqual([{ callId: 'call-1', reason: 'Runs the tests.', by: 'model', at: 5_000, ms: 0, model: 'm' }])
   })
 
   it('answers a subagent\'s request under the subagent\'s session', async () => {
@@ -70,7 +71,7 @@ describe('review gate', () => {
     await settle()
     expect(dependencies.approve).not.toHaveBeenCalled()
     expect(dependencies.release).toHaveBeenCalledWith('ses_thread')
-    expect(gate.review('per_1')).toEqual({ state: 'asked', risk: 'high', reason: 'Uploads a file.', by: 'model' })
+    expect(gate.review('per_1')).toEqual({ state: 'asked', risk: 'high', reason: 'Uploads a file.', by: 'model', model: 'm' })
     expect(gate.holding('per_1')).toBe(false)
   })
 

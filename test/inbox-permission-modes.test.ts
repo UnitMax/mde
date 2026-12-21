@@ -248,7 +248,7 @@ describe('Inbox reviewed permissions', () => {
     })
     expect(store.get('ses_r')?.status).toBe('working')
     const requests = await service.requests('ses_r')
-    expect(requests.reviewedCalls).toEqual({ 'call-per_a': { reason: 'Runs the tests.', by: 'model' } })
+    expect(requests.reviewedCalls).toEqual({ 'call-per_a': { reason: 'Runs the tests.', by: 'model', model: expect.any(String), ms: expect.any(Number) } })
     service.stop()
   })
 
@@ -267,7 +267,7 @@ describe('Inbox reviewed permissions', () => {
     await vi.waitFor(() => expect(store.get('ses_r')?.status).toBe('attention'))
     expect(calls.some((call) => call.operation === 'session.permission.reply')).toBe(false)
     const requests = await service.requests('ses_r')
-    expect(requests.permissions[0]?.review).toEqual({ state: 'asked', risk: 'high', reason: 'Uploads the database.', by: 'model' })
+    expect(requests.permissions[0]?.review).toEqual({ state: 'asked', risk: 'high', reason: 'Uploads the database.', by: 'model', model: expect.any(String) })
     service.stop()
   })
 

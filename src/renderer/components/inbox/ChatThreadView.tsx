@@ -1,8 +1,10 @@
+import { CallRequestsContext, ReviewAnswersContext, type CallRequest } from '@/components/inbox/ChatReview'
+import { useReviewAnswers } from '@/store/review-answers'
 import { ChatImagesProvider, useChatImages } from '@/components/inbox/ChatImages'
 import { registerChatReveal, type ChatImageScope } from '@/lib/chat-images'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AlertTriangle, FoldVertical, LoaderCircle, RefreshCw } from 'lucide-react'
-import type { ChatMessage, InboxThread, OpenCodeModelRef } from '@shared/types'
+import type { ChatMessage, ChatPermission, InboxThread, OpenCodeModelRef } from '@shared/types'
 import { ChatAside } from '@/components/inbox/ChatAside'
 import { AsideHistoryChip } from '@/components/inbox/AsideHistoryChip'
 import { ChatFindBar } from '@/components/inbox/ChatFindBar'
@@ -296,6 +298,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     [reported, unreported],
   )
   messagesRef.current = messages
+  // The tool calls of the conversation, so a request for one of them is shown on its line.
+  const callIds = useMemo(() => new Set(messages.flatMap((message) => message.kind === 'assistant'
+    ? message.parts.flatMap((part) => (part.kind === 'tool' ? [part.id] : []))
+    : [])), [messages])
   // The Subagents list and counts, outside the conversation, say "No answer" for the same subagents.
   useEffect(() => useSubagentUnreported.getState().set(thread.id, unreported), [thread.id, unreported])
 
@@ -607,6 +613,22 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // The goal (`/goal`) is OpenCode's; the card above the box shows it and offers pause, resume and clear. A goal set from
   // the box starts the agent with the agent and model the box shows, as a message would.
   const goal = state?.goal ?? null
+  // While the reviewer looks at a call shown in the conversation, the call's own line says so and offers the answers;
+  // the card comes once the person is needed. A request for a call not shown (a subagent's) keeps its card throughout.
+  const callRequests = useMemo(() => {
+    const byCall: Record<string, CallRequest> = {}
+    for (const permission of requests?.permissions ?? []) {
+      if (!permission.callId || permission.subagent || !callIds.has(permission.callId)) continue
+      byCall[permission.callId] = {
+        permission,
+        reply: (decision, revision) => replyPermission(thread.id, permission.id, decision, revision),
+      }
+    }
+    return byCall
+  }, [requests?.permissions, callIds, replyPermission, thread.id])
+  const onItsLine = (permission: ChatPermission): boolean =>
+    permission.review?.state === 'reviewing' && permission.callId !== undefined && callRequests[permission.callId] !== undefined
+  const reviewAnswers = useReviewAnswers((store) => store.answers[thread.id])
   const asking = (requests?.permissions.length ?? 0) + (requests?.forms.length ?? 0) > 0
   const phase = goalPhase(messages, { running, asking })
   const changeGoal = useCallback((change: { action: 'set'; objective: string } | { action: GoalAction }): Promise<void> => {
@@ -688,6 +710,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     <ChatFileSourceContext.Provider value={fileSource}>
     <McpServerNamesContext.Provider value={mcpNames}>
     <ReviewedCallsContext.Provider value={requests?.reviewedCalls}>
+    <CallRequestsContext.Provider value={callRequests}>
+    <ReviewAnswersContext.Provider value={reviewAnswers}>
     <SubagentOpenContext.Provider value={openSubagent}>
     <QuoteRevealContext.Provider value={revealSentQuote}>
     <div
@@ -766,7 +790,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           {running && (turns.openStart === null || !drawn.some((message) => message.id === turns.openStart)) && (
             <WorkingFor since={busySince ?? turns.openSince} />
           )}
-          {requests?.permissions.map((permission) => (
+          {requests?.permissions.filter((permission) => !onItsLine(permission)).map((permission) => (
             <PermissionCard
               key={permission.id}
               permission={permission}
@@ -913,6 +937,8 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     </div>
     </QuoteRevealContext.Provider>
     </SubagentOpenContext.Provider>
+    </ReviewAnswersContext.Provider>
+    </CallRequestsContext.Provider>
     </ReviewedCallsContext.Provider>
     </McpServerNamesContext.Provider>
     </ChatFileSourceContext.Provider>

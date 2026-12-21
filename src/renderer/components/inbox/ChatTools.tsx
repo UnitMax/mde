@@ -1,3 +1,4 @@
+import { CallRequestsContext, ReviewAnswersContext, ReviewBadge, ReviewingRow, WaitingRow } from '@/components/inbox/ChatReview'
 import { ToolImageThumbs } from '@/components/inbox/ChatImages'
 import { useContext, useMemo, useState, type ReactNode } from 'react'
 import {
@@ -17,7 +18,6 @@ import {
   ListChecks,
   MessageCircleQuestion,
   Search,
-  ShieldCheck,
   SquareTerminal,
   Wrench,
   type LucideIcon,
@@ -39,6 +39,7 @@ import {
   Surface,
   SurfaceHeader,
   TruncatedNote,
+  RowBadgeContext,
 } from '@/components/inbox/chat-ui'
 import { displayPath, skillCall } from '@/lib/chat'
 import { isViewPart } from '@/lib/chat-views'
@@ -953,6 +954,14 @@ function GenericCall({ part }: ViewProps): JSX.Element {
 /** A tool call's row, with a line under it when the tool reviewer let the call through without asking. */
 export function ToolCallView({ part, directory }: ViewProps): JSX.Element {
   const reviewed = useContext(ReviewedCallsContext)?.[part.id]
+  const answer = useContext(ReviewAnswersContext)?.[part.id]
+  const request = useContext(CallRequestsContext)?.[part.id]
+  // A request still open for the call: the reviewer is looking at it, or it waits for the person.
+  if (request && (part.status === 'pending' || part.status === 'running')) {
+    return request.permission.review?.state === 'reviewing'
+      ? <ReviewingRow part={part} request={request} />
+      : <WaitingRow part={part} request={request} />
+  }
   const plain = <ToolCallRow part={part} directory={directory} />
   // The pictures the tool gave the agent sit small at the end of its line.
   const row = part.images?.length
@@ -963,22 +972,9 @@ export function ToolCallView({ part, directory }: ViewProps): JSX.Element {
         </div>
       )
     : plain
-  if (!reviewed) return row
-  return (
-    <>
-      {row}
-      <p
-        data-testid="chat-tool-reviewed"
-        className="-mt-0.5 mb-0.5 flex min-w-0 items-center gap-1 pl-6 text-[11px] text-fg-subtle"
-        title={reviewed.reason}
-      >
-        <ShieldCheck aria-hidden className="h-3 w-3 shrink-0" />
-        <span className="min-w-0 truncate">
-          Approved by {reviewed.by === 'rules' ? 'MDE’s rules' : 'the reviewer'}: {reviewed.reason}
-        </span>
-      </p>
-    </>
-  )
+  // The verdict on the call (the reviewer's, or the person's own answer) sits in its line's small print.
+  if (!reviewed && !answer) return row
+  return <RowBadgeContext.Provider value={<ReviewBadge {...(reviewed ? { reviewed } : {})} {...(answer ? { answer } : {})} />}>{row}</RowBadgeContext.Provider>
 }
 
 function ToolCallRow({ part, directory }: ViewProps): JSX.Element {

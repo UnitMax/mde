@@ -769,6 +769,8 @@ export interface ChatPermission {
   subagent?: ChatRequestSubagent
   /** In the "Auto (reviewed)" mode: what the tool reviewer made of the request. */
   review?: ChatPermissionReview
+  /** The tool call the request is for (its part ID), when OpenCode names it: the conversation shows the review there. */
+  callId?: string
 }
 
 /** The subagent session a permission request or question came from. */
@@ -805,6 +807,14 @@ export interface ChatForm {
   subagent?: ChatRequestSubagent
 }
 
+/** A tool call the reviewer let through: why, by its rules or its model (named), and how long the review took. */
+export interface ChatReviewedCall {
+  reason: string
+  by: 'rules' | 'model'
+  model?: string
+  ms?: number
+}
+
 export interface ChatRequests {
   permissions: ChatPermission[]
   forms: ChatForm[]
@@ -812,7 +822,7 @@ export interface ChatRequests {
    * The tool calls the tool reviewer let through without asking, by call ID, with its reason: the conversation marks
    * them. Kept while MDE runs.
    */
-  reviewedCalls?: Record<string, { reason: string; by: 'rules' | 'model' }>
+  reviewedCalls?: Record<string, ChatReviewedCall>
 }
 
 export type ChatFormValue = string | number | boolean | string[]

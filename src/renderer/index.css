@@ -1320,6 +1320,126 @@
   }
 }
 
+/*
+ * The tool reviewer at work (ChatReview, the permission card). On a call's line an arc turns around its shield and a
+ * hairline sweeps under it; a card for a call that is not shown wears a slow light running round its edge, its shield
+ * pings, and a light passes over what it asks. All of it stops for reduced motion, the words still say it.
+ */
+/* The reviewing row (ChatReview): a faint accent glow glides over the whole line, then rests. */
+.review-pass {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+}
+
+.review-pass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--color-accent) 11%, transparent) 50%, transparent);
+  transform: translateX(-110%);
+  animation: mde-review-pass 3.2s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+  pointer-events: none;
+}
+
+.review-orb::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--color-accent);
+  opacity: 0;
+  animation: mde-review-ping 1.8s ease-out infinite;
+}
+
+@property --review-angle {
+  syntax: '<angle>';
+  initial-value: 0deg;
+  inherits: false;
+}
+
+.review-checking::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: conic-gradient(from var(--review-angle), transparent 0 75%, color-mix(in oklab, var(--color-accent) 80%, #fff) 88%, transparent 100%);
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  animation: mde-review-edge 3s linear infinite;
+}
+
+.review-reading {
+  position: relative;
+}
+
+.review-reading::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -80px;
+  width: 80px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in oklab, var(--color-accent) 22%, transparent), transparent);
+  animation: mde-review-read 2.4s ease-in-out infinite;
+}
+
+@keyframes mde-review-pass {
+  0% {
+    transform: translateX(-110%);
+  }
+  60%,
+  100% {
+    transform: translateX(240%);
+  }
+}
+
+@keyframes mde-review-ping {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.35);
+    opacity: 0;
+  }
+}
+
+@keyframes mde-review-edge {
+  to {
+    --review-angle: 360deg;
+  }
+}
+
+@keyframes mde-review-read {
+  from {
+    left: -80px;
+  }
+  to {
+    left: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .review-pass::before,
+  .review-orb::after,
+  .review-checking::before,
+  .review-reading::after {
+    animation: none;
+  }
+
+  .review-pass::before,
+  .review-reading::after,
+  .review-orb::after {
+    display: none;
+  }
+}
+
 /* A message held for the agent (ChatPendingView) settles in rather than appearing with a jolt. */
 .chat-pending {
   animation: mde-pending-in 180ms ease-out;

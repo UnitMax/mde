@@ -15,6 +15,10 @@ export interface ReviewedCall {
   reason: string
   by: 'rules' | 'model'
   at: number
+  /** The reviewer's model, when it was the model that decided. */
+  model?: string
+  /** How long the review took. */
+  ms: number
 }
 
 export interface ReviewGateDependencies {
@@ -60,7 +64,7 @@ export class ReviewGate {
   /** Starts the review of a request just asked. The caller holds the request's event back until `release`. */
   begin(threadId: string, sessionId: string, requestId: string): void {
     if (this.entries.has(requestId)) return
-    const entry: Entry = { threadId, review: { state: 'reviewing' }, settled: false }
+    const entry: Entry = { threadId, review: { state: 'reviewing', since: this.dependencies.now() }, settled: false }
     this.entries.set(requestId, entry)
     this.dependencies.changed(threadId)
     void this.run(entry, sessionId, requestId)
@@ -109,6 +113,11 @@ export class ReviewGate {
         verdict = { verdict: 'unavailable', reason: 'MDE cannot read this request in full, so the reviewer did not judge it.' }
       } else {
         const [context, endpoint] = await Promise.all([this.dependencies.context(threadId), this.dependencies.endpoint()])
+        // The row says which model is looking, once that is known.
+        if (endpoint?.model && entry.review.state === 'reviewing' && !entry.settled) {
+          entry.review = { ...entry.review, model: endpoint.model }
+          this.dependencies.changed(threadId)
+        }
         verdict = await reviewRequest(
           {
             action: request.permission.action,
@@ -130,7 +139,12 @@ export class ReviewGate {
       try {
         await this.dependencies.approve(threadId, sessionId, requestId, request.permission.revision)
         this.entries.delete(requestId)
-        if (request.callId) this.remember(threadId, { callId: request.callId, reason: verdict.reason, by: verdict.by, at: this.dependencies.now() })
+        if (request.callId) {
+          const now = this.dependencies.now()
+          const model = verdict.by === 'model' && entry.review.state === 'reviewing' ? entry.review.model : undefined
+          const since = entry.review.state === 'reviewing' ? entry.review.since ?? now : now
+          this.remember(threadId, { callId: request.callId, reason: verdict.reason, by: verdict.by, at: now, ms: Math.max(0, now - since), ...(model ? { model } : {}) })
+        }
         this.dependencies.changed(threadId)
         return
       } catch {
@@ -138,8 +152,9 @@ export class ReviewGate {
         verdict = { verdict: 'unavailable', reason: 'The reviewer approved this, but MDE could not answer it. Check it yourself.' }
       }
     }
+    const model = entry.review.state === 'reviewing' ? entry.review.model : undefined
     entry.review = verdict.verdict === 'ask'
-      ? { state: 'asked', risk: verdict.risk, reason: verdict.reason, by: verdict.by }
+      ? { state: 'asked', risk: verdict.risk, reason: verdict.reason, by: verdict.by, ...(verdict.by === 'model' && model ? { model } : {}) }
       : { state: 'unavailable', reason: verdict.verdict === 'unavailable' ? verdict.reason : 'The reviewer could not decide.' }
     this.dependencies.release(threadId)
     this.dependencies.changed(threadId)

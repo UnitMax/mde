@@ -31,8 +31,9 @@ export type ToolReviewRisk = 'low' | 'medium' | 'high'
  * person is asked as if the thread had no reviewer.
  */
 export type ChatPermissionReview =
-  | { state: 'reviewing' }
-  | { state: 'asked'; risk: ToolReviewRisk; reason: string; by: 'rules' | 'model' }
+  /** `since`: when the review began (epoch ms); `model`: the reviewer's model, once its settings are read. */
+  | { state: 'reviewing'; since?: number; model?: string }
+  | { state: 'asked'; risk: ToolReviewRisk; reason: string; by: 'rules' | 'model'; model?: string }
   | { state: 'unavailable'; reason: string }
 
 /** The answer to a settings test: the verdict the reviewer gave a harmless sample, or why it gave none. */

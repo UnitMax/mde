@@ -2696,8 +2696,8 @@ caller cannot be told.
 **Tool reviewer.** The "Auto (reviewed)" mode (`reviewed`) gives OpenCode the "Ask first" rules; the difference is in
 MDE. `InboxChatService.onEvent` hands a `permission.asked` of such a thread (and, through `forwardSubagentRequest`,
 of its subagents) to `ReviewGate` instead of the recorder, so the thread does not turn to "needs input" yet, and
-sends a `requests` event so an open conversation shows the card with "The reviewer is looking at this" (it can be
-answered meanwhile; `permission.replied` settles the review). The gate reads the request from
+sends a `requests` event with the review `reviewing` (`since`, and the reviewer's `model` once its settings are read)
+so an open conversation shows it (it can be answered meanwhile; `permission.replied` settles the review). The gate reads the request from
 `session.permission.list` (a subagent's from `permission.request.list` under its session), with OpenCode's
 `metadata` and `source.id` (the tool call ID), and the person's latest messages from one page of
 `session.message.list`, then calls `reviewRequest` (`src/main/inbox/tool-reviewer.ts`):
@@ -2711,10 +2711,22 @@ answered meanwhile; `permission.replied` settles the review). The gate reads the
    it before answering) and `readReviewAnswer` reads the reply strictly.
 
 An approval is sent as `replyPermission` "once" with the revision read, and remembered by call ID
-(`ChatRequests.reviewedCalls`, memory only, the newest 500 per thread), which `ToolCallView` shows as an "Approved by
-the reviewer: ..." line under the tool row. Anything else lets the held event through to the recorder (the thread
+(`ChatRequests.reviewedCalls`, memory only, the newest 500 per thread, with the model and how long it took). Anything else lets the held event through to the recorder (the thread
 needs input) with the verdict on the card (`ChatPermission.review`: asked with risk, reason and whether rules or the
-model decided, or unavailable with why). Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
+model decided, or unavailable with why).
+
+How it looks (`components/inbox/ChatReview.tsx`): a permission carries its tool call ID (`ChatPermission.callId`, from
+`source.id`). While a call that has a row in the conversation is being reviewed, the row itself says so
+(`ReviewingRow`): a still shield, "Reviewing", the command, the reviewer's model and the time so far, and Allow and
+Reject on the line (Allow held for 1.5 s after the request changes); its one motion is a faint accent light passing
+over the whole line every few seconds (`.review-pass`), so it stays apart from the turn's spinner. No card is shown. When the person is needed the row reads "Waiting for you · Answer below" (a click scrolls
+to the card and focuses it) and the card appears at the end of the chat as before, in the question card's frame:
+amber, "Needs your OK", the risk, and the reason with who gave it. A request whose call has no row here (a subagent's)
+keeps the card while it is reviewed, in a calm checking state (a slowly turning border, the model, the time, Allow once
+and Reject). In a folded compact group, a call awaiting an answer is drawn below the group's line. Once a call ran,
+its row carries a chip (`ReviewBadge`, through `RowBadgeContext` in `ActivityRow`): Reviewed, Rule, Allowed by you,
+Always allowed or Rejected by you, with the reason, model and time on hover. The person's own answers are kept in
+memory only (`store/review-answers.ts`), for threads in this mode. Animations stop under reduced motion. Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
 model, key, risk threshold, review instructions and routine action switch through `tool-reviewer:settings`/`save`/`test`; main keeps them in
 `tool-reviewer.json` (`ToolReviewerSettingsStore`), the key encrypted with `safeStorage`. Saving a new origin drops the previous key.
 The editor starts with `DEFAULT_REVIEW_PROMPT`. It tells the model to rate possible disclosure of confidential

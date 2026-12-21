@@ -151,6 +151,12 @@ export function Glyph({
   )
 }
 
+/**
+ * Something said about a tool call from outside its own view, such as the tool reviewer's verdict: the row of the call
+ * puts it at the start of its small print. Only the call's own row takes it; rows opened inside it do not.
+ */
+export const RowBadgeContext = createContext<ReactNode>(null)
+
 export interface ActivityRowProps {
   icon: LucideIcon
   status?: ChatToolStatus
@@ -212,6 +218,7 @@ export function ActivityRow({
 }: ActivityRowProps): JSX.Element {
   const [own, setOwn] = useState(defaultOpen)
   const open = controlled ?? own
+  const badge = useContext(RowBadgeContext)
   const { headerRef, keepPlace } = useFoldAnchor<HTMLButtonElement>(open)
   const toggle = (next: boolean, clientY?: number): void => {
     if (!next) keepPlace(clientY)
@@ -233,8 +240,8 @@ export function ActivityRow({
         </>
       )}
       {(subject === undefined || subject === null) && <span className="flex-1" />}
-      {meta !== undefined && meta !== null && (
-        <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-[11.5px] tabular-nums text-fg-subtle">{meta}</span>
+      {((meta !== undefined && meta !== null) || badge) && (
+        <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-[11.5px] tabular-nums text-fg-subtle">{badge}{meta}</span>
       )}
       {onActivate && (
         <ChevronRight
@@ -288,7 +295,11 @@ export function ActivityRow({
           {line}
         </div>
       )}
-      {expandable && open && <Rail onCollapse={(clientY) => toggle(false, clientY)}>{detail}</Rail>}
+      {expandable && open && (
+        <RowBadgeContext.Provider value={null}>
+          <Rail onCollapse={(clientY) => toggle(false, clientY)}>{detail}</Rail>
+        </RowBadgeContext.Provider>
+      )}
     </div>
   )
 }

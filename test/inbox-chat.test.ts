@@ -1688,6 +1688,20 @@ describe('Inbox conversation', () => {
     })
   })
 
+  it('shows a call under review on its own line, and its card only once the person is needed', async () => {
+    page = { running: true, older: null, messages: [{
+      kind: 'assistant', id: 'msg_2', time: 2, agent: 'build', model: options.defaultModel!, completed: false,
+      parts: [{ kind: 'tool', id: 'call-find', name: 'bash', status: 'running', input: '{"command":"find ."}' }],
+    }] }
+    const reviewing = { id: 'per_1', revision: 'rev-per_1', action: 'bash', resources: ['find .'], callId: 'call-find', review: { state: 'reviewing' as const, since: 1 } }
+    requests = { permissions: [reviewing], forms: [] }
+    const view = await render()
+    await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-tool-call-find"]')?.getAttribute('data-review')).toBe('reviewing'))
+    expect(view.querySelector('[data-testid="chat-permission-per_1"]')).toBeNull()
+    await act(async () => view.querySelector<HTMLButtonElement>('[data-testid="chat-review-allow"]')!.click())
+    expect(api.chat.replyPermission).toHaveBeenCalledWith({ threadId: 'ses_one', requestId: 'per_1', decision: 'once', revision: 'rev-per_1' })
+  })
+
   it('answers permission requests and questions inline', async () => {
     requests = {
       permissions: [{ id: 'per_1', revision: 'rev-per_1', action: 'read', resources: ['.env'] }],

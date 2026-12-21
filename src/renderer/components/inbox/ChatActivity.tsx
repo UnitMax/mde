@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Brain, ChevronRight, Info, LoaderCircle, MessageSquareText } from 'lucide-react'
 import type { ChatMessage, ChatModel, ChatPart } from '@shared/types'
 import { ACTIVITY_BUTTON, ACTIVITY_LINE, ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { StepImageThumbs } from '@/components/inbox/ChatImages'
+import { CallRequestsContext } from '@/components/inbox/ChatReview'
 import { ToolCallView } from '@/components/inbox/ChatTools'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
 import { isSubagentCall } from '@/lib/chat'
@@ -123,6 +124,8 @@ export function ActivityGroup({
     setOpen(next)
   }
   const parts = items.map((item) => item.part)
+  // A step waiting on a permission request (the reviewer at it, or the person needed) is never folded away.
+  const requests = useContext(CallRequestsContext)
   const failed = parts.filter(toolFailed).length
   const namesOn = useInboxView((view) => view.commandNames)
   const names = namesOn ? activityNames(parts) : []
@@ -216,6 +219,9 @@ export function ActivityGroup({
         {/* Folded, the line still shows the pictures its steps gave the agent; open, each step's row shows its own. */}
         {!open && <StepImageThumbs parts={parts} />}
       </div>
+      {!open && parts.map((part) => part.kind === 'tool' && requests?.[part.id] && (part.status === 'pending' || part.status === 'running')
+        ? <ToolCallView key={part.id} part={part} directory={directory} />
+        : null)}
       {open && (
         <Rail tight onCollapse={(clientY) => choose(false, clientY)}>
           <div className="flex min-w-0 flex-col">

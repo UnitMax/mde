@@ -944,6 +944,8 @@ export function parsePermissions(value: unknown): ChatPermission[] {
     const explained = body(request.message, PERMISSION_LIMITS.messageLength)
     const message = explained.text.trim()
     const saveIncomplete = !save
+    // The tool call the request is for: OpenCode names its part as the request's source.
+    const callId = short(record(request.source)?.id, 200)
     const revision = createHash('sha256')
       .update(JSON.stringify([action, resources, save, message]))
       .digest('hex')
@@ -957,6 +959,7 @@ export function parsePermissions(value: unknown): ChatPermission[] {
       ...(incomplete ? { incomplete: true } : {}),
       ...(saveIncomplete ? { saveIncomplete: true } : {}),
       ...(save && save.length > 0 ? { save } : {}),
+      ...(callId ? { callId } : {}),
     })
   }
   return permissions
