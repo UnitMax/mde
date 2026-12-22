@@ -11,6 +11,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { MENU_LABEL_CLASS } from '@/components/ui/menu-style'
 import { AddInboxFolderDialog } from '@/components/inbox/AddInboxFolderDialog'
 import { ChatComposer, type ChatComposerHandle } from '@/components/inbox/ChatComposer'
 import { registerNewThreadInput } from '@/lib/inbox-thread-input'
@@ -64,7 +65,8 @@ function FolderItem({
   return (
     <DropdownMenuItem
       onSelect={() => onChoose(item.id)}
-      className="group items-start"
+      tall
+      className="group"
       title={folderTitle(item, folders)}
       data-testid={worktree ? 'inbox-worktree-folder' : 'inbox-folder-item'}
     >
@@ -76,7 +78,7 @@ function FolderItem({
             <span className="shrink-0 rounded bg-hover px-1 text-[10px] font-medium uppercase tracking-wide text-fg-muted">Worktree</span>
           )}
         </span>
-        <span className="block truncate text-[11px] text-fg-subtle">
+        <span className="block truncate text-[11px] leading-snug text-fg-subtle">
           {worktree
             ? `Based on ${worktree.base} in ${inboxWorktreeSource(worktree, item.target, folders)}`
             : `${item.directory}${item.target.kind === 'wsl' ? ` · ${item.target.distro}` : ''}`}
@@ -453,7 +455,7 @@ export function NewThreadView(): JSX.Element {
                         {worktreeFolders.length > 0 && (
                           <>
                             {plainFolders.length > 0 && <DropdownMenuSeparator />}
-                            <p className="px-2 pb-0.5 pt-1 text-[10px] font-medium uppercase tracking-wide text-fg-subtle">Worktrees</p>
+                            <p className={MENU_LABEL_CLASS}>Worktrees</p>
                             {worktreeFolders.map((item) => (
                               <FolderItem key={item.id} item={item} folders={folders} onChoose={(id) => setComposer({ folderId: id })} onRemove={(id) => void removeFolder(id)} />
                             ))}
@@ -462,11 +464,11 @@ export function NewThreadView(): JSX.Element {
                       </div>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem data-testid="inbox-folder-add" onSelect={() => setAdding(true)}>
-                        <FolderPlus className="h-3.5 w-3.5" />
+                        <FolderPlus />
                         Add project…
                       </DropdownMenuItem>
                       <DropdownMenuItem data-testid="inbox-folder-manage" onSelect={() => setManaging(true)}>
-                        <FolderCog className="h-3.5 w-3.5" />
+                        <FolderCog />
                         Manage projects…
                       </DropdownMenuItem>
                     </DropdownMenuContent>

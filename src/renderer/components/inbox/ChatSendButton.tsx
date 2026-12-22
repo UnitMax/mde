@@ -148,14 +148,14 @@ export function ChatSendButton({ running, delivery, onDeliveryChange, disabled, 
               key={id}
               data-testid={`chat-send-mode-${id}`}
               onSelect={() => onDeliveryChange(id)}
-              className={cn('items-start', id === delivery && 'bg-active')}
+              tall
             >
-              <Icon aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <Icon aria-hidden className="mt-0.5" />
               <span className="min-w-0 flex-1">
                 <span className="block">{label}</span>
-                <span className="block text-[11px] text-fg-muted">{sentence(DELIVERY_HINT[id])}</span>
+                <span className="block text-[11px] leading-snug text-fg-muted">{sentence(DELIVERY_HINT[id])}</span>
               </span>
-              {id === delivery && <Check aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+              {id === delivery && <Check aria-hidden className="mt-0.5 text-accent" />}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>

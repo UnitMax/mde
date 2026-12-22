@@ -80,13 +80,13 @@ function Row({
       <DropdownMenuItem
         // Not disabled: a disabled item is skipped by the keyboard, and the hint would never be read out.
         onSelect={(event) => event.preventDefault()}
-        className="items-start py-2"
+        tall
         data-testid={`chat-mcp-server-${server.name}`}
       >
         <Dot className={STATUS_DOT[server.status]} />
         <span className="min-w-0 flex-1">
           <Name server={server} />
-          <span className="block text-[11px] text-fg-muted">
+          <span className="block text-[11px] leading-snug text-fg-muted">
             {mcpStatusLabel(server.status)}{calls ? ` · ${calls}` : ''}
           </span>
           {server.status === 'needs-auth' ? (
@@ -109,16 +109,16 @@ function Row({
       checked={on}
       disabled={disabled || Boolean(busy) || server.status === 'connecting'}
       onCheckedChange={onToggle}
-      className="items-start py-2"
+      tall
       data-testid={`chat-mcp-server-${server.name}`}
       trailing={busy || server.status === 'connecting'
-        ? <LoaderCircle aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fg-muted motion-safe:animate-spin" />
+        ? <LoaderCircle aria-hidden="true" className="mt-0.5 motion-safe:animate-spin" />
         : undefined}
     >
       <Dot className={busy ? STATUS_DOT.connecting : STATUS_DOT[server.status]} />
       <span className="min-w-0 flex-1">
         <Name server={server} />
-        <span className={cn('block text-[11px]', server.status === 'failed' && !busy ? 'text-danger' : 'text-fg-muted')}>
+        <span className={cn('block text-[11px] leading-snug', server.status === 'failed' && !busy ? 'text-danger' : 'text-fg-muted')}>
           {status}{calls && !busy ? ` · ${calls}` : ''}
         </span>
         {server.status === 'failed' && !busy && server.error && (
@@ -205,7 +205,7 @@ export function McpChip({
             {counted && <span className="tabular-nums">{chipPlace === 'status' ? `${summary.label} MCP` : summary.label}</span>}
           </button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-80 p-1" data-testid="chat-mcp-menu">
+        <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-80" data-testid="chat-mcp-menu">
           <DropdownMenuLabel>MCP servers</DropdownMenuLabel>
           <div className="max-h-[min(26rem,60vh)] overflow-y-auto">
             {servers.map((server) => (
@@ -227,7 +227,7 @@ export function McpChip({
             </DropdownMenuItem>
           )}
           <DropdownMenuSeparator />
-          <p className="px-2 pb-1 pt-0.5 text-[11px] leading-snug text-fg-muted">
+          <p className="px-[9px] pb-1 pt-0.5 text-[11px] leading-snug text-fg-muted">
             Changes last until OpenCode restarts. Your configuration is not changed.
             {running && ' The agent is working; changes apply from its next step.'}
             {readOnly && ' A new worktree loads its own servers; this list is the folder’s.'}

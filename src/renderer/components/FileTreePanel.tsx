@@ -427,10 +427,10 @@ function FileTree({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem disabled={!openFilePath} onSelect={() => openFilePath && reveal(openFilePath)}>
-                <LocateFixed className="size-4" /> Reveal active file
+                <LocateFixed /> Reveal active file
               </DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { if (treeRef.current) treeRef.current.scrollTop = 0 }}>
-                <ArrowUpToLine className="size-4" /> Scroll to top
+                <ArrowUpToLine /> Scroll to top
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>

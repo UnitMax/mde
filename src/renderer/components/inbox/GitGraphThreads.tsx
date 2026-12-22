@@ -91,7 +91,6 @@ function ThreadItem({ item, current, onOpen }: { item: PlacedThread; current: bo
       data-status={item.thread.status}
       title={current ? 'The thread this graph was opened from' : 'Open this thread'}
       onSelect={() => onOpen(item.thread.id)}
-      className="gap-2 py-1"
     >
       <span className="flex w-3.5 shrink-0 items-center justify-center"><ThreadGlyph thread={item.thread} /></span>
       <span className="min-w-0 flex-1 truncate text-[12.5px]">{graphThreadTitle(item.thread)}</span>
@@ -222,7 +221,7 @@ export function GraphThreadsMenu({ checkouts, count, shown, currentId, inGraph, 
                 onSelect={() => { if (checkout.head) onLocate(checkout.head) }}
                 className="mt-0.5 gap-1.5 py-1 text-[11.5px] text-fg-muted data-[disabled]:opacity-70"
               >
-                {checkout.branch ? <GitBranch className="h-3 w-3 shrink-0" aria-hidden /> : <GitCommitHorizontal className="h-3 w-3 shrink-0" aria-hidden />}
+                {checkout.branch ? <GitBranch className="h-3 w-3" aria-hidden /> : <GitCommitHorizontal className="h-3 w-3" aria-hidden />}
                 <span className="min-w-0 truncate font-medium">{name}</span>
                 <span className="flex-1" />
                 {checkout.head && checkout.branch && <span className="inbox-code-font shrink-0 text-[11px] text-fg-subtle">{checkout.head.slice(0, 7)}</span>}

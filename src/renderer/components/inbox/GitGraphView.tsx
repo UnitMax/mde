@@ -220,7 +220,7 @@ function MoreChips({ chips, color }: { chips: readonly RefChip[]; color: string 
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="max-h-[min(22rem,60vh)] w-80 overflow-y-auto" onClick={contain} onKeyDown={contain}>
         <DropdownMenuLabel>{chips.length} more at this commit</DropdownMenuLabel>
-        <div className="flex flex-wrap gap-1.5 px-2 pb-1.5 pt-0.5" data-testid="git-graph-more-refs-list">
+        <div className="flex flex-wrap gap-1.5 px-[9px] pb-1.5 pt-0.5" data-testid="git-graph-more-refs-list">
           {chips.map((chip) => <Chip key={chip.key} chip={chip} color={color} />)}
         </div>
       </DropdownMenuContent>
@@ -371,8 +371,8 @@ function RepoCapsule({ value, fetching, onFetch }: {
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="center" className="w-[22rem] p-1.5" onClick={contain} onKeyDown={contain}>
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 px-2 py-1.5 text-[12.5px]" data-testid="git-graph-repo">
+      <DropdownMenuContent align="center" className="w-[22rem]" onClick={contain} onKeyDown={contain}>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 px-[9px] py-1.5 text-[12.5px]" data-testid="git-graph-repo">
           <dt className="text-fg-subtle">Checked out</dt>
           <dd className="min-w-0 truncate font-medium text-fg">{value?.branch ?? (value?.head ? `Detached HEAD at ${short(value.head)}` : 'No commits yet')}</dd>
           <dt className="text-fg-subtle">Upstream</dt>
@@ -387,8 +387,8 @@ function RepoCapsule({ value, fetching, onFetch }: {
           <dd className="text-fg-muted">{fetching.at ? relativeCommitTime(fetching.at / 1000) : 'Not in this view yet'}</dd>
         </dl>
         {value?.worktree && (
-          <DropdownMenuItem onSelect={(event) => { event.preventDefault(); copyFolder() }} className="gap-2 text-[12.5px]" title={value.worktree}>
-            <FolderGit2 className="h-3.5 w-3.5 shrink-0 text-fg-subtle" aria-hidden />
+          <DropdownMenuItem onSelect={(event) => { event.preventDefault(); copyFolder() }} title={value.worktree}>
+            <FolderGit2 aria-hidden />
             <span className="inbox-code-font min-w-0 flex-1 truncate text-[11.5px] text-fg-muted">{value.worktree}</span>
             <span className="shrink-0 text-[11.5px] text-fg-subtle">{copied ? 'Copied' : 'Copy'}</span>
           </DropdownMenuItem>
@@ -397,10 +397,9 @@ function RepoCapsule({ value, fetching, onFetch }: {
         <DropdownMenuItem
           disabled={fetching.busy || !value || value.remotes.length === 0}
           onSelect={onFetch}
-          className="gap-2 text-[12.5px]"
           data-testid="git-graph-repo-fetch"
         >
-          <CloudDownload className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          <CloudDownload aria-hidden />
           <span className="flex-1">{value && value.remotes.length === 0 ? 'No remotes to fetch' : 'Fetch all remotes'}</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -431,9 +430,9 @@ function ShowMenu({ scope, onScope, threads, onThreads, columns, onColumns }: {
         <DropdownMenuLabel>Show</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={scope} onValueChange={(next) => onScope(next as GitGraphScope)}>
           {SCOPES.map((item) => (
-            <DropdownMenuRadioItem key={item.value} value={item.value} data-testid={`git-graph-scope-${item.value}`} className="items-start">
+            <DropdownMenuRadioItem key={item.value} value={item.value} data-testid={`git-graph-scope-${item.value}`} tall>
               <span className="flex flex-col">
-                <span className="text-[12.5px]">{item.menu}</span>
+                <span>{item.menu}</span>
                 <span className="text-[11.5px] text-fg-subtle">{item.title}</span>
               </span>
             </DropdownMenuRadioItem>
@@ -441,11 +440,11 @@ function ShowMenu({ scope, onScope, threads, onThreads, columns, onColumns }: {
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         {threads !== undefined && (
-          <DropdownMenuSwitchItem checked={threads} onCheckedChange={(next) => onThreads(next === true)} data-testid="git-graph-threads-shown" className="text-[12.5px]">
+          <DropdownMenuSwitchItem checked={threads} onCheckedChange={(next) => onThreads(next === true)} data-testid="git-graph-threads-shown">
             <span className="flex-1">Threads on their commits</span>
           </DropdownMenuSwitchItem>
         )}
-        <DropdownMenuSwitchItem checked={columns} onCheckedChange={(next) => onColumns(next === true)} data-testid="git-graph-columns" className="text-[12.5px]">
+        <DropdownMenuSwitchItem checked={columns} onCheckedChange={(next) => onColumns(next === true)} data-testid="git-graph-columns">
           <span className="flex-1">Author and hash columns</span>
         </DropdownMenuSwitchItem>
       </DropdownMenuContent>

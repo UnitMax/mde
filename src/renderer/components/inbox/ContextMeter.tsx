@@ -112,17 +112,18 @@ function CompactAction({ compact, usage, running }: { compact: ContextCompact; u
         : running ? 'The agent is working. It compacts when the agent finishes.'
           : 'Summarize it to free up context.'
   return (
-    <div className="border-t border-line p-1">
+    <div className="border-t border-line p-[5px]">
       <DropdownMenuItem
         disabled={disabled}
         onSelect={() => compact.onRun()}
         data-testid="chat-context-compact"
         data-state-of-compaction={compact.state ?? (usage.compacted ? 'done' : 'idle')}
-        className="items-start gap-2.5 px-2 py-2 data-[disabled]:opacity-70"
+        tall
+        className="data-[disabled]:opacity-70"
       >
         {busy
-          ? <LoaderCircle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 animate-spin text-accent motion-reduce:animate-none" />
-          : <FoldVertical aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fg-muted" />}
+          ? <LoaderCircle aria-hidden className="mt-0.5 animate-spin text-accent motion-reduce:animate-none" />
+          : <FoldVertical aria-hidden className="mt-0.5" />}
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="text-[13px] leading-tight">{title}</span>
           <span className="text-[11px] leading-snug text-fg-subtle">{hint}</span>

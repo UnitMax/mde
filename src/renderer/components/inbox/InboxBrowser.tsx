@@ -19,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuHint,
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -403,21 +404,21 @@ function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
           <DropdownMenuItem data-testid="inbox-browser-devtools" disabled={!live} onSelect={() => void store.act(tab.id, 'devtools')}>
-            <Bug aria-hidden className={ICON} />
-            <span className="flex-1">Developer tools</span>
-            <span className="text-[11px] text-fg-subtle">{devtoolsKey.text}</span>
+            <Bug aria-hidden />
+            Developer tools
+            <DropdownMenuHint>{devtoolsKey.text}</DropdownMenuHint>
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!tab.url} onSelect={() => openInSystemBrowser(tab.url)}>
-            <ExternalLink aria-hidden className={ICON} />
+            <ExternalLink aria-hidden />
             Open in system browser
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={() => openSettings('browser')}>
-            <ShieldAlert aria-hidden className={ICON} />
+            <ShieldAlert aria-hidden />
             Allowed hosts…
           </DropdownMenuItem>
           <DropdownMenuItem data-testid="inbox-browser-clear-data" onSelect={() => void store.clearData()}>
-            <Trash2 aria-hidden className={ICON} />
+            <Trash2 aria-hidden />
             Clear browsing data
           </DropdownMenuItem>
         </DropdownMenuContent>

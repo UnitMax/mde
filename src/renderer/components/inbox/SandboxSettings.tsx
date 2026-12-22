@@ -550,10 +550,10 @@ export function SandboxSettingsPanel(): JSX.Element {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-72">
             {SANDBOX_RECIPE_PRESETS.map((preset) => (
-              <DropdownMenuItem key={preset.key} onSelect={() => addRecipe(preset.recipe)} className="items-start" data-testid={`sandbox-recipe-preset-${preset.key}`}>
+              <DropdownMenuItem key={preset.key} onSelect={() => addRecipe(preset.recipe)} tall data-testid={`sandbox-recipe-preset-${preset.key}`}>
                 <span className="min-w-0 flex-1">
                   <span className="block">{preset.label}</span>
-                  <span className="block text-[11px] text-fg-subtle">{preset.description}</span>
+                  <span className="block text-[11px] leading-snug text-fg-subtle">{preset.description}</span>
                 </span>
               </DropdownMenuItem>
             ))}

@@ -3,25 +3,18 @@ import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MENU_SEPARATOR_CLASS } from './menu-separator'
+import {
+  MENU_DESTRUCTIVE_CLASS,
+  MENU_EDGE,
+  MENU_HINT_CLASS,
+  MENU_PADDING_CLASS,
+  MENU_ROW_CLASS,
+  MENU_SURFACE_CLASS,
+} from './menu-style'
 
-/**
- * A right-click menu's rows are 28px, so that with the 12px separators every separator still falls on the same
- * sub-pixel at a fractional scale (see menu-separator.ts). The icons are drawn here, thin and faint until their row
- * is pointed at, so a menu gives only the icon itself. Only an icon directly in the row is styled.
- */
-const ROW_CLASS = cn(
-  'flex h-7 cursor-default select-none items-center gap-2.5 whitespace-nowrap rounded-[7px] px-[9px] text-[13px] leading-5 text-fg outline-none',
-  'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
-  '[&>svg]:size-[15px] [&>svg]:shrink-0 [&>svg]:stroke-[1.75] [&>svg]:text-fg-subtle'
-)
-
-const HIGHLIGHT_CLASS = 'data-[highlighted]:bg-hover data-[highlighted]:[&>svg]:text-fg'
-
-const CONTENT_CLASS =
-  'z-50 min-w-[11rem] overflow-hidden rounded-xl border bg-elevated p-[5px] soft-menu context-menu [animation:mde-menu-in_90ms_ease-out]'
-
-/** Keeps a menu off the edge of the window. */
-const EDGE = 8
+// A right-click menu's labels are short, so they stay on one line and the menu is as wide as they need.
+const ROW_CLASS = cn(MENU_ROW_CLASS, 'whitespace-nowrap')
+const CONTENT_CLASS = cn(MENU_SURFACE_CLASS, MENU_PADDING_CLASS, 'min-w-[11rem]')
 
 export const ContextMenu = ContextMenuPrimitive.Root
 export const ContextMenuTrigger = ContextMenuPrimitive.Trigger
@@ -33,7 +26,7 @@ export const ContextMenuSubTrigger = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <ContextMenuPrimitive.SubTrigger
     ref={ref}
-    className={cn(ROW_CLASS, HIGHLIGHT_CLASS, 'data-[state=open]:bg-hover data-[state=open]:[&>svg]:text-fg', className)}
+    className={cn(ROW_CLASS, className)}
     {...props}
   >
     {children}
@@ -53,7 +46,7 @@ export const ContextMenuSubContent = React.forwardRef<
     // Clear of the menu it opens from by 2px, with its first row level with the row that opened it.
     sideOffset={8}
     alignOffset={-6}
-    collisionPadding={EDGE}
+    collisionPadding={MENU_EDGE}
     className={cn(CONTENT_CLASS, className)}
     {...props}
   />
@@ -67,7 +60,7 @@ export const ContextMenuContent = React.forwardRef<
   <ContextMenuPrimitive.Portal>
     <ContextMenuPrimitive.Content
       ref={ref}
-      collisionPadding={EDGE}
+      collisionPadding={MENU_EDGE}
       className={cn(CONTENT_CLASS, className)}
       {...props}
     />
@@ -82,13 +75,7 @@ export const ContextMenuItem = React.forwardRef<
 >(({ className, destructive = false, ...props }, ref) => (
   <ContextMenuPrimitive.Item
     ref={ref}
-    className={cn(
-      ROW_CLASS,
-      destructive
-        ? 'data-[highlighted]:bg-danger/10 data-[highlighted]:text-danger data-[highlighted]:[&>svg]:text-danger'
-        : HIGHLIGHT_CLASS,
-      className
-    )}
+    className={cn(ROW_CLASS, destructive && MENU_DESTRUCTIVE_CLASS, className)}
     {...props}
   />
 ))
@@ -96,9 +83,9 @@ ContextMenuItem.displayName = ContextMenuPrimitive.Item.displayName
 
 /** What a row says at its end: a key, or when a snoozed thread comes back. */
 export function ContextMenuHint({ children }: { children: React.ReactNode }): JSX.Element {
-  return <span className="ml-auto pl-5 text-xs tabular-nums text-fg-subtle">{children}</span>
+  return <span className={MENU_HINT_CLASS}>{children}</span>
 }
 
 export function ContextMenuSeparator({ className }: { className?: string }) {
-  return <ContextMenuPrimitive.Separator className={cn(MENU_SEPARATOR_CLASS, 'before:inset-x-[9px]', className)} />
+  return <ContextMenuPrimitive.Separator className={cn(MENU_SEPARATOR_CLASS, className)} />
 }

@@ -132,27 +132,27 @@ export function PermissionModePicker({
                 event.preventDefault()
                 choose(id)
               }}
-              className="items-start"
+              tall
             >
               {saving === id
-                ? <LoaderCircle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fg-muted motion-safe:animate-spin" />
+                ? <LoaderCircle aria-hidden className="mt-0.5 motion-safe:animate-spin" />
                 : <ItemIcon aria-hidden className={cn('mt-0.5 h-3.5 w-3.5 shrink-0 text-fg-muted', permissionModeTone(id))} />}
               <span className="min-w-0 flex-1">
                 <span className="block">{name}</span>
-                <span className="block text-[11px] text-fg-subtle">{line}</span>
-                {blocked && <span className="block text-[11px] text-warn" data-testid={`permission-mode-${id}-unavailable`}>{blocked}</span>}
+                <span className="block text-[11px] leading-snug text-fg-subtle">{line}</span>
+                {blocked && <span className="block text-[11px] leading-snug text-warn" data-testid={`permission-mode-${id}-unavailable`}>{blocked}</span>}
               </span>
-              {id === value && <Check aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+              {id === value && <Check aria-hidden className="mt-0.5 text-accent" />}
             </DropdownMenuItem>
           )
         })}
         <DropdownMenuSeparator />
-        <p className="px-2 pb-1 pt-0.5 text-[11px] leading-snug text-fg-muted">
+        <p className="px-[9px] pb-1 pt-0.5 text-[11px] leading-snug text-fg-muted">
           Things you allowed with Always still run without asking.
           {running && ' A change applies from the agent’s next step.'}
         </p>
         {error && (
-          <p role="alert" data-testid="permission-mode-error" className="px-2 pb-1 text-[11px] leading-snug text-danger">
+          <p role="alert" data-testid="permission-mode-error" className="px-[9px] pb-1 text-[11px] leading-snug text-danger">
             {error}
           </p>
         )}

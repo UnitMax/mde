@@ -39,7 +39,6 @@ import { useShortcutLabel } from '@/store/shortcuts'
 
 const ACTION_BUTTON_CLASS =
   'pointer-events-auto text-fg-muted hover:bg-hover hover:text-fg active:bg-active data-[state=open]:bg-active data-[state=open]:text-fg'
-const MENU_ICON_CLASS = 'h-3.5 w-3.5 shrink-0 text-fg-muted'
 
 export interface TerminalPaneHeaderProps {
   session: Session
@@ -243,7 +242,7 @@ export function TerminalPaneHeader({
                 beginRename()
               }}
             >
-              <Pencil className={MENU_ICON_CLASS} aria-hidden="true" />
+              <Pencil aria-hidden="true" />
               Rename…
             </DropdownMenuItem>
 
@@ -255,7 +254,7 @@ export function TerminalPaneHeader({
                   data-testid={`terminal-split-right-${terminalId}`}
                   onSelect={choose(() => onSplit('right'))}
                 >
-                  <Columns2 className={MENU_ICON_CLASS} aria-hidden="true" />
+                  <Columns2 aria-hidden="true" />
                   Split right
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -263,7 +262,7 @@ export function TerminalPaneHeader({
                   data-testid={`terminal-split-down-${terminalId}`}
                   onSelect={choose(() => onSplit('bottom'))}
                 >
-                  <Rows2 className={MENU_ICON_CLASS} aria-hidden="true" />
+                  <Rows2 aria-hidden="true" />
                   Split down
                 </DropdownMenuItem>
               </>
@@ -278,7 +277,7 @@ export function TerminalPaneHeader({
                   data-testid={`terminal-open-vscode-${terminalId}`}
                   onSelect={choose(() => void window.api.paths.openTerminalInVsCode(terminalId))}
                 >
-                  <Code className={MENU_ICON_CLASS} aria-hidden="true" />
+                  <Code aria-hidden="true" />
                   Open in VS Code
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -287,7 +286,7 @@ export function TerminalPaneHeader({
                   data-testid={`terminal-reveal-${terminalId}`}
                   onSelect={choose(() => void window.api.paths.revealTerminal(terminalId))}
                 >
-                  <FolderOpen className={MENU_ICON_CLASS} aria-hidden="true" />
+                  <FolderOpen aria-hidden="true" />
                   Show in File Explorer
                 </DropdownMenuItem>
               </>
@@ -295,11 +294,11 @@ export function TerminalPaneHeader({
 
             <DropdownMenuSeparator />
             <DropdownMenuItem
-              className="text-danger data-[highlighted]:bg-danger/15"
+              destructive
               data-testid={`terminal-restart-${terminalId}`}
               onSelect={choose(onRestart)}
             >
-              <RotateCw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <RotateCw aria-hidden="true" />
               Restart terminal
             </DropdownMenuItem>
           </DropdownMenuContent>

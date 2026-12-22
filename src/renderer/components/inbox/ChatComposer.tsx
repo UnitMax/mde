@@ -1,6 +1,6 @@
 import { ComposerAttachments, ComposerDropTarget } from '@/components/inbox/ComposerAttachments'
 import { forwardRef, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ForwardedRef, type ReactNode } from 'react'
-import { Mic, Paperclip, PenLine, File as FileIcon, Folder, Bot, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
+import { Mic, Paperclip, PenLine, File as FileIcon, Folder, Bot, Check, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
 import { readFileTreeDrop, isFileDrop } from '@/terminal/drop'
 import { TERMINAL_DROP_ATTRIBUTE, TERMINAL_DROP_EVENT, type TerminalDropDetail } from '@/terminal/reference-drag'
 import { terminalReferenceTokens } from '@shared/terminal-references'
@@ -159,15 +159,16 @@ export function AgentPicker({
               <DropdownMenuItem
                 key={agent.id}
                 onSelect={() => onChange(agent.id)}
-                className={cn('items-start', agent.id === value && 'bg-active')}
+                tall
               >
-                <AgentIcon id={agent.id} className="mt-0.5 h-3.5 w-3.5" />
-                <span className="min-w-0">
+                <AgentIcon id={agent.id} className="mt-0.5" />
+                <span className="min-w-0 flex-1">
                   <span className="block" style={{ color: agentColor(agent) }}>{agent.name}</span>
                   {agent.description && (
-                    <span className="line-clamp-2 block text-[11px] text-fg-muted">{agent.description}</span>
+                    <span className="line-clamp-2 block text-[11px] leading-snug text-fg-muted">{agent.description}</span>
                   )}
                 </span>
+                {agent.id === value && <Check aria-hidden className="mt-0.5 text-accent" />}
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>

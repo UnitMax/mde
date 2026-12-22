@@ -11,18 +11,16 @@ describe('menu separators', () => {
     expect(MENU_SEPARATOR_CLASS).not.toMatch(/\bmy-/)
   })
 
-  it('stand between right-click rows of 28px, also a multiple of 4px', () => {
-    expect(read('components/ui/context-menu.tsx')).toMatch(/ROW_CLASS = cn\(\s*'flex h-7 /)
+  it('stand between rows of 28px (a 20px line plus 8px padding), also a multiple of 4px', () => {
+    expect(read('components/ui/menu-style.ts')).toMatch(/MENU_ROW_CLASS = cn\(\s*'[^']*\bmin-h-7\b[^']*\bpy-1\b[^']*\bleading-5\b/)
   })
 
-  it('are used by both menus, whose items are a whole number of pixels: 32px in a dropdown (20px line plus 12px padding)', () => {
+  it('are used by both menus, which share one style for their rows', () => {
     for (const file of ['components/ui/context-menu.tsx', 'components/ui/dropdown-menu.tsx']) {
       const source = read(file)
       expect(source).toContain('MENU_SEPARATOR_CLASS')
+      expect(source).toContain('MENU_ROW_CLASS')
       expect(source).not.toContain('h-px bg-line')
-      for (const line of source.split('\n').filter((text) => text.includes('py-1.5') && text.includes('text-[13px]'))) {
-        expect(line).toContain('leading-5')
-      }
     }
   })
 })

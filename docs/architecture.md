@@ -2571,11 +2571,17 @@ Menus look like the message box: dropdown menus, right-click menus and select li
 `context-menu.tsx`, `select.tsx`) wear `.soft-menu` in `index.css`, a hairline border and a soft lift a little
 above `.soft-card`'s (on a dark ground a faint top edge and a deep, diffuse shadow), not a dark halo.
 
-Right-click menus share one design, all of it in `context-menu.tsx`; a menu gives only its icons, labels and order.
-Rows are 28px with a 15px, thin, faint icon that darkens with its row (`ROW_CLASS` styles an icon placed directly in the
-row, so callers set no size or color), dividers are inset to the row's content, and a submenu opens level with its row
-(`ContextMenuSubTrigger` draws the arrow). `ContextMenuHint` is the faint text at a row's end: a fixed key in the
-terminal's menu, or a snooze time. A `destructive` row is neutral until it is pointed at, then red. Everyday actions come
+They share one design, in `components/ui/menu-style.ts` and `.menu-row` in `index.css`; a menu gives only its icons,
+labels and order. A row of one line is 28px, and one with a second line (`tall`) grows. An icon placed directly in a row
+is 15px, thin and faint and darkens with its row, so callers set no size or color, except a color that means something (a
+warning, the accent check of the current choice), which wins. The row pointed at is tinted from the text color, not
+`hover`, which on some dark themes is nearly the menu's own color; high contrast keeps `hover`. Dividers are inset to
+the rows' content, group headings are in sentence case, and checks sit in the icon column where a list has no icons of
+its own. `ContextMenuHint` and `DropdownMenuHint` are the faint text at a row's end: a key, a count, or a snooze time.
+A `destructive` row is neutral until it is pointed at, then red. A select list is as wide as its field, or wider when a
+choice needs it.
+
+In a right-click menu a submenu opens level with its row (`ContextMenuSubTrigger` draws the arrow). Everyday actions come
 first, then changes to the thing itself, and deleting last. Labels are short, since the menu already belongs to what was
 clicked; `…` marks an action that asks first. What can never apply to the thing clicked is left out rather than
 disabled; what only needs something else first, such as Copy without a selection, stays and is disabled.

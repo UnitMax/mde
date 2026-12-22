@@ -48,7 +48,7 @@ import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { useOpenFolder } from '@/components/OpenFolderButtons'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuHint, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import {
   inboxFolderLabel,
@@ -335,11 +335,11 @@ export function OpenButton({ thread }: { thread: InboxThread }): JSX.Element {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={reveal}>
-              <FolderOpen className="h-3.5 w-3.5" />
+              <FolderOpen />
               Open folder in File Explorer
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={openInVsCode}>
-              <Code className="h-3.5 w-3.5" />
+              <Code />
               Open folder in VS Code
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -945,8 +945,8 @@ function ThreadInspector({
                           onClose()
                         }}
                       >
-                        <span className="flex-1">{option.label}</span>
-                        <span className="pl-4 text-[11px] text-fg-subtle">{option.detail}</span>
+                        {option.label}
+                        <DropdownMenuHint>{option.detail}</DropdownMenuHint>
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>

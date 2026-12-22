@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { MENU_LABEL_CLASS } from '@/components/ui/menu-style'
 import { sandboxStatusLabel } from '@/lib/sandbox-status'
 import { barTrigger as trigger, ComposerBar } from '@/components/inbox/ComposerBar'
 import { ipcErrorMessage } from '@/lib/ipc-error'
@@ -65,7 +66,7 @@ function StackPicker({ value, onChange, disabled }: { value: SandboxStack; onCha
   const item = (stack: SandboxStack, label: string): JSX.Element => (
     <DropdownMenuItem key={stack} onSelect={() => onChange(stack)} data-testid={`sandbox-stack-${stack.replace(':', '-')}`}>
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {stack === value && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
+      {stack === value && <Check className="text-accent" />}
     </DropdownMenuItem>
   )
   return (
@@ -88,7 +89,7 @@ function StackPicker({ value, onChange, disabled }: { value: SandboxStack; onCha
         )}
         <DropdownMenuSeparator />
         <DropdownMenuItem onSelect={() => openSettings('sandboxes')} data-testid="sandbox-stack-recipes">
-          <Plus className="h-3.5 w-3.5 shrink-0" />
+          <Plus />
           <span className="min-w-0 flex-1">Image recipes…</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -131,13 +132,13 @@ function SandboxChoice({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-80">
-        <DropdownMenuItem onSelect={() => onChange(null)} className="items-start" data-testid="sandbox-choice-new">
-          <Plus className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+        <DropdownMenuItem onSelect={() => onChange(null)} tall data-testid="sandbox-choice-new">
+          <Plus className="mt-0.5" />
           <span className="min-w-0 flex-1">
             <span className="block">New sandbox</span>
-            <span className="block text-[11px] text-fg-subtle">A fresh copy of a branch, with files of its own.</span>
+            <span className="block text-[11px] leading-snug text-fg-subtle">A fresh copy of a branch, with files of its own.</span>
           </span>
-          {value === null && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+          {value === null && <Check className="mt-0.5 text-accent" />}
         </DropdownMenuItem>
         {(sandboxes === null || offered.length > 0) && (
           <>
@@ -145,20 +146,20 @@ function SandboxChoice({
             <DropdownMenuLabel>This project’s sandboxes</DropdownMenuLabel>
           </>
         )}
-        {sandboxes === null && <p className="px-2 py-1 text-[12px] text-fg-subtle">Reading…</p>}
+        {sandboxes === null && <p className="px-[9px] py-1 text-[12px] text-fg-subtle">Reading…</p>}
         {offered.map((item) => {
           const status = sandboxStatusLabel(item)
           const threads = item.threadIds.length
           return (
-            <DropdownMenuItem key={item.sandboxId} onSelect={() => onChange(item.sandboxId)} className="items-start" data-testid={`sandbox-choice-${item.sandboxId}`}>
+            <DropdownMenuItem key={item.sandboxId} onSelect={() => onChange(item.sandboxId)} tall data-testid={`sandbox-choice-${item.sandboxId}`}>
               <span aria-hidden className={cn('mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full', STATUS_DOT[status.tone])} />
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{sandboxName(item, recipes)}</span>
-                <span className="block truncate text-[11px] text-fg-subtle" title={item.branch}>
+                <span className="block truncate text-[11px] leading-snug text-fg-subtle" title={item.branch}>
                   {status.label} · {threads === 1 ? '1 thread' : `${threads} threads`} · from {item.base}
                 </span>
               </span>
-              {item.sandboxId === value && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+              {item.sandboxId === value && <Check className="mt-0.5 text-accent" />}
             </DropdownMenuItem>
           )
         })}
@@ -260,21 +261,20 @@ function BranchPicker({
             {fetching.error}
           </p>
         )}
-        <div className="max-h-72 overflow-y-auto p-1" data-testid="worktree-branch-list">
+        <div className="max-h-72 overflow-y-auto p-[5px]" data-testid="worktree-branch-list">
           {groups.length === 0 && <p className="px-2 py-1.5 text-xs text-fg-subtle">No branches match.</p>}
           {groups.map((group) => (
             <div key={group.label} role="group" aria-label={group.label}>
-              <p className="px-2 pb-0.5 pt-1.5 text-[10px] font-medium uppercase tracking-wide text-fg-subtle">{group.label}</p>
+              <p className={MENU_LABEL_CLASS}>{group.label}</p>
               {group.items.map((branch) => (
                 <DropdownMenuItem
                   key={branch.name}
                   onSelect={() => onChange(branch.name)}
-                  className={cn(branch.name === value && 'bg-active')}
                   title={branch.name}
                 >
                   <span className="min-w-0 flex-1 truncate">{branch.name}</span>
                   {branch.name === current && !branch.remote && <span className="shrink-0 text-[10px] text-fg-subtle">current</span>}
-                  {branch.name === value && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
+                  {branch.name === value && <Check className="text-accent" />}
                 </DropdownMenuItem>
               ))}
             </div>
@@ -318,18 +318,18 @@ function ModePicker({
             key={item.id}
             disabled={(item.id === 'worktree' && !canBranch) || (item.id === 'sandbox' && sandboxProblem !== null)}
             onSelect={() => onModeChange(item.id)}
-            className="items-start"
+            tall
             data-testid={`worktree-mode-${item.id}`}
           >
             <span className="min-w-0 flex-1">
               <span className="block">{item.label}</span>
-              <span className="block text-[11px] text-fg-subtle">
+              <span className="block text-[11px] leading-snug text-fg-subtle">
                 {item.id === 'worktree' && !canBranch
                   ? 'This repository has no branches yet.'
                   : item.id === 'sandbox' && sandboxProblem ? sandboxProblem : item.description}
               </span>
             </span>
-            {item.id === mode && <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+            {item.id === mode && <Check className="mt-0.5 text-accent" />}
           </DropdownMenuItem>
         ))}
       </DropdownMenuContent>

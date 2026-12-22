@@ -337,8 +337,8 @@ export function SandboxMenuContent({
   if (!info) return null
   const { state, error, status, refused, busy, run } = model
   return (
-    <DropdownMenuContent side={side} align={align} sideOffset={8} collisionPadding={8} className="w-[28rem] max-w-[calc(100vw-2rem)] p-1" data-testid="sandbox-menu">
-      <div className="flex flex-col gap-1 px-2 py-1.5">
+    <DropdownMenuContent side={side} align={align} sideOffset={8} collisionPadding={8} className="w-[28rem] max-w-[calc(100vw-2rem)]" data-testid="sandbox-menu">
+      <div className="flex flex-col gap-1 px-[9px] py-1.5">
         <span className="flex items-center gap-1.5 text-[12.5px] text-fg">
           Sandbox <span className="font-mono text-[12px] text-fg-muted" data-testid="sandbox-menu-name">{sandboxShortName(info.branch)}</span>
           <span className="text-fg-subtle">·</span>
@@ -373,32 +373,33 @@ export function SandboxMenuContent({
       </div>
       <DropdownMenuSeparator />
       <DropdownMenuSwitchItem
+        tall
         checked={state?.directModel === true}
         disabled={!state || busy !== null}
         onSelect={() => run('direct-model')}
         data-testid="sandbox-direct-model"
         title="Lets the sandbox reach your model hosts directly, not only through the broker. A direct connection can use any API key, so it could send your code to another account. Turning it off cuts every open connection of the sandbox."
-        trailing={busy === 'direct-model' ? <LoaderCircle aria-hidden className="h-4 w-4 shrink-0 motion-safe:animate-spin" /> : undefined}
+        trailing={busy === 'direct-model' ? <LoaderCircle aria-hidden className="mt-0.5 motion-safe:animate-spin" /> : undefined}
       >
-        <ShieldAlert aria-hidden className={cn('h-4 w-4 shrink-0', state?.directModel ? 'text-danger' : 'text-fg-muted')} />
+        <ShieldAlert aria-hidden className={cn('mt-0.5', state?.directModel && 'text-danger')} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className={cn(state?.directModel && 'text-danger')}>Direct model access</span>
-          <span className="text-[11px] text-fg-subtle">{state?.directModel ? 'On: model hosts can be reached around the broker' : 'Off: model hosts only through the broker'}</span>
+          <span className="text-[11px] leading-snug text-fg-subtle">{state?.directModel ? 'On: model hosts can be reached around the broker' : 'Off: model hosts only through the broker'}</span>
         </span>
       </DropdownMenuSwitchItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem disabled={busy !== null} onSelect={() => run('export')} data-testid="sandbox-export" title={`Bring the sandbox's work back to the project as the branch ${info.branch}, including what is not committed. Your checkout is not changed.`}>
-        <ArrowDownToLine aria-hidden className="h-4 w-4 shrink-0" />
+        <ArrowDownToLine aria-hidden />
         Bring back to {info.branch}
       </DropdownMenuItem>
       {state?.status === 'running' ? (
         <DropdownMenuItem disabled={busy !== null} onSelect={() => run('stop')} data-testid="sandbox-stop" title="Stop the sandbox. Sending a message starts it again.">
-          <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Square className="h-3.5 w-3.5" /></span>
+          <Square aria-hidden />
           Stop
         </DropdownMenuItem>
       ) : (
         <DropdownMenuItem disabled={busy !== null || state?.status === 'starting'} onSelect={() => run('start')} data-testid="sandbox-start">
-          <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center"><Play className="h-3.5 w-3.5" /></span>
+          <Play aria-hidden />
           Start
         </DropdownMenuItem>
       )}
@@ -409,7 +410,7 @@ export function SandboxMenuContent({
           data-testid="sandbox-open-terminal"
           title="A shell inside the sandbox, in a new pane of the Inbox terminal. It has the sandbox's network rules."
         >
-          <SquareTerminal aria-hidden className="h-4 w-4 shrink-0" />
+          <SquareTerminal aria-hidden />
           Open terminal in sandbox
         </DropdownMenuItem>
       )}
@@ -419,12 +420,12 @@ export function SandboxMenuContent({
           data-testid="sandbox-new-thread"
           title="A new thread in this sandbox: it shares the files and the branch"
         >
-          <MessageSquarePlus aria-hidden className="h-4 w-4 shrink-0" />
+          <MessageSquarePlus aria-hidden />
           New thread in this sandbox
         </DropdownMenuItem>
       )}
       <DropdownMenuItem onSelect={() => showOverview(thread.target.kind === 'sandbox' ? thread.target.sandbox : undefined)} data-testid="sandbox-open-overview">
-        <LayoutList aria-hidden className="h-4 w-4 shrink-0" />
+        <LayoutList aria-hidden />
         All sandboxes…
       </DropdownMenuItem>
     </DropdownMenuContent>

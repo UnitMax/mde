@@ -4,6 +4,18 @@ import { Check } from 'lucide-react'
 import { quietCloseFocus } from '@/lib/input-modality'
 import { cn } from '@/lib/utils'
 import { MENU_SEPARATOR_CLASS } from './menu-separator'
+import {
+  MENU_CHECK_CLASS,
+  MENU_CHECKED_ROW_CLASS,
+  MENU_DESTRUCTIVE_CLASS,
+  MENU_EDGE,
+  MENU_HINT_CLASS,
+  MENU_LABEL_CLASS,
+  MENU_PADDING_CLASS,
+  MENU_ROW_CLASS,
+  MENU_SURFACE_CLASS,
+  MENU_TALL_ROW_CLASS,
+} from './menu-style'
 
 export const DropdownMenu = DropdownMenuPrimitive.Root
 export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
@@ -18,32 +30,31 @@ export const DropdownMenuContent = React.forwardRef<
       sideOffset={sideOffset}
       // A menu closed with the mouse must not leave the focus ring on its button (see quietCloseFocus); a menu can still say otherwise.
       onCloseAutoFocus={quietCloseFocus}
-      className={cn(
-        'z-50 min-w-[10rem] overflow-hidden rounded-md border bg-elevated p-1',
-        'soft-menu [animation:mde-menu-in_90ms_ease-out]',
-        className
-      )}
+      collisionPadding={MENU_EDGE}
+      className={cn(MENU_SURFACE_CLASS, MENU_PADDING_CLASS, 'min-w-[11rem]', className)}
       {...props}
     />
   </DropdownMenuPrimitive.Portal>
 ))
 DropdownMenuContent.displayName = DropdownMenuPrimitive.Content.displayName
 
+/** `tall` is for a row with a second line; `destructive` turns red when it is pointed at. */
 export const DropdownMenuItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Item>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item>
->(({ className, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Item> & { destructive?: boolean; tall?: boolean }
+>(({ className, destructive = false, tall = false, ...props }, ref) => (
   <DropdownMenuPrimitive.Item
     ref={ref}
-    className={cn(
-      'flex cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-[13px] leading-5 text-fg outline-none',
-      'data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
-      className
-    )}
+    className={cn(MENU_ROW_CLASS, destructive && MENU_DESTRUCTIVE_CLASS, tall && MENU_TALL_ROW_CLASS, className)}
     {...props}
   />
 ))
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName
+
+/** What a row says at its end: a key, a time, a count. */
+export function DropdownMenuHint({ children, className }: { children: React.ReactNode; className?: string }): JSX.Element {
+  return <span className={cn(MENU_HINT_CLASS, className)}>{children}</span>
+}
 
 export function DropdownMenuSeparator({ className }: { className?: string }): JSX.Element {
   return <DropdownMenuPrimitive.Separator className={cn(MENU_SEPARATOR_CLASS, className)} />
@@ -55,14 +66,10 @@ export const DropdownMenuCheckboxItem = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
-    className={cn(
-      'relative flex cursor-default select-none items-start gap-2 rounded py-1.5 pl-7 pr-2 text-[13px] leading-5 text-fg outline-none',
-      'data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
-      className
-    )}
+    className={cn(MENU_ROW_CLASS, MENU_CHECKED_ROW_CLASS, MENU_TALL_ROW_CLASS, className)}
     {...props}
   >
-    <span className="absolute left-2 top-[9px] flex h-3.5 w-3.5 items-center justify-center">
+    <span className={cn(MENU_CHECK_CLASS, 'top-1.5')}>
       <DropdownMenuPrimitive.ItemIndicator>
         <Check className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
       </DropdownMenuPrimitive.ItemIndicator>
@@ -77,18 +84,14 @@ export const DropdownMenuRadioGroup = DropdownMenuPrimitive.RadioGroup
 /** One choice of several, with the check where the checkbox items have it. */
 export const DropdownMenuRadioItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.RadioItem>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.RadioItem>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.RadioItem> & { tall?: boolean }
+>(({ className, children, tall = false, ...props }, ref) => (
   <DropdownMenuPrimitive.RadioItem
     ref={ref}
-    className={cn(
-      'relative flex cursor-default select-none items-center gap-2 rounded py-1.5 pl-7 pr-2 text-[13px] leading-5 text-fg outline-none',
-      'data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
-      className
-    )}
+    className={cn(MENU_ROW_CLASS, MENU_CHECKED_ROW_CLASS, tall && MENU_TALL_ROW_CLASS, className)}
     {...props}
   >
-    <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
+    <span className={cn(MENU_CHECK_CLASS, tall && 'top-1.5')}>
       <DropdownMenuPrimitive.ItemIndicator>
         <Check className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
       </DropdownMenuPrimitive.ItemIndicator>
@@ -106,8 +109,8 @@ DropdownMenuRadioItem.displayName = DropdownMenuPrimitive.RadioItem.displayName
  */
 export const DropdownMenuSwitchItem = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.CheckboxItem>,
-  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem> & { trailing?: React.ReactNode }
->(({ className, children, checked, onSelect, trailing, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.CheckboxItem> & { trailing?: React.ReactNode; tall?: boolean }
+>(({ className, children, checked, onSelect, trailing, tall = false, ...props }, ref) => (
   <DropdownMenuPrimitive.CheckboxItem
     ref={ref}
     checked={checked}
@@ -115,18 +118,14 @@ export const DropdownMenuSwitchItem = React.forwardRef<
       event.preventDefault()
       onSelect?.(event)
     }}
-    className={cn(
-      'flex cursor-default select-none items-center gap-2.5 rounded px-2 py-1.5 text-[13px] leading-5 text-fg outline-none',
-      'data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-60',
-      className
-    )}
+    className={cn(MENU_ROW_CLASS, tall && MENU_TALL_ROW_CLASS, className)}
     {...props}
   >
     {children}
     {trailing ?? (
       <span
         aria-hidden="true"
-        className={cn('relative h-4 w-7 shrink-0 rounded-full transition-colors', checked === true ? 'bg-accent' : 'bg-line-strong')}
+        className={cn('relative h-4 w-7 shrink-0 rounded-full transition-colors', tall && 'mt-0.5', checked === true ? 'bg-accent' : 'bg-line-strong')}
       >
         <span
           className={cn(
@@ -146,7 +145,7 @@ export const DropdownMenuLabel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <DropdownMenuPrimitive.Label
     ref={ref}
-    className={cn('px-2 pb-1 pt-1.5 text-[10px] font-medium uppercase tracking-wide text-fg-subtle', className)}
+    className={cn(MENU_LABEL_CLASS, className)}
     {...props}
   />
 ))

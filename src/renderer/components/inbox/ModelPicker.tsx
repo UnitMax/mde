@@ -10,6 +10,7 @@ import {
   DropdownMenuSwitchItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { MENU_LABEL_CLASS } from '@/components/ui/menu-style'
 import { HoverChevron, toolbarChip, useComposerSize } from '@/components/inbox/composer-toolbar'
 import { ProviderMark } from '@/components/inbox/ProviderMark'
 import { findModel, groupModels, modelKey, modelName, modelVariantLabel } from '@/lib/chat'
@@ -243,13 +244,13 @@ export function ModelPicker({
                 : index + (event.key === 'ArrowDown' ? 1 : -1)
               rows[(next + rows.length) % rows.length]?.focus()
             }}
-            className="max-h-80 overflow-y-auto p-1"
+            className="max-h-80 overflow-y-auto p-[5px]"
             data-testid="chat-model-list"
           >
             {groups.length === 0 && <p className="px-2 py-1.5 text-xs text-fg-subtle">No models match.</p>}
             {groups.map((group) => (
               <div key={group.key} role="group" aria-label={group.label} className={cn(group.favorite && 'mb-1 border-b border-line pb-1')}>
-                <p className="flex items-center gap-1.5 px-2 pb-0.5 pt-1.5 text-[10px] font-medium uppercase tracking-wide text-fg-subtle">
+                <p className={cn('flex items-center gap-1.5', MENU_LABEL_CLASS)}>
                   {group.favorite ? <Star className="h-2.5 w-2.5 fill-current text-accent" aria-hidden="true" /> : <ProviderMark name={group.label} />}
                   {group.label}
                 </p>
@@ -257,7 +258,7 @@ export function ModelPicker({
                   const selected = model.id === value?.id && model.providerId === value.providerId
                   const starred = favoriteKeys.has(modelKey(model))
                   return (
-                    <div key={modelKey(model)} className={cn('group/model flex items-center rounded', preview && modelKey(preview) === modelKey(model) && 'bg-hover')}>
+                    <div key={modelKey(model)} className={cn('group/model flex items-center rounded-[7px]', preview && modelKey(preview) === modelKey(model) && 'menu-highlight')}>
                       <DropdownMenuItem
                         onFocus={() => setBrowsed(modelKey(model))}
                         onPointerMove={() => setBrowsed(modelKey(model))}
@@ -272,7 +273,7 @@ export function ModelPicker({
                           choose(model, selected && model.variants?.includes(value?.variant ?? '') ? value?.variant : undefined)
                           if (model.variants?.length) event.preventDefault()
                         }}
-                        className="min-w-0 flex-1 cursor-pointer gap-1.5 text-xs"
+                        className="min-w-0 flex-1 cursor-pointer gap-1.5 text-xs data-[highlighted]:bg-transparent"
                         title={modelKey(model)}
                         aria-label={group.favorite ? `${model.name} (${model.providerName})` : undefined}
                         data-model-key={modelKey(model)}
@@ -281,8 +282,8 @@ export function ModelPicker({
                           {model.name}
                           {group.favorite && <span className="ml-1.5 text-[10px] text-fg-subtle">{model.providerName}</span>}
                         </span>
-                        {selected && <Check className="h-3 w-3 shrink-0 text-accent" aria-hidden="true" />}
-                        {Boolean(model.variants?.length) && <ChevronRight className="h-3 w-3 shrink-0 text-fg-subtle" aria-hidden="true" />}
+                        {selected && <Check className="h-3 w-3 text-accent" aria-hidden="true" />}
+                        {Boolean(model.variants?.length) && <ChevronRight className="h-3 w-3" aria-hidden="true" />}
                       </DropdownMenuItem>
                       <DropdownMenuSwitchItem
                         checked={starred}
@@ -295,7 +296,7 @@ export function ModelPicker({
                         data-favorite-key={modelKey(model)}
                         className={cn('h-7 w-7 shrink-0 cursor-pointer justify-center gap-0 p-0',
                           starred ? 'text-accent' : 'text-fg-subtle opacity-0 group-hover/model:opacity-100 group-focus-within/model:opacity-100 [@media(hover:none)]:opacity-100')}
-                        trailing={<Star className={cn('h-3.5 w-3.5', starred && 'fill-current')} aria-hidden="true" />}
+                        trailing={<Star className={cn('h-3.5 w-3.5 text-current', starred && 'fill-current')} aria-hidden="true" />}
                       />
                     </div>
                   )
@@ -313,19 +314,19 @@ export function ModelPicker({
                 Array.from(modelListRef.current?.querySelectorAll<HTMLElement>('[data-model-key]') ?? [])
                   .find((item) => item.dataset.modelKey === modelKey(preview))?.focus()
               }}
-              className="min-w-0 border-l border-line bg-panel/40 p-1 max-[480px]:border-l-0 max-[480px]:border-t"
+              className="min-w-0 border-l border-line bg-panel/40 p-[5px] max-[480px]:border-l-0 max-[480px]:border-t"
               data-testid="chat-model-reasoning"
             >
-              <div className="px-2 pb-2 pt-1.5">
-                <p className="text-[10px] font-medium uppercase tracking-wide text-fg-subtle">Reasoning effort</p>
+              <div className="px-[9px] pb-2 pt-1.5">
+                <p className="text-[11.5px] font-medium leading-4 text-fg-subtle">Reasoning effort</p>
                 <p className="mt-1 truncate text-xs text-fg-muted" title={preview?.name}>{preview?.name ?? 'Choose a model'}</p>
               </div>
               {preview?.variants?.length ? (
                 <DropdownMenuRadioGroup value={selectedVariant} aria-label={`Reasoning effort for ${preview.name}`} className="max-h-64 overflow-y-auto">
-                  <DropdownMenuRadioItem value="null" onSelect={() => choose(preview)} onPointerLeave={preserveSearchFocus} className="cursor-pointer items-start text-xs">
+                  <DropdownMenuRadioItem value="null" onSelect={() => choose(preview)} onPointerLeave={preserveSearchFocus} tall className="cursor-pointer text-xs">
                     <span>Default<span className="mt-0.5 block text-[10px] text-fg-subtle">Use model settings</span></span>
                   </DropdownMenuRadioItem>
-                  <div className="mx-2 my-1 h-px bg-line" />
+                  <div className="mx-[9px] my-1 h-px bg-line" />
                   {preview.variants.map((variant) => (
                     <DropdownMenuRadioItem key={variant} value={JSON.stringify(variant)} onSelect={() => choose(preview, variant)} onPointerLeave={preserveSearchFocus} title={variant} className="cursor-pointer text-xs">
                       <span className="truncate">{modelVariantLabel(variant)}</span>

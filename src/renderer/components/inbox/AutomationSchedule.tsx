@@ -240,31 +240,31 @@ export function AutomationPicker({
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">
-          <DropdownMenuItem onSelect={() => onChange(null)} className="items-start" data-testid="automation-once">
-            <Play aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-fg-muted" />
+          <DropdownMenuItem onSelect={() => onChange(null)} tall data-testid="automation-once">
+            <Play aria-hidden className="mt-0.5" />
             <span className="min-w-0 flex-1">
               <span className="block">Run once</span>
-              <span className="block text-[11px] text-fg-subtle">Start the thread now.</span>
+              <span className="block text-[11px] leading-snug text-fg-subtle">Start the thread now.</span>
             </span>
-            {value === null && <Check aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />}
+            {value === null && <Check aria-hidden className="mt-0.5 text-accent" />}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuLabel>Repeat as an automation</DropdownMenuLabel>
           {AUTOMATION_PRESETS.map(({ id, schedule }) => (
             <DropdownMenuItem key={id} onSelect={() => onChange(schedule)} data-testid={`automation-preset-${id}`}>
-              <CalendarClock aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+              <CalendarClock aria-hidden />
               <span className="min-w-0 flex-1 truncate">{automationScheduleLabel(schedule)}</span>
-              {preset === id && <Check aria-hidden className="h-3.5 w-3.5 shrink-0 text-accent" />}
+              {preset === id && <Check aria-hidden className="text-accent" />}
             </DropdownMenuItem>
           ))}
           <DropdownMenuItem onSelect={() => setCustom(true)} data-testid="automation-custom">
-            <SlidersHorizontal aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+            <SlidersHorizontal aria-hidden />
             <span className="min-w-0 flex-1 truncate">{isCustom ? `Custom: ${automationScheduleLabel(value)}` : 'Custom…'}</span>
-            {isCustom && <Check aria-hidden className="h-3.5 w-3.5 shrink-0 text-accent" />}
+            {isCustom && <Check aria-hidden className="text-accent" />}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onSelect={onManage} data-testid="automation-manage">
-            <Settings2 aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" />
+            <Settings2 aria-hidden />
             <span className="min-w-0 flex-1 truncate">Manage automations…</span>
             {count > 0 && <span className="text-[11px] tabular-nums text-fg-subtle">{count}</span>}
           </DropdownMenuItem>

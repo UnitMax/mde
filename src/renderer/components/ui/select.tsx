@@ -2,6 +2,15 @@ import * as React from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { Check, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import {
+  MENU_CHECK_CLASS,
+  MENU_CHECKED_ROW_CLASS,
+  MENU_EDGE,
+  MENU_LABEL_CLASS,
+  MENU_PADDING_CLASS,
+  MENU_ROW_CLASS,
+  MENU_SURFACE_CLASS,
+} from './menu-style'
 
 export const Select = SelectPrimitive.Root
 export const SelectGroup = SelectPrimitive.Group
@@ -51,15 +60,17 @@ export const SelectContent = React.forwardRef<
     <SelectPrimitive.Content
       ref={ref}
       position={position}
+      collisionPadding={MENU_EDGE}
       className={cn(
-        'z-50 max-h-72 min-w-[8rem] overflow-hidden rounded-md border bg-elevated',
-        'soft-menu [animation:mde-menu-in_90ms_ease-out]',
-        position === 'popper' && 'w-[var(--radix-select-trigger-width)] translate-y-1',
+        MENU_SURFACE_CLASS,
+        'max-h-72 min-w-[8rem]',
+        // As wide as its field, or wider when a choice needs it.
+        position === 'popper' && 'min-w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-content-available-width)] translate-y-1',
         className
       )}
       {...props}
     >
-      <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
+      <SelectPrimitive.Viewport className={MENU_PADDING_CLASS}>{children}</SelectPrimitive.Viewport>
     </SelectPrimitive.Content>
   </SelectPrimitive.Portal>
 ))
@@ -71,15 +82,10 @@ export const SelectItem = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <SelectPrimitive.Item
     ref={ref}
-    className={cn(
-      'relative flex cursor-default select-none items-center rounded py-1.5 pl-7 pr-2 text-[13px]',
-      'text-fg outline-none data-[highlighted]:bg-hover',
-      'data-[disabled]:pointer-events-none data-[disabled]:opacity-40',
-      className
-    )}
+    className={cn(MENU_ROW_CLASS, MENU_CHECKED_ROW_CLASS, className)}
     {...props}
   >
-    <span className="absolute left-2 flex h-3.5 w-3.5 items-center justify-center">
+    <span className={MENU_CHECK_CLASS}>
       <SelectPrimitive.ItemIndicator>
         <Check className="h-3.5 w-3.5 text-accent" />
       </SelectPrimitive.ItemIndicator>
@@ -95,7 +101,7 @@ export const SelectLabel = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <SelectPrimitive.Label
     ref={ref}
-    className={cn('px-2 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-fg-subtle', className)}
+    className={cn(MENU_LABEL_CLASS, className)}
     {...props}
   />
 ))

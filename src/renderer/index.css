@@ -211,8 +211,8 @@
   .soft-menu {
     border-color: var(--color-line);
     box-shadow:
-      0 1px 2px color-mix(in srgb, var(--color-shade) 6%, transparent),
-      0 12px 28px -14px color-mix(in srgb, var(--color-shade) 18%, transparent);
+      0 2px 4px -1px color-mix(in srgb, var(--color-shade) 6%, transparent),
+      0 14px 32px -10px color-mix(in srgb, var(--color-shade) 18%, transparent);
   }
 
   :root[data-mode='dark'] .soft-menu {
@@ -226,11 +226,40 @@
     border-color: var(--color-line-strong);
   }
 
-  /* A right-click menu opens in the middle of things rather than from a button, so it stands a little further off. */
-  :root:not([data-mode='dark']) .soft-menu.context-menu {
-    box-shadow:
-      0 2px 4px -1px color-mix(in srgb, var(--color-shade) 6%, transparent),
-      0 14px 32px -10px color-mix(in srgb, var(--color-shade) 18%, transparent);
+  /* An icon directly in a menu's row (components/ui/menu-style.ts); a class on the icon itself wins. */
+  .menu-row > svg {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+    stroke-width: 1.75;
+    color: var(--color-fg-subtle);
+  }
+
+  /*
+   * The row pointed at. Mixed from the text color rather than `hover`, which on some dark themes is all but the color
+   * of the menu itself.
+   */
+  .menu-highlight,
+  .menu-row[data-highlighted],
+  .menu-row[aria-haspopup][data-state='open'] {
+    background-color: color-mix(in oklab, var(--color-fg) 5%, transparent);
+  }
+
+  :root[data-mode='dark'] :is(.menu-highlight, .menu-row[data-highlighted], .menu-row[aria-haspopup][data-state='open']) {
+    background-color: color-mix(in oklab, var(--color-fg) 8%, transparent);
+  }
+
+  :root[data-theme^='high-contrast'] :is(.menu-highlight, .menu-row[data-highlighted], .menu-row[aria-haspopup][data-state='open']) {
+    background-color: var(--color-hover);
+  }
+
+  .menu-row[data-highlighted] > svg,
+  .menu-row[aria-haspopup][data-state='open'] > svg {
+    color: var(--color-fg);
+  }
+
+  .menu-row-destructive[data-highlighted] > svg {
+    color: var(--color-danger);
   }
 
   /* A peek from the thread header's counts lies over the conversation, so it stands further off it than a card. */

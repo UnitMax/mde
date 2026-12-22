@@ -16,6 +16,9 @@ import { INBOX_FILTERS, type InboxFilter, type InboxProjectSummary } from '@/lib
 import { cn } from '@/lib/utils'
 import { useShortcutLabel } from '@/store/shortcuts'
 
+/** One width for every project's icon, since a monogram is as wide as its letters: the names line up. */
+const ICON_SLOT = 'flex w-[18px] shrink-0 items-center justify-center'
+
 /** The value of the "All projects" row; a project's own value is its folder ID. */
 const ALL = ''
 
@@ -191,7 +194,7 @@ export function InboxToolbar({
                 <DropdownMenuLabel>Project</DropdownMenuLabel>
                 <DropdownMenuRadioGroup value={project?.id ?? ALL} onValueChange={(value) => onProjectChange(value === ALL ? null : value)}>
                   <DropdownMenuRadioItem value={ALL} data-testid="inbox-project-option-all">
-                    <Layers aria-hidden="true" className="h-4 w-4 shrink-0 text-fg-subtle" />
+                    <span className={ICON_SLOT}><Layers aria-hidden="true" className="h-[15px] w-[15px] stroke-[1.75] text-fg-subtle" /></span>
                     <span className="min-w-0 truncate">All projects</span>
                     <Counts threads={total} unread={unread} />
                   </DropdownMenuRadioItem>
@@ -202,7 +205,7 @@ export function InboxToolbar({
                       title={item.directory}
                       data-testid={`inbox-project-option-${item.id}`}
                     >
-                      <ProjectIcon icon={item.icon} name={item.name} size="md" testId={`inbox-project-option-icon-${item.id}`} className="text-fg-muted" />
+                      <span className={ICON_SLOT}><ProjectIcon icon={item.icon} name={item.name} size="md" testId={`inbox-project-option-icon-${item.id}`} className="text-fg-muted" /></span>
                       <span className="min-w-0 truncate">{item.name}</span>
                       <Counts threads={threads} unread={projectUnread} />
                     </DropdownMenuRadioItem>

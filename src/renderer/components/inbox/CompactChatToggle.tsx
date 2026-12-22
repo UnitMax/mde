@@ -96,7 +96,7 @@ export function CompactChatToggle(): JSX.Element {
         <DropdownMenuLabel>Layout</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={layout} onValueChange={(value) => setCompact(value === 'compact')} aria-label="Conversation layout">
           {LAYOUTS.map((option) => (
-            <DropdownMenuRadioItem key={option.value} value={option.value} data-testid={`chat-layout-${option.value}`} className="items-start">
+            <DropdownMenuRadioItem key={option.value} value={option.value} data-testid={`chat-layout-${option.value}`} tall>
               <span className="min-w-0">
                 <span className="flex items-center gap-1.5">
                   <option.icon className="h-3.5 w-3.5 text-fg-subtle" aria-hidden="true" />

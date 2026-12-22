@@ -114,11 +114,11 @@ export function OpenFolderMenu({
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onSelect={reveal}>
-              <FolderOpen className="h-3.5 w-3.5" />
+              <FolderOpen />
               Open folder in File Explorer
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={openInVsCode}>
-              <Code className="h-3.5 w-3.5" />
+              <Code />
               Open folder in VS Code
             </DropdownMenuItem>
           </DropdownMenuContent>
