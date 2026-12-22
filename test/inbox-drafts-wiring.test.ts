@@ -711,6 +711,8 @@ describe('Sandbox draft destinations', () => {
     availability: vi.fn(async () => ({ available: true, configured: true })),
     models: vi.fn(async () => [{ id: 'company', name: 'Company', models: [{ id: 'original' }] }]),
     list: vi.fn(async () => [summary]),
+    // The thread list and the Sandboxes button follow which sandboxes run.
+    onChanged: () => () => undefined,
     settings: vi.fn(async () => ({
       recipes: [{ id: 'go', name: 'Go' }],
       endpoints: [{ id: 'company', name: 'Company', models: [{ id: 'coder' }] }],

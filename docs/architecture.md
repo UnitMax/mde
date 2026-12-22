@@ -547,7 +547,8 @@ activity in short ("now", "5m", "3h", "7d"; the exact date as a tooltip) or what
 The project's icon stands in front of the title only while more than one project is in view among the listed threads
 and drafts (none with a project filter), with the project's name as its tooltip; with one project it would say the
 same thing on every row. Between the title and the time are at most a few small glyphs for what a row must not
-hide: a box for a sandbox thread (`SandboxThreadMark`: amber with a count while connections wait for an answer, which
+hide: a box for a sandbox thread (`SandboxThreadMark`: a green tile while the sandbox runs, a faint outline while it
+does not, amber with a count while connections wait for an answer, which
 hold the agent up; its tooltip has the sandbox, its stack and its state), a branch for a thread in a worktree (named
 in its tooltip), a crossed folder for one whose worktree was deleted, and a pen for an unsent message in its box.
 Everything else (the folder and branch, the model, the permission mode, a fork, who started it, pinned) is in the
@@ -985,7 +986,13 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   wait for a valid destination. If a sandbox, branch, recipe or project disappears, the user must select
   a destination. Switching to the current directory is an explicit choice. Earlier drafts that never
   recorded a sandbox have no destination information to recover.
-- **Thread list.** A sandbox thread's row has a box glyph, amber with a count while connections wait for an answer,
+- **Running sandboxes.** While any sandbox runs (`sandboxRunning`: any of its containers is up, whether MDE watches
+  it or not), a line under the search says how many (`RunningSandboxes.tsx`; only the project's with a project
+  filter), and the Sandboxes button at the foot of the list shows the count of all. The line narrows the list to the
+  threads of those sandboxes, parked and snoozed ones included, and offers those with no thread in Sandboxes; it is
+  not kept between runs and ends when another filter is chosen or the last sandbox stops. A thread's context menu
+  has **Stop sandbox** while its sandbox runs, with the number of threads that share it from two on.
+- **Thread list.** A sandbox thread's row has a box glyph, green while the sandbox runs, amber with a count while connections wait for an answer,
   and its stack, the sandbox's ID and its state in the tooltip (`SandboxThreadMark.tsx`). `store/sandbox-status.ts` shares one `sandbox:list` poll across the rows, sandbox
   chips and overview. It runs every ten seconds, or every five while the overview is open, and stops when the
   last view unmounts. Focus, sandbox reconnects and status changes trigger fresh reads. Live `sandbox:changed`

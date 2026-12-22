@@ -1,7 +1,8 @@
-import { useEffect } from 'react'
+import { useEffect, useMemo } from 'react'
 import { create } from 'zustand'
 import type { SandboxState, SandboxSummary } from '@shared/sandbox'
 import { ipcErrorMessage } from '@/lib/ipc-error'
+import { sandboxRunning } from '@/lib/sandbox-status'
 
 interface SandboxStatusStore {
   summaries: SandboxSummary[] | null
@@ -109,4 +110,11 @@ export function watchSandboxStatus(view: 'sidebar' | 'overview'): () => void {
 export function useSandboxSummary(id: string | null): SandboxSummary | undefined {
   useEffect(() => id ? watchSandboxStatus('sidebar') : undefined, [id])
   return useSandboxStatus((state) => state.summaries?.find((item) => item.sandboxId === id))
+}
+
+/** Every sandbox that runs, those without a thread included. `watch` off (a locked Inbox) reads nothing. */
+export function useRunningSandboxes(watch = true): SandboxSummary[] {
+  useEffect(() => watch ? watchSandboxStatus('sidebar') : undefined, [watch])
+  const summaries = useSandboxStatus((state) => state.summaries)
+  return useMemo(() => (summaries ?? []).filter(sandboxRunning), [summaries])
 }

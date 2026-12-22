@@ -16,6 +16,7 @@ import {
   PenLine,
   Pin,
   PinOff,
+  Square,
   Trash2,
   X
 } from 'lucide-react'
@@ -23,7 +24,10 @@ import type { InboxThread } from '@shared/types'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { InboxChangesBadge } from '@/components/inbox/InboxChanges'
 import { SandboxThreadMark } from '@/components/inbox/SandboxThreadMark'
-import { useSandboxSummary } from '@/store/sandbox-status'
+import { RunningSandboxesLine, ThreadlessSandboxes } from '@/components/inbox/RunningSandboxes'
+import { sandboxRunning } from '@/lib/sandbox-status'
+import { notifyActionError } from '@/lib/toasts'
+import { refreshSandboxStatus, useRunningSandboxes, useSandboxStatus, useSandboxSummary } from '@/store/sandbox-status'
 import { InboxDraftsSection, SECTION_HEADER } from '@/components/inbox/InboxDrafts'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
@@ -283,6 +287,21 @@ const InboxThreadRow = memo(function InboxThreadRow({
   // A sandbox thread's conversation is in its container: while that is not running there is no reply to show.
   const sandbox = useSandboxSummary(preview && thread.target.kind === 'sandbox' ? thread.target.sandbox : null)
   const sandboxDown = preview && thread.target.kind === 'sandbox' && sandbox?.containers !== 'running'
+  // How many threads share this thread's running sandbox, itself included; 0 when it has none or it is not running.
+  const inRunningSandbox = useSandboxStatus((state) => {
+    if (thread.target.kind !== 'sandbox') return 0
+    const { sandbox: id } = thread.target
+    const summary = state.summaries?.find((item) => item.sandboxId === id)
+    return summary && sandboxRunning(summary) ? Math.max(1, summary.threadIds.length) : 0
+  })
+  const [stopping, setStopping] = useState(false)
+  const stopSandbox = (): void => {
+    if (thread.target.kind !== 'sandbox') return
+    setStopping(true)
+    window.api.sandbox.stop({ sandboxId: thread.target.sandbox })
+      .catch((reason) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(reason, 'Could not stop the sandbox.') }))
+      .finally(() => { setStopping(false); refreshSandboxStatus() })
+  }
   // Once it runs again, a thread still without a preview has it read.
   const sandboxUp = preview && thread.target.kind === 'sandbox' && sandbox?.containers === 'running'
   useEffect(() => {
@@ -471,6 +490,14 @@ const InboxThreadRow = memo(function InboxThreadRow({
             <ParkIcon aria-hidden="true" />
             {parkLabel}
           </ContextMenuItem>
+          {!multiSelected && inRunningSandbox > 0 && (
+            <ContextMenuItem disabled={stopping} onSelect={stopSandbox} data-testid={`inbox-thread-stop-sandbox-${thread.id}`}>
+              <Square aria-hidden="true" />
+              Stop sandbox
+              {/* Stopping it stops the others' agents too. */}
+              {inRunningSandbox > 1 && <ContextMenuHint>{inRunningSandbox} threads</ContextMenuHint>}
+            </ContextMenuItem>
+          )}
           {!multiSelected && <>
           <ContextMenuSeparator />
           <ContextMenuItem disabled={savingName} onSelect={rename.start}>
@@ -755,7 +782,21 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   const listedDrafts = visibleDrafts(projectDrafts, onNewThread ? page.id : null, folders)
   const shownDrafts = query.trim() ? visibleDrafts(projectDrafts, onNewThread ? page.id : null, folders, query) : listedDrafts
   const projectThreads = inboxThreadsInProject(threads, project, folders)
-  const visible = visibleInboxThreads(projectThreads, filter, query)
+  // The project's running sandboxes, and whether the list is narrowed to their threads.
+  const allRunning = useRunningSandboxes(!lock)
+  const runningSandboxes = project ? allRunning.filter((item) => item.folderId === project.id) : allRunning
+  const [onlyRunning, setOnlyRunning] = useState(false)
+  const narrowed = onlyRunning && runningSandboxes.length > 0
+  // The last one stopped: the line is gone, and one started later must not narrow the list by itself.
+  useEffect(() => {
+    if (!runningSandboxes.length) setOnlyRunning(false)
+  }, [runningSandboxes.length])
+  const runningIds = new Set(runningSandboxes.map((item) => item.sandboxId))
+  const inRunning = (thread: InboxThread): boolean => thread.target.kind === 'sandbox' && runningIds.has(thread.target.sandbox)
+  // Narrowed, the list has parked and snoozed threads too: their sandbox runs all the same.
+  const visible = narrowed
+    ? visibleInboxThreads(projectThreads.filter(inRunning), 'any', query)
+    : visibleInboxThreads(projectThreads, filter, query)
   const groups = inboxThreadGroups(visible, now)
   // A project's icon only tells rows apart when more than one project is in view, among the threads and the drafts.
   const showProject = !project && new Set([
@@ -849,13 +890,20 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
         onQueryChange={(value) => { clearSelection(); setQuery(value) }}
         searchRef={searchRef}
         filter={filter}
-        onFilterChange={(value) => { clearSelection(); setFilter(value) }}
+        onFilterChange={(value) => { clearSelection(); setFilter(value); setOnlyRunning(false) }}
         summaries={projectSummaries}
         project={project}
         total={threads.filter(inboxThreadListed).length}
         unread={countUnreadInboxThreads(threads)}
         onProjectChange={(value) => { clearSelection(); setProjectFilter(value) }}
       />
+      {runningSandboxes.length > 0 && (
+        <RunningSandboxesLine
+          count={runningSandboxes.length}
+          active={narrowed}
+          onActiveChange={(active) => { clearSelection(); setOnlyRunning(active); if (active) setFilter('all') }}
+        />
+      )}
       {bulkError && <p role="alert" className="px-2 text-xs text-danger">{bulkError}</p>}
       {fork.pending && (
         <p role="status" data-testid="inbox-fork-status" className="mx-1 flex items-center gap-1.5 rounded bg-elevated px-2 py-1 text-[11px] text-fg-muted">
@@ -884,7 +932,7 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
       >
         {visible.length === 0 ? (
           <div className="px-2 py-1 text-xs text-fg-subtle">
-            <p>{emptyMessage(filter, query, project?.name)}</p>
+            <p>{narrowed && !query.trim() ? 'No thread uses a running sandbox.' : emptyMessage(filter, query, project?.name)}</p>
             {projectThreads.length === 0 && (
               <p className="mt-1">
                 Start one with New thread.
@@ -927,8 +975,11 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
             </div>
           ))
         )}
+        {narrowed && !query.trim() && (
+          <ThreadlessSandboxes sandboxes={runningSandboxes.filter((item) => !threads.some((thread) => thread.target.kind === 'sandbox' && thread.target.sandbox === item.sandboxId))} />
+        )}
       </div>
-      {listedDrafts.length > 0 && (
+      {!narrowed && listedDrafts.length > 0 && (
         <InboxDraftsSection
           drafts={shownDrafts}
           folders={folders}
@@ -939,7 +990,7 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
           onOpen={openDraft}
         />
       )}
-      {anySnoozed && <InboxSnoozedSection threads={snoozed} searching={query.trim() !== ''} {...sectionRows} />}
+      {!narrowed && anySnoozed && <InboxSnoozedSection threads={snoozed} searching={query.trim() !== ''} {...sectionRows} />}
     </div>
   )
 })

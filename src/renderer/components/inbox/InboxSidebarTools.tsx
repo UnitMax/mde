@@ -8,13 +8,15 @@ import { useInboxAutomations } from '@/store/inbox-automations'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxView } from '@/store/inbox-view'
 import { useSandboxOverview } from '@/store/sandbox-overview'
+import { useRunningSandboxes } from '@/store/sandbox-status'
+import { useInboxLock } from '@/lib/inbox-root'
 
 export const SIDEBAR_FOOTER_BUTTON =
   'relative flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-hover hover:text-fg'
 
 /**
- * The Inbox's tools at the foot of the thread list, used now and then: the projects, the sandboxes, the automations
- * (a dot while any are on) and the usage overview.
+ * The Inbox's tools at the foot of the thread list, used now and then: the projects, the sandboxes (with how many
+ * run), the automations (a dot while any are on) and the usage overview.
  */
 export function InboxSidebarTools(): JSX.Element {
   // Usage opens on the project the Inbox is narrowed to, if it is.
@@ -26,6 +28,8 @@ export function InboxSidebarTools(): JSX.Element {
   const loadAutomations = useInboxAutomations((state) => state.load)
   const openAutomations = useInboxAutomations((state) => state.openManager)
   const automationsOn = useInboxAutomations((state) => state.automations.filter((item) => item.enabled).length)
+  const sandboxesRunning = useRunningSandboxes(!useInboxLock()).length
+  const sandboxesLabel = sandboxesRunning === 0 ? 'Sandboxes' : `Sandboxes (${sandboxesRunning} running)`
   useEffect(() => { void loadAutomations() }, [loadAutomations])
   const automationsLabel = automationsOn === 0 ? 'Automations' : `Automations (${automationsOn} on)`
 
@@ -34,8 +38,13 @@ export function InboxSidebarTools(): JSX.Element {
       <button type="button" data-testid="inbox-projects-button" aria-label="Projects" title="Projects" onClick={() => setProjectsOpen(true)} className={SIDEBAR_FOOTER_BUTTON}>
         <FolderCog aria-hidden="true" className="h-4 w-4" />
       </button>
-      <button type="button" data-testid="sandbox-overview-button" aria-label="Sandboxes" title="Sandboxes" onClick={() => showSandboxes()} className={SIDEBAR_FOOTER_BUTTON}>
+      <button type="button" data-testid="sandbox-overview-button" aria-label={sandboxesLabel} title={sandboxesLabel} onClick={() => showSandboxes()} className={SIDEBAR_FOOTER_BUTTON}>
         <Box aria-hidden="true" className="h-4 w-4" />
+        {sandboxesRunning > 0 && (
+          <span aria-hidden="true" data-testid="sandbox-running-count" className="absolute -right-0.5 -top-0.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full bg-ok px-1 text-[10px] font-semibold leading-none tabular-nums text-panel ring-2 ring-panel">
+            {sandboxesRunning}
+          </span>
+        )}
       </button>
       <button
         type="button"

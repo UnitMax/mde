@@ -38,3 +38,11 @@ export function sandboxGroup(summary: Pick<SandboxSummary, 'status' | 'container
   if (label === 'Unknown') return 'unknown'
   return label === 'Stopped' ? 'stopped' : 'running'
 }
+
+/**
+ * Whether any of the sandbox's containers run, by what Docker says. One left running while MDE was closed counts,
+ * though MDE does not watch it yet, and so does one of which only a part runs: both still use the computer.
+ */
+export function sandboxRunning(summary: Pick<SandboxSummary, 'containers'>): boolean {
+  return summary.containers === 'running' || summary.containers === 'partly'
+}

@@ -239,7 +239,8 @@ export function inboxThreadWorking(thread: InboxThread): boolean {
   return thread.status === 'working' && !thread.archived
 }
 
-function matchesFilter(thread: InboxThread, filter: InboxFilter): boolean {
+function matchesFilter(thread: InboxThread, filter: InboxFilter | 'any'): boolean {
+  if (filter === 'any') return true
   if (filter === 'archived') return thread.archived
   if (!inboxThreadListed(thread)) return false
   if (filter === 'unread') return isInboxThreadUnread(thread) || thread.status === 'attention'
@@ -256,10 +257,12 @@ function matchesQuery(thread: InboxThread, tokens: readonly string[]): boolean {
   return tokens.every((token) => fields.some((field) => matchSubsequence(token, field)))
 }
 
-/** Filters, then searches title, folder, branch and model; pinned threads first, then newest activity within each. */
+/**
+ * Filters, then searches title, folder, branch and model ('any' filters nothing: parked and snoozed threads too); pinned threads first, then newest activity within each.
+ */
 export function visibleInboxThreads(
   threads: readonly InboxThread[],
-  filter: InboxFilter,
+  filter: InboxFilter | 'any',
   query: string
 ): InboxThread[] {
   const tokens = queryTokens(query)
