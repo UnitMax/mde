@@ -11,6 +11,7 @@ import { initTerminalBridge } from './terminal/sessions'
 import { getTerminalSettings } from './terminal/terminal-settings'
 import { applyApplicationTheme } from './theme/themes'
 import { syncWindowChrome } from './lib/window-chrome'
+import { trackDevicePixel } from './lib/device-pixel'
 
 // Registered before the first render so no PTY output can arrive unclaimed.
 window.api.voice.onInterrupted(resetDictation)
@@ -19,6 +20,7 @@ initTerminalBridge()
 const initialTheme = getTerminalSettings().theme
 applyApplicationTheme(initialTheme)
 syncWindowChrome(initialTheme)
+trackDevicePixel()
 
 const container = document.getElementById('root')
 if (!container) throw new Error('#root is missing from index.html')

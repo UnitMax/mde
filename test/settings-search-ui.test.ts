@@ -120,6 +120,23 @@ describe('Settings', () => {
     useInboxView.setState({ fullFilePaths: false })
   })
 
+  it('finds the working animation by its name and by words only its keywords have, and changes it', async () => {
+    useInboxView.setState({ workStyle: 'stroke' })
+    await show()
+    for (const query of ['working animation', 'spinner', 'pixel']) {
+      await type(query)
+      expect(q('[data-testid="settings-inbox-work-style"]')).not.toBeNull()
+    }
+    expect(q('[data-testid="work-style-stroke"]')!.getAttribute('aria-checked')).toBe('true')
+    await act(async () => q('[data-testid="work-style-morph"]')!.click())
+    expect(useInboxView.getState().workStyle).toBe('morph')
+    expect(localStorage.getItem('mde.inbox-work-style')).toBe('morph')
+    expect(q('[data-testid="work-style-morph"]')!.getAttribute('aria-checked')).toBe('true')
+    // Each tile plays its own look, whichever is chosen.
+    expect(q('[data-testid="work-style-dots"] [data-testid="work-mark"]')!.getAttribute('data-look')).toBe('dots')
+    useInboxView.setState({ workStyle: 'stroke' })
+  })
+
   it('finds single settings inside the larger panels, and a row by a word only its keywords have', async () => {
     await show()
     await type('volume')

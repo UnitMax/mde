@@ -1,8 +1,8 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { Check, ChevronRight, CircleAlert, CircleDashed, Copy, type LucideIcon } from 'lucide-react'
+import { Check, ChevronRight, CircleAlert, Copy, type LucideIcon } from 'lucide-react'
 import type { ChatToolStatus } from '@shared/types'
 import { plural, type WorkPattern } from '@/lib/chat-tools'
-import { WorkDots } from '@/components/inbox/WorkDots'
+import { WorkMark } from '@/components/inbox/WorkMark'
 import { cn } from '@/lib/utils'
 
 /*
@@ -117,7 +117,7 @@ export const ACTIVITY_LINE = 'chat-aside-line group/row flex w-full min-w-0 item
 export const ACTIVITY_BUTTON = 'cursor-pointer transition-colors hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none'
 
 /** The mark in front of a row: its kind of work, a spinner while it runs, a warning when it went wrong. */
-/** What kind of work the rows inside are, for the dots of one that runs (a tool call sets it from its kind). */
+/** What kind of work the rows inside are, for the mark of one that runs (a tool call sets it from its kind). */
 export const WorkPatternContext = createContext<WorkPattern>('run')
 
 export function Glyph({
@@ -130,7 +130,7 @@ export function Glyph({
   icon: LucideIcon
   status?: ChatToolStatus
   failed?: boolean
-  /** How the dots move while it runs; else the kind the surrounding call set. */
+  /** How the mark moves while it runs; else the kind the surrounding call set. */
   work?: WorkPattern
   className?: string
 }): JSX.Element {
@@ -141,11 +141,10 @@ export function Glyph({
   useEffect(() => {
     was.current = status
   })
-  if (status === 'running') {
-    return <WorkDots pattern={work ?? around} className={className} />
-  }
-  if (status === 'pending') {
-    return <CircleDashed aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-accent/70', className)} />
+  // A pending call is one the model is still writing down. For a file that is nearly all of the time it takes, as its
+  // text is part of the call, so it moves as the running one does.
+  if (status === 'running' || status === 'pending') {
+    return <WorkMark pattern={work ?? around} className={className} />
   }
   if (failed || status === 'error') {
     return <CircleAlert aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-danger', settled && 'chat-settle', className)} />
@@ -193,7 +192,7 @@ export interface ActivityRowProps {
   shimmer?: boolean
   /** The row says something in passing rather than something that was done, such as a note. */
   quiet?: boolean
-  /** How the dots move while it runs, where the row knows better than the call around it (a thought). */
+  /** How the mark moves while it runs, where the row knows better than the call around it (a thought). */
   work?: WorkPattern
   /** Classes for the icon, such as a color for a row that stands for something. */
   iconClassName?: string
@@ -203,7 +202,7 @@ export interface ActivityRowProps {
 
 /**
  * One line of activity. Quiet when it went well, the icon and the verb tell what happened and the subject what it
- * was about; running work shimmers beside its working dots, and a failure turns the whole line red. The chevron shows on hover.
+ * was about; running work shimmers beside its working mark, and a failure turns the whole line red. The chevron shows on hover.
  */
 export function ActivityRow({
   icon,

@@ -13,6 +13,7 @@ import { KeyboardShortcutsSettings, ResetShortcuts, ShortcutNotice } from '@/com
 import { NotificationSettings } from '@/components/NotificationSettings'
 import { InboxTerminalSettings } from '@/components/inbox/InboxTerminalSettings'
 import { ThemePicker } from '@/components/settings/ThemePicker'
+import { WorkStylePicker } from '@/components/settings/WorkStylePicker'
 import { SettingRow, SettingsBlock, SettingsGroup, SettingsPage, SettingsQueryContext } from '@/components/settings/settings-ui'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -278,6 +279,14 @@ export function SettingsDialog(): JSX.Element {
             keywords="file chip link path folder directory name short long"
             testId="settings-inbox-full-file-paths"
             onClick={() => inboxView.setFullFilePaths(!inboxView.fullFilePaths)}
+          />
+          <SettingRow
+            title="Working animation"
+            description="What moves beside a step while the agent is at it. Each kind of work moves its own way: thinking, running, reading and writing."
+            keywords="spinner loading busy progress pixel letter m dots matrix stroke morph icon activity"
+            testId="settings-inbox-work-style"
+            stacked
+            control={<WorkStylePicker value={inboxView.workStyle} onChange={inboxView.setWorkStyle} />}
           />
         </SettingsGroup>
         <SettingsGroup title="Message box">

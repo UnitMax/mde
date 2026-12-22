@@ -109,6 +109,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   writes and edits with their diffs open (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-full-file-paths`): whether the files a reply names show their
   folders, not only their names (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-work-style`): which animation stands for running work (the word
+  `stroke`, `morph` or `dots`).
 - The renderer's local storage (`mde.model-favorites`): provider and model identifiers for models
   starred in the Inbox model chooser. This does not store prompts or credentials.
 - The renderer's local storage (`mde.inbox-project-filter`): the project the Inbox's thread list is

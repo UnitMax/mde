@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNod
 import { AlertTriangle, Brain, ChevronRight, Info, MessageSquareText } from 'lucide-react'
 import type { ChatMessage, ChatModel, ChatPart } from '@shared/types'
 import { ACTIVITY_BUTTON, ACTIVITY_LINE, ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
-import { WorkDots } from '@/components/inbox/WorkDots'
+import { WorkMark } from '@/components/inbox/WorkMark'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { StepImageThumbs } from '@/components/inbox/ChatImages'
 import { CallRequestsContext } from '@/components/inbox/ChatReview'
@@ -138,7 +138,7 @@ function NowText({ now }: { now: ActivityNow }): JSX.Element {
 
 /**
  * A run of steps (thoughts, reads, searches, commands) folded into one line that sums them up, in Compact and in Every step with grouped steps.
- * It is never open of itself: a live one shows its working dots and shimmers. A click on it is the person's choice, and stays. A run of
+ * It is never open of itself: a live one shows its working mark and shimmers. A click on it is the person's choice, and stays. A run of
  * one step is that step's own row: it takes the same room and says more ("Ran npm test" rather than "Ran 1 command"),
  * and it opens onto the step in one click rather than two. A subagent, whose card is more than a row, keeps its line,
  * and so does a step that is done while the agent works on: its row would stand still, and look like the end.
@@ -245,7 +245,7 @@ export function ActivityGroup({
           className={cn(ACTIVITY_LINE, ACTIVITY_BUTTON)}
         >
           {live ? (
-            <WorkDots pattern={now?.work ?? 'think'} />
+            <WorkMark pattern={now?.work ?? 'think'} />
           ) : (
             <ChevronRight aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90')} />
           )}

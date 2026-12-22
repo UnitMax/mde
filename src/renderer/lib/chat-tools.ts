@@ -651,9 +651,8 @@ export function activitySummary(parts: readonly ActivityPart[], live = false): s
 }
 
 /**
- * How the dots that stand for running work move (see `WorkDots`): twinkling while the model thinks, sweeping like a
- * cursor while something runs, scanning line by line while it reads or looks things up, and filling in reading order
- * while it writes.
+ * The kind of work under way, which decides how the mark that stands for it moves (see `WorkMark`): the model thinks,
+ * something runs, it reads or looks things up, or it writes.
  */
 export type WorkPattern = 'think' | 'run' | 'read' | 'write'
 

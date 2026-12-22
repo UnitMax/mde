@@ -347,7 +347,7 @@ describe('the card for MCP calls', () => {
     expect(line).toContain('sample')
     expect(line).not.toContain('→')
     expect(line).not.toMatch(/\d+ (ms|s)\b/)
-    expect(container.querySelector('[data-testid="work-dots"]')?.getAttribute('data-pattern')).toBe('run')
+    expect(container.querySelector('[data-testid="work-mark"]')?.getAttribute('data-pattern')).toBe('run')
   })
 
   it('shows a failed call in the colour of an error, with the reason in the row and in a block of its own', async () => {

@@ -592,7 +592,7 @@ describe('a conversation in compact mode', () => {
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(true)
     // Nothing runs between the steps, so the dots show the model thinking.
-    expect(q('[data-testid="chat-activity"] [data-testid="work-dots"]')?.getAttribute('data-pattern')).toBe('think')
+    expect(q('[data-testid="chat-activity"] [data-testid="work-mark"]')?.getAttribute('data-pattern')).toBe('think')
     expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Thinking')
   })
 

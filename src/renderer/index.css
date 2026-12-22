@@ -1552,21 +1552,27 @@
 }
 
 /*
- * Running work (WorkDots): nine dots that light up in a pattern by the kind of work. Each dot runs the same beat (lit,
+ * Running work as dots (WorkMark): nine dots that light up in a pattern by the kind of work. Each dot runs the same beat (lit,
  * fading, out) and its delay sets where it falls in the pattern: by column for a command (a sweep), by row for reading
  * (a scan), in reading order for writing, and at its own pace for thinking (a twinkle). The delays are negative so a row
- * starts mid-pattern rather than dark.
+ * starts mid-pattern rather than dark. `--work-unit` is a pixel of the 15px slot; Settings draws the mark larger.
+ *
+ * At a display scale like 175% neither a dot nor the way to the next is a whole number of screen pixels, and each dot
+ * was rounded by where it fell, so two marks on one page looked unlike. Hence both are whole screen pixels here
+ * (`--device-pixel`, from lib/device-pixel.ts).
  */
 .work-dots {
   display: grid;
-  grid-template-columns: repeat(3, 3px);
-  grid-auto-rows: 3px;
-  gap: 2px;
-  place-content: center;
+  --work-dot: round(calc(3 * var(--work-unit, 1px)), var(--device-pixel, 1px));
+  grid-template-columns: repeat(3, var(--work-dot));
+  grid-auto-rows: var(--work-dot);
+  gap: round(calc(2 * var(--work-unit, 1px)), var(--device-pixel, 1px));
+  padding: round(var(--work-unit, 1px), var(--device-pixel, 1px)) 0 0 round(var(--work-unit, 1px), var(--device-pixel, 1px));
+  place-content: start;
 }
 
 .work-dots > i {
-  border-radius: 1px;
+  border-radius: var(--work-unit, 1px);
   background: currentColor;
   box-shadow: 0 0 2px color-mix(in oklab, currentColor 40%, transparent);
   opacity: 0.12;
@@ -1648,10 +1654,244 @@
   }
 }
 
+/*
+ * Running work as an M (WorkMark): thirteen pixels of 2px, 1px apart, on a 5×5 grid. Each has its column and row
+ * (`--c`, `--r`) and its place along the stroke of the letter (`--i`). Its `::after` is the bright head of the light,
+ * near the text's color, so it stands out on light and dark themes alike.
+ */
+.work-m {
+  position: relative;
+  display: block;
+  --work-step: round(calc(3 * var(--work-unit, 1px)), var(--device-pixel, 1px));
+  /* Never so large that the pixels touch: at 125% both would round to the same. */
+  --work-pixel: min(round(calc(2 * var(--work-unit, 1px)), var(--device-pixel, 1px)), var(--work-step) - var(--device-pixel, 1px));
+}
+
+.work-m > i,
+.work-m > i::after {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: var(--work-pixel);
+  height: var(--work-pixel);
+  border-radius: calc(0.4 * var(--work-unit, 1px));
+}
+
+.work-m > i {
+  background: currentColor;
+  transform: translate(calc(var(--c) * var(--work-step)), calc(var(--r) * var(--work-step)));
+  animation: var(--period) linear calc(var(--step) * var(--at) - var(--period)) infinite;
+}
+
+.work-m > i::after {
+  content: '';
+  background: color-mix(in oklab, var(--color-fg) 85%, currentColor);
+  opacity: 0;
+  animation: var(--period) linear calc(var(--step) * var(--at) - var(--period)) infinite;
+}
+
+/* The M stays put and light goes through it. */
+.work-m[data-look='stroke'] > i {
+  opacity: 0.24;
+}
+
+.work-m[data-look='stroke'] > i::after {
+  box-shadow: 0 0 calc(2.5 * var(--work-unit, 1px)) currentColor;
+}
+
+/* A command: a bright point runs along the letter, its tail fading behind it. */
+.work-m[data-look='stroke'][data-pattern='run'] > i {
+  --period: 1150ms;
+  --step: 72ms;
+  --at: var(--i);
+  animation-name: mde-m-run;
+}
+
+.work-m[data-look='stroke'][data-pattern='run'] > i::after,
+.work-m[data-look='stroke'][data-pattern='read'] > i::after {
+  animation-name: mde-m-head;
+}
+
+/* Reading: a scan, row by row. */
+.work-m[data-look='stroke'][data-pattern='read'] > i {
+  --period: 1500ms;
+  --step: 130ms;
+  --at: var(--r);
+  animation-name: mde-m-run;
+}
+
+/* Writing: the letter draws itself, stands, and goes out in the same order. */
+.work-m[data-look='stroke'][data-pattern='write'] > i {
+  --period: 2600ms;
+  --step: 85ms;
+  --at: var(--i);
+  animation-name: mde-m-write;
+}
+
+.work-m[data-look='stroke'][data-pattern='write'] > i::after {
+  animation-name: mde-m-pen;
+}
+
+/* Thinking: a glow that starts in the middle of the letter and spreads to its feet. */
+.work-m[data-look='stroke'][data-pattern='think'] > i {
+  --period: 2400ms;
+  --step: 120ms;
+  --at: var(--out);
+  animation-name: mde-m-glow;
+  animation-timing-function: ease-in-out;
+}
+
+.work-m[data-look='stroke'][data-pattern='think'] > i::after {
+  animation-name: mde-m-glow-head;
+  animation-timing-function: ease-in-out;
+}
+
+/*
+ * The M's pixels go to three shapes in turn (`--c1`, `--r1` and so on, from lib/work-mark.ts) and back, one just after
+ * the other. It starts shortly before they leave, so that a short step still shows its sign.
+ */
+.work-m[data-look='morph'] > i {
+  --period: 3800ms;
+  --step: 20ms;
+  --at: calc(var(--i) - 25);
+  animation-name: mde-m-morph;
+  animation-timing-function: cubic-bezier(0.65, 0, 0.2, 1);
+}
+
+.work-m[data-look='morph'][data-pattern='think'] > i {
+  --period: 4400ms;
+}
+
+.work-m[data-look='morph'] > i::after {
+  animation-name: mde-m-glint;
+}
+
+@keyframes mde-m-run {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  12% {
+    opacity: 0.85;
+  }
+  48%,
+  94% {
+    opacity: 0.24;
+  }
+}
+
+@keyframes mde-m-head {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  13%,
+  94% {
+    opacity: 0;
+  }
+}
+
+@keyframes mde-m-write {
+  0%,
+  56%,
+  100% {
+    opacity: 1;
+  }
+  66%,
+  98% {
+    opacity: 0.24;
+  }
+}
+
+@keyframes mde-m-pen {
+  0%,
+  2%,
+  100% {
+    opacity: 1;
+  }
+  9%,
+  99% {
+    opacity: 0;
+  }
+}
+
+@keyframes mde-m-glow {
+  0%,
+  70%,
+  100% {
+    opacity: 0.24;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+
+@keyframes mde-m-glow-head {
+  0%,
+  52%,
+  100% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.45;
+  }
+}
+
+@keyframes mde-m-morph {
+  0%,
+  20%,
+  90%,
+  100% {
+    transform: translate(calc(var(--c) * var(--work-step)), calc(var(--r) * var(--work-step)));
+  }
+  32%,
+  40% {
+    transform: translate(calc(var(--c1) * var(--work-step)), calc(var(--r1) * var(--work-step)));
+  }
+  50%,
+  57% {
+    transform: translate(calc(var(--c2) * var(--work-step)), calc(var(--r2) * var(--work-step)));
+  }
+  67%,
+  78% {
+    transform: translate(calc(var(--c3) * var(--work-step)), calc(var(--r3) * var(--work-step)));
+  }
+}
+
+@keyframes mde-m-glint {
+  0%,
+  4%,
+  16%,
+  20%,
+  34%,
+  80%,
+  92%,
+  100% {
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.75;
+  }
+  27%,
+  86% {
+    opacity: 0.4;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .work-dots > i {
     animation: none;
     opacity: 0.55;
+  }
+
+  /* Named with its look, to come before the dimmed pixels of the still M. */
+  .work-m[data-look] > i {
+    animation: none;
+    opacity: 0.85;
+  }
+
+  .work-m[data-look] > i::after {
+    animation: none;
   }
 }
 

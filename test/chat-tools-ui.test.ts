@@ -116,6 +116,11 @@ describe('a command', () => {
     expect(row.getAttribute('data-status')).toBe('pending')
   })
 
+  it('moves as writing does while the model is still writing the file down', async () => {
+    const row = await call(tool('write', '{"filePath": "/home/me/app/src/a.ts", "content": "let', { status: 'pending' }))
+    expect(q('[data-testid="work-mark"]', row)?.getAttribute('data-pattern')).toBe('write')
+  })
+
   it('writes the steps of a script on the row, and all of it in the terminal', async () => {
     const row = await call(tool('bash', { command: 'set -e\nnpm ci\nnpm test' }, { output: 'done' }))
     expect(text(row)).toContain('Ran set -e ; npm ci ; npm test')
@@ -443,8 +448,8 @@ describe('changes to files', () => {
     const row = q('[data-testid="chat-diff"]', view)!
     expect(row.getAttribute('data-status')).toBe('running')
     expect(text(q(':scope > button', row))).toContain('Creating src/a.ts')
-    // A file being written: its dots fill in reading order.
-    expect(q('[data-testid="work-dots"]', row)?.getAttribute('data-pattern')).toBe('write')
+    // A file being written: its mark moves as writing does.
+    expect(q('[data-testid="work-mark"]', row)?.getAttribute('data-pattern')).toBe('write')
   })
 
   it('keeps a failed edit as a row with the reason and the input', async () => {
@@ -718,7 +723,7 @@ describe('notes', () => {
   it('shows a compaction that is running', async () => {
     const view = await message(note({ text: 'Compacting the conversation', compaction: { status: 'running', reason: 'auto' } }))
     expect(q('[data-compaction="running"]', view)).not.toBeNull()
-    expect(q('[data-testid="work-dots"]', view)).not.toBeNull()
+    expect(q('[data-testid="work-mark"]', view)).not.toBeNull()
   })
 
   it('shows a goal note with its text when opened', async () => {

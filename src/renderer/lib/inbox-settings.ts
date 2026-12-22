@@ -15,6 +15,7 @@ export const INBOX_COMMAND_NAMES_STORAGE_KEY = 'mde.inbox-command-names'
 export const INBOX_COMPACT_TEXT_STORAGE_KEY = 'mde.inbox-compact-text'
 export const INBOX_GROUP_STEPS_STORAGE_KEY = 'mde.inbox-group-steps'
 export const INBOX_EXPAND_FILE_CHANGES_STORAGE_KEY = 'mde.inbox-expand-file-changes'
+export const INBOX_WORK_STYLE_STORAGE_KEY = 'mde.inbox-work-style'
 export const INBOX_FULL_FILE_PATHS_STORAGE_KEY = 'mde.inbox-full-file-paths'
 /** The folded lines (Compact, and Every step with grouped steps) draw subagents as their cards instead of folding them into the lines. */
 export const INBOX_COMPACT_SUBAGENTS_STORAGE_KEY = 'mde.inbox-compact-subagents'
@@ -175,6 +176,29 @@ export function getInboxFullFilePaths(): boolean {
 
 export function saveInboxFullFilePaths(on: boolean): void {
   writeSwitch(INBOX_FULL_FILE_PATHS_STORAGE_KEY, on)
+}
+
+/** How running work is shown: an M that light runs through, an M that turns into a sign for the work, or a grid of dots. */
+export type InboxWorkStyle = 'stroke' | 'morph' | 'dots'
+
+const WORK_STYLES: readonly InboxWorkStyle[] = ['stroke', 'morph', 'dots']
+
+/** The M that light runs through unless another was chosen, and when the stored choice is unknown or unreadable. */
+export function getInboxWorkStyle(): InboxWorkStyle {
+  try {
+    const stored = localStorage.getItem(INBOX_WORK_STYLE_STORAGE_KEY)
+    return WORK_STYLES.find((look) => look === stored) ?? 'stroke'
+  } catch {
+    return 'stroke'
+  }
+}
+
+export function saveInboxWorkStyle(look: InboxWorkStyle): void {
+  try {
+    localStorage.setItem(INBOX_WORK_STYLE_STORAGE_KEY, look)
+  } catch {
+    // A restricted storage environment keeps the choice for this session only.
+  }
 }
 
 export function getInboxCompactSubagents(): boolean {

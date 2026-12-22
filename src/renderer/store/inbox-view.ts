@@ -19,6 +19,7 @@ import {
   getInboxSnoozedOpen,
   getInboxPreviews,
   getInboxTurnChanges,
+  getInboxWorkStyle,
   saveInboxCommandNames,
   saveInboxCompactChat,
   saveInboxExpandFileChanges,
@@ -36,7 +37,9 @@ import {
   saveInboxSnoozedOpen,
   saveInboxPreviews,
   saveInboxTurnChanges,
+  saveInboxWorkStyle,
   type InboxPinnableView,
+  type InboxWorkStyle,
 } from '@/lib/inbox-settings'
 
 export type { InboxPinnableView } from '@/lib/inbox-settings'
@@ -67,6 +70,9 @@ interface Store {
   /** A file a reply names shows its folders too, not its name alone (a preference, off by default). */
   fullFilePaths: boolean
   setFullFilePaths: (on: boolean) => void
+  /** How running work is shown in a conversation (a preference, the M that light runs through by default). */
+  workStyle: InboxWorkStyle
+  setWorkStyle: (look: InboxWorkStyle) => void
   /** The lines of either layout draw subagents as their cards rather than folding them in. */
   compactSubagents: boolean
   setCompactSubagents: (on: boolean) => void
@@ -154,6 +160,11 @@ export const useInboxView = create<Store>((set) => ({
   setFullFilePaths: (on) => {
     saveInboxFullFilePaths(on)
     set({ fullFilePaths: on })
+  },
+  workStyle: getInboxWorkStyle(),
+  setWorkStyle: (look) => {
+    saveInboxWorkStyle(look)
+    set({ workStyle: look })
   },
   expandFileChanges: getInboxExpandFileChanges(),
   setExpandFileChanges: (on) => {
