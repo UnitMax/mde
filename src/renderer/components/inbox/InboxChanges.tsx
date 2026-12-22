@@ -388,7 +388,7 @@ export function InboxChangesBadge({ threadId }: { threadId: string }): JSX.Eleme
           data-testid={`inbox-changes-${threadId}`}
           data-stale={state?.stale || undefined}
           className={cn(
-            '-ml-1 flex max-w-full items-center gap-1.5 rounded px-1 py-0.5 text-[11px] tabular-nums transition-colors',
+            '-ml-1 flex max-w-full cursor-pointer items-center gap-1.5 rounded px-1 py-0.5 text-[11px] tabular-nums transition-colors',
             'hover:bg-fg/10 hover:text-fg-muted data-[state=open]:bg-fg/10 data-[state=open]:text-fg-muted',
             changed ? 'text-fg-subtle' : 'text-warn'
           )}

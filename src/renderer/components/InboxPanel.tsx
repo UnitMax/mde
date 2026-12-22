@@ -342,7 +342,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
             aria-current={selected || undefined}
             aria-label={multiSelected ? `${title}, selected` : undefined}
             onClick={(event) => onSelect(thread, event)}
-            className={cn('flex w-full min-w-0 flex-col justify-center rounded pl-4 pr-2 text-left', preview ? 'gap-px py-1.5' : 'h-[30px]')}
+            className={cn('flex w-full min-w-0 cursor-pointer flex-col justify-center rounded pl-4 pr-2 text-left', preview ? 'gap-px py-1.5' : 'h-[30px]')}
           >
             <span
               className={cn(

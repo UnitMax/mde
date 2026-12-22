@@ -59,7 +59,7 @@ function DraftRow({
           data-testid={`inbox-draft-${draft.id}`}
           aria-current={selected || undefined}
           onClick={onOpen}
-          className="flex h-[30px] w-full min-w-0 items-center gap-2 rounded pl-4 pr-2 text-left group-hover:pr-28 group-focus-within:pr-28"
+          className="flex h-[30px] w-full min-w-0 cursor-pointer items-center gap-2 rounded pl-4 pr-2 text-left group-hover:pr-28 group-focus-within:pr-28"
         >
           {showProject && (
             <span title={draftFolderLabel(draft, folders)} className="flex shrink-0">
