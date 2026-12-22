@@ -556,6 +556,11 @@ no tint on the row, so that what needs you stands out more than what is merely n
 (`.soft-card`, the message box's hairline and soft lift); every row has a clear border of the same width, so opening
 one moves nothing.
 
+Rows and panel are memoized: the list can hold hundreds of rows, and drawing them all again on every change in the window
+made opening a thread, F10 and dragging a sidebar slow. A row therefore gets handlers that keep their identity
+(`rowHandlers`), and what only its menu needs (the Snooze times, whose dates are slow to format) belongs in a component
+the menu draws once it is open.
+
 **Preview line.** A switch in the toolbar's menu and in Settings → Inbox (`mde.inbox-previews`, off by default;
 `store/inbox-view.ts`) adds a second line to every row with the start of the thread's last reply, which tells apart
 threads with the same title (agents name many "Greeting"). The main process keeps it in `inbox.json` as the thread's
