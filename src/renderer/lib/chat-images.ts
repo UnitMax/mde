@@ -32,8 +32,11 @@ export interface ChatImageScope {
 
 type ToolPart = Extract<ChatPart, { kind: 'tool' }>
 
+/** One formatter for all of them: `toLocaleTimeString` makes a new one for each time, which is slow. */
+const CLOCK = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+
 function clock(time: number): string {
-  return new Date(time).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  return CLOCK.format(time)
 }
 
 function baseName(path: string): string {
@@ -123,7 +126,8 @@ export function userGroup(time: number): string {
 /**
  * Every picture of a conversation, in order: the ones the person sent, the ones tools gave the agent, and the files of
  * the folder its replies show. Pictures of the agent's whole turn share one group, named by when the turn began. A
- * file shown more than once is listed once, where it is first shown.
+ * file shown more than once is listed once, where it is first shown. It runs for every bit of text that streams in, so
+ * a group is named only once a picture needs it.
  */
 export function threadImages(messages: readonly ChatMessage[], scope: ChatImageScope): ViewerImage[] {
   const images: ViewerImage[] = []
@@ -134,18 +138,22 @@ export function threadImages(messages: readonly ChatMessage[], scope: ChatImageS
     images.push(image)
   }
   let turn: string | null = null
+  let turnStart: number | null = null
+  const turnGroup = (): string => (turn ??= `Agent · ${clock(turnStart!)}`)
   for (const message of messages) {
     if (message.kind === 'user') {
       turn = null
+      turnStart = null
+      if (!message.attachments?.length) continue
       const group = userGroup(message.time)
-      for (const attachment of message.attachments ?? []) add(attachmentImage(scope, message, attachment, group))
+      for (const attachment of message.attachments) add(attachmentImage(scope, message, attachment, group))
       continue
     }
     if (message.kind !== 'assistant') continue
-    turn ??= `Agent · ${clock(message.time)}`
+    turnStart ??= message.time
     for (const part of message.parts) {
-      if (part.kind === 'tool') for (const image of part.images ?? []) add(toolImage(scope, message.id, part, image, turn))
-      else if (part.kind === 'text') for (const { src, alt } of markdownImages(part.text)) add(folderImage(scope, src, alt, turn, message.id))
+      if (part.kind === 'tool') for (const image of part.images ?? []) add(toolImage(scope, message.id, part, image, turnGroup()))
+      else if (part.kind === 'text') for (const { src, alt } of markdownImages(part.text)) add(folderImage(scope, src, alt, turnGroup(), message.id))
     }
   }
   return images
