@@ -23,6 +23,7 @@ import type {
 } from '@shared/types'
 import { rememberChoice } from '@shared/inbox-composer'
 import { appendLive, mergePending, pruneLive, type LivePart } from '@/lib/chat'
+import { chatOpenAnswered, chatOpenFailed, chatOpenStarted } from '@/lib/chat-open-timing'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { mcpTargetKey } from '@/lib/mcp'
 import { useInboxMcp } from '@/store/inbox-mcp'
@@ -298,6 +299,10 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
       }
       configure()
       const unsubscribeSettings = subscribeTerminalSettings(configure)
+      const unsubscribeSelection = useWorkspace.subscribe((state, previous) => {
+        const id = state.selectedInboxThreadId
+        if (id !== previous.selectedInboxThreadId) chatOpenStarted(id, id ? get().threads[id]?.messages.length ?? 0 : 0)
+      })
       const unsubscribeEvents = window.api.chat.onEvent((event) => get().applyEvent(event))
       // An agent added a project (or a worktree) through the MDE MCP. Only the list is read again: the
       // new-thread page's own choice is the person's, and stays.
@@ -313,6 +318,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
         .catch(() => set({ foldersLoaded: true }))
       return () => {
         unsubscribeSettings()
+        unsubscribeSelection()
         unsubscribeEvents()
         unsubscribeFolders?.()
       }
@@ -426,6 +432,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
           const page = await window.api.chat.messages({ threadId })
           // What was held when this read began is old news if this app changed it since.
           const read = (pendingChangedAt.get(threadId) ?? 0) >= startedAt ? undefined : page.pending
+          chatOpenAnswered(threadId, page.messages.length, page.timing)
           patchThread(threadId, (thread) => {
             const messages = thread.cut ? [...page.messages] : mergeNewest(thread.messages, page.messages)
             const keptOlder = !thread.cut && thread.messages.length > 0 && messages.length > page.messages.length
@@ -444,6 +451,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
             }
           })
         } catch (error) {
+          chatOpenFailed(threadId)
           patchThread(threadId, { loading: false, error: ipcErrorMessage(error, 'Something went wrong.') })
         } finally {
           refreshing.delete(threadId)

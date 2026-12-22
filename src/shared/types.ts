@@ -712,6 +712,16 @@ export interface ChatPendingMessage {
   message: Extract<ChatMessage, { kind: 'user' }>
 }
 
+/** How long the parts of reading a conversation took in the main process, in ms. */
+export interface ChatReadTiming {
+  /** The messages OpenCode holds for the agent, read before the conversation. */
+  held: number
+  /** The conversation itself, with what is read at the same time. */
+  conversation: number
+  /** The subagents' models and sessions, read after it. */
+  subagents: number
+}
+
 export interface ChatMessagesPage {
   /** Oldest first. */
   messages: ChatMessage[]
@@ -737,6 +747,8 @@ export interface ChatMessagesPage {
    * `pending` it comes with the newest page only, and is absent when OpenCode did not answer.
    */
   compactionHeld?: boolean
+  /** With the thread's own newest page only; see `lib/chat-open-timing.ts`. */
+  timing?: ChatReadTiming
 }
 
 export interface ChatPermission {

@@ -1842,6 +1842,10 @@ follow-up switches the session's agent or model first only when you changed them
 keeps the last ten opened threads in memory so going back to one is instant; MDE never writes
 messages to disk.
 
+**Timing.** Opening a thread writes one `[chat open]` line to the developer tools' console (Ctrl+Shift+I; Cmd+Option+I
+on a Mac): when the messages arrived after the click, with the main process's share split into its reads from
+OpenCode, and how long drawing them took (`lib/chat-open-timing.ts`). It holds times and counts only and is not kept.
+
 **Long conversations.** Drawing a message costs a few milliseconds (each reply is a Markdown editor
 of its own), so a thread does not draw all it has loaded. `ChatThreadView` draws the conversation from
 one message on, at first the 40th from the end (`DRAWN_MESSAGES`, `drawnStart` in `lib/chat.ts`); the

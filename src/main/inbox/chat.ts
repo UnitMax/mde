@@ -1025,6 +1025,7 @@ export class InboxChatService {
         return loadPage()
       }
     }
+    const startedAt = performance.now()
     // Read before the conversation: a message delivered in between is then in both, which the reader
     // sorts out by ID, and not in neither. The newest page only; and a service that cannot say leaves it unknown.
     const inbox = request.cursor || !own
@@ -1032,6 +1033,7 @@ export class InboxChatService {
       : await this.dependencies.client.request(thread.target, 'session.inbox.list', { params: { sessionID: thread.id } })
         .then((answer) => ({ pending: parsePendingMessages(answer, this.dependencies.thumbnail), compactionHeld: holdsCompaction(answer) }))
         .catch(() => undefined)
+    const heldAt = performance.now()
     const [page, active, session] = await Promise.all([
       loadPage(),
       this.dependencies.client.request(thread.target, 'session.active'),
@@ -1041,11 +1043,15 @@ export class InboxChatService {
         : this.dependencies.client.request(thread.target, 'session.get', { params: { sessionID: thread.id } }).catch(() => null),
     ])
     const result = parseMessagesPage(page, parseActiveSessions(active).has(sessionId), pageSize, this.dependencies.thumbnail)
+    const readAt = performance.now()
     await this.loadSubagentModels(thread, result, sessionId)
+    const timing = request.cursor || !own
+      ? undefined
+      : { held: heldAt - startedAt, conversation: readAt - heldAt, subagents: performance.now() - readAt }
     const usage = session ? parseSessionUsage(session) : null
     // Only an answer from the service says whether a revert is staged; without one it stays unknown.
     const revert = session ? parseSessionRevert(session) : undefined
-    return { ...result, ...(usage ? { usage } : {}), ...(revert !== undefined ? { revert } : {}), ...(inbox ?? {}) }
+    return { ...result, ...(usage ? { usage } : {}), ...(revert !== undefined ? { revert } : {}), ...(inbox ?? {}), ...(timing ? { timing } : {}) }
   }
 
   /** Looks for text in the messages of all threads; see `InboxSearch`. */

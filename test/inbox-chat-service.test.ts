@@ -951,8 +951,10 @@ describe('Inbox chat service', () => {
       'session.get': new Error('gone'),
     })
     await failing.service.create({ folderId: failing.folder.id, text: 'Hi', agent: 'build', model })
-    const page = await failing.service.messages({ threadId: 'ses_new' })
+    const { timing, ...page } = await failing.service.messages({ threadId: 'ses_new' })
     expect(page).toEqual({ messages: [], older: null, running: false })
+    expect(timing).toEqual({ held: expect.any(Number), conversation: expect.any(Number), subagents: expect.any(Number) })
+    expect(await failing.service.messages({ threadId: 'ses_new', cursor: 'older-1' })).not.toHaveProperty('timing')
     failing.service.stop()
   })
 

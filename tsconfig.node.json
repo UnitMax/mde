@@ -142,6 +142,7 @@
     "src/renderer/components/inbox/MdeMcpSettings.tsx",
     "src/renderer/components/inbox/*.tsx",
     "src/renderer/lib/chat.ts",
+    "src/renderer/lib/chat-open-timing.ts",
     "src/renderer/lib/model-favorites.ts",
     "src/renderer/lib/chat-quote.ts",
     "src/renderer/lib/chat-quote-marks.ts",
