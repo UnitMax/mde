@@ -31,7 +31,6 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/store/workspace'
 import { directoryLeafName } from '@/lib/terminal-title'
-import { INBOX_TERMINAL_SESSION_ID } from '@shared/inbox-terminal'
 import { sandboxOfTerminal } from '@shared/sandbox-terminal'
 import { dropTerminalReference, endTerminalReferenceDrag, moveTerminalReference } from '@/terminal/reference-drag'
 import {
@@ -86,17 +85,14 @@ import {
   terminalDropQuotingNotice
 } from '@/terminal/drop'
 import { terminalPrimarySelectionMode } from '@/terminal/clipboard'
-import { SessionTabStrip } from '@/components/SessionTabStrip'
 import { TerminalPaneHeader } from '@/components/TerminalPaneHeader'
 import { TerminalPaneOverlay } from '@/components/TerminalPaneOverlay'
 import { TerminalStrike } from '@/components/TerminalStrike'
 import { isShortcut } from '@/store/shortcuts'
 import { formatChord } from '@shared/shortcuts'
-import { sessionTabs } from '@/terminal/tabs'
 import { useTerminalPlace } from '@/store/terminal-place'
 
 const FALLBACK_SIZE: PtySize = { cols: 80, rows: 24 }
-const noop = (): void => {}
 const RESIZE_DEBOUNCE_MS = 100
 
 function textInputHasFocus(): boolean {
@@ -108,18 +104,9 @@ function textInputHasFocus(): boolean {
 
 interface TerminalViewProps {
   session: Session
-  activeTab: { id: string }
+  /** Which tab the panes belong to: another one starts with no pane focused or fullscreen. */
+  tabId: string
   terminalLayout: SessionTerminalLayout
-  /**
-   * Drawn inside another view, as the Inbox does in its sidebar: without the tab strip, which is in that view's header, and with keyboard
-   * shortcuts that act only while the keyboard is in this view. The tab callbacks are not needed then.
-   */
-  embedded?: boolean
-  onSelectTab?: (tabId: string) => void
-  onAddTab?: () => void
-  onTabRenameStart?: () => void
-  onRenameTab?: (tabId: string, name: string) => void
-  onCloseTab?: (tabId: string) => void
   onSplitPane: (terminalId: string, side: TerminalSplitSide) => void
   onLayoutResize: (splitId: string, ratio: number) => void
   onPaneOrderChange: (terminalIds: readonly string[]) => void
@@ -1077,14 +1064,8 @@ function TerminalResizeHandle({
 
 export function TerminalView({
   session: selectedSession,
-  activeTab,
+  tabId,
   terminalLayout,
-  embedded = false,
-  onSelectTab = noop,
-  onAddTab = noop,
-  onTabRenameStart = noop,
-  onRenameTab = noop,
-  onCloseTab = noop,
   onSplitPane,
   onLayoutResize,
   onPaneOrderChange,
@@ -1102,11 +1083,10 @@ export function TerminalView({
   const [terminalSettings, setTerminalSettings] = useState<TerminalSettings>(() => getTerminalSettings())
   const rootRef = useRef<HTMLDivElement>(null)
   const gridRef = useRef<HTMLDivElement>(null)
-  /** Whether a key press is this view's to act on: any, in the Sessions view; only ones typed inside it, when embedded. */
+  /** Whether a key press is the terminal's to act on: only one typed inside it. */
   const handlesKey = useCallback(
-    (event: KeyboardEvent): boolean =>
-      !embedded || (event.target instanceof Node && rootRef.current?.contains(event.target) === true),
-    [embedded]
+    (event: KeyboardEvent): boolean => event.target instanceof Node && rootRef.current?.contains(event.target) === true,
+    []
   )
   const reorderDragRef = useRef<TerminalReorderDragState | null>(null)
   const focusedTerminalIdRef = useRef<string | null>(null)
@@ -1133,7 +1113,7 @@ export function TerminalView({
     setFocusedTerminalId(null)
     setSplitModifierHeld(false)
     setFullscreenTerminalId(null)
-  }, [activeTab.id, selectedSession.id])
+  }, [tabId, selectedSession.id])
 
   const requestClosePane = (terminalId: string): void => {
     if (!isTerminalPaneClosable(terminalLayout.panes, terminalId)) return
@@ -1162,8 +1142,6 @@ export function TerminalView({
     }
   }, [])
 
-  // Only the Inbox terminal's panes can be put into a message.
-  const referenceable = selectedSession.id === INBOX_TERMINAL_SESSION_ID
   /** A pane's title as its header shows it. */
   const paneTitle = (terminalId: string): string =>
     terminalLayout.panes.find((pane) => pane.terminalId === terminalId)?.title?.trim()
@@ -1179,7 +1157,7 @@ export function TerminalView({
       : null
 
     // An Inbox terminal pane carried out of the terminal can be dropped into a message (reference-drag.ts).
-    if (referenceable) moveTerminalReference(paneTitle(drag.sourceTerminalId), point.clientX, point.clientY, pointInside(grid, point))
+    moveTerminalReference(paneTitle(drag.sourceTerminalId), point.clientX, point.clientY, pointInside(grid, point))
 
     if (targetTerminalId === drag.targetTerminalId) return
     drag.targetTerminalId = targetTerminalId
@@ -1265,7 +1243,7 @@ export function TerminalView({
     })
     const { targetTerminalId } = drag
     const grid = gridRef.current
-    if (referenceable && !targetTerminalId && !pointInside(grid, event)) {
+    if (!targetTerminalId && !pointInside(grid, event)) {
       const dropped = dropTerminalReference({ terminalId: drag.sourceTerminalId, title: paneTitle(drag.sourceTerminalId), clientX: event.clientX, clientY: event.clientY })
       // The message box it went into may lie under the terminal.
       if (dropped) useTerminalPlace.getState().uncover()
@@ -1300,7 +1278,7 @@ export function TerminalView({
     const onFocus = (event: FocusEvent): void => {
       const target = event.target
       if (!(target instanceof Element)) return
-      if ((embedded && !rootRef.current?.contains(target)) ||
+      if (!rootRef.current?.contains(target) ||
         (target.closest('input, textarea, [contenteditable="true"], [role="dialog"], [role="alertdialog"]') &&
           !target.closest('.terminal-host'))) clear()
     }
@@ -1316,7 +1294,7 @@ export function TerminalView({
       document.removeEventListener('visibilitychange', clear)
       document.removeEventListener('focusin', onFocus)
     }
-  }, [handlesKey, embedded])
+  }, [handlesKey])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
@@ -1543,19 +1521,6 @@ export function TerminalView({
 
   return (
     <div ref={rootRef} className="relative z-0 isolate flex h-full min-w-0 flex-col bg-bg">
-      {!embedded && (
-        <SessionTabStrip
-          tabs={sessionTabs(selectedSession)}
-          activeTabId={activeTab.id}
-          label={`${selectedSession.name} terminal tabs`}
-          className="fancy-glass h-9 shrink-0 border-b border-line bg-panel px-2"
-          onSelect={onSelectTab}
-          onAdd={onAddTab}
-          onRenameStart={onTabRenameStart}
-          onRename={(tabId, name) => { if (name) onRenameTab(tabId, name) }}
-          onClose={onCloseTab}
-        />
-      )}
       <div
         ref={gridRef}
         data-testid="terminal-grid"

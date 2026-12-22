@@ -2,8 +2,8 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SessionGitGraph } from '../src/renderer/components/SessionGitGraph'
-import { useSessionGitGraph } from '../src/renderer/store/session-git-graph'
+import { TerminalGitGraph } from '../src/renderer/components/TerminalGitGraph'
+import { useTerminalGitGraph } from '../src/renderer/store/terminal-git-graph'
 import type { GitTerminalInfoResponse, InboxChangesResponse, InboxGitGraph } from '../src/shared/types'
 
 const h = (seed: string): string => seed.repeat(40).slice(0, 40)
@@ -34,7 +34,7 @@ let container: HTMLDivElement
 
 const view = (): HTMLElement | null => container.querySelector('[data-testid="git-graph-view"]')
 const render = (props: { terminalIds?: string[]; filePath?: string } = {}): Promise<void> => act(async () => {
-  root.render(createElement(SessionGitGraph, { sessionId: 'session-1', terminalIds: props.terminalIds ?? [pane, other], filePath: props.filePath }))
+  root.render(createElement(TerminalGitGraph, { backLabel: 'Conversation', terminalIds: props.terminalIds ?? [pane, other], filePath: props.filePath }))
 })
 
 beforeEach(() => {
@@ -43,7 +43,7 @@ beforeEach(() => {
   graphRead.mockClear()
   terminalInfo.mockClear()
   changesRead.mockClear()
-  useSessionGitGraph.setState({ terminalId: null })
+  useTerminalGitGraph.setState({ terminalId: null })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -54,11 +54,11 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-describe('Sessions Git graph', () => {
+describe('a terminal’s Git graph', () => {
   it('shows the graph of the terminal whose chip was clicked, with its uncommitted files', async () => {
     await render()
     expect(view()).toBeNull()
-    await act(async () => useSessionGitGraph.getState().toggle(pane))
+    await act(async () => useTerminalGitGraph.getState().toggle(pane))
     expect(view()).not.toBeNull()
     expect(graphRead).toHaveBeenCalledWith({ terminalId: pane, limit: 400, scope: 'all', threads: true })
     const working = container.querySelector<HTMLElement>('[data-testid="git-graph-row"][data-hash="working-tree"]')!
@@ -68,15 +68,15 @@ describe('Sessions Git graph', () => {
     const files = Array.from(container.querySelectorAll<HTMLElement>('[data-testid="git-graph-working-file"]'))
     expect(files.map((f) => f.textContent)).toEqual([expect.stringContaining('a.ts'), expect.stringContaining('b.ts')])
     // Its header goes back to the terminals.
-    expect(container.querySelector('[data-testid="git-graph-back"]')?.textContent).toContain('Terminals')
+    expect(container.querySelector('[data-testid="git-graph-back"]')?.textContent).toContain('Conversation')
     await act(async () => { view()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     await act(async () => { view()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     expect(view()).toBeNull()
-    expect(useSessionGitGraph.getState().terminalId).toBeNull()
+    expect(useTerminalGitGraph.getState().terminalId).toBeNull()
   })
 
   it('reviews an uncommitted file in the graph’s panel, and the graph is still there, on the same row, after', async () => {
-    useSessionGitGraph.setState({ terminalId: pane })
+    useTerminalGitGraph.setState({ terminalId: pane })
     await render()
     await act(async () => container.querySelector<HTMLElement>('[data-testid="git-graph-row"][data-hash="working-tree"]')!.click())
     await act(async () => container.querySelector<HTMLElement>('[data-testid="git-graph-working-file"]')!.click())
@@ -92,15 +92,15 @@ describe('Sessions Git graph', () => {
   })
 
   it('closes when its pane is gone, or when a file is opened over the terminals', async () => {
-    useSessionGitGraph.setState({ terminalId: pane })
+    useTerminalGitGraph.setState({ terminalId: pane })
     await render()
     expect(view()).not.toBeNull()
     await render({ filePath: 'README.md' })
     expect(view()).toBeNull()
-    useSessionGitGraph.setState({ terminalId: pane })
+    useTerminalGitGraph.setState({ terminalId: pane })
     await render({ filePath: 'README.md' })
     expect(view()).not.toBeNull()
     await render({ terminalIds: [other], filePath: 'README.md' })
-    expect(useSessionGitGraph.getState().terminalId).toBeNull()
+    expect(useTerminalGitGraph.getState().terminalId).toBeNull()
   })
 })

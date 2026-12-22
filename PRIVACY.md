@@ -36,11 +36,9 @@ MDE writes the following data to filesystem and Chromium application storage. It
 depends on the operating system and account configuration; mounted, redirected, synchronized or
 backed-up locations can place copies elsewhere. These stores are not encrypted by MDE.
 
-- `workspace.json` under Electron's user-data directory: terminal session names and order,
-  platform and distro details, shell overrides, tab and terminal layout, and To Do projects
-  with their task titles and descriptions.
+- `workspace.json` under Electron's user-data directory: To Do projects with their task titles and descriptions.
 - `terminal-directories.json` under Electron's user-data directory: the last reported directory of
-  each terminal pane, its terminal and owning session IDs, and its native/WSL target (including the
+  each terminal pane, its terminal ID, and its native/WSL target (including the
   distro name). These plain-text records reopen fresh shells in the same folders after restarting
   MDE. Removed panes are forgotten. Commands, terminal output and conversation content are not saved
   in these records.
@@ -91,8 +89,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
 - The renderer's local storage (`mde.markdown-preview-width`): whether the Markdown preview is a
   centered column or fills the page (the word `centered` or `full`).
 - The renderer's local storage (`mde.shortcuts`): the keyboard shortcuts you changed.
-- The renderer's local storage (`mde.workspace-navigation`): the last active tab (Sessions, To Do
-  or Inbox) and the selected Inbox thread's session ID, or `null` for the new-thread page. MDE
+- The renderer's local storage (`mde.workspace-navigation`): the last active tab (Inbox or
+  To Do) and the selected Inbox thread's session ID, or `null` for the new-thread page. MDE
   restores this view on startup and opens the saved thread only if it is still in the Inbox.
 - The renderer's local storage (`mde.inbox-sidebar-changes`): whether the Inbox's thread list shows
   each thread's Git changes (the word `on` or `off`).
@@ -334,7 +332,7 @@ Counts and diff previews stay in memory; MDE does not save them or create a snap
 store. Viewing changes does not read conversation history, contact OpenCode or a model
 provider, or modify files.
 
-The **Git graph** (a button in the Inbox Changes tab, or a terminal's Git chip in Sessions) reads the
+The **Git graph** (a button in the Inbox Changes tab, or a terminal's Git chip) reads the
 checkout's commit history, branches,
 remote-tracking branches and tags with local Git commands when it opens, and a commit's message and
 changed files when you choose one. Author names, messages and hashes stay in memory and are not
@@ -460,12 +458,11 @@ system clipboard; text placed in an Inbox message box can become a persistent un
 
 ## Network behavior in the released application
 
-In Sessions mode, the Files sidebar reads the selected terminal’s current directory.
 Each terminal header reads Git metadata for that terminal’s checkout. The Inbox Changes tab reads
 changes and diffs on demand. Directory reports update the local
 per-terminal records described above. File previews and Git results are held in memory and are
-not added to the saved workspace. Inbox file browsing
-continues to use the selected thread or folder.
+not added to the saved workspace. File browsing
+uses the selected thread's or project's folder.
 
 MDE reads files and invokes commands to support terminal sessions and file actions: Git for
 repository status/diffs and worktree creation/removal, `wsl.exe` on Windows, and the configured

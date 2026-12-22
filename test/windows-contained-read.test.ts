@@ -6,7 +6,7 @@ import { promisify } from 'node:util'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { readContainedFile } from '../src/main/files/read'
 import { WINDOWS_CONTAINED_READER } from '../src/main/files/windows-read'
-import { resolveWindowsShell } from '../src/main/windows-executable'
+import { resolveWindowsPowerShell } from '../src/main/windows-executable'
 
 /** Junctions need no symlink privilege. These tests run on native Windows, including CI. */
 describe.skipIf(process.platform !== 'win32')('native Windows contained file reads', () => {
@@ -107,7 +107,7 @@ describe.skipIf(process.platform !== 'win32')('native Windows contained file rea
       '[IO.Directory]::Move($env:MDE_PIN_PATH + "-moved", $env:MDE_PIN_PATH)',
       'Write-Output "PIN_LOCKS_OK"',
     ].join('\n')
-    const result = await promisify(execFile)(resolveWindowsShell('powershell.exe'), [
+    const result = await promisify(execFile)(resolveWindowsPowerShell(), [
       '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64'),
     ], { env: { ...process.env, MDE_PIN_PATH: sub }, timeout: 30_000, windowsHide: true })
     expect(result.stdout).toContain('PIN_LOCKS_OK')

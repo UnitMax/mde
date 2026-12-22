@@ -55,19 +55,6 @@ const api: RendererApi = {
   workspace: {
     list: () => ipcRenderer.invoke(IpcChannels.workspaceList)
   },
-  sessions: {
-    create: (input) => ipcRenderer.invoke(IpcChannels.sessionsCreate, input),
-    duplicate: (id) => ipcRenderer.invoke(IpcChannels.sessionsDuplicate, id),
-    update: (req) => ipcRenderer.invoke(IpcChannels.sessionsUpdate, req),
-    reorder: (req) => ipcRenderer.invoke(IpcChannels.sessionsReorder, req),
-    remove: (id) => ipcRenderer.invoke(IpcChannels.sessionsRemove, id)
-  },
-  tabs: {
-    create: (req) => ipcRenderer.invoke(IpcChannels.tabsCreate, req),
-    select: (req) => ipcRenderer.invoke(IpcChannels.tabsSelect, req),
-    update: (req) => ipcRenderer.invoke(IpcChannels.tabsUpdate, req),
-    remove: (req) => ipcRenderer.invoke(IpcChannels.tabsRemove, req)
-  },
   pty: {
     startInFolder: (req) => ipcRenderer.invoke(IpcChannels.ptyStartInFolder, req),
     configureInbox: (req) => ipcRenderer.invoke(IpcChannels.ptyConfigureInbox, req),

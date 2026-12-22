@@ -21,10 +21,8 @@ const electronMock = vi.hoisted(() => {
 })
 
 const workspaceMock = vi.hoisted(() => ({
-  createTodoProject: vi.fn(), createTodoTask: vi.fn(), createSession: vi.fn(), duplicateSession: vi.fn(),
-  getSession: vi.fn(), loadWorkspace: vi.fn(), moveTodoTask: vi.fn(), removeTodoProject: vi.fn(),
-  removeTodoTask: vi.fn(), removeSession: vi.fn(), reorderSession: vi.fn(), createSessionTab: vi.fn(), removeSessionTab: vi.fn(),
-  selectSessionTab: vi.fn(), updateTodoProject: vi.fn(), updateTodoTask: vi.fn(), updateSession: vi.fn(), updateSessionTab: vi.fn(),
+  createTodoProject: vi.fn(), createTodoTask: vi.fn(), loadWorkspace: vi.fn(), moveTodoTask: vi.fn(), removeTodoProject: vi.fn(),
+  removeTodoTask: vi.fn(), updateTodoProject: vi.fn(), updateTodoTask: vi.fn(),
 }))
 
 vi.mock('electron', () => electronMock)
@@ -64,7 +62,6 @@ describe('the Inbox terminal over IPC', () => {
 
   beforeEach(() => {
     electronMock.handlers.clear()
-    workspaceMock.getSession.mockReset().mockResolvedValue(null)
     ptyManager.ensure.mockClear()
     // On Windows the terminal is a shell in a WSL distro, which it looks up.
     vi.mocked(listDistros).mockResolvedValue([{ name: 'Ubuntu', state: 'Running', version: 2, isDefault: true }])
@@ -74,22 +71,18 @@ describe('the Inbox terminal over IPC', () => {
   it('starts a shell for the reserved session ID in the home directory, without consulting the workspace', async () => {
     const terminalId = 'inbox-terminal:tab:inbox-terminal:tab:default:pane:pane-1'
     await expect(handler(IpcChannels.ptyEnsure)(trustedEvent, { terminalId, sessionId: 'inbox-terminal', size, palette })).resolves.toBe('running')
-    expect(workspaceMock.getSession).not.toHaveBeenCalled()
     const call = ptyManager.ensure.mock.calls[0] as unknown as [string, Session]
     expect(call[0]).toBe(terminalId)
     expect(call[1]).toMatchObject({ id: 'inbox-terminal', kind: process.platform === 'win32' ? 'wsl' : 'native' })
   })
 
-  it('still resolves an ordinary session from the workspace', async () => {
-    const session: Session = { id: 'ses-1', name: 'App', kind: 'native', createdAt: '' }
-    workspaceMock.getSession.mockResolvedValue(session)
-    await handler(IpcChannels.ptyEnsure)(trustedEvent, { terminalId: 't1', sessionId: 'ses-1', size, palette })
-    expect((ptyManager.ensure.mock.calls[0] as unknown as [string, Session])[1]).toBe(session)
+  it('starts nothing for any other session ID', async () => {
+    await expect(handler(IpcChannels.ptyEnsure)(trustedEvent, { terminalId: 't1', sessionId: 'ses-1', size, palette })).resolves.toBe('none')
+    expect(ptyManager.ensure).not.toHaveBeenCalled()
   })
 
   it('does not let anything but a terminal request name it: session file access is not available', async () => {
     await expect(handler(IpcChannels.filesList)(trustedEvent, { sessionId: 'inbox-terminal', path: '' })).rejects.toThrow()
-    expect(workspaceMock.getSession).not.toHaveBeenCalled()
   })
 })
 
@@ -136,9 +129,7 @@ describe('Inbox terminal panes in a sandbox', () => {
     expect(pty.ensure.mock.lastCall?.[4]).toBeUndefined()
   })
 
-  it('never runs one for a Sessions pane with the same key', async () => {
-    const session: Session = { id: 'ses-1', name: 'App', kind: 'native', createdAt: '' }
-    workspaceMock.getSession.mockResolvedValue(session)
+  it('never runs one for another session ID with the same key', async () => {
     await handler(IpcChannels.ptyEnsure)(trustedEvent, { terminalId: 'ses-1:tab:default:pane:sandbox-sbx0123456789ab-a1b2c3d4e5f6', sessionId: 'ses-1', size, palette })
     expect(manager.terminal).not.toHaveBeenCalled()
     expect(pty.ensure.mock.lastCall?.[4]).toBeUndefined()

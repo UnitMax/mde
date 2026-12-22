@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { GitTerminalInfoResponse } from '../src/shared/types'
 import { TerminalGitInfo } from '../src/renderer/components/TerminalGitInfo'
 import { useWorkspace } from '../src/renderer/store/workspace'
-import { useSessionGitGraph } from '../src/renderer/store/session-git-graph'
+import { useTerminalGitGraph } from '../src/renderer/store/terminal-git-graph'
 
 const roots: Root[] = []
 const terminalInfo = vi.fn()
@@ -61,11 +61,11 @@ describe('TerminalGitInfo', () => {
     expect(info?.tagName).toBe('BUTTON')
     expect(info?.getAttribute('aria-pressed')).toBe('false')
     await act(async () => info?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-    expect(useSessionGitGraph.getState().terminalId).not.toBeNull()
+    expect(useTerminalGitGraph.getState().terminalId).not.toBeNull()
     expect(info?.getAttribute('aria-pressed')).toBe('true')
     expect(info?.getAttribute('aria-label')).toContain('Close the Git graph')
     await act(async () => info?.dispatchEvent(new MouseEvent('click', { bubbles: true })))
-    expect(useSessionGitGraph.getState().terminalId).toBeNull()
+    expect(useTerminalGitGraph.getState().terminalId).toBeNull()
   })
 
   it('renders nothing outside a repository', async () => {

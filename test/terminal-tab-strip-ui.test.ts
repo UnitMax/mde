@@ -2,9 +2,9 @@
 import { act, createElement, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { SessionTabStrip } from '../src/renderer/components/SessionTabStrip'
+import { TerminalTabStrip } from '../src/renderer/components/inbox/TerminalTabStrip'
 
-type StripProps = ComponentProps<typeof SessionTabStrip>
+type StripProps = ComponentProps<typeof TerminalTabStrip>
 
 function props(names: string[], activeIndex = 0, overrides: Partial<StripProps> = {}): StripProps {
   return {
@@ -23,11 +23,11 @@ function props(names: string[], activeIndex = 0, overrides: Partial<StripProps> 
 let root: Root
 let container: HTMLDivElement
 
-const render = (next: StripProps): Promise<void> => act(async () => root.render(createElement(SessionTabStrip, next)))
+const render = (next: StripProps): Promise<void> => act(async () => root.render(createElement(TerminalTabStrip, next)))
 const q = (testId: string): HTMLElement | null => container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
 const list = (): HTMLElement => container.querySelector<HTMLElement>('[role="tablist"]')!
 const tabs = (): HTMLElement[] => Array.from(container.querySelectorAll<HTMLElement>('[role="tab"]'))
-const renameInput = (): HTMLInputElement | null => q('session-tab-rename-input') as HTMLInputElement | null
+const renameInput = (): HTMLInputElement | null => q('terminal-tab-rename-input') as HTMLInputElement | null
 const click = (target: Element): Promise<void> => act(async () => { (target as HTMLElement).click() })
 const key = (target: Element, name: string): Promise<void> =>
   act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) })
@@ -74,7 +74,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-describe('SessionTabStrip', () => {
+describe('TerminalTabStrip', () => {
   describe('tabs', () => {
     it('lists the tabs and marks the one being shown', async () => {
       await render(props(['Server', 'Logs', 'Tests'], 1))
@@ -88,15 +88,15 @@ describe('SessionTabStrip', () => {
 
     it('marks a tab in which something waits, but not the one being shown', async () => {
       await render(props([], 0, { tabs: [{ id: 't0', name: 'Server', waiting: true }, { id: 't1', name: 'Logs', waiting: true }] }))
-      expect(tabs().map((item) => item.querySelector('[data-testid="session-tab-waiting"]') !== null)).toEqual([false, true])
+      expect(tabs().map((item) => item.querySelector('[data-testid="terminal-tab-waiting"]') !== null)).toEqual([false, true])
     })
 
     it('selects a tab by clicking it, and adds one with the plus', async () => {
       const next = props(['Server', 'Logs'])
       await render(next)
-      await click(q('session-tab-t1')!)
+      await click(q('terminal-tab-t1')!)
       expect(next.onSelect).toHaveBeenCalledWith('t1')
-      await click(q('session-tab-add')!)
+      await click(q('terminal-tab-add')!)
       expect(next.onAdd).toHaveBeenCalledTimes(1)
     })
   })
@@ -104,7 +104,7 @@ describe('SessionTabStrip', () => {
   describe('closing', () => {
     it('offers a close button on every tab when there are several', async () => {
       await render(props(['Server', 'Logs', 'Tests']))
-      expect(['t0', 't1', 't2'].map((id) => q(`session-tab-close-${id}`)?.getAttribute('aria-label'))).toEqual([
+      expect(['t0', 't1', 't2'].map((id) => q(`terminal-tab-close-${id}`)?.getAttribute('aria-label'))).toEqual([
         'Close Server',
         'Close Logs',
         'Close Tests',
@@ -114,7 +114,7 @@ describe('SessionTabStrip', () => {
     it('closes the tab it belongs to without selecting it', async () => {
       const next = props(['Server', 'Logs'], 0)
       await render(next)
-      await click(q('session-tab-close-t1')!)
+      await click(q('terminal-tab-close-t1')!)
       expect(next.onClose).toHaveBeenCalledWith('t1')
       expect(next.onSelect).not.toHaveBeenCalled()
     })
@@ -127,8 +127,8 @@ describe('SessionTabStrip', () => {
 
     it('keeps the buttons of tabs that are not shown out of sight until they are used', async () => {
       await render(props(['Server', 'Logs'], 0))
-      const shown = q('session-tab-close-t0')!.className
-      const idle = q('session-tab-close-t1')!.className
+      const shown = q('terminal-tab-close-t0')!.className
+      const idle = q('terminal-tab-close-t1')!.className
       expect(shown).toContain('opacity-100')
       expect(idle).toContain('opacity-0')
       expect(idle).toContain('group-hover:opacity-100')

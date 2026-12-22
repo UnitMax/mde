@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { GitBranch } from 'lucide-react'
 import type { GitTerminalInfoResponse } from '@shared/types'
 import { useWorkspace } from '@/store/workspace'
-import { useSessionGitGraph } from '@/store/session-git-graph'
+import { useTerminalGitGraph } from '@/store/terminal-git-graph'
 import { cn } from '@/lib/utils'
 import { formatGitCount, gitStatusAccessibleLabel, gitStatusBranchLabel } from '@/lib/git'
 
@@ -12,7 +12,7 @@ export function TerminalGitInfo({ terminalId }: { terminalId: string }): JSX.Ele
   const directory = useWorkspace((state) => state.terminalDirectories[terminalId])
   const status = useWorkspace((state) => state.statuses[terminalId] ?? 'none')
   const [info, setInfo] = useState<GitTerminalInfoResponse | null>(null)
-  const graphOpen = useSessionGitGraph((state) => state.terminalId === terminalId)
+  const graphOpen = useTerminalGitGraph((state) => state.terminalId === terminalId)
 
   useEffect(() => {
     let cancelled = false
@@ -73,7 +73,7 @@ export function TerminalGitInfo({ terminalId }: { terminalId: string }): JSX.Ele
       title={`${accessibleLabel}\n${graphOpen ? 'Close' : 'Open'} the Git graph`}
       onClick={(event) => {
         event.stopPropagation()
-        useSessionGitGraph.getState().toggle(terminalId)
+        useTerminalGitGraph.getState().toggle(terminalId)
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >

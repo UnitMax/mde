@@ -1,4 +1,4 @@
-import type { PersistedTerminalLayout, TerminalLayoutNode } from './types'
+import type { TerminalLayoutNode } from './types'
 
 /** Bounds process/resource use and validation depth independently of the arrangement. */
 export const MAX_TERMINAL_COUNT = 64
@@ -40,20 +40,4 @@ export function isTerminalLayoutTree(value: unknown): value is TerminalLayoutNod
     return visit(node.first) && visit(node.second)
   }
   return visit(value)
-}
-
-export function isPersistedTerminalLayout(value: unknown): value is PersistedTerminalLayout {
-  if (!record(value, ['tree', 'panes']) || !isTerminalLayoutTree(value.tree) || !Array.isArray(value.panes) ||
-    Object.getPrototypeOf(value.panes) !== Array.prototype) return false
-  const ids = terminalPaneIds(value.tree)
-  if (value.panes.length !== ids.length || Reflect.ownKeys(value.panes).length !== ids.length + 1) return false
-  for (let index = 0; index < ids.length; index += 1) {
-    const descriptor = Object.getOwnPropertyDescriptor(value.panes, String(index))
-    if (!descriptor || !('value' in descriptor)) return false
-    const pane: unknown = descriptor.value
-    if (!record(pane, ['id', 'title']) || pane.id !== ids[index]) return false
-    if (pane.title !== undefined && (typeof pane.title !== 'string' || !pane.title.trim() ||
-      pane.title.length > 4096 || /[\u0000-\u001f\u007f-\u009f]/.test(pane.title))) return false
-  }
-  return true
 }

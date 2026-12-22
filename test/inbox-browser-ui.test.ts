@@ -95,7 +95,7 @@ beforeEach(() => {
   useWorkspace.setState({
     inboxThreads: [],
     selectedInboxThreadId: null,
-    activeWorkspaceView: 'sessions',
+    activeWorkspaceView: 'todo',
     fileTreeCollapsed: true,
     platform: { platform: 'win32', isWindows: true },
     wslAvailable: true,

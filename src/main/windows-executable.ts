@@ -85,21 +85,8 @@ export function createWindowsExecutableResolver(dependencies: WindowsExecutableD
       const file = systemExecutable('System32\\wsl.exe', 'Windows WSL executable')
       return { file, cwd: win32.dirname(file) }
     },
-    shell(configured?: string): string {
-      const shell = configured?.trim() || 'powershell.exe'
-      switch (shell.toLowerCase()) {
-        case 'powershell':
-        case 'powershell.exe':
-          return systemExecutable('System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'Windows PowerShell')
-        case 'cmd':
-        case 'cmd.exe':
-          return systemExecutable('System32\\cmd.exe', 'Windows command prompt')
-        default:
-          if (!/^[A-Za-z]:[\\/]/.test(shell)) {
-            throw new Error('Custom Windows shells require a full executable path. Set the shell override to the installed .exe path.')
-          }
-          return executable(shell, 'Custom Windows shell')
-      }
+    powershell(): string {
+      return systemExecutable('System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'Windows PowerShell')
     },
   }
 }
@@ -111,6 +98,7 @@ export function resolveWslExecutable(platform: NodeJS.Platform = process.platfor
   return platform === 'win32' ? windowsExecutables.wsl() : { file: 'wsl.exe' }
 }
 
-export function resolveWindowsShell(configured?: string): string {
-  return windowsExecutables.shell(configured)
+/** For MDE's own reads of Windows files (`files/windows-read.ts`); terminals run in WSL. */
+export function resolveWindowsPowerShell(): string {
+  return windowsExecutables.powershell()
 }

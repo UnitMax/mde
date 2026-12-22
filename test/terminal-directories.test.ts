@@ -7,7 +7,7 @@ import { inboxTerminalSession } from '../src/shared/inbox-terminal'
 import { TerminalDirectoryStore, TERMINAL_DIRECTORIES_FILE } from '../src/main/pty/directories'
 
 const session: Session = {
-  id: 'session-1', name: 'Work', kind: 'native', createdAt: '',
+  id: 'inbox-terminal', name: 'Terminal', kind: 'native', createdAt: '',
 }
 let directory: string
 const stores: TerminalDirectoryStore[] = []
@@ -67,14 +67,25 @@ describe('saved terminal directories', () => {
     const store = await open()
     store.remember('pane-a', session, directory)
     store.remember('pane-b', session, directory)
-    store.remember('pane-c', { ...session, id: 'other' }, directory)
     store.forget('pane-a')
     store.forgetSession(session.id)
     await store.flush()
     const nextRun = await open()
     expect(nextRun.get('pane-a', session)).toBeUndefined()
     expect(nextRun.get('pane-b', session)).toBeUndefined()
-    expect(nextRun.get('pane-c', { ...session, id: 'other' })).toBe(directory)
+  })
+
+  it('drops the folders of the workspace sessions MDE used to have', async () => {
+    const other = { ...session, id: 'session-1' }
+    const store = await open()
+    store.remember('old', other, directory)
+    store.remember('pane', session, directory)
+    await store.flush()
+    const nextRun = await open()
+    expect(nextRun.get('old', other)).toBeUndefined()
+    nextRun.remember('pane', session, join(directory, 'next'))
+    await nextRun.flush()
+    expect(await fs.readFile(join(directory, TERMINAL_DIRECTORIES_FILE), 'utf8')).not.toContain('session-1')
   })
 
   it('flushes the newest records when directories change during an earlier save', async () => {

@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  createSession,
   createTodoTask,
   createTodoProject,
   initWorkspaceStore,
@@ -28,7 +27,6 @@ describe('To Do project persistence', () => {
   })
 
   it('creates, renames, and removes To Do projects independently', async () => {
-    const session = await createSession({ name: 'Terminal work', kind: 'native' })
     const todoProject = await createTodoProject({ name: '  Release plan  ', shorthand: 'REL' })
 
     expect(todoProject.name).toBe('Release plan')
@@ -41,7 +39,6 @@ describe('To Do project persistence', () => {
 
     const workspace = await loadWorkspace()
     expect(workspace.todoProjects).toEqual([])
-    expect(workspace.sessions).toEqual([session])
   })
 
   it('persists To Do projects across store reloads', async () => {

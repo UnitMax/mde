@@ -4,8 +4,7 @@ import { clearExplorerCaches } from '../src/renderer/lib/file-tree-cache'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { FilesListRequest, TerminalDirectoryRequest } from '../src/shared/ipc'
-import { fileRootKey } from '../src/renderer/lib/file-root'
+import type { FilesListRequest } from '../src/shared/ipc'
 import type { DirectoryContext } from '../src/shared/types'
 import { FILE_TREE_DROP_TYPE, readFileTreeDrop } from '../src/renderer/terminal/drop'
 import { FileTreePanel } from '../src/renderer/components/FileTreePanel'
@@ -29,7 +28,6 @@ const session: DirectoryContext = {
 
 async function renderPanel(
   target: DirectoryContext = session,
-  fileRoot?: TerminalDirectoryRequest | null,
   openInTerminal?: (folder: FilesListRequest) => Promise<void>,
 ): Promise<HTMLElement> {
   const container = document.createElement('div')
@@ -39,7 +37,7 @@ async function renderPanel(
   containers.push(container)
 
   await act(async () => {
-    root.render(createElement(FileTreePanel, { session: target, root: fileRoot, openInTerminal }))
+    root.render(createElement(FileTreePanel, { session: target, openInTerminal }))
   })
 
   return container
@@ -114,16 +112,6 @@ describe('FileTreePanel', () => {
     expect(container.querySelector('[data-path="src/index.ts"]')).toBeNull()
   })
 
-  it('preloads only the active root while collapsed and reuses it on open', async () => {
-    useWorkspace.setState({ fileTreeCollapsed: true })
-    const root = { terminalId: 'pane-1', directory: '/workspace/current' }
-    const container = await renderPanel(session, root)
-    expect(list).toHaveBeenCalledExactlyOnceWith({ ...root, path: '' })
-    await act(async () => useWorkspace.setState({ fileTreeCollapsed: false }))
-    expect(treeItem(container, 'src').getAttribute('aria-expanded')).toBe('false')
-    expect(list).toHaveBeenCalledTimes(1)
-  })
-
   it('restores expanded folders and scroll position across collapse', async () => {
     const container = await renderPanel()
     await act(async () => treeItem(container, 'src').click())
@@ -140,12 +128,12 @@ describe('FileTreePanel', () => {
   it('reopens stale rows immediately and applies the new listing when it arrives', async () => {
     const now = vi.spyOn(Date, 'now').mockReturnValue(10000)
     try {
-      const container = await renderPanel()
-      await act(async () => useWorkspace.setState({ fileTreeCollapsed: true }))
+      await renderPanel()
+      await act(async () => roots.pop()!.unmount())
       now.mockReturnValue(16000)
       let finish!: (value: unknown) => void
       list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-      await act(async () => useWorkspace.setState({ fileTreeCollapsed: false }))
+      const container = await renderPanel()
       expect(list).toHaveBeenCalledTimes(2)
       expect(treeItem(container, 'README.md')).toBeTruthy()
       await act(async () => finish({ entries: [{ name: 'new.ts', kind: 'file' }], truncated: false }))
@@ -229,64 +217,6 @@ describe('FileTreePanel', () => {
     expect(item.className).not.toContain('opacity-40')
   })
 
-  it('waits for terminal startup before reading its directory', async () => {
-    useWorkspace.setState({ statuses: {} })
-    const root = { terminalId: 'pane-1', directory: '/workspace/current' }
-    const container = await renderPanel(session, root)
-    expect(list).not.toHaveBeenCalled()
-    expect(container.textContent).toContain('Loading')
-    await act(async () => useWorkspace.getState().setStatus('pane-1', 'running'))
-    expect(list).toHaveBeenCalledWith({ ...root, path: '' })
-    expect(container.textContent).toContain('README.md')
-  })
-
-  it('reserves the panel while its terminal directory is unknown without listing the session folder', async () => {
-    const container = await renderPanel(session, null)
-    const panelClass = container.querySelector('[data-testid="file-tree-panel"]')?.className
-    expect(panelClass).toContain('w-[260px]')
-    expect(container.textContent).toContain('Loading')
-    expect(container.querySelector<HTMLButtonElement>('[aria-label="Refresh files"]')?.disabled).toBe(true)
-    expect(container.querySelector('[aria-label="Open folder in File Explorer"]')).toBeNull()
-    expect(list).not.toHaveBeenCalled()
-
-    const root = { terminalId: 'pane-1', directory: '/workspace/current' }
-    await act(async () => roots.at(-1)!.render(createElement(FileTreePanel, { session, root })))
-    expect(container.querySelector('[data-testid="file-tree-panel"]')?.className).toBe(panelClass)
-    expect(list).toHaveBeenCalledExactlyOnceWith({ ...root, path: '' })
-    expect(container.textContent).toContain('README.md')
-  })
-
-  it('lists, opens and drags files from the selected terminal directory', async () => {
-    const root = { terminalId: 'pane-2', directory: '/workspace/other' }
-    const container = await renderPanel(session, root)
-    expect(list).toHaveBeenCalledWith({ ...root, path: '' })
-    expect(container.querySelector('[role="tree"]')?.getAttribute('aria-label')).toBe('Files in /workspace/other')
-    await act(async () => treeItem(container, 'README.md').click())
-    expect(useWorkspace.getState().openFiles).toEqual({ [fileRootKey(root)]: 'README.md' })
-    const values = new Map<string, string>()
-    const transfer = { setData: (key: string, value: string) => values.set(key, value), getData: (key: string) => values.get(key) ?? '', setDragImage: vi.fn() }
-    const drag = new Event('dragstart', { bubbles: true })
-    Object.defineProperty(drag, 'dataTransfer', { value: transfer })
-    await act(async () => treeItem(container, 'README.md').dispatchEvent(drag))
-    expect(readFileTreeDrop(transfer)).toEqual({ ...root, path: 'README.md' })
-  })
-
-  it('resets expansion and ignores stale listings when the selected terminal changes directory', async () => {
-    let finish: (value: unknown) => void = () => undefined
-    const oldRoot = { terminalId: 'pane-1', directory: '/workspace/old' }
-    const container = await renderPanel(session, oldRoot)
-    list.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
-    await act(async () => treeItem(container, 'src').click())
-    const next = { terminalId: 'pane-2', directory: '/workspace/new' }
-    list.mockResolvedValueOnce({ entries: [{ name: 'new.ts', kind: 'file' }], truncated: false })
-    await act(async () => roots.at(-1)!.render(createElement(FileTreePanel, { session, root: next })))
-    await act(async () => finish({ entries: [{ name: 'old.ts', kind: 'file' }], truncated: false }))
-    expect(list).toHaveBeenLastCalledWith({ ...next, path: '' })
-    expect(container.textContent).toContain('new.ts')
-    expect(container.textContent).not.toContain('old.ts')
-    expect(container.querySelector('[data-path="src"]')).toBeNull()
-  })
-
   it('shows listing errors without the IPC prefix', async () => {
     list.mockRejectedValueOnce(new Error("Error invoking remote method 'files:list': Error: DirectoryContext folder not found."))
     const container = await renderPanel()
@@ -294,45 +224,9 @@ describe('FileTreePanel', () => {
     expect(container.textContent).not.toContain('invoking remote method')
   })
 
-  it('collapses into a rail and expands again', async () => {
-    const container = await renderPanel()
-    const collapse = container.querySelector<HTMLButtonElement>('[aria-label="Collapse files"]')
-
-    await act(async () => {
-      collapse?.click()
-    })
-    expect(container.querySelector('[role="tree"]')).toBeNull()
-
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[aria-label="Expand files"]')?.click()
-    })
-    expect(container.querySelector('[role="tree"]')).not.toBeNull()
-  })
-
-  it('labels the panel Files and opens the terminal folder in File Explorer', async () => {
-    const container = await renderPanel(session, { terminalId: 'pane-1', directory: '/home/me/current' })
-    expect(container.querySelector('[data-testid="file-tree-panel"]')?.textContent).toContain('Files')
-    expect(container.querySelector('[aria-label="Open folder in VS Code"]')).toBeNull()
-
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[aria-label="Open folder in File Explorer"]')?.click()
-    })
-    expect(reveal).toHaveBeenCalledWith('pane-1')
-  })
-
-  it('opens a WSL terminal folder in VS Code on Windows', async () => {
-    useWorkspace.setState({ platform: { platform: 'win32', isWindows: true }, wslAvailable: true })
-    const container = await renderPanel({ ...session, kind: 'wsl', distro: 'Ubuntu-24.04' }, { terminalId: 'pane-1', directory: '/home/me/current' })
-
-    await act(async () => {
-      container.querySelector<HTMLButtonElement>('[aria-label="Open folder in VS Code"]')?.click()
-    })
-    expect(openInVsCode).toHaveBeenCalledWith('pane-1')
-  })
-
   it('opens a right-clicked folder, a file\'s folder, or the root from empty space in File Explorer', async () => {
-    const fileRoot = { terminalId: 'pane-1', directory: '/home/me/current' }
-    const container = await renderPanel(session, fileRoot)
+    const fileRoot = { sessionId: 'session-1' }
+    const container = await renderPanel()
     await act(async () => treeItem(container, 'src').click())
 
     const rightClickAndOpen = async (element: Element, label: string): Promise<void> => {
@@ -357,9 +251,9 @@ describe('FileTreePanel', () => {
   })
 
   it('opens a new terminal in a right-clicked folder and shows why when it cannot', async () => {
-    const fileRoot = { terminalId: 'pane-1', directory: '/home/me/current' }
+    const fileRoot = { sessionId: 'session-1' }
     const openInTerminal = vi.fn(async (_folder: FilesListRequest) => {})
-    const container = await renderPanel(session, fileRoot, openInTerminal)
+    const container = await renderPanel(session, openInTerminal)
     await act(async () => treeItem(container, 'src').click())
 
     const rightClickAndOpen = async (element: Element, label: string): Promise<void> => {
@@ -391,7 +285,7 @@ describe('FileTreePanel', () => {
       const root = createRoot(container)
       roots.push(root)
       containers.push(container)
-      await act(async () => root.render(createElement(FileTreePanel, { session, browseOnly: true })))
+      await act(async () => root.render(createElement(FileTreePanel, { session })))
       return container
     }
     const middleClick = (element: Element) => act(async () => {
@@ -459,24 +353,8 @@ describe('FileTreePanel', () => {
     })
   })
 
-  it('retains a middle-clicked terminal file without offering chat placement', async () => {
-    useWorkspace.setState({ openFiles: {}, besideFiles: {} })
-    const container = await renderPanel(session, { terminalId: 'pane-1', directory: '/home/me/current' })
-    await act(async () => {
-      treeItem(container, 'README.md').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }))
-    })
-    const key = fileRootKey({ terminalId: 'pane-1', directory: '/home/me/current' })
-    expect(useWorkspace.getState().fileTabs[key]?.paths).toEqual(['README.md'])
-    expect(useWorkspace.getState().besideFiles).toEqual({})
-    await act(async () => {
-      treeItem(container, 'README.md').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 2 }))
-    })
-    const labels = Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())
-    expect(labels).not.toContain('Open beside the chat')
-  })
-
   it('offers no terminal item when the host has none', async () => {
-    const container = await renderPanel(session, { terminalId: 'pane-1', directory: '/home/me/current' })
+    const container = await renderPanel()
     await act(async () => {
       container.querySelector('[role="tree"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 2 }))
     })

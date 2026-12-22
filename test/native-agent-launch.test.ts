@@ -9,7 +9,7 @@ import type { Session } from '../src/shared/types'
 const directories: string[] = []
 const native: Session = {
   id: 'native', name: 'Mac', kind: 'native',
-  shell: '/bin/sh', createdAt: '2026-01-01T00:00:00Z',
+  createdAt: '2026-01-01T00:00:00Z',
 }
 
 async function temporaryDirectory(): Promise<string> {
@@ -28,13 +28,13 @@ describe.skipIf(process.platform === 'win32')('native agent command transport', 
     const executable = join(directory, 'agent with spaces')
     await fs.writeFile(executable, '#!/bin/sh\nprintf "%s\\n" "$PWD" "$@"\n', { mode: 0o700 })
     const spec = buildLaunchSpec(native, {
-      platform: 'darwin', workingDirectory: directory, agent: { executable, args: ['$(touch sentinel)', 'a; b', ''] },
+      platform: 'darwin', defaultShell: '/bin/sh', workingDirectory: directory, agent: { executable, args: ['$(touch sentinel)', 'a; b', ''] },
     })
     const result = await runLaunchProcess(spec.file, spec.args, { cwd: spec.cwd })
     expect(result.status).toBe(0)
     expect(result.stdout).toContain('$(touch sentinel)\na; b\n\n')
     await expect(fs.access(join(directory, 'sentinel'))).rejects.toThrow()
-    const missing = buildLaunchSpec(native, { platform: 'darwin', agent: { executable: join(directory, 'missing'), args: [] } })
+    const missing = buildLaunchSpec(native, { platform: 'darwin', defaultShell: '/bin/sh', agent: { executable: join(directory, 'missing'), args: [] } })
     expect((await runLaunchProcess(missing.file, missing.args)).status).not.toBe(0)
   })
 

@@ -14,8 +14,6 @@ import {
   X
 } from 'lucide-react'
 import type { FileReadResponse, Session } from '@shared/types'
-import type { FileRoot } from '@shared/ipc'
-import { fileRootKey } from '@/lib/file-root'
 import { useWorkspace } from '@/store/workspace'
 import { Button } from '@/components/ui/button'
 import { CodeViewer } from '@/components/CodeViewer'
@@ -42,7 +40,6 @@ type LoadState =
 
 interface FileViewerProps {
   session: Session
-  root?: FileRoot
   /** File path relative to the file root. */
   path: string
   onOpenFile: (path: string) => void
@@ -135,19 +132,12 @@ function PreviewTabs({ paths, active, select, close }: {
   )
 }
 
-export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onClose, beside = false, onPlace }: FileViewerProps): JSX.Element {
-  const root = useMemo<FileRoot>(
-    () => requestedRoot?.terminalId
-      ? { terminalId: requestedRoot.terminalId, directory: requestedRoot.directory }
-      : { sessionId: session.id },
-    [requestedRoot?.terminalId, requestedRoot?.directory, session.id]
-  )
-  const rootId = fileRootKey(root)
+export function FileViewer({ session, path, onOpenFile, onClose, beside = false, onPlace }: FileViewerProps): JSX.Element {
+  const rootId = session.id
   const tabs = useWorkspace(state => state.fileTabs[rootId])
   const closeFile = useWorkspace(state => state.closeFile)
   const paths = useMemo(() => tabs?.paths ?? [path], [tabs, path])
   const closeActive = () => paths.length > 1 ? closeFile(rootId, path) : onClose()
-  const terminalReady = useWorkspace((state) => !root.terminalId || (state.statuses[root.terminalId] ?? 'none') !== 'none')
   const [state, setState] = useState<LoadState>({ status: 'loading' })
   const positions = useRef(new Map<string, { top: number; left: number }>())
   const sourceTabs = useRef(new Set<string>())
@@ -224,20 +214,19 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
   const load = useCallback(async (): Promise<void> => {
     const sequence = ++requestSequence.current
     setState({ status: 'loading' })
-    if (!terminalReady) return
     if (picture) {
       setState({ status: 'ready', file: { path, content: null, size: 0, binary: true, tooLarge: false } })
       return
     }
     try {
-      const file = await window.api.files.read({ ...root, path })
+      const file = await window.api.files.read({ sessionId: rootId, path })
       if (sequence === requestSequence.current) setState({ status: 'ready', file })
     } catch (error) {
       if (sequence === requestSequence.current) {
         setState({ status: 'error', error: ipcErrorMessage(error, 'Could not read file.') })
       }
     }
-  }, [path, root, terminalReady, picture])
+  }, [path, rootId, picture])
 
   useLayoutEffect(() => {
     setShowSource(sourceTabs.current.has(path))
@@ -280,7 +269,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
   } else if (state.status === 'error') {
     body = <Message tone="danger">{state.error}</Message>
   } else if (picture) {
-    body = <ImageFileView root={root} path={path} reload={reloads} onOpenFile={onOpenFile} />
+    body = <ImageFileView rootId={rootId} path={path} reload={reloads} onOpenFile={onOpenFile} />
   } else if (state.file.tooLarge) {
     body = (
       <Message>
@@ -422,7 +411,7 @@ export function FileViewer({ session, root: requestedRoot, path, onOpenFile, onC
           className="shrink-0"
           onClick={() => {
             if (picture) {
-              forgetImage(fileImageKey(root, path))
+              forgetImage(fileImageKey(rootId, path))
               setReloads((count) => count + 1)
             }
             void load()

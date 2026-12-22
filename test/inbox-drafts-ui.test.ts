@@ -381,7 +381,7 @@ describe('Inbox Drafts section', () => {
     document.body.append(dialog)
     expect((await press()).defaultPrevented).toBe(false)
     dialog.remove()
-    act(() => useWorkspace.setState({ activeWorkspaceView: 'sessions' }))
+    act(() => useWorkspace.setState({ activeWorkspaceView: 'todo' }))
     expect((await press()).defaultPrevented).toBe(false)
     act(() => useWorkspace.setState({ activeWorkspaceView: 'inbox' }))
     expect((await press()).defaultPrevented).toBe(true)

@@ -21,15 +21,12 @@ import type {
   HostPlatform,
   NewTodoProject,
   NewTodoTask,
-  NewSession,
   PathCheckResult,
   PathResolution,
   WslDirectoryListing,
   TodoProject,
   TodoTask,
   SessionKind,
-  Session,
-  SessionTab,
   FileReadResponse,
   ImageReadResponse,
   FileTreeListResponse,
@@ -132,13 +129,12 @@ import type {
   TerminalReferenceCreateRequest
 } from './terminal-references'
 
-/** The title bar's sections: Sessions, To Do and the Inbox. */
-export type WorkspaceViewName = 'sessions' | 'todo' | 'inbox'
+/** The title bar's sections: the Inbox and To Do. */
+export type WorkspaceViewName = 'todo' | 'inbox'
 
 export interface WorkspaceData {
   todoProjects: TodoProject[]
   todoTasks: TodoTask[]
-  sessions: Session[]
 }
 
 /**
@@ -157,16 +153,7 @@ export const IpcChannels = {
   todoTasksMove: 'todo-tasks:move',
   todoTasksRemove: 'todo-tasks:remove',
 
-  sessionsCreate: 'sessions:create',
-  sessionsDuplicate: 'sessions:duplicate',
-  sessionsUpdate: 'sessions:update',
-  sessionsReorder: 'sessions:reorder',
-  sessionsRemove: 'sessions:remove',
 
-  tabsCreate: 'tabs:create',
-  tabsSelect: 'tabs:select',
-  tabsUpdate: 'tabs:update',
-  tabsRemove: 'tabs:remove',
 
   ptyEnsure: 'pty:ensure',
   ptyConfigureInbox: 'pty:configure-inbox',
@@ -374,7 +361,7 @@ export const IpcEvents = {
   /** F9 was pressed while the Inbox is on screen: put the keyboard in the message box. */
   inboxComposerFocus: 'inbox-composer:focus',
   inboxSidebarToggle: 'inbox-sidebar:toggle',
-  /** F6, F7 or F8 was pressed: open Sessions, To Do or the Inbox. Carries the section. */
+  /** F7 or F8 was pressed: open To Do or the Inbox. Carries the section. */
   workspaceViewSelect: 'workspace-view:select',
   /** Ctrl+W (Cmd+W) was pressed while a file viewer is open: close it. */
   fileViewerClose: 'file-viewer:close',
@@ -457,26 +444,19 @@ export interface ListWslDirectoriesRequest {
 }
 
 /** A live terminal root; directory is an expected value, never renderer-granted authority. */
-export interface TerminalDirectoryRequest {
-  terminalId: string
-  directory: string
-}
-
-/** An Inbox folder/thread ID or a live terminal with its expected directory. */
-export type FileRoot =
-  | { sessionId: string; terminalId?: never; directory?: never }
-  | (TerminalDirectoryRequest & { sessionId?: never })
-
 export interface GitTerminalInfoRequest {
   terminalId: string
 }
 
-export type FilesListRequest = FileRoot & {
+/** A folder of the Files tree: an Inbox thread's or project's ID, never a path of the renderer's own. */
+export interface FilesListRequest {
+  sessionId: string
   /** Directory relative to the root, '/'-separated; '' lists the root. */
   path: string
 }
 
-export type FilesReadRequest = FileRoot & {
+export interface FilesReadRequest {
+  sessionId: string
   /** File relative to the root, '/'-separated. */
   path: string
 }
@@ -496,7 +476,7 @@ export type ChatImageRequest =
 export interface EnsurePtyRequest {
   /** Runtime terminal identity, unique even when panes share a session. */
   terminalId: string
-  /** Workspace session or reserved Inbox terminal identity resolved by the main process. */
+  /** The Inbox terminal's reserved identity, resolved by the main process. */
   sessionId: string
   size: PtySize
   palette: TerminalPalette
@@ -505,7 +485,7 @@ export interface EnsurePtyRequest {
 export type RestartPtyRequest = EnsurePtyRequest
 
 /**
- * A terminal about to be created (a new tab's pane, or a new pane of the Inbox terminal) and the folder of the
+ * A pane of the Inbox terminal about to be created and the folder of the
  * Files tree its shell should start in: the tree's root and the folder relative to it, as for a listing.
  */
 export interface StartTerminalInFolderRequest {
@@ -548,7 +528,7 @@ export interface DropPtyFile {
 }
 
 /** A tree entry relative to its verified file root. */
-export type FileTreeDropEntry = FileRoot & { path: string }
+export type FileTreeDropEntry = { sessionId: string; path: string }
 
 /** Files resolved by preload from a renderer file drop. */
 export interface DropPtyFilesRequest {
@@ -615,39 +595,6 @@ export interface MoveTodoTaskRequest {
   beforeId: string | null
 }
 
-export interface UpdateSessionRequest {
-  id: string
-  patch: Partial<Pick<Session, 'name' | 'shell' | 'color'>> & {
-    icon?: Session['icon'] | null
-  }
-}
-
-export interface ReorderSessionRequest {
-  id: string
-  /** Session to insert before; null appends to the end of the session list. */
-  beforeId: string | null
-}
-
-export interface CreateSessionTabRequest {
-  sessionId: string
-}
-
-export interface SelectSessionTabRequest {
-  sessionId: string
-  tabId: string
-}
-
-export interface UpdateSessionTabRequest {
-  sessionId: string
-  tabId: string
-  patch: Partial<Pick<SessionTab, 'name' | 'layout'>>
-}
-
-export interface RemoveSessionTabRequest {
-  sessionId: string
-  tabId: string
-}
-
 /**
  * The complete surface exposed over `contextBridge`. Implemented in preload,
  * consumed in the renderer, and mirrored by the main-process handlers.
@@ -683,19 +630,6 @@ export interface RendererApi {
   }
   workspace: {
     list(): Promise<WorkspaceData>
-  }
-  sessions: {
-    create(input: NewSession): Promise<Session>
-    duplicate(id: string): Promise<Session | null>
-    update(req: UpdateSessionRequest): Promise<Session | null>
-    reorder(req: ReorderSessionRequest): Promise<Session[] | null>
-    remove(id: string): Promise<void>
-  }
-  tabs: {
-    create(req: CreateSessionTabRequest): Promise<Session | null>
-    select(req: SelectSessionTabRequest): Promise<Session | null>
-    update(req: UpdateSessionTabRequest): Promise<Session | null>
-    remove(req: RemoveSessionTabRequest): Promise<Session | null>
   }
   pty: {
     configureInbox(req: InboxTerminalSettings): Promise<InboxTerminalConfiguration>

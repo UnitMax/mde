@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { createWindowsExecutableResolver } from '../../src/main/windows-executable'
 import { runWslCommand, runWslCommandBuffer, listDistros } from '../../src/main/wsl/distros'
 import { PtyManager } from '../../src/main/pty/manager'
-import { buildLaunchSpec } from '../../src/main/pty/launch'
 import type { Session } from '../../src/shared/types'
 
 const run = promisify(execFile)
@@ -17,7 +16,7 @@ const palette = { foreground: '#ffffff', background: '#000000' }
 export async function runWindowsExecutableCheck(): Promise<void> {
   assert.equal(process.platform, 'win32')
   const resolver = createWindowsExecutableResolver()
-  const powershell = resolver.shell()
+  const powershell = resolver.powershell()
   const wsl = resolver.wsl()
   const root = await mkdtemp(join(tmpdir(), 'mde-windows-lookup-'))
   const previousCwd = process.cwd()
@@ -75,27 +74,13 @@ export async function runWindowsExecutableCheck(): Promise<void> {
       onDirectory: () => {},
       onExit: () => {},
     })
-    const nativePath = join(root, 'project with spaces')
-    await mkdir(nativePath)
-    const nativeSession: Session = { ...wslSession, id: 'native-fixture', kind: 'native' }
-    const nativeSpec = buildLaunchSpec(nativeSession, { platform: 'win32', workingDirectory: nativePath, windowsExecutable: { file: powershell } })
-    const native = await run(nativeSpec.file, ['-NoProfile', '-NonInteractive', '-Command',
-      `${nativeSpec.args[2]}; [Console]::WriteLine("WINDOWS_LOOKUP_NATIVE_OK:" + (Get-Location).Path)`], {
-      cwd: nativeSpec.cwd, timeout: 30_000, windowsHide: true,
-    })
-    assert.ok(native.stdout.includes(`WINDOWS_LOOKUP_NATIVE_OK:${nativePath}`))
-    // cmd has no persistent command history; exercise the real native ConPTY path.
-    manager.ensure('native', { ...nativeSession, shell: 'cmd.exe' }, { cols: 80, rows: 24 }, palette)
-    manager.write('native', 'echo WINDOWS_LOOKUP_NATIVE_PTY_OK\r\nexit\r\n')
     manager.ensure('wsl', wslSession, { cols: 80, rows: 24 }, palette, { directory: '/tmp' })
     manager.write('wsl', 'echo WINDOWS_LOOKUP_WSL_PTY_OK\nexit\n')
     const deadline = Date.now() + 30_000
-    while (Date.now() < deadline && (manager.status('native') !== 'exited' || manager.status('wsl') !== 'exited')) {
+    while (Date.now() < deadline && manager.status('wsl') !== 'exited') {
       await new Promise((resolve) => setTimeout(resolve, 50))
     }
-    assert.equal(manager.status('native'), 'exited')
     assert.equal(manager.status('wsl'), 'exited')
-    assert.ok(terminalOutput.get('native')?.includes('WINDOWS_LOOKUP_NATIVE_PTY_OK'))
     assert.ok(terminalOutput.get('wsl')?.includes('WINDOWS_LOOKUP_WSL_PTY_OK'))
     await assert.rejects(readFile(marker), (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT')
   } finally {

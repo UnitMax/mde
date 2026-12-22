@@ -5,19 +5,12 @@ import type {
   InboxThread,
   NewTodoProject,
   NewTodoTask,
-  NewSession,
   TodoProject,
   TodoTask,
-  PersistedTerminalLayout,
   PtyDirectoryUpdate,
   PtyExitInfo,
   PtyStatus,
-  Session,
-  SessionColor,
-  SessionIcon,
 } from '@shared/types'
-import { fileRootTerminalId } from '@/lib/file-root'
-import { disposeSession } from '@/terminal/sessions'
 import { isInboxThreadUnread } from '@/lib/inbox'
 import { getWorkspaceNavigation, saveWorkspaceNavigation, type WorkspaceView } from '@/lib/workspace-navigation'
 
@@ -62,15 +55,9 @@ function withBeside(besideFiles: Record<string, true>, rootId: string, beside: b
   return next
 }
 
-function belongsToSession(runtimeId: string, sessionId: string): boolean {
-  return runtimeId === sessionId || runtimeId.startsWith(`${sessionId}:`)
-}
-
 interface WorkspaceState {
   todoProjects: TodoProject[]
   todoTasks: TodoTask[]
-  sessions: Session[]
-  selectedSessionId: string | null
   selectedTodoProjectId: string | null
   activeWorkspaceView: WorkspaceView
   statuses: Record<string, PtyStatus>
@@ -88,9 +75,8 @@ interface WorkspaceState {
   platform: PlatformInfo | null
   wslAvailable: boolean
   distros: Distro[]
-  sidebarCollapsed: boolean
   fileTreeCollapsed: boolean
-  /** File open in the viewer per session, relative to the session root. */
+  /** File open in the viewer per Inbox thread or project, relative to its folder. */
   openFiles: Record<string, string>
   /** The replaceable preview belongs to the root, independently of which tab is active. */
   fileTabs: Record<string, { paths: string[]; preview: string | null }>
@@ -99,10 +85,8 @@ interface WorkspaceState {
   ready: boolean
 
   init: () => Promise<void>
-  selectSession: (id: string | null) => void
   setWorkspaceView: (view: WorkspaceView) => void
   selectTodoProject: (id: string) => void
-  toggleSidebar: () => void
   toggleFileTree: () => void
   /**
    * Shows a file in the viewer. `beside` puts it next to the Inbox conversation (true) or over it (false); left out,
@@ -128,19 +112,6 @@ interface WorkspaceState {
   ) => Promise<TodoTask | null>
   moveTodoTask: (id: string, columnId: string, beforeId: string | null) => Promise<boolean>
   removeTodoTask: (id: string) => Promise<void>
-
-  addSession: (input: NewSession) => Promise<Session>
-  duplicateSession: (id: string) => Promise<Session | null>
-  addTab: (sessionId: string) => Promise<Session | null>
-  selectTab: (sessionId: string, tabId: string) => Promise<Session | null>
-  renameTab: (sessionId: string, tabId: string, name: string) => Promise<Session | null>
-  updateTabLayout: (sessionId: string, tabId: string, layout: PersistedTerminalLayout) => Promise<Session | null>
-  removeTab: (sessionId: string, tabId: string) => Promise<Session | null>
-  renameSession: (id: string, name: string) => Promise<void>
-  setSessionColor: (id: string, color: SessionColor) => Promise<void>
-  setSessionIcon: (id: string, icon: SessionIcon | null) => Promise<void>
-  reorderSession: (id: string, beforeId: string | null) => Promise<void>
-  removeSession: (id: string) => Promise<void>
 
   setStatus: (id: string, status: PtyStatus) => void
   setTerminalDirectory: (update: PtyDirectoryUpdate) => void
@@ -171,10 +142,8 @@ interface WorkspaceState {
 export const useWorkspace = create<WorkspaceState>((set, get) => ({
   todoProjects: [],
   todoTasks: [],
-  sessions: [],
-  selectedSessionId: null,
   selectedTodoProjectId: null,
-  activeWorkspaceView: 'sessions',
+  activeWorkspaceView: 'inbox',
   statuses: {},
   terminalDirectories: {},
   exits: {},
@@ -186,7 +155,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   platform: null,
   wslAvailable: false,
   distros: [],
-  sidebarCollapsed: false,
   fileTreeCollapsed: false,
   openFiles: {},
   fileTabs: {},
@@ -220,7 +188,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       window.api.inbox.list().catch(() => [] as InboxThread[])
     ])
 
-    const { todoProjects, todoTasks, sessions } = workspace as WorkspaceData
+    const { todoProjects, todoTasks } = workspace as WorkspaceData
     const navigation = getWorkspaceNavigation()
     // Pushes that arrived during startup are newer than the listed snapshot.
     const currentInboxThreads = get().inboxThreads.reduce(withInboxThread, sortInboxThreads(inboxThreads))
@@ -228,14 +196,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       platform,
       todoProjects,
       todoTasks,
-      sessions,
       statuses,
       // The event bridge may receive a report while these startup requests
       // are in flight. Preserve that newer event over the initial snapshot.
       terminalDirectories: { ...directories, ...get().terminalDirectories },
       inboxThreads: currentInboxThreads,
       wslAvailable,
-      selectedSessionId: null,
       selectedTodoProjectId: todoProjects[0]?.id ?? null,
       activeWorkspaceView: navigation.view,
       selectedInboxThreadId: currentInboxThreads.some((thread) => thread.id === navigation.selectedInboxThreadId)
@@ -246,8 +212,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
     if (wslAvailable) void get().refreshDistros()
   },
-
-  selectSession: (id) => set({ selectedSessionId: id, ...(id ? { activeWorkspaceView: 'sessions' as const } : {}) }),
 
   setWorkspaceView: (view) => {
     set((state) => ({
@@ -272,7 +236,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
         : {}
     ),
 
-  toggleSidebar: () => set((state) => ({ sidebarCollapsed: !state.sidebarCollapsed })),
   toggleFileTree: () => set((state) => ({ fileTreeCollapsed: !state.fileTreeCollapsed })),
   openFile: (rootId, path, beside, retain = beside === true) =>
     set((state) => {
@@ -398,126 +361,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     set((state) => ({ todoTasks: state.todoTasks.filter((task) => task.id !== id) }))
   },
 
-  addSession: async (input) => {
-    const session = await window.api.sessions.create(input)
-    set((state) => ({
-      sessions: [...state.sessions, session],
-      selectedSessionId: session.id,
-      activeWorkspaceView: 'sessions'
-    }))
-    return session
-  },
-
-  duplicateSession: async (id) => {
-    const session = await window.api.sessions.duplicate(id)
-    if (!session) return null
-    set((state) => ({
-      sessions: [...state.sessions, session],
-      selectedSessionId: session.id,
-      activeWorkspaceView: 'sessions'
-    }))
-    return session
-  },
-
-  addTab: async (sessionId) => {
-    const updated = await window.api.tabs.create({ sessionId })
-    if (!updated) return null
-    set((state) => ({ sessions: state.sessions.map((session) => session.id === updated.id ? updated : session) }))
-    return updated
-  },
-
-  selectTab: async (sessionId, tabId) => {
-    const updated = await window.api.tabs.select({ sessionId, tabId })
-    if (!updated) return null
-    set((state) => ({ sessions: state.sessions.map((session) => session.id === updated.id ? updated : session) }))
-    return updated
-  },
-
-  renameTab: async (sessionId, tabId, name) => {
-    const updated = await window.api.tabs.update({ sessionId, tabId, patch: { name } })
-    if (!updated) return null
-    set((state) => ({ sessions: state.sessions.map((session) => session.id === updated.id ? updated : session) }))
-    return updated
-  },
-
-  updateTabLayout: async (sessionId, tabId, layout) => {
-    const updated = await window.api.tabs.update({ sessionId, tabId, patch: { layout } })
-    if (!updated) return null
-    set((state) => ({ sessions: state.sessions.map((session) => session.id === updated.id ? updated : session) }))
-    return updated
-  },
-
-  removeTab: async (sessionId, tabId) => {
-    const updated = await window.api.tabs.remove({ sessionId, tabId })
-    if (!updated) return null
-    set((state) => ({ sessions: state.sessions.map((session) => session.id === updated.id ? updated : session) }))
-    return updated
-  },
-
-  renameSession: async (id, name) => {
-    const updated = await window.api.sessions.update({ id, patch: { name } })
-    if (!updated) return
-    set((state) => ({ sessions: state.sessions.map((session) => (session.id === id ? updated : session)) }))
-  },
-
-  setSessionColor: async (id, color) => {
-    const updated = await window.api.sessions.update({ id, patch: { color } })
-    if (!updated) return
-    set((state) => ({ sessions: state.sessions.map((session) => (session.id === id ? updated : session)) }))
-  },
-
-  setSessionIcon: async (id, icon) => {
-    const updated = await window.api.sessions.update({ id, patch: { icon } })
-    if (!updated) return
-    set((state) => ({ sessions: state.sessions.map((session) => (session.id === id ? updated : session)) }))
-  },
-
-  reorderSession: async (id, beforeId) => {
-    const sessions = await window.api.sessions.reorder({ id, beforeId })
-    if (!sessions) return
-    set({ sessions })
-  },
-
-  removeSession: async (id) => {
-    await window.api.sessions.remove(id)
-    disposeSession(id)
-    set((state) => {
-      const statuses = { ...state.statuses }
-      const terminalDirectories = { ...state.terminalDirectories }
-      const exits = { ...state.exits }
-      Object.keys(statuses).filter((runtimeId) => belongsToSession(runtimeId, id)).forEach((runtimeId) => delete statuses[runtimeId])
-      Object.keys(terminalDirectories).filter((runtimeId) => belongsToSession(runtimeId, id)).forEach((runtimeId) => delete terminalDirectories[runtimeId])
-      Object.keys(exits).filter((runtimeId) => belongsToSession(runtimeId, id)).forEach((runtimeId) => delete exits[runtimeId])
-      const openFiles = { ...state.openFiles }
-      const fileTabs = { ...state.fileTabs }
-      Object.keys(openFiles)
-        .filter((key) => belongsToSession(fileRootTerminalId(key) ?? key, id))
-        .forEach((key) => {
-          delete openFiles[key]
-          delete fileTabs[key]
-        })
-      return {
-        openFiles,
-        fileTabs,
-        sessions: state.sessions.filter((session) => session.id !== id),
-        selectedSessionId: state.selectedSessionId === id ? null : state.selectedSessionId,
-        statuses,
-        terminalDirectories,
-        exits,
-      }
-    })
-  },
-
-  setStatus: (id, status) =>
-    set((state) => ({
-      statuses: { ...state.statuses, [id]: status },
-      fileTabs: status === 'none'
-        ? Object.fromEntries(Object.entries(state.fileTabs).filter(([key]) => fileRootTerminalId(key) !== id))
-        : state.fileTabs,
-      openFiles: status === 'none'
-        ? Object.fromEntries(Object.entries(state.openFiles).filter(([key]) => fileRootTerminalId(key) !== id))
-        : state.openFiles,
-    })),
+  setStatus: (id, status) => set((state) => ({ statuses: { ...state.statuses, [id]: status } })),
 
   setTerminalDirectory: (update) =>
     set((state) => {

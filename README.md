@@ -1,12 +1,10 @@
 # mde
 
-Cross-platform desktop shell for an agentic dev environment: named, persistent terminal
-sessions, with first-class WSL support on Windows.
+Cross-platform desktop app for working with coding agents, with first-class WSL support on Windows.
 
-It is a desktop shell focused on persistent terminal workflows: tabbed multi-pane terminals per
-session, Git changes in each terminal header, a file tree that follows the selected terminal,
-Markdown and Mermaid preview, and To Do boards. The Inbox is a separate
-view for starting and continuing OpenCode conversations as chats, through OpenCode's API.
+The Inbox starts and continues OpenCode conversations as chats, through OpenCode's API, with the project's files,
+Git changes and Markdown and Mermaid preview beside them. A terminal with tabs and split panes is one key away, with
+Git changes in each pane's header, and To Do keeps boards of your own.
 To run something again and again, pick a schedule from the **Run once** menu under the new-thread message box
 (every hour, every day at 9:00, weekdays, or your own): sending then saves an automation that starts a new
 thread each time, while MDE is open; a run missed while it was closed is made up once. The calendar-clock
@@ -43,10 +41,8 @@ Inbox sidebar terminal. Apply restarts its panes when the distribution changes; 
 
 Build terminal layouts by holding Ctrl and clicking + on a pane’s left, right, top or bottom edge.
 Drag dividers to resize; closing a pane expands its sibling and preserves the rest of the layout.
-Select a terminal to browse its current folder in Files. Its terminal header shows the current
-branch and change counts. Sessions group terminals by name and environment;
-the Sessions sidebar shows each session’s runtime and WSL distribution below its name. Create a
-session with a name and environment, then drag its sidebar handle to reorder it. Each terminal
+A terminal's header shows the current
+branch and change counts. On Windows, terminals run in WSL. Each terminal
 remembers its own last reported folder across app restarts. Restored shells fall back
 to the user’s home directory if their saved folder is unavailable.
 
@@ -253,7 +249,7 @@ bundled or relicensed by MDE.
 
 ## Documentation
 
-- [`docs/architecture.md`](docs/architecture.md) — process boundaries, sessions, WSL, Git, OpenCode
+- [`docs/architecture.md`](docs/architecture.md) — process boundaries, terminals, WSL, Git, OpenCode
   integration, and upgrade notes
 - [`docs/security.md`](docs/security.md) — IPC boundary and dependency security maintenance
 - [`docs/windows-release.md`](docs/windows-release.md) — Windows build, verification and publishing

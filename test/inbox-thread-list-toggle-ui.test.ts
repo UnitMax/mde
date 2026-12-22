@@ -20,7 +20,7 @@ const sidebarShown = (): boolean => !query('sidebar')!.classList.contains('invis
 
 function render(): void {
   act(() => root.render(createElement(Fragment, null,
-    createElement(Sidebar, { onNewSession: vi.fn(), onNewTodoProject: vi.fn(), onNewTodoTask: vi.fn() }),
+    createElement(Sidebar, { onNewTodoProject: vi.fn(), onNewTodoTask: vi.fn() }),
     createElement(ThreadListToggle))))
 }
 
@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.clear()
   useInboxView.setState({ threadListHidden: false })
-  useWorkspace.setState({ sessions: [], activeWorkspaceView: 'inbox', sidebarCollapsed: false, inboxThreads: [] })
+  useWorkspace.setState({ activeWorkspaceView: 'inbox', inboxThreads: [] })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)

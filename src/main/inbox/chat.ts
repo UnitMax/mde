@@ -322,8 +322,7 @@ const REQUEST_EVENTS = new Set(['permission.asked', 'permission.replied', 'form.
 /**
  * The Inbox chat GUI's main-process half. It owns the Inbox folders, talks to
  * the OpenCode background service of each folder's target, and keeps the
- * inbox record of chat threads current from the service's events. It never
- * reads or changes workspace sessions.
+ * inbox record of chat threads current from the service's events.
  */
 export class InboxChatService {
   private readonly streams: ServiceEventStreams

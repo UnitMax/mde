@@ -30,7 +30,6 @@ import { TerminalDirectoryStore } from '../src/main/pty/directories'
 import * as hostExecutables from '../src/main/windows-executable'
 
 const wslExecutable = { file: 'D:\\Windows\\System32\\wsl.exe', cwd: 'D:\\Windows\\System32' }
-const powershell = 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 
 const palette = { foreground: '#d8dee9', background: '#0b0e13' }
 
@@ -72,7 +71,6 @@ function wslSession(): Session {
 describe('PtyManager runtime terminal identities', () => {
   beforeEach(() => {
     vi.spyOn(hostExecutables, 'resolveWslExecutable').mockReturnValue(wslExecutable)
-    vi.spyOn(hostExecutables, 'resolveWindowsShell').mockReturnValue(powershell)
     ptyMock.children.clear()
     ptyMock.spawn.mockReset()
     ptyMock.spawn.mockImplementation((file: string, args: string[], options: unknown) => {
@@ -438,10 +436,10 @@ describe('PtyManager runtime terminal identities', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     const manager = new PtyManager({ onData: vi.fn(), onDirectory: vi.fn(), onExit: vi.fn() })
 
-    manager.ensure('pane-a', sourceSession(), { cols: 80, rows: 24 }, palette)
+    manager.ensure('pane-a', wslSession(), { cols: 80, rows: 24 }, palette)
 
     expect(ptyMock.spawn).toHaveBeenCalledOnce()
-    expect(ptyMock.spawn.mock.calls[0]?.[0]).toBe(powershell)
+    expect(ptyMock.spawn.mock.calls[0]?.[0]).toBe(wslExecutable.file)
     expect(ptyMock.spawn.mock.calls[0]?.[2]).toMatchObject({ useConptyDll: true })
   })
 
@@ -494,7 +492,7 @@ describe('PtyManager runtime terminal identities', () => {
     const manager = new PtyManager({ onData: vi.fn(), onDirectory: vi.fn(), onExit: vi.fn() })
 
     expect(() => (
-      manager.ensure('pane-a', sourceSession(), { cols: 80, rows: 24 }, palette)
+      manager.ensure('pane-a', wslSession(), { cols: 80, rows: 24 }, palette)
     )).toThrow('Cannot find conpty.dll at expected path')
 
     expect(ptyMock.spawn).toHaveBeenCalledOnce()
@@ -506,13 +504,13 @@ describe('PtyManager runtime terminal identities', () => {
   it('does not mask unrelated Windows launch failures with a retry', () => {
     vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
     ptyMock.spawn.mockImplementationOnce(() => {
-      throw new Error('File not found: missing-shell.exe')
+      throw new Error('File not found: wsl.exe')
     })
     const manager = new PtyManager({ onData: vi.fn(), onDirectory: vi.fn(), onExit: vi.fn() })
 
     expect(() => (
-      manager.ensure('pane-a', sourceSession(), { cols: 80, rows: 24 }, palette)
-    )).toThrow('File not found: missing-shell.exe')
+      manager.ensure('pane-a', wslSession(), { cols: 80, rows: 24 }, palette)
+    )).toThrow('File not found: wsl.exe')
     expect(ptyMock.spawn).toHaveBeenCalledOnce()
   })
 })

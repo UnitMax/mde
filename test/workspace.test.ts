@@ -1,24 +1,11 @@
-import { testLayout } from './helpers/terminal-layout'
 import { describe, expect, it } from 'vitest'
 import {
   validateTodoProject,
   validateTodoProjectList,
   validateTodoTask,
   validateTodoTaskList,
-  reorderSessionList,
-  validateSession,
-  validateSessionList,
   validateWorkspace
 } from '../src/main/store/workspace'
-import type { Session } from '../src/shared/types'
-
-const session = {
-  id: 'session-1',
-  name: 'App',
-  kind: 'wsl',
-  distro: 'Ubuntu-24.04',
-  createdAt: '2026-01-01T00:00:00.000Z'
-}
 
 const todoProject = {
   id: 'todo-project-1',
@@ -33,31 +20,6 @@ const todoProject = {
   ],
   createdAt: '2026-01-02T00:00:00.000Z'
 }
-
-const defaultTab = {
-  id: 'session-1:tab:default',
-  name: 'Tab 1',
-  layout: {
-    tree: { type: 'pane', paneId: 'pane-1' },
-    panes: [{ id: 'pane-1' }]
-  }
-}
-
-const normalizedSession = {
-  ...session,
-  tabs: [defaultTab],
-  activeTabId: defaultTab.id
-}
-
-describe('saved layout fallback', () => {
-  it('resets an older layout while keeping tab identity, name and selection', () => {
-    const tab = { id: 'existing-tab', name: 'Shell', layout: { layout: 'columns', panes: [{ id: 'a' }, { id: 'b' }] } }
-    const restored = validateSession({ ...session, tabs: [tab, defaultTab], activeTabId: tab.id })
-    expect(restored?.tabs?.[0]).toEqual({ ...tab, layout: defaultTab.layout })
-    expect(restored?.tabs).toHaveLength(2)
-    expect(restored?.activeTabId).toBe(tab.id)
-  })
-})
 
 describe('workspace validation', () => {
   it('validates independent To Do projects', () => {
@@ -105,103 +67,17 @@ describe('workspace validation', () => {
     expect(validateTodoTask({ ...task, updatedAt: undefined }, projects)).toBeNull()
   })
 
-  it('validates standalone sessions and their environment', () => {
-    expect(validateSession(session)).toEqual(normalizedSession)
-    expect(validateSession({ ...session, color: 'teal' })).toMatchObject({ color: 'teal' })
-    expect(validateSession({ ...session, color: 'not-a-color' })).toEqual(normalizedSession)
-    expect(validateSession({ ...session, icon: 'robot' })).toMatchObject({ icon: 'robot' })
-    expect(validateSession({ ...session, icon: 'not-an-icon' })).toEqual(normalizedSession)
-    expect(validateSession({ ...session, obsolete: true, path: '/unused' })).toEqual(normalizedSession)
-    expect(validateSession({ ...session, name: '' })).toBeNull()
-    expect(validateSession({ ...session, kind: 'wsl', distro: undefined })).toBeNull()
-    expect(validateSessionList([session, session])).toHaveLength(1)
-  })
-
-  it('normalizes tab names and ignores malformed tab entries', () => {
-    const layout = testLayout([{ id: 'a' }, { id: 'b' }], 0.3)
-    const custom = validateSession({ ...session, tabs: [
-      { id: 'tab-custom', name: '  Shell  ', layout },
-      { id: 'broken', name: '', layout: {} },
-    ], activeTabId: 'tab-custom' })
-    expect(custom).toMatchObject({ tabs: [{ id: 'tab-custom', name: 'Shell', layout }], activeTabId: 'tab-custom' })
-  })
-
-  it('preserves arbitrary nested splits and resets a malformed tree', () => {
-    const layout = testLayout(Array.from({ length: 12 }, (_, index) => ({ id: `pane-${index}` })), 0.3)
-    const raw = { ...session, tabs: [{ id: 'tab', name: 'Shell', layout }] }
-    expect(validateSession(raw)?.tabs?.[0]?.layout).toEqual(layout)
-    const broken = { ...raw, tabs: [{ ...raw.tabs[0], layout: { ...layout, panes: layout.panes.slice(1) } }] }
-    expect(validateSession(broken)?.tabs?.[0]?.layout).toEqual(defaultTab.layout)
-  })
-
-  it('loads sessions alongside independent To Do boards', () => {
-    expect(validateWorkspace({
-      todoProjects: [todoProject],
-      sessions: [session]
-    })).toEqual({
+  it('drops the terminal sessions MDE used to keep beside the To Do boards', () => {
+    expect(validateWorkspace({ todoProjects: [todoProject], sessions: [{ id: 's', name: 'App', kind: 'native' }] })).toEqual({
       todoProjects: [todoProject],
       todoTasks: [],
-      sessions: [normalizedSession]
     })
-  })
-
-  it('keeps legacy sessions in their former sidebar order and drops project links', () => {
-    const layout = testLayout([{ id: 'shell' }, { id: 'build' }], 0.3)
-    const first = { ...session, id: 'first', projectId: 'work', tabs: [{ id: 'tab', name: 'Build', layout }], activeTabId: 'tab' }
-    const middle = { ...session, id: 'middle', projectId: 'personal' }
-    const last = { ...session, id: 'last', projectId: 'work' }
-    const workspace = validateWorkspace({
-      projects: [{ id: 'work', name: 'Work' }, { id: 'personal', name: 'Personal' }],
-      sessions: [first, middle, last],
-    })
-
-    expect(workspace.sessions.map((value) => value.id)).toEqual(['first', 'last', 'middle'])
-    expect(workspace.sessions[0]).toMatchObject({ tabs: first.tabs, activeTabId: 'tab' })
-    expect(workspace.sessions.every((value) => !('projectId' in value))).toBe(true)
-    expect(workspace).not.toHaveProperty('projects')
-    expect(validateWorkspace(workspace)).toEqual(workspace)
   })
 
   it('starts empty for an invalid workspace', () => {
-    expect(validateWorkspace([session])).toEqual({
+    expect(validateWorkspace([todoProject])).toEqual({
       todoProjects: [],
-      todoTasks: [],
-      sessions: []
+      todoTasks: []
     })
-  })
-})
-
-describe('session ordering', () => {
-  const first: Session = {
-    id: 'session-1',
-    name: 'First',
-    kind: 'wsl',
-    distro: 'Ubuntu-24.04',
-    createdAt: '2026-01-01T00:00:00.000Z'
-  }
-  const middle: Session = { ...first, id: 'session-2', name: 'Middle' }
-  const last: Session = { ...first, id: 'session-3', name: 'Last' }
-
-  it('reorders the complete session list and supports appending', () => {
-    const sessions = [first, middle, last]
-
-    expect(reorderSessionList(sessions, { id: last.id, beforeId: first.id })).toEqual([
-      last,
-      first,
-      middle
-    ])
-    expect(reorderSessionList(sessions, { id: first.id, beforeId: null })).toEqual([
-      middle,
-      last,
-      first
-    ])
-  })
-
-  it('rejects invalid targets and leaves no-op orders unchanged', () => {
-    const sessions = [first, middle, last]
-
-    expect(reorderSessionList(sessions, { id: first.id, beforeId: first.id })).toBeNull()
-    expect(reorderSessionList(sessions, { id: first.id, beforeId: 'missing' })).toBeNull()
-    expect(reorderSessionList(sessions, { id: last.id, beforeId: null })).toEqual(sessions)
   })
 })

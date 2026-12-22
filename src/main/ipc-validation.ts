@@ -1,12 +1,10 @@
 import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack, sandboxNumberValid } from '@shared/sandbox'
 import { REVIEW_SAMPLES, TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
-import { isPersistedTerminalLayout, MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
+import { MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
 import { IpcChannels } from '@shared/ipc'
 import { BROWSER_URL_LIMIT } from '@shared/browser'
 import { goalObjectiveProblem } from '@shared/goal'
 import { isInboxFolderColor, isInboxFolderEmoji, isInboxFolderMonogram, isInboxFolderSymbol } from '@shared/inbox-folder-icons'
-import { isSessionColor } from '@shared/session-colors'
-import { isSessionIcon } from '@shared/session-icons'
 import { MCP_SERVER_NAME } from '@shared/mcp'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { isAutomationId, isAutomationSchedule } from '@shared/automations'
@@ -111,11 +109,7 @@ const distro: Validator = (value) => typeof value === 'string' && value.length <
   /^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$/.test(value.trim())
 const kind = oneOf('native', 'wsl')
 const openCodeTarget: Validator = (value) => object({ kind: oneOf('native') })(value) || object({ kind: oneOf('wsl'), distro })(value)
-const sessionId = object({ sessionId: id })
 const terminalId = object({ terminalId: id })
-const terminalDirectory = { terminalId: id, directory: path }
-const rooted = (fields: Record<string, Validator>): Validator => (value) =>
-  object({ sessionId: id, ...fields })(value) || object({ ...terminalDirectory, ...fields })(value)
 const palette = object({
   foreground: (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value),
   background: (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value),
@@ -123,8 +117,6 @@ const palette = object({
 const dimension: Validator = (value) => typeof value === 'number' && Number.isInteger(value) &&
   value >= 1 && value <= IPC_LIMITS.terminalDimension
 const size = object({ cols: dimension, rows: dimension })
-const layout: Validator = isPersistedTerminalLayout
-const tab = object({ sessionId: id, tabId: id })
 /** A full SHA-1 or SHA-256 object name: never an option, a range or a ref name. */
 const commitHash: Validator = (value) => typeof value === 'string' && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(value)
 const graphLimit: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5000
@@ -313,18 +305,6 @@ export const ipcPayloadValidators = {
   [IpcChannels.todoTasksUpdate]: object({ id, patch: object({ title: optional(label), description: optional(text), columnId: optional(id) }) }),
   [IpcChannels.todoTasksMove]: object({ id, columnId: id, beforeId: nullable(id) }),
   [IpcChannels.todoTasksRemove]: id,
-  [IpcChannels.sessionsCreate]: object({ name: label, kind, distro: optional(distro), shell: optional(optionalPath) }),
-  [IpcChannels.sessionsDuplicate]: id,
-  [IpcChannels.sessionsUpdate]: object({ id, patch: object({
-    name: optional(label), shell: optional(optionalPath),
-    color: optional(isSessionColor), icon: optional(nullable(isSessionIcon)),
-  }) }),
-  [IpcChannels.sessionsReorder]: object({ id, beforeId: nullable(id) }),
-  [IpcChannels.sessionsRemove]: id,
-  [IpcChannels.tabsCreate]: sessionId,
-  [IpcChannels.tabsSelect]: tab,
-  [IpcChannels.tabsUpdate]: object({ sessionId: id, tabId: id, patch: object({ name: optional(label), layout: optional(layout) }) }),
-  [IpcChannels.tabsRemove]: tab,
   [IpcChannels.ptyEnsure]: object(ptyRequest),
   [IpcChannels.ptyConfigureInbox]: object({ distro: nullable(distro) }),
   [IpcChannels.ptyRestart]: object(ptyRequest),
@@ -334,11 +314,11 @@ export const ipcPayloadValidators = {
   [IpcChannels.ptyDispose]: id,
   [IpcChannels.ptyStatuses]: noPayload,
   [IpcChannels.ptyDirectories]: noPayload,
-  [IpcChannels.ptyStartInFolder]: object({ terminalId: id, sessionId: id, folder: rooted({ path: listPath }) }),
+  [IpcChannels.ptyStartInFolder]: object({ terminalId: id, sessionId: id, folder: object({ sessionId: id, path: listPath }) }),
   [IpcChannels.ptyDropFiles]: object({
     terminalId: id,
     files: array(object({ name: optionalPath, nativePath: optional(path), fileUri: optional(path) }), IPC_LIMITS.droppedFiles),
-    treeEntry: optional(rooted({ path: relativePath })),
+    treeEntry: optional(object({ sessionId: id, path: relativePath })),
     mode: oneOf('shell', 'tui'),
   }),
   [IpcChannels.clipboardWriteText]: text,
@@ -355,11 +335,11 @@ export const ipcPayloadValidators = {
   [IpcChannels.pathOpenTerminalInVsCode]: id,
   [IpcChannels.pathRevealInbox]: id,
   [IpcChannels.pathOpenInboxInVsCode]: id,
-  [IpcChannels.pathRevealTreeFolder]: rooted({ path: listPath }),
+  [IpcChannels.pathRevealTreeFolder]: object({ sessionId: id, path: listPath }),
   [IpcChannels.gitTerminalInfo]: terminalId,
-  [IpcChannels.filesList]: rooted({ path: listPath }),
-  [IpcChannels.filesRead]: rooted({ path: relativePath }),
-  [IpcChannels.filesImage]: rooted({ path: relativePath }),
+  [IpcChannels.filesList]: object({ sessionId: id, path: listPath }),
+  [IpcChannels.filesRead]: object({ sessionId: id, path: relativePath }),
+  [IpcChannels.filesImage]: object({ sessionId: id, path: relativePath }),
   [IpcChannels.inboxList]: noPayload,
   [IpcChannels.inboxSetRead]: object({ id: opencodeSessionId, read: boolean }),
   [IpcChannels.inboxSetArchived]: object({ id: opencodeSessionId, archived: boolean }),
@@ -457,7 +437,7 @@ export const ipcPayloadValidators = {
       object({ key, action: oneOf('text'), text: promptText, folderId, choice })(value) ||
       object({ key, action: oneOf('prepend'), text: promptText, folderId, choice })(value) ||
       object({ key, action: oneOf('add'), name: string(512), mime: string(200), data: (v) => v instanceof Uint8Array && v.byteLength <= 20 * 1024 * 1024, folderId, choice })(value) ||
-      rooted({ key, action: oneOf('tree'), path: relativePath, folderId, choice })(value) ||
+      object({ sessionId: id, key, action: oneOf('tree'), path: relativePath, folderId, choice })(value) ||
       object({ key, action: oneOf('remove'), attachmentId: string(64), folderId, choice })(value) ||
       object({ key, action: oneOf('order'), ids: array(string(64), 10), folderId, choice })(value)
   },

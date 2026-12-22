@@ -45,7 +45,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { useSavedPermissionCount } from '@/store/inbox-saved-permissions'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
-import { useOpenFolder } from '@/components/OpenFolderButtons'
+import { useOpenFolder } from '@/components/OpenFolderMenu'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuHint, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -311,7 +311,7 @@ function compactCount(value: number): string {
 export function OpenButton({ thread }: { thread: InboxThread }): JSX.Element {
   const wsl = thread.target.kind === 'wsl' ? thread.target.distro : undefined
   const kind = thread.target.kind === 'wsl' ? 'wsl' : 'native'
-  const { canOpenInVsCode, openInVsCode, reveal } = useOpenFolder({ inboxId: thread.id }, kind, wsl)
+  const { canOpenInVsCode, openInVsCode, reveal } = useOpenFolder(thread.id, kind, wsl)
   return (
     <span className="flex shrink-0 items-center" data-testid="open-folder-menu">
       <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-line" />
@@ -602,7 +602,7 @@ function ThreadInspector({
   const automationExists = useInboxAutomations((state) => state.automations.some((item) => item.id === thread.automationId))
   const openAutomation = useInboxAutomations((state) => state.openManager)
   const wsl = thread.target.kind === 'wsl' ? thread.target.distro : undefined
-  const folder = useOpenFolder({ inboxId: thread.id }, thread.target.kind === 'wsl' ? 'wsl' : 'native', wsl)
+  const folder = useOpenFolder(thread.id, thread.target.kind === 'wsl' ? 'wsl' : 'native', wsl)
   const input = useRef<HTMLInputElement>(null)
   const card = useRef<HTMLDivElement>(null)
   const [name, setName] = useState('')

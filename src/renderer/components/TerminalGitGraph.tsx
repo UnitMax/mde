@@ -1,40 +1,38 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { GitTerminalInfoResponse } from '@shared/types'
 import { GitGraphPanel } from '@/components/inbox/GitGraphView'
-import { useSessionGitGraph } from '@/store/session-git-graph'
+import { useTerminalGitGraph } from '@/store/terminal-git-graph'
 import { useWorkspace } from '@/store/workspace'
 
 const REFRESH_INTERVAL_MS = 10_000
 
 /**
- * The Git graph of a Sessions terminal's checkout, opened from the Git chip in the terminal's
- * header and laid over the session's terminals, which stay mounted beneath it. It reads the folder
- * the terminal is in when it opens, and closes when that terminal goes or another session is shown.
+ * The Git graph of a terminal's checkout, opened from the Git chip in the terminal's header. It reads the folder
+ * the terminal is in when it opens, and closes when that terminal goes.
  * A file's diff opens in the graph's own panel.
  */
-export function SessionGitGraph({ sessionId, terminalIds, filePath, backLabel = 'Terminals' }: {
-  sessionId: string
+export function TerminalGitGraph({ terminalIds, filePath, backLabel }: {
   terminalIds: readonly string[]
-  /** The file open in the viewer over the terminals; opening one closes the graph. */
+  /** The file open in the viewer; opening one closes the graph. */
   filePath?: string
   /** What closing the graph goes back to, for its header. */
-  backLabel?: string
+  backLabel: string
 }): JSX.Element | null {
-  const terminalId = useSessionGitGraph((s) => s.terminalId)
+  const terminalId = useTerminalGitGraph((s) => s.terminalId)
   const mine = terminalId !== null && terminalIds.includes(terminalId)
   const [info, setInfo] = useState<GitTerminalInfoResponse | null>(null)
   const source = useMemo(() => (terminalId ? { terminalId } : null), [terminalId])
 
   const shownFile = useRef(filePath)
   useEffect(() => {
-    if (filePath !== undefined && filePath !== shownFile.current) useSessionGitGraph.getState().close()
+    if (filePath !== undefined && filePath !== shownFile.current) useTerminalGitGraph.getState().close()
     shownFile.current = filePath
   }, [filePath])
 
-  // A pane that was closed, or a graph left open in another session, does not follow here.
+  // The graph goes with its pane.
   useEffect(() => {
-    if (terminalId !== null && !mine) useSessionGitGraph.getState().close()
-  }, [terminalId, mine, sessionId])
+    if (terminalId !== null && !mine) useTerminalGitGraph.getState().close()
+  }, [terminalId, mine])
 
   // The same summary the header chip reads, for the dashed row and to notice a commit (an agent in
   // another pane can make one while the graph is open).
@@ -65,10 +63,10 @@ export function SessionGitGraph({ sessionId, terminalIds, filePath, backLabel = 
       identity={terminalId}
       source={source}
       backLabel={backLabel}
-      onClose={() => useSessionGitGraph.getState().close()}
+      onClose={() => useTerminalGitGraph.getState().close()}
       // The Inbox shows the thread; the graph does not stay over it, or wait for the terminals to be shown again.
       onOpenThread={(id) => {
-        useSessionGitGraph.getState().close()
+        useTerminalGitGraph.getState().close()
         useWorkspace.getState().selectInboxThread(id)
       }}
       workingCount={info?.changedFiles ?? 0}

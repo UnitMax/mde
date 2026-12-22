@@ -159,12 +159,12 @@ there. Testing the extracted archive rather than `dist\win-unpacked` in place is
 deliberate: it is exactly what a user does, and it confirms the archive extracts
 into something that runs.
 
-Open both a PowerShell and WSL terminal, type a command, resize the window, and
+Open two terminals, type a command, resize the window, and
 close each terminal. This exercises the unpacked `node-pty` native module and the
 bundled ConPTY files. Packaged builds carry no winpty fallback, so a terminal that
 opens here proves the ConPTY path works on its own.
 
-With several PowerShell and WSL terminals open across tabs and sessions, quit MDE
+With several terminals open across tabs, quit MDE
 and repeat a few times. Check that each terminal accepts input immediately after
 opening and that MDE exits cleanly. The pinned `node-pty` 1.2.0-beta.18 includes
 the [upstream fix](https://github.com/microsoft/node-pty/pull/922) for the
@@ -186,11 +186,11 @@ Remove-Item Env:MDE_WINDOWS_EXECUTABLE_INTEGRATION
 Optionally set `MDE_WSL_DISTRO` to select a particular installed distro. The
 check compiles harmless sentinel executables in a fresh temporary directory,
 puts that directory in both cwd and `PATH`, and verifies real WSL queries,
-PowerShell and native/WSL ConPTY do not select the sentinels.
+PowerShell and WSL ConPTY do not select the sentinels.
 It restores cwd/environment and removes its fixtures. It does not access the
 user's OpenCode sessions or type commands into the user's existing terminals.
 Also start the extracted app from that fixture-style directory and verify
-default PowerShell, custom full-path shells and WSL terminals work there.
+terminals work there.
 
 Run the native containment regressions from the Windows build directory:
 

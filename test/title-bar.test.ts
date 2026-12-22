@@ -93,10 +93,10 @@ describe('TitleBar', () => {
     expect(insetOf()).toBe('78px')
   })
 
-  it('places clickable workspace navigation beside the title and keeps it when the sidebar collapses', () => {
+  it('places clickable workspace navigation beside the title', () => {
     const original = useWorkspace.getState()
     const select = vi.fn()
-    useWorkspace.setState({ activeWorkspaceView: 'sessions', sidebarCollapsed: false, inboxThreads: [], setWorkspaceView: select })
+    useWorkspace.setState({ activeWorkspaceView: 'todo', inboxThreads: [], setWorkspaceView: select })
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
@@ -105,14 +105,13 @@ describe('TitleBar', () => {
     act(() => root.render(createElement(TitleBar, { title: 'mde', navigation: createElement(WorkspaceNavigation) })))
     const nav = container.querySelector<HTMLElement>('header nav')!
     expect(nav.className).toContain('app-no-drag')
-    expect(nav.querySelector('[aria-label="Sessions"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(nav.querySelector('[aria-label="To Do"]')?.getAttribute('aria-pressed')).toBe('true')
     // Each section shows the key that opens it.
-    expect(Array.from(nav.querySelectorAll('[data-testid="workspace-section-key"]'), (key) => key.textContent)).toEqual(['F6', 'F7', 'F8'])
+    expect(Array.from(nav.querySelectorAll('[data-testid="workspace-section-key"]'), (key) => key.textContent)).toEqual(['F8', 'F7'])
     expect(nav.querySelector('[aria-label="To Do"]')?.getAttribute('aria-keyshortcuts')).toBe('F7')
     act(() => (nav.querySelector('[aria-label="Inbox"]') as HTMLButtonElement).click())
     expect(select).toHaveBeenCalledWith('inbox')
-    act(() => useWorkspace.setState({ sidebarCollapsed: true, activeWorkspaceView: 'inbox' }))
-    expect(nav.querySelector('[aria-label="Expand sidebar"]')).toBeNull()
+    act(() => useWorkspace.setState({ activeWorkspaceView: 'inbox' }))
     expect(nav.querySelector('[aria-label="Inbox"]')?.getAttribute('aria-pressed')).toBe('true')
     act(() => useWorkspace.setState(original))
   })

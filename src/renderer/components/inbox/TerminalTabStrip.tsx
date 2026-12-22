@@ -27,7 +27,7 @@ export interface StripTab {
   waiting?: boolean
 }
 
-export interface SessionTabStripProps {
+export interface TerminalTabStripProps {
   tabs: readonly StripTab[]
   activeTabId: string
   /** What the tabs are, for a screen reader. */
@@ -51,7 +51,7 @@ export interface SessionTabStripProps {
  * tabs than fit they scroll sideways (wheel included) under a fade, and the tab being shown is kept in
  * view.
  */
-export function SessionTabStrip({
+export function TerminalTabStrip({
   tabs,
   activeTabId,
   label,
@@ -62,7 +62,7 @@ export function SessionTabStrip({
   onRenameStart,
   onRename,
   onClose
-}: SessionTabStripProps): JSX.Element {
+}: TerminalTabStripProps): JSX.Element {
   const renameKey = useShortcutLabel('rename').text
   const closable = tabs.length > 1
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null)
@@ -145,7 +145,7 @@ export function SessionTabStrip({
   const mask = overflowMask(overflow)
 
   return (
-    <div className={cn('flex min-w-0 items-center gap-1', className)} data-testid="session-tab-strip">
+    <div className={cn('flex min-w-0 items-center gap-1', className)} data-testid="terminal-tab-strip">
       <div
         ref={listRef}
         role="tablist"
@@ -184,7 +184,7 @@ export function SessionTabStrip({
                     event.stopPropagation()
                   }}
                   aria-label={`Rename ${tab.name}`}
-                  data-testid="session-tab-rename-input"
+                  data-testid="terminal-tab-rename-input"
                   className="mx-1 h-5 w-full min-w-0 flex-1 rounded-sm border border-accent bg-bg px-1.5 text-xs text-fg outline-none"
                 />
               ) : (
@@ -193,7 +193,7 @@ export function SessionTabStrip({
                   role="tab"
                   aria-selected={selected}
                   tabIndex={selected ? 0 : -1}
-                  data-testid={`session-tab-${tab.id}`}
+                  data-testid={`terminal-tab-${tab.id}`}
                   onClick={() => onSelect(tab.id)}
                   onMouseDown={(event) => {
                     if (event.detail > 1) event.preventDefault()
@@ -214,7 +214,7 @@ export function SessionTabStrip({
                   title={`${tab.name} · Double-click${renameKey && ` or press ${renameKey}`} to rename`}
                 >
                   {tab.name}
-                  {tab.waiting && !selected && <span role="img" aria-label="Waits for you" data-testid="session-tab-waiting" className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" />}
+                  {tab.waiting && !selected && <span role="img" aria-label="Waits for you" data-testid="terminal-tab-waiting" className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" />}
                 </button>
               )}
               {closable && (
@@ -222,7 +222,7 @@ export function SessionTabStrip({
                   type="button"
                   aria-label={`Close ${tab.name}`}
                   title={`Close ${tab.name}`}
-                  data-testid={`session-tab-close-${tab.id}`}
+                  data-testid={`terminal-tab-close-${tab.id}`}
                   onClick={(event) => {
                     event.stopPropagation()
                     onClose(tab.id)
@@ -245,7 +245,7 @@ export function SessionTabStrip({
         onClick={onAdd}
         title="New terminal tab"
         aria-label="New terminal tab"
-        data-testid="session-tab-add"
+        data-testid="terminal-tab-add"
         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-hover hover:text-fg active:bg-active"
       >
         <Plus aria-hidden className="h-3.5 w-3.5" />

@@ -12,16 +12,16 @@ describe('workspace navigation preference', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('defaults to Sessions until navigation is saved', () => {
-    expect(getWorkspaceNavigation()).toEqual({ view: 'sessions', selectedInboxThreadId: null })
-    saveWorkspaceNavigation({ view: 'inbox', selectedInboxThreadId: 'ses_one' })
-    expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: 'ses_one' })
+  it('defaults to the Inbox until navigation is saved', () => {
+    expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: null })
+    saveWorkspaceNavigation({ view: 'todo', selectedInboxThreadId: 'ses_one' })
+    expect(getWorkspaceNavigation()).toEqual({ view: 'todo', selectedInboxThreadId: 'ses_one' })
   })
 
   it.each(['{broken', 'null', '[]', '42', '"inbox"', '{"view":"unknown","selectedInboxThreadId":123}'])(
     'ignores missing or malformed fields in %s', (value) => {
       storage.set(WORKSPACE_NAVIGATION_STORAGE_KEY, value)
-      expect(getWorkspaceNavigation()).toEqual({ view: 'sessions', selectedInboxThreadId: null })
+      expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: null })
     },
   )
 
@@ -35,7 +35,7 @@ describe('workspace navigation preference', () => {
       getItem: () => { throw new Error('unavailable') },
       setItem: () => { throw new Error('unavailable') },
     })
-    expect(getWorkspaceNavigation()).toEqual({ view: 'sessions', selectedInboxThreadId: null })
+    expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: null })
     expect(() => saveWorkspaceNavigation({ view: 'todo', selectedInboxThreadId: null })).not.toThrow()
   })
 })

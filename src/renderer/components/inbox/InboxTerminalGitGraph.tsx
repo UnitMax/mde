@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { INBOX_TERMINAL_SESSION_ID } from '@shared/inbox-terminal'
-import { SessionGitGraph } from '@/components/SessionGitGraph'
+import { TerminalGitGraph } from '@/components/TerminalGitGraph'
 import { useInboxChanges } from '@/store/inbox-changes'
 import { useInboxTerminal } from '@/store/inbox-terminal'
-import { useSessionGitGraph } from '@/store/session-git-graph'
+import { useTerminalGitGraph } from '@/store/terminal-git-graph'
 import { useTerminalPlace } from '@/store/terminal-place'
 
 /**
@@ -17,7 +16,7 @@ export function InboxTerminalGitGraph({ filePath, backLabel = 'Conversation' }: 
   const terminalIds = useMemo(() => tabs.flatMap((tab) => tab.layout.panes.map((pane) => pane.terminalId)), [tabs])
   const ids = useRef(terminalIds)
   ids.current = terminalIds
-  const terminalGraph = useSessionGitGraph((s) => (s.terminalId !== null && terminalIds.includes(s.terminalId) ? s.terminalId : null))
+  const terminalGraph = useTerminalGitGraph((s) => (s.terminalId !== null && terminalIds.includes(s.terminalId) ? s.terminalId : null))
   const threadGraph = useInboxChanges((s) => s.graphThreadId)
   const review = useInboxChanges((s) => s.selectedPath)
 
@@ -29,13 +28,13 @@ export function InboxTerminalGitGraph({ filePath, backLabel = 'Conversation' }: 
     if (changes.selectedPath !== null) changes.closeFile()
   }, [terminalGraph])
   useEffect(() => {
-    if (threadGraph !== null || review !== null) useSessionGitGraph.getState().close()
+    if (threadGraph !== null || review !== null) useTerminalGitGraph.getState().close()
   }, [threadGraph, review])
 
   // Leaving the view closes the graph rather than keeping it for the next visit.
   useEffect(() => () => {
-    const open = useSessionGitGraph.getState().terminalId
-    if (open !== null && ids.current.includes(open)) useSessionGitGraph.getState().close()
+    const open = useTerminalGitGraph.getState().terminalId
+    if (open !== null && ids.current.includes(open)) useTerminalGitGraph.getState().close()
   }, [])
 
   // What lies over the conversation now; a change means something was just opened there (or closed).
@@ -49,5 +48,5 @@ export function InboxTerminalGitGraph({ filePath, backLabel = 'Conversation' }: 
     if (covers) useTerminalPlace.getState().uncover()
   }, [covers])
 
-  return <SessionGitGraph sessionId={INBOX_TERMINAL_SESSION_ID} terminalIds={terminalIds} filePath={filePath} backLabel={backLabel} />
+  return <TerminalGitGraph terminalIds={terminalIds} filePath={filePath} backLabel={backLabel} />
 }

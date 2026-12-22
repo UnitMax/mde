@@ -1,4 +1,3 @@
-import { terminalPaneIds } from '@shared/terminal-layouts'
 import { create } from 'zustand'
 import type { PtyExitInfo, Session } from '@shared/types'
 import type { FilesListRequest } from '@shared/ipc'
@@ -31,7 +30,7 @@ import {
   type TerminalPaneState,
   type TerminalSplitSide,
 } from '@/terminal/layout'
-import { splitRuntimePane, createRuntimeLayout, defaultSessionTab, randomPaneId, terminalIdForPane } from '@/terminal/tabs'
+import { splitRuntimePane, createRuntimeLayout, randomPaneId } from '@/terminal/tabs'
 
 /** A tab of the Inbox terminal: panes of its own, on screen while the tab is the open one. */
 export interface InboxTerminalTab {
@@ -42,7 +41,7 @@ export interface InboxTerminalTab {
 }
 
 /** The tab there is when nothing was saved. */
-export const FIRST_INBOX_TERMINAL_TAB_ID = defaultSessionTab(INBOX_TERMINAL_SESSION_ID).id
+export const FIRST_INBOX_TERMINAL_TAB_ID = `${INBOX_TERMINAL_SESSION_ID}:tab:default`
 
 /**
  * What a tab is called: the name it was given, or else, as a pane is, its only pane's title or the folder its first
@@ -67,8 +66,7 @@ const holdsPane = (terminalId: string) => (tab: InboxTerminalTab): boolean =>
 
 /** A tab with one new pane, whose key no pane had before (see `randomPaneId`). */
 function freshTab(id: string): InboxTerminalTab {
-  const paneId = randomPaneId([])
-  return { id, layout: { tree: { type: 'pane', paneId }, panes: [{ terminalId: terminalIdForPane(INBOX_TERMINAL_SESSION_ID, id, paneId), paneId }] } }
+  return { id, layout: createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, id, { type: 'pane', paneId: randomPaneId([]) }) }
 }
 
 const RESIZE_SAVE_DELAY_MS = 180
@@ -98,7 +96,7 @@ function startingTabs(): { tabs: InboxTerminalTab[]; activeTabId: string } {
       tabs: stored.tabs.map(({ id, name, tree }) => ({
         id,
         ...(name ? { name } : {}),
-        layout: createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, { id, name: '', layout: { tree, panes: terminalPaneIds(tree).map((paneId) => ({ id: paneId })) } }),
+        layout: createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, id, tree),
       })),
     }
   }

@@ -1,8 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Plus, Terminal } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { AddSessionDialog } from '@/components/AddSessionDialog'
-import { FileTreePanel } from '@/components/FileTreePanel'
+import { Terminal } from 'lucide-react'
 import { FileViewer } from '@/components/FileViewer'
 import { cn } from '@/lib/utils'
 import { BottomTerminal } from '@/components/inbox/BottomTerminal'
@@ -12,14 +9,11 @@ import { useTerminalPlace } from '@/store/terminal-place'
 import { InboxChangeViewer, InboxSidebar } from '@/components/inbox/InboxChanges'
 import { GitGraphView } from '@/components/inbox/GitGraphView'
 import { InboxTerminalGitGraph } from '@/components/inbox/InboxTerminalGitGraph'
-import { SessionGitGraph } from '@/components/SessionGitGraph'
 import { NewTodoProjectDialog } from '@/components/NewTodoProjectDialog'
 import { Sidebar } from '@/components/Sidebar'
-import { SessionSwitcher } from '@/components/SessionSwitcher'
 import { InboxThreadSwitcher } from '@/components/inbox/InboxThreadSwitcher'
 import { InboxFilePicker } from '@/components/inbox/InboxFilePicker'
 import { inTerminal } from '@/lib/inbox-file-picker'
-import { TerminalView } from '@/components/TerminalView'
 import { TitleBar } from '@/components/TitleBar'
 import { WslResourceMeter } from '@/components/WslResourceMeter'
 import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
@@ -45,78 +39,27 @@ import { useInboxBrowser } from '@/store/inbox-browser'
 import { useWorkspace } from '@/store/workspace'
 import { useInboxView } from '@/store/inbox-view'
 import { useFancyBackgroundOn } from '@/store/fancy-mode'
-import { focusTerminalWhenReady } from '@/terminal/focus'
-import { disposeRuntimeTerminal } from '@/terminal/dispose'
-import {
-  layoutReordered,
-  layoutResized,
-  layoutTitled
-} from '@/terminal/layout-edits'
-import {
-  activeSessionTab,
-  splitRuntimePane,
-  createRuntimeLayout,
-  persistRuntimeLayout,
-  sessionTabs,
-  terminalIdForPane
-} from '@/terminal/tabs'
-import {
-  removeTerminalPane,
-  terminalFocusTargetAfterRemoval,
-  type SessionTerminalLayout,
-  type TerminalSplitSide,
-} from '@/terminal/layout'
-import type { PersistedTerminalLayout, Session, TodoTask } from '@shared/types'
-import type { FilesListRequest, TerminalDirectoryRequest } from '@shared/ipc'
-import { fileRootKey } from '@/lib/file-root'
+import type { TodoTask } from '@shared/types'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxLock, useInboxRoot } from '@/lib/inbox-root'
 import { useInboxTerminal } from '@/store/inbox-terminal'
 import { toggleInboxSidebar, useInboxChanges } from '@/store/inbox-changes'
-import { useSessionGitGraph } from '@/store/session-git-graph'
+import { useTerminalGitGraph } from '@/store/terminal-git-graph'
 import { focusInboxComposerWhenReady, requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
 import { conversationMinWidth, panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
-
-type RuntimeLayouts = Record<string, Record<string, SessionTerminalLayout>>
-
-function EmptyState({ onNewSession }: { onNewSession: () => void }): JSX.Element {
-  return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-      <Terminal className="h-6 w-6 text-fg-subtle" />
-      <div>
-        <p className="text-[13px] text-fg-muted">No session selected</p>
-        <p className="mt-1 text-xs text-fg-subtle">
-          Pick a session in the sidebar, or create one to group your terminals.
-        </p>
-      </div>
-      <Button size="sm" onClick={onNewSession}>
-        <Plus className="h-3.5 w-3.5" />
-        New session
-      </Button>
-    </div>
-  )
-}
 
 export function App(): JSX.Element {
   const init = useWorkspace((state) => state.init)
   const ready = useWorkspace((state) => state.ready)
-  const sessions = useWorkspace((state) => state.sessions)
   const todoProjects = useWorkspace((state) => state.todoProjects)
   const todoTasks = useWorkspace((state) => state.todoTasks)
   const fancyBackground = useFancyBackgroundOn()
-  const selectedSessionId = useWorkspace((state) => state.selectedSessionId)
   const openFiles = useWorkspace((state) => state.openFiles)
   const openFileAction = useWorkspace((state) => state.openFile)
   const opencodeConfigOpen = useWorkspace((state) => state.opencodeConfigDialog.open)
   const closeFileAction = useWorkspace((state) => state.closeFile)
   const selectedTodoProjectId = useWorkspace((state) => state.selectedTodoProjectId)
   const activeWorkspaceView = useWorkspace((state) => state.activeWorkspaceView)
-  const addTabAction = useWorkspace((state) => state.addTab)
-  const selectTabAction = useWorkspace((state) => state.selectTab)
-  const renameTabAction = useWorkspace((state) => state.renameTab)
-  const updateTabLayoutAction = useWorkspace((state) => state.updateTabLayout)
-  const removeTabAction = useWorkspace((state) => state.removeTab)
-  const [newSessionOpen, setNewSessionOpen] = useState(false)
   const isWindows = useWorkspace((state) => state.platform?.isWindows === true)
   const [resourceMeter, setResourceMeter] = useState(() => getTerminalSettings().wslResourceMeter)
   useEffect(() => subscribeTerminalSettings(() => setResourceMeter(getTerminalSettings().wslResourceMeter)), [])
@@ -125,33 +68,10 @@ export function App(): JSX.Element {
   const [todoTaskDialogOpen, setTodoTaskDialogOpen] = useState(false)
   const [todoTaskDialogTaskId, setTodoTaskDialogTaskId] = useState<string | null>(null)
   const [todoTaskDialogColumnId, setTodoTaskDialogColumnId] = useState<string | null>(null)
-  const [sessionSwitcherOpen, setSessionSwitcherOpen] = useState(false)
   const [threadSwitcherOpen, setThreadSwitcherOpen] = useState(false)
   const [filePickerOpen, setFilePickerOpen] = useState(false)
   const [inboxSearchOpen, setInboxSearchOpen] = useState(false)
   const [todoSearchOpen, setTodoSearchOpen] = useState(false)
-  const [terminalLayouts, setTerminalLayouts] = useState<RuntimeLayouts>({})
-  const [pendingTerminalFocus, setPendingTerminalFocus] = useState<{
-    sessionId: string
-    tabId: string
-    terminalId: string
-  } | null>(null)
-  const terminalFocusRequestId = useRef(0)
-  const [focusedTerminalId, setFocusedTerminalId] = useState<string | null>(null)
-  const focusedTerminalIdRef = useRef<string | null>(null)
-  const terminalLayoutsRef = useRef<RuntimeLayouts>({})
-  const sessionsRef = useRef(sessions)
-  const pendingLayoutPersistence = useRef<Record<string, PersistedTerminalLayout>>({})
-  const layoutPersistenceTimers = useRef<Record<string, number>>({})
-
-  useEffect(() => {
-    terminalLayoutsRef.current = terminalLayouts
-  }, [terminalLayouts])
-
-  useEffect(() => {
-    sessionsRef.current = sessions
-  }, [sessions])
-
   useEffect(() => useInboxChat.getState().init(), [])
   // The main process keeps the thread list's previews only while their line is on; it is told at start and on each
   // change, wherever the app is, so a turn that ends meanwhile still updates its thread's (and off deletes them).
@@ -168,189 +88,16 @@ export function App(): JSX.Element {
     void init()
   }, [init])
 
-  const flushLayoutPersistence = (key: string): void => {
-    const layout = pendingLayoutPersistence.current[key]
-    if (!layout) return
-    delete pendingLayoutPersistence.current[key]
-    const timer = layoutPersistenceTimers.current[key]
-    if (timer !== undefined) {
-      window.clearTimeout(timer)
-      delete layoutPersistenceTimers.current[key]
-    }
-    const separator = key.indexOf('|')
-    if (separator < 0) return
-    const sessionId = key.slice(0, separator)
-    const tabId = key.slice(separator + 1)
-    void updateTabLayoutAction(sessionId, tabId, layout)
-  }
-
-  const queueLayoutPersistence = (
-    sessionId: string,
-    tabId: string,
-    layout: SessionTerminalLayout,
-    immediate = false
-  ): void => {
-    const key = `${sessionId}|${tabId}`
-    pendingLayoutPersistence.current[key] = persistRuntimeLayout(layout)
-    if (immediate) {
-      flushLayoutPersistence(key)
-      return
-    }
-
-    const currentTimer = layoutPersistenceTimers.current[key]
-    if (currentTimer !== undefined) window.clearTimeout(currentTimer)
-    layoutPersistenceTimers.current[key] = window.setTimeout(() => {
-      flushLayoutPersistence(key)
-    }, 180)
-  }
-
+  // Ctrl+O switches between threads.
   useEffect(() => {
-    return () => {
-      Object.keys(pendingLayoutPersistence.current).forEach(flushLayoutPersistence)
-    }
-  }, [])
-
-  const setRuntimeLayout = (
-    sessionId: string,
-    tabId: string,
-    layout: SessionTerminalLayout
-  ): void => {
-    const next: RuntimeLayouts = {
-      ...terminalLayoutsRef.current,
-      [sessionId]: {
-        ...(terminalLayoutsRef.current[sessionId] ?? {}),
-        [tabId]: layout
-      }
-    }
-    terminalLayoutsRef.current = next
-    setTerminalLayouts(next)
-  }
-
-  const layoutForTab = (session: Session, tabId: string): SessionTerminalLayout => {
-    const tab = sessionTabs(session).find((candidate) => candidate.id === tabId) ?? activeSessionTab(session)
-    return terminalLayoutsRef.current[session.id]?.[tabId] ?? createRuntimeLayout(session.id, tab)
-  }
-
-  const focusTerminalAfterPaneRemoval = (
-    sessionId: string,
-    tabId: string,
-    previous: SessionTerminalLayout,
-    removedTerminalIds: string[],
-    next: SessionTerminalLayout
-  ): void => {
-    const terminalId = terminalFocusTargetAfterRemoval(
-      previous.panes,
-      removedTerminalIds,
-      focusedTerminalIdRef.current
-    )
-    if (!terminalId || !next.panes.some((pane) => pane.terminalId === terminalId)) return
-
-    const current = useWorkspace.getState()
-    const session = current.sessions.find((candidate) => candidate.id === sessionId)
-    if (
-      current.activeWorkspaceView !== 'sessions' ||
-      current.selectedSessionId !== sessionId ||
-      !session ||
-      activeSessionTab(session).id !== tabId
-    ) {
-      return
-    }
-
-    focusedTerminalIdRef.current = terminalId
-    setFocusedTerminalId(terminalId)
-    terminalFocusRequestId.current += 1
-    setPendingTerminalFocus({ sessionId, tabId, terminalId })
-  }
-
-  useEffect(() => {
-    const activeSessionIds = new Set(sessions.map((session) => session.id))
-    const next: RuntimeLayouts = {}
-
-    Object.entries(terminalLayoutsRef.current).forEach(([sessionId, layouts]) => {
-      if (activeSessionIds.has(sessionId)) return
-      Object.values(layouts).forEach((layout) => {
-        layout.panes.forEach((pane) => disposeRuntimeTerminal(pane.terminalId))
-      })
-    })
-
-    sessions.forEach((session) => {
-      const existing = terminalLayoutsRef.current[session.id] ?? {}
-      const validTabIds = new Set(sessionTabs(session).map((tab) => tab.id))
-      Object.entries(existing).forEach(([tabId, layout]) => {
-        if (!validTabIds.has(tabId)) {
-          layout.panes.forEach((pane) => disposeRuntimeTerminal(pane.terminalId))
-        }
-      })
-      next[session.id] = {}
-      sessionTabs(session).forEach((tab) => {
-        next[session.id]![tab.id] = existing[tab.id] ?? createRuntimeLayout(session.id, tab)
-      })
-    })
-
-    terminalLayoutsRef.current = next
-    setTerminalLayouts(next)
-  }, [sessions])
-
-  useEffect(() => {
-    const unsubscribe = window.api.pty.onExit((info) => {
-      const session = sessionsRef.current.find((candidate) => candidate.id === info.sessionId)
-      if (!session) return
-      const layouts = terminalLayoutsRef.current[session.id]
-      const tabId = Object.entries(layouts ?? {}).find(([, layout]) =>
-        layout.panes.some((pane) => pane.terminalId === info.terminalId)
-      )?.[0]
-      if (!tabId) return
-      const layout = layouts?.[tabId]
-      if (!layout) return
-      const pane = layout.panes.find((candidate) => candidate.terminalId === info.terminalId)
-      if (!pane) return
-
-      if (layout.panes.length === 1) {
-        setRuntimeLayout(session.id, tabId, {
-          ...layout,
-          panes: layout.panes.map((candidate) =>
-            candidate.terminalId === info.terminalId ? { ...candidate, exited: true } : candidate
-          )
-        })
-        return
-      }
-
-      const next = removeTerminalPane(layout, info.terminalId)
-      if (!next) return
-      disposeRuntimeTerminal(info.terminalId)
-      setRuntimeLayout(session.id, tabId, next)
-      queueLayoutPersistence(session.id, tabId, next, true)
-      focusTerminalAfterPaneRemoval(session.id, tabId, layout, [info.terminalId], next)
-    })
-    return unsubscribe
-  }, [])
-
-  useEffect(() => {
-    if (!pendingTerminalFocus) return
-    const selected = sessionsRef.current.find((session) => session.id === pendingTerminalFocus.sessionId)
-    if (
-      !selected ||
-      selectedSessionId !== pendingTerminalFocus.sessionId ||
-      activeSessionTab(selected).id !== pendingTerminalFocus.tabId
-    ) {
-      return
-    }
-
-    return focusTerminalWhenReady(pendingTerminalFocus.terminalId, {
-      done: () => setPendingTerminalFocus(null)
-    })
-  }, [pendingTerminalFocus, selectedSessionId, sessions])
-
-  useEffect(() => {
+    if (activeWorkspaceView !== 'inbox') return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         !isShortcut(event, 'switcher') ||
-        sessionSwitcherOpen ||
         threadSwitcherOpen ||
         filePickerOpen ||
         inboxSearchOpen ||
         todoSearchOpen ||
-        newSessionOpen ||
         newTodoProjectOpen ||
         todoProjectSettingsOpen ||
         todoTaskDialogOpen ||
@@ -361,9 +108,7 @@ export function App(): JSX.Element {
 
       event.preventDefault()
       event.stopPropagation()
-      // In the Inbox, Ctrl+O switches between threads instead: the sessions are not what is on the screen there.
-      if (activeWorkspaceView === 'inbox') setThreadSwitcherOpen(true)
-      else setSessionSwitcherOpen(true)
+      setThreadSwitcherOpen(true)
     }
 
     window.addEventListener('keydown', onKeyDown, true)
@@ -373,10 +118,8 @@ export function App(): JSX.Element {
     filePickerOpen,
     inboxSearchOpen,
     threadSwitcherOpen,
-    newSessionOpen,
     newTodoProjectOpen,
     opencodeConfigOpen,
-    sessionSwitcherOpen,
     todoProjectSettingsOpen,
     todoSearchOpen,
     todoTaskDialogOpen
@@ -389,8 +132,6 @@ export function App(): JSX.Element {
       if (
         !isShortcut(event, 'search-threads') ||
         inboxSearchOpen ||
-        sessionSwitcherOpen ||
-        newSessionOpen ||
         opencodeConfigOpen ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
@@ -404,7 +145,7 @@ export function App(): JSX.Element {
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [activeWorkspaceView, inboxSearchOpen, newSessionOpen, opencodeConfigOpen, sessionSwitcherOpen])
+  }, [activeWorkspaceView, inboxSearchOpen, opencodeConfigOpen])
 
   const todoSearchAvailable = activeWorkspaceView === 'todo' && selectedTodoProjectId !== null
   useEffect(() => {
@@ -413,8 +154,6 @@ export function App(): JSX.Element {
       if (
         !isShortcut(event, 'find') ||
         todoSearchOpen ||
-        sessionSwitcherOpen ||
-        newSessionOpen ||
         newTodoProjectOpen ||
         todoProjectSettingsOpen ||
         todoTaskDialogOpen ||
@@ -431,10 +170,8 @@ export function App(): JSX.Element {
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [
-    newSessionOpen,
     newTodoProjectOpen,
     opencodeConfigOpen,
-    sessionSwitcherOpen,
     todoProjectSettingsOpen,
     todoSearchAvailable,
     todoSearchOpen,
@@ -463,7 +200,6 @@ export function App(): JSX.Element {
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [todoSearchAvailable])
 
-  const selected = sessions.find((session) => session.id === selectedSessionId) ?? null
   const selectedTodoProject =
     todoProjects.find((project) => project.id === selectedTodoProjectId) ?? null
   const selectedTodoTasks = selectedTodoProject
@@ -471,11 +207,6 @@ export function App(): JSX.Element {
     : []
   const selectedTodoTask =
     todoTasks.find((task) => task.id === todoTaskDialogTaskId) ?? null
-  const activeTab = selected ? activeSessionTab(selected) : null
-
-  const openNewSession = (): void => {
-    setNewSessionOpen(true)
-  }
 
   const openNewTodoTask = (columnId?: string): void => {
     if (!selectedTodoProject) return
@@ -499,162 +230,6 @@ export function App(): JSX.Element {
     setTodoTaskDialogTaskId(null)
     setTodoTaskDialogColumnId(null)
   }, [selectedTodoProjectId])
-
-  const cancelTerminalFocus = (): void => {
-    terminalFocusRequestId.current += 1
-    setPendingTerminalFocus(null)
-  }
-
-  const selectTab = (sessionId: string, tabId: string): void => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session || !sessionTabs(session).some((tab) => tab.id === tabId)) return
-    const focusRequestId = ++terminalFocusRequestId.current
-    void selectTabAction(sessionId, tabId).then((updated) => {
-      if (!updated || terminalFocusRequestId.current !== focusRequestId) return
-      const tab = activeSessionTab(updated)
-      const pane = tab.layout.panes[0]
-      if (pane) {
-        setPendingTerminalFocus({
-          sessionId,
-          tabId: tab.id,
-          terminalId: terminalIdForPane(sessionId, tab.id, pane.id)
-        })
-      }
-    })
-  }
-
-  const addTab = (sessionId: string): void => {
-    const focusRequestId = ++terminalFocusRequestId.current
-    void addTabAction(sessionId).then((updated) => {
-      if (!updated || terminalFocusRequestId.current !== focusRequestId) return
-      const tab = activeSessionTab(updated)
-      const pane = tab.layout.panes[0]
-      if (pane) {
-        setPendingTerminalFocus({
-          sessionId,
-          tabId: tab.id,
-          terminalId: terminalIdForPane(sessionId, tab.id, pane.id)
-        })
-      }
-    })
-  }
-
-  const renameTab = (sessionId: string, tabId: string, name: string): void => {
-    void renameTabAction(sessionId, tabId, name)
-  }
-
-  const renameTerminalPane = (
-    sessionId: string,
-    tabId: string,
-    terminalId: string,
-    title: string | null
-  ): void => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session) return
-
-    const next = layoutTitled(layoutForTab(session, tabId), terminalId, title)
-    if (!next) return
-
-    setRuntimeLayout(sessionId, tabId, next)
-    queueLayoutPersistence(sessionId, tabId, next, true)
-  }
-
-  const closeTab = (sessionId: string, tabId: string): void => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session || sessionTabs(session).length <= 1) return
-    const focusRequestId = ++terminalFocusRequestId.current
-    void removeTabAction(sessionId, tabId).then((updated) => {
-      if (!updated) return
-      terminalLayoutsRef.current[sessionId]?.[tabId]?.panes.forEach((pane) => {
-        disposeRuntimeTerminal(pane.terminalId)
-      })
-      if (
-        updated.id === selectedSessionId &&
-        terminalFocusRequestId.current === focusRequestId
-      ) {
-        const tab = activeSessionTab(updated)
-        const pane = tab.layout.panes[0]
-        if (pane) {
-          setPendingTerminalFocus({
-            sessionId,
-            tabId: tab.id,
-            terminalId: terminalIdForPane(sessionId, tab.id, pane.id)
-          })
-        }
-      }
-    })
-  }
-
-  const splitTerminalPane = (sessionId: string, tabId: string, terminalId: string, side: TerminalSplitSide): void => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session) return
-    const existing = layoutForTab(session, tabId)
-    const next = splitRuntimePane(sessionId, tabId, existing, terminalId, side)
-    if (!next) return
-    setRuntimeLayout(sessionId, tabId, next)
-    queueLayoutPersistence(sessionId, tabId, next, true)
-    const added = next.panes.find((pane) => !existing.panes.includes(pane))
-    if (added) setPendingTerminalFocus({ sessionId, tabId, terminalId: added.terminalId })
-  }
-
-  /**
-   * "Open in Terminal" from the Files tree: a new pane in the tab, beside the one the tree follows, whose shell
-   * starts in that folder. Main is told the folder first, so the pane is only added once its shell can start there.
-   */
-  const openTerminalInFolder = async (sessionId: string, tabId: string, besideTerminalId: string, folder: FilesListRequest): Promise<void> => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session) return
-    const existing = layoutForTab(session, tabId)
-    const next = splitRuntimePane(sessionId, tabId, existing, besideTerminalId, 'right')
-    const added = next?.panes.find((pane) => !existing.panes.includes(pane))
-    if (!next || !added) throw new Error('This tab has no room for another terminal.')
-    await window.api.pty.startInFolder({ terminalId: added.terminalId, sessionId, folder })
-    // The tab may have changed while main checked the folder: split what is there now. If that names another
-    // pane than the one main was told about, nothing is added rather than a shell started in the wrong place.
-    const current = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!current) return
-    const latest = layoutForTab(current, tabId)
-    const settled = splitRuntimePane(sessionId, tabId, latest, besideTerminalId, 'right')
-    if (!settled?.panes.some((pane) => pane.terminalId === added.terminalId && !latest.panes.includes(pane))) return
-    setRuntimeLayout(sessionId, tabId, settled)
-    queueLayoutPersistence(sessionId, tabId, settled, true)
-    terminalFocusRequestId.current += 1
-    setPendingTerminalFocus({ sessionId, tabId, terminalId: added.terminalId })
-  }
-
-  const closeTerminalPane = (sessionId: string, tabId: string, terminalId: string): void => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session) return
-    const existing = layoutForTab(session, tabId)
-    const next = removeTerminalPane(existing, terminalId)
-    if (!next) return
-    disposeRuntimeTerminal(terminalId)
-    setRuntimeLayout(sessionId, tabId, next)
-    queueLayoutPersistence(sessionId, tabId, next, true)
-    focusTerminalAfterPaneRemoval(sessionId, tabId, existing, [terminalId], next)
-  }
-
-  const resizeTerminalLayout = (
-    sessionId: string,
-    tabId: string,
-    splitId: string,
-    ratio: number
-  ): void => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session) return
-    const next = layoutResized(layoutForTab(session, tabId), splitId, ratio)
-    setRuntimeLayout(sessionId, tabId, next)
-    queueLayoutPersistence(sessionId, tabId, next)
-  }
-
-  const reorderTerminalPanes = (sessionId: string, tabId: string, terminalIds: readonly string[]): void => {
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session) return
-    const next = layoutReordered(layoutForTab(session, tabId), terminalIds)
-    if (!next) return
-    setRuntimeLayout(sessionId, tabId, next)
-    queueLayoutPersistence(sessionId, tabId, next, true)
-  }
 
   // The Inbox shows the files of the open thread's folder, or of the folder the new thread starts in.
   // The MDE browser's allowed hosts decide where a clicked link opens, so they are read up front.
@@ -713,9 +288,7 @@ export function App(): JSX.Element {
       const changes = useInboxChanges.getState()
       if (changes.selectedPath) changes.closeFile()
       if (changes.graphThreadId) changes.closeGraph()
-      // The Sessions view has its own graphs; only one opened from an Inbox pane lies over the conversation.
-      const graph = useSessionGitGraph.getState().terminalId
-      if (graph && useInboxTerminal.getState().tabs.some((tab) => tab.layout.panes.some((pane) => pane.terminalId === graph))) useSessionGitGraph.getState().close()
+      useTerminalGitGraph.getState().close()
       // After the covers are gone, so nothing hands the keyboard elsewhere as it closes.
       requestAnimationFrame(requestInboxComposerFocus)
     })
@@ -730,39 +303,23 @@ export function App(): JSX.Element {
       void api.setActive(false)
     }
   }, [composerKeyActive, inboxRootId])
-  // F6, F7 and F8 open Sessions, To Do and the Inbox, like the title bar's buttons, from anywhere in the window: the
-  // main process catches them so a terminal or a browser page never sees them. The view that had the keyboard is gone,
-  // so it goes where typing belongs in the new one: the session's terminal, or the Inbox's message box. An open dialog
-  // keeps the keyboard and the view.
+  // F7 and F8 open To Do and the Inbox, like the title bar's buttons, from anywhere in the window: the main process
+  // catches them so a terminal or a browser page never sees them. The view that had the keyboard is gone, so in the
+  // Inbox it goes to the message box. An open dialog keeps the keyboard and the view.
   useEffect(() => {
     if (!ready) return
     const api = window.api.workspaceViewKey
     void api.setActive(true)
     let stopFocus: (() => void) | undefined
     const stop = api.onSelect((view) => {
-      if (view !== 'sessions' && view !== 'todo' && view !== 'inbox') return
+      if (view !== 'todo' && view !== 'inbox') return
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
       stopFocus?.()
       stopFocus = undefined
       const workspace = useWorkspace.getState()
       if (workspace.activeWorkspaceView === view) return
       workspace.setWorkspaceView(view)
-      if (view === 'inbox') {
-        stopFocus = focusInboxComposerWhenReady()
-        return
-      }
-      if (view !== 'sessions') return
-      const session = workspace.sessions.find((candidate) => candidate.id === workspace.selectedSessionId)
-      // A file viewer lies over the terminals; it keeps the view as it is.
-      if (!session || workspace.openFiles[session.id] !== undefined) return
-      const tabId = activeSessionTab(session).id
-      const { panes } = layoutForTab(session, tabId)
-      const terminalId = panes.some((pane) => pane.terminalId === focusedTerminalIdRef.current)
-        ? focusedTerminalIdRef.current
-        : panes[0]?.terminalId
-      if (!terminalId) return
-      terminalFocusRequestId.current += 1
-      setPendingTerminalFocus({ sessionId: session.id, tabId, terminalId })
+      if (view === 'inbox') stopFocus = focusInboxComposerWhenReady()
     })
     return () => {
       stop()
@@ -821,36 +378,6 @@ export function App(): JSX.Element {
     return () => { resize.disconnect(); columns.disconnect() }
   }, [activeWorkspaceView, threadListHidden])
 
-  const closeOpenFile = (sessionId: string, rootId = sessionId): void => {
-    closeFileAction(rootId)
-    const session = sessionsRef.current.find((candidate) => candidate.id === sessionId)
-    if (!session) return
-    // Hand focus back to the terminal the viewer covered.
-    const tabId = activeSessionTab(session).id
-    const { panes } = layoutForTab(session, tabId)
-    const terminalId = panes.some((pane) => pane.terminalId === focusedTerminalIdRef.current)
-      ? focusedTerminalIdRef.current
-      : panes[0]?.terminalId
-    if (!terminalId) return
-    terminalFocusRequestId.current += 1
-    setPendingTerminalFocus({ sessionId, tabId, terminalId })
-  }
-
-  const layoutForSession = selected && activeTab
-    ? layoutForTab(selected, activeTab.id)
-    : undefined
-  const activeTerminalId = layoutForSession?.panes.find((pane) => pane.terminalId === focusedTerminalId)?.terminalId
-    ?? layoutForSession?.panes[0]?.terminalId
-  const terminalDirectory = useWorkspace((state) => activeTerminalId ? state.terminalDirectories[activeTerminalId] : undefined)
-  const terminalFileRoot = useMemo<TerminalDirectoryRequest | null>(
-    () => selected && activeTerminalId && terminalDirectory
-      ? { terminalId: activeTerminalId, directory: terminalDirectory }
-      : null,
-    [activeTerminalId, terminalDirectory, selected?.id]
-  )
-  const terminalFileRootId = terminalFileRoot ? fileRootKey(terminalFileRoot) : null
-  const openFilePath = terminalFileRootId ? openFiles[terminalFileRootId] : undefined
-
   return (
     // Isolated, so the fancy background (a negative z-index) lands above this color and below every panel.
     <div className="relative isolate flex h-full w-full flex-col overflow-hidden bg-bg" data-fancy-bg={fancyBackground || undefined}>
@@ -872,7 +399,6 @@ export function App(): JSX.Element {
         <Sidebar
           onNewTodoProject={() => setNewTodoProjectOpen(true)}
           onNewTodoTask={() => openNewTodoTask()}
-          onNewSession={openNewSession}
         />
 
         <main
@@ -900,7 +426,7 @@ export function App(): JSX.Element {
               </div>
               <BottomTerminal />
             </>
-          ) : activeWorkspaceView === 'todo' ? (
+          ) : (
             <>
               <TodoProjectView
                 project={selectedTodoProject}
@@ -911,68 +437,16 @@ export function App(): JSX.Element {
               />
               <InboxTerminalGitGraph backLabel="To Do" />
             </>
-          ) : selected && activeTab && layoutForSession ? (
-            <>
-              <TerminalView
-                key={selected.id}
-                session={selected}
-                activeTab={activeTab}
-                terminalLayout={layoutForSession}
-                onSelectTab={(tabId) => selectTab(selected.id, tabId)}
-                onAddTab={() => addTab(selected.id)}
-                onTabRenameStart={cancelTerminalFocus}
-                onRenameTab={(tabId, name) => renameTab(selected.id, tabId, name)}
-                onCloseTab={(tabId) => closeTab(selected.id, tabId)}
-                onSplitPane={(terminalId, side) => splitTerminalPane(selected.id, activeTab.id, terminalId, side)}
-                onLayoutResize={(splitId, ratio) => resizeTerminalLayout(selected.id, activeTab.id, splitId, ratio)}
-                onPaneOrderChange={(terminalIds) => reorderTerminalPanes(selected.id, activeTab.id, terminalIds)}
-                onClosePane={(terminalId) => closeTerminalPane(selected.id, activeTab.id, terminalId)}
-                onPaneFocus={(terminalId) => {
-                  focusedTerminalIdRef.current = terminalId
-                  setFocusedTerminalId(terminalId)
-                }}
-                onPaneTitleChange={(terminalId, title) =>
-                  renameTerminalPane(selected.id, activeTab.id, terminalId, title)
-                }
-              />
-              {openFilePath !== undefined && terminalFileRoot && terminalFileRootId && (
-                // Layered over the terminals so they stay mounted at their size. Its key must differ
-                // from the terminal view's: siblings that share one leave the previous session's
-                // terminals mounted after a switch.
-                <FileViewer
-                  key={`viewer:${terminalFileRootId}`}
-                  session={selected}
-                  root={terminalFileRoot}
-                  path={openFilePath}
-                  onOpenFile={(path) => openFileAction(terminalFileRootId, path)}
-                  onClose={() => closeOpenFile(selected.id, terminalFileRootId)}
-                />
-              )}
-              <SessionGitGraph
-                sessionId={selected.id}
-                terminalIds={layoutForSession.panes.map((pane) => pane.terminalId)}
-                filePath={openFilePath}
-              />
-            </>
-          ) : (
-            <EmptyState onNewSession={() => openNewSession()} />
           )}
         </main>
 
-        {ready && activeWorkspaceView === 'sessions' && selected && <FileTreePanel session={selected} root={terminalFileRoot} openInTerminal={activeTab && activeTerminalId
-            ? (folder) => openTerminalInFolder(selected.id, activeTab.id, activeTerminalId, folder)
-            : undefined} />}
         {ready && inboxRoot && <InboxSidebar session={inboxRoot} threadId={selectedInboxThreadId ?? undefined} />}
         {/* Over everything below the title bar, in every view. */}
         {ready && <TerminalOverlay />}
 
-        <SettingsDialog terminalIds={layoutForSession?.panes.map((pane) => pane.terminalId) ?? []} />
+        <SettingsDialog />
         <OpenCodeConfigDialog />
 
-        <AddSessionDialog
-          open={newSessionOpen}
-          onOpenChange={setNewSessionOpen}
-        />
         <NewTodoProjectDialog
           open={newTodoProjectOpen}
           onOpenChange={setNewTodoProjectOpen}
@@ -1002,7 +476,6 @@ export function App(): JSX.Element {
             />
           </>
         )}
-        <SessionSwitcher open={sessionSwitcherOpen} onOpenChange={setSessionSwitcherOpen} />
         <InboxThreadSwitcher open={threadSwitcherOpen} onOpenChange={setThreadSwitcherOpen} />
         {inboxRoot && inboxFilePlace && (
           <InboxFilePicker

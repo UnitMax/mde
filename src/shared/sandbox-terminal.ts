@@ -18,7 +18,7 @@ export function sandboxOfPane(paneId: string | undefined): string | null {
   return paneId ? SANDBOX_PANE.exec(paneId)?.[1] ?? null : null
 }
 
-/** The sandbox an Inbox terminal pane's shell runs in, or null: a Sessions pane never names one. */
+/** The sandbox an Inbox terminal pane's shell runs in, or null. */
 export function sandboxOfTerminal(terminalId: string): string | null {
   if (!terminalId.startsWith(`${INBOX_TERMINAL_SESSION_ID}:tab:`)) return null
   const at = terminalId.lastIndexOf(':pane:')

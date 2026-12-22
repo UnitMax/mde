@@ -102,7 +102,7 @@ describe('buildLaunchSpec', () => {
 
   it('cleans up temporary WSL Zsh configuration on shell signals', () => {
     const spec = buildLaunchSpec(
-      session({ kind: 'wsl', distro: 'Ubuntu-24.04', shell: '/usr/bin/zsh' }),
+      session({ kind: 'wsl', distro: 'Ubuntu-24.04' }),
       { platform: 'win32', windowsExecutable: wslExecutable }
     )
     const command = spec.args[10] ?? ''
@@ -112,18 +112,9 @@ describe('buildLaunchSpec', () => {
     expect(command).toContain('rm -rf -- "$mde_zdotdir"')
   })
 
-  it('honours a shell override for WSL sessions', () => {
-    const spec = buildLaunchSpec(
-      session({ kind: 'wsl', distro: 'Ubuntu-24.04', shell: 'zsh' }),
-      { platform: 'win32', windowsExecutable: wslExecutable }
-    )
-    expect(spec.args.slice(-2)).toEqual(['mde-shell', 'zsh'])
-    expect(spec.args[10]).toContain('add-zsh-hook precmd __mde_report_cwd')
-  })
-
   it('launches a configured WSL agent directly with literal argv', () => {
     const spec = buildLaunchSpec(
-      session({ kind: 'wsl', distro: 'Ubuntu-24.04', shell: '/bin/bash' }),
+      session({ kind: 'wsl', distro: 'Ubuntu-24.04' }),
       {
         platform: 'win32', windowsExecutable: wslExecutable,
         workingDirectory: '/home/me/src/feature',
@@ -139,7 +130,7 @@ describe('buildLaunchSpec', () => {
       '-e'
     ])
     expect(spec.args[10]).toContain("exec \"$@\"")
-    expect(spec.args.slice(-5)).toEqual(['mde-agent', '/bin/bash', 'codex', '--model', 'gpt 5'])
+    expect(spec.args.slice(-5)).toEqual(['mde-agent', '__mde_default_shell__', 'codex', '--model', 'gpt 5'])
     expect(spec.args[10]).not.toContain('codex --model')
 
     const syntax = spawnSync('bash', ['-n', '-c', spec.args[10] ?? ''], { encoding: 'utf8', timeout: 3_000, killSignal: 'SIGKILL' })
@@ -174,9 +165,9 @@ describe('buildLaunchSpec', () => {
     expect(result.stdout).toBe('hello world')
   })
 
-  it.skipIf(process.platform !== 'linux').each([undefined, '/bin/bash'])('runs an agent with no extra arguments using shell %s', async (shell) => {
+  it.skipIf(process.platform !== 'linux')('runs an agent with no extra arguments', async () => {
     const spec = buildLaunchSpec(
-      session({ kind: 'wsl', distro: 'Ubuntu-24.04', shell }),
+      session({ kind: 'wsl', distro: 'Ubuntu-24.04' }),
       { platform: 'win32', windowsExecutable: wslExecutable, agent: { executable: '/bin/pwd', args: [] } }
     )
     const result = await runIsolatedAgent(
@@ -199,17 +190,6 @@ describe('buildLaunchSpec', () => {
     expect(spec.args.slice(0, 4)).toEqual(['-d', 'Ubuntu-24.04', '--cd', '/home/me/src/other'])
   })
 
-  it('passes shell overrides as an argument instead of shell source', () => {
-    const override = "zsh; printf 'unexpected'"
-    const spec = buildLaunchSpec(
-      session({ kind: 'wsl', distro: 'Ubuntu-24.04', shell: override }),
-      { platform: 'win32', windowsExecutable: wslExecutable }
-    )
-
-    expect(spec.args.at(-1)).toBe(override)
-    expect(spec.args[10]).not.toContain(override)
-  })
-
   it('installs process-local directory reporters for common WSL shells', () => {
     const spec = buildLaunchSpec(session({ kind: 'wsl', distro: 'Ubuntu-24.04' }), {
       platform: 'win32', windowsExecutable: wslExecutable
@@ -227,7 +207,7 @@ describe('buildLaunchSpec', () => {
       const home = mkdtempSync(join(tmpdir(), 'mde-zsh-home-'))
       try {
         const spec = buildLaunchSpec(
-          session({ kind: 'wsl', distro: 'Ubuntu-24.04', shell: '/usr/bin/zsh' }),
+          session({ kind: 'wsl', distro: 'Ubuntu-24.04' }),
           { platform: 'win32', windowsExecutable: wslExecutable }
         )
         const result = await runLaunchProcess('/bin/sh', ['-c', spec.args[10] ?? '', 'mde-shell', '/usr/bin/zsh'], {
@@ -259,8 +239,8 @@ describe('buildLaunchSpec', () => {
 
       try {
         const spec = buildLaunchSpec(
-          session({ shell: fakeZsh }),
-          { workingDirectory: home, platform: process.platform }
+          session(),
+          { workingDirectory: home, platform: process.platform, defaultShell: fakeZsh }
         )
         const child = spawn(spec.file, spec.args, {
           cwd: spec.cwd,
@@ -296,15 +276,9 @@ describe('buildLaunchSpec', () => {
     )
   })
 
-  it('spawns powershell in the requested directory on Windows', () => {
-    const spec = buildLaunchSpec(session({ kind: 'native' }), {
-      workingDirectory: 'C:\\src\\app',
-      platform: 'win32', windowsExecutable: { file: 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe' }
-    })
-    expect(spec.file).toBe('D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe')
-    expect(spec.args.slice(0, 2)).toEqual(['-NoExit', '-Command'])
-    expect(spec.args[2]).toContain('function global:prompt')
-    expect(spec.cwd).toBe('C:\\src\\app')
+  it('starts no Windows shell: terminals run in WSL there', () => {
+    expect(() => buildLaunchSpec(session(), { workingDirectory: 'C:\\src\\app', platform: 'win32', windowsExecutable: wslExecutable }))
+      .toThrow('Terminals run in WSL on Windows.')
   })
 
   it('spawns a directory-reporting Fish shell in the requested directory on Linux', () => {
@@ -327,10 +301,10 @@ describe('buildLaunchSpec', () => {
     expect(result.stderr).toBe('')
   })
 
-  it('prefers the project shell override over SHELL on Linux', () => {
-    const spec = buildLaunchSpec(session({ shell: '/bin/zsh' }), {
+  it('reports the directory and binds keys for a Zsh SHELL on Linux', () => {
+    const spec = buildLaunchSpec(session(), {
       platform: 'linux',
-      defaultShell: '/bin/bash'
+      defaultShell: '/bin/zsh'
     })
     expect(spec.file).toBe('/bin/sh')
     expect(spec.args[0]).toBe('-c')
@@ -355,8 +329,8 @@ describe('buildLaunchSpec', () => {
           ].join('\n')
         )
         const spec = buildLaunchSpec(
-          session({ shell: process.platform === 'darwin' ? '/bin/zsh' : '/usr/bin/zsh' }),
-          { workingDirectory: home, platform: 'linux', defaultShell: '/bin/bash' }
+          session(),
+          { workingDirectory: home, platform: 'linux', defaultShell: process.platform === 'darwin' ? '/bin/zsh' : '/usr/bin/zsh' }
         )
         const result = await runLaunchProcess(spec.file, spec.args, {
           env: { ...process.env, HOME: home, ZDOTDIR: home, EDITOR: 'emacs' },
@@ -380,8 +354,8 @@ describe('buildLaunchSpec', () => {
       try {
         writeFileSync(join(home, '.zshrc'), 'bindkey -v\n')
         const spec = buildLaunchSpec(
-          session({ shell: process.platform === 'darwin' ? '/bin/zsh' : '/usr/bin/zsh' }),
-          { workingDirectory: home, platform: 'linux' }
+          session(),
+          { workingDirectory: home, platform: 'linux', defaultShell: process.platform === 'darwin' ? '/bin/zsh' : '/usr/bin/zsh' }
         )
         const result = await runLaunchProcess(spec.file, spec.args, {
           env: { ...process.env, HOME: home, ZDOTDIR: home },
@@ -398,22 +372,11 @@ describe('buildLaunchSpec', () => {
     }
   )
 
-  it('uses a resolved custom Windows executable while preserving the requested terminal directory', () => {
-    const spec = buildLaunchSpec(session({ shell: 'D:\\Tools\\zsh.exe' }), {
-      workingDirectory: 'C:\\src\\app',
-      platform: 'win32', windowsExecutable: { file: 'D:\\Tools\\zsh.exe' }
-    })
-    expect(spec).toEqual({ file: 'D:\\Tools\\zsh.exe', args: [], cwd: 'C:\\src\\app' })
-  })
-
   it('refuses Windows launches without resolved absolute host executables', () => {
-    expect(() => buildLaunchSpec(session(), { workingDirectory: 'C:\\src\\app', platform: 'win32' }))
-      .toThrow('resolved Windows shell')
     expect(() => buildLaunchSpec(session({ kind: 'wsl', distro: 'Ubuntu-24.04' }), { platform: 'win32' }))
       .toThrow('resolved Windows WSL')
-    expect(() => buildLaunchSpec(session(), {
-      workingDirectory: 'C:\\src\\app',
-      platform: 'win32', windowsExecutable: { file: 'powershell.exe' }
+    expect(() => buildLaunchSpec(session({ kind: 'wsl', distro: 'Ubuntu-24.04' }), {
+      platform: 'win32', windowsExecutable: { file: 'wsl.exe', cwd: wslExecutable.cwd }
     })).toThrow('full Windows drive path')
   })
 })

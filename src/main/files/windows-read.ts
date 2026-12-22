@@ -1,6 +1,6 @@
 import { win32 } from 'node:path'
 import { execFile } from '../exec-host'
-import { resolveWindowsShell } from '../windows-executable'
+import { resolveWindowsPowerShell } from '../windows-executable'
 import { createSpawnLimiter } from '../spawn-limiter'
 
 const readers = createSpawnLimiter(2)
@@ -115,7 +115,7 @@ const script = [
 
 /** No fallback to path-based reads if native handle verification is unavailable. */
 export function readWindowsContainedFile(root: string, path: string, limit: number): Promise<{ size: number; bytes: Buffer | null }> {
-  const file = resolveWindowsShell('powershell.exe')
+  const file = resolveWindowsPowerShell()
   return readers.run('interactive', () => new Promise((resolve, reject) => {
     execFile(file, ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], {
       cwd: win32.dirname(file),

@@ -8,12 +8,12 @@ import type { HostPlatform } from './types'
  */
 
 /** Where a command answers its keys. Two commands may share a chord when they have no place in common. */
-export type ShortcutPlace = 'sessions' | 'inbox' | 'message' | 'file' | 'terminal' | 'browser' | 'todo'
+export type ShortcutPlace = 'inbox' | 'message' | 'file' | 'terminal' | 'browser' | 'todo'
 
 export type ShortcutGroupId = 'everywhere' | 'inbox' | 'message' | 'terminal' | 'browser' | 'files'
 
 export type ShortcutId =
-  | 'view-sessions' | 'view-todo' | 'view-inbox' | 'switcher' | 'find' | 'rename' | 'zoom-in' | 'zoom-out' | 'zoom-reset'
+  | 'view-todo' | 'view-inbox' | 'switcher' | 'find' | 'rename' | 'zoom-in' | 'zoom-out' | 'zoom-reset'
   | 'new-thread' | 'search-threads' | 'go-to-file' | 'focus-message' | 'toggle-sidebar' | 'toggle-terminal' | 'git-graph'
   | 'back' | 'forward' | 'quote'
   | 'newline' | 'send-background' | 'save-draft' | 'next-agent' | 'dictate' | 'quote-up' | 'quote-down'
@@ -45,7 +45,7 @@ export type ShortcutKeys = Record<ShortcutId, readonly string[]>
 /** The commands whose keys differ from the ones they come with. An empty list is a command without a key. */
 export type ShortcutOverrides = Partial<Record<ShortcutId, readonly string[]>>
 
-const EVERY_PLACE: readonly ShortcutPlace[] = ['sessions', 'inbox', 'message', 'file', 'terminal', 'browser', 'todo']
+const EVERY_PLACE: readonly ShortcutPlace[] = ['inbox', 'message', 'file', 'terminal', 'browser', 'todo']
 const IN_INBOX: readonly ShortcutPlace[] = ['inbox', 'message', 'file']
 const INBOX_AND_TERMINAL: readonly ShortcutPlace[] = [...IN_INBOX, 'terminal']
 const WHOLE_INBOX: readonly ShortcutPlace[] = [...INBOX_AND_TERMINAL, 'browser']
@@ -73,17 +73,17 @@ function command(id: ShortcutId, group: ShortcutGroupId, title: string, places: 
 }
 
 export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
-  command('view-sessions', 'everywhere', 'Open Sessions', EVERY_PLACE, ['F6'], { main: true, keywords: 'view section title bar' }),
   command('view-todo', 'everywhere', 'Open To Do', EVERY_PLACE, ['F7'], { main: true, keywords: 'view section title bar' }),
   command('view-inbox', 'everywhere', 'Open Inbox', EVERY_PLACE, ['F8'], { main: true, keywords: 'view section title bar' }),
   command('toggle-terminal', 'everywhere', 'Show or hide the terminal', EVERY_PLACE, ['F11'], { main: true, detail: 'In the sidebar, the bottom panel or dropped down', keywords: 'drop-down shell' }),
-  command('switcher', 'everywhere', 'Switch session or thread', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+O'], { keywords: 'switcher another go to' }),
+
   command('find', 'everywhere', 'Find', [...IN_INBOX, 'todo'], ['Mod+F'], { detail: 'In the open thread, file, Git graph or To Do project', keywords: 'search' }),
-  command('rename', 'everywhere', 'Rename', ['sessions', 'inbox'], ['F2'], { detail: 'The selected session or terminal tab' }),
+  command('rename', 'everywhere', 'Rename', INBOX_AND_TERMINAL, ['F2'], { detail: 'The selected thread or terminal tab' }),
   command('zoom-in', 'everywhere', 'Zoom in', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+Plus'], { main: true, keywords: 'bigger larger' }),
   command('zoom-out', 'everywhere', 'Zoom out', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+Minus'], { main: true, keywords: 'smaller' }),
   command('zoom-reset', 'everywhere', 'Reset zoom', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+0'], { main: true }),
 
+  command('switcher', 'inbox', 'Switch thread', INBOX_AND_TERMINAL, ['Mod+O'], { keywords: 'switcher another go to' }),
   command('new-thread', 'inbox', 'New thread', INBOX_AND_TERMINAL, ['Ctrl+N'], { macKeys: ['Ctrl+N'], keywords: 'start chat' }),
   command('search-threads', 'inbox', 'Search all threads', INBOX_AND_TERMINAL, ['Mod+Shift+F'], { keywords: 'find text' }),
   command('go-to-file', 'inbox', 'Go to file', IN_INBOX, ['Mod+P'], { keywords: 'open picker' }),
@@ -104,7 +104,7 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   command('quote-up', 'message', 'Move quote up', ['message'], ['Alt+Up'], { detail: 'In the answer to a quote', keywords: 'reorder' }),
   command('quote-down', 'message', 'Move quote down', ['message'], ['Alt+Down'], { detail: 'In the answer to a quote', keywords: 'reorder' }),
 
-  command('terminal-fullscreen', 'terminal', 'Fullscreen', ['terminal', 'sessions'], ['Ctrl+Shift+Enter'], { macKeys: ['Ctrl+Shift+Enter'], keywords: 'maximize full screen' }),
+  command('terminal-fullscreen', 'terminal', 'Fullscreen', ['terminal'], ['Ctrl+Shift+Enter'], { macKeys: ['Ctrl+Shift+Enter'], keywords: 'maximize full screen' }),
   command('terminal-newline', 'terminal', 'Send a new line', ['terminal'], ['Ctrl+Enter'], { macKeys: ['Ctrl+Enter'], detail: 'In a full-screen program', keywords: 'newline' }),
 
   command('browser-reload', 'browser', 'Reload the page', ['browser'], ['F5', 'Mod+R'], { main: true, keywords: 'refresh' }),
@@ -112,7 +112,7 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   command('browser-forward', 'browser', 'Forward', ['browser'], ['Alt+Right'], { main: true, keywords: 'history next page' }),
   command('browser-devtools', 'browser', 'Developer tools', ['browser'], ['Mod+Shift+I'], { main: true, keywords: 'inspect' }),
 
-  command('close-file', 'files', 'Close file', ['sessions', ...INBOX_AND_TERMINAL], ['Mod+W'], { main: true, detail: 'With no file open, the key closes the window', keywords: 'tab viewer' }),
+  command('close-file', 'files', 'Close file', INBOX_AND_TERMINAL, ['Mod+W'], { main: true, detail: 'With no file open, the key closes the window', keywords: 'tab viewer' }),
   command('new-task', 'files', 'New task', ['todo'], ['Mod+N'], { keywords: 'to do' }),
   command('save-task', 'files', 'Save task', ['todo'], ['Mod+Enter'], { macKeys: ['Cmd+Enter', 'Ctrl+Enter'], shift: true, detail: 'From its description', keywords: 'to do' }),
 ]
@@ -152,7 +152,7 @@ export function fixedShortcuts(platform: HostPlatform): FixedShortcut[] {
     { title: 'Select several threads', keys: mac ? ['Cmd+Click', 'Ctrl+Click'] : ['Ctrl+Click'], places: [] },
     { title: 'Open and go back in the Git graph', keys: ['Right', 'Left'], places: [] },
     { title: 'Previous and next file of a diff', keys: [`${mod}+Up`, `${mod}+Down`], places: ['inbox', 'file'] },
-    { title: 'Focus a terminal by its number', keys: ['Ctrl+Shift+1–9'], taken: digits('Ctrl+Shift'), places: ['terminal', 'sessions'], keywords: 'pane switch' },
+    { title: 'Focus a terminal by its number', keys: ['Ctrl+Shift+1–9'], taken: digits('Ctrl+Shift'), places: ['terminal'], keywords: 'pane switch' },
     { title: 'Split a terminal', keys: ['Hold Ctrl'], places: [], keywords: 'pane' },
     { title: 'Move a terminal, or put it in a message', keys: ['Ctrl+Shift+Drag'], places: [], keywords: 'pane swap reference' },
     {

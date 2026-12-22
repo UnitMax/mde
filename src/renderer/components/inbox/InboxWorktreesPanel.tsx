@@ -12,7 +12,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { DialogFooter } from '@/components/ui/dialog'
-import { OpenFolderMenu } from '@/components/OpenFolderButtons'
+import { OpenFolderMenu } from '@/components/OpenFolderMenu'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
 import { inboxStatusChip } from '@/lib/inbox'
@@ -134,7 +134,7 @@ function WorktreeRow({
         <span className="flex shrink-0 items-center">
           {/* Folders are opened by thread, so main resolves the path; a worktree no thread uses has none to open by. */}
           {opener && !entry.missing && entry.target.kind !== 'sandbox' && (
-            <OpenFolderMenu target={{ inboxId: opener.id }} kind={entry.target.kind} distro={entry.target.kind === 'wsl' ? entry.target.distro : undefined} />
+            <OpenFolderMenu inboxId={opener.id} kind={entry.target.kind} distro={entry.target.kind === 'wsl' ? entry.target.distro : undefined} />
           )}
           <Button
             type="button"

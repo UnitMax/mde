@@ -55,44 +55,29 @@ src/
 Every renderer-to-main call is authenticated and validated centrally; see
 [`security.md`](security.md).
 
-## Terminal sessions
+## Terminals
 
-A session can have one of ten colors (`src/shared/session-colors.ts`). They are dark ones that lie under a dark theme's
-light text as they are; a light theme keeps the hue and draws it as a pale tint (`.session-tint` in `index.css`), and
-the dots in the color menu as a stronger tone (`.session-swatch`).
-
-Sessions own the name, platform, distro and optional shell override. Each session persists an
-ordered set of terminal tabs. Every tab owns an
+MDE has one terminal, with tabs (see **Terminal tab** under the Inbox). Every tab owns an
 independent layout built by splitting individual panes; new tabs start with one fresh terminal.
 Hold Ctrl to reveal + controls on the left, right, top and bottom of each pane. Clicking an edge
 splits that pane in half and focuses a fresh shell on the chosen side. Each split has its own
 ratio and draggable divider; focused dividers also accept arrow keys. Closing or exiting a pane
-collapses only its parent split, so the rest of the arrangement keeps its proportions. Layouts
-support up to 64 panes per tab as a resource bound, independent of their arrangement. The
+collapses only its parent split, so the rest of the arrangement keeps its proportions. The
+terminal has at most 64 panes, as a resource bound independent of their arrangement. The
 renderer keeps one `xterm` instance per runtime terminal identity in a plain Map outside React.
-Switching sessions or tabs re-parents terminal containers rather than disposing them, so each
-process, its scrollback and its cursor position survive. Unvisited persisted tabs create their PTYs
+Switching tabs, or moving the terminal, re-parents terminal containers rather than disposing them, so each
+process, its scrollback and its cursor position survive. Unvisited stored tabs create their PTYs
 lazily; the PTYs themselves do not survive application restart.
 
-Creating a session requires a name and environment. New shells start in the user's home
+On Windows every shell runs in WSL; MDE starts no Windows shell. New shells start in the user's home
 directory: the native home directory or `~` in the chosen WSL distro. Each terminal pane remembers
 its own last reported directory across MDE restarts. The main process stores these records in
-`terminal-directories.json` under Electron's user-data directory, keyed by terminal identity, owning
-session and native/WSL target. Layout edits cannot overwrite them. A restored directory is checked
+`terminal-directories.json` under Electron's user-data directory, keyed by terminal identity
+and native/WSL target. Layout edits cannot overwrite them. A restored directory is checked
 before launch; missing, invalid or unavailable folders fall back to home. The reopened process is
-a fresh shell; running commands and scrollback are not restored.
-
-The same records cover the shared Inbox terminal. Inbox conversation terminals continue to use
-the API thread's recorded folder. Directory reports are saved during use and flushed before MDE
-quits; removing a pane clears its record. Custom shells must emit OSC 7 for directory changes to be
-remembered. Bash, Zsh, Fish and Windows PowerShell have built-in reporting hooks.
-
-Session-level directories remain removed. Old workspace path fields are ignored and omitted on the
-next save; existing layouts need no migration and start at home until a pane directory is recorded.
-
-The Sessions sidebar lists all sessions in one reorderable list. Each row shows its name with a
-compact Native or WSL badge below it; WSL rows also show the distribution. Collapsed rows show
-icons or initials, with environment details in their tooltip.
+a fresh shell; running commands and scrollback are not restored. Directory reports are saved during
+use and flushed before MDE quits; removing a pane clears its record. Shells must emit OSC 7 for
+directory changes to be remembered. Bash, Zsh and Fish have built-in reporting hooks.
 
 Each pane has a header (`TerminalPaneHeader`) that puts its name first. The title is the pane's
 custom name, else the last folder of the terminal's current
@@ -104,43 +89,37 @@ appear over the right edge of a hovered or focused pane (and always in fullscree
 title. The menu holds Rename, Split right and Split down,
 Open in VS Code and Show in File Explorer (WSL on Windows),
 and Restart, which still asks for confirmation. When a tab has several panes, the focused one gets an
-accent line under its header. The tab strip sits directly above the panes (`SessionTabStrip`); session and
-environment details live in the sidebar. A tab is a quiet pill, and the one being shown is lifted off the
+accent line under its header. The tab strip is in the terminal's header (`TerminalTabStrip`). A tab is a quiet pill, and the one being shown is lifted off the
 bar. A tab's close button appears when the pointer or
 focus is on it (always on the tab being shown) in a slot the tab keeps for it, so tabs never change width
-under the pointer; the only tab of a session has none. Double-click or F2 renames a tab. When there are
+under the pointer; the only tab has none. Double-click or F2 renames a tab. When there are
 more tabs than fit, they scroll sideways (the mouse wheel included) under a fade at the ends that have
 more, and the tab being shown is brought into view, so a new tab is never added out of sight.
 
-The workspace is stored as `workspace.json` in Electron's user-data directory with separate
-`todoProjects`, `todoTasks` and `sessions` arrays. Session array order is the persistent
-sidebar order; tab names, order, active tab, pane order, layouts and resize
-ratios are stored inside each session. On load, old project links are discarded while sessions keep
-their former sidebar order and tab identities. Project groups are omitted on the next save; there
-is no versioned migration. A layout contains an ordered pane list and a binary tree of
-pane identities and splits (stable split ID, axis, ratio and two children). IPC and stored layouts
-share strict validation of that tree, including unique IDs, matching pane order and bounded node
-counts. The renderer positions panes in flat slots derived from the tree, keeping existing terminal
-components mounted as splits are inserted, removed or reordered. Legacy sessions without tab data
-are normalized to a single `Tab 1` on load. Older preset layouts reset to one pane while tab names,
-identities and selection are retained; no layout migration is provided. Terminal and agent-command
-preferences live in the renderer's `localStorage` instead (`mde.terminal-settings`).
+To Do is stored as `workspace.json` in Electron's user-data directory, with separate `todoProjects` and
+`todoTasks` arrays. The file also held terminal sessions while MDE had a Sessions view; they are ignored on
+load and gone with the next save, and their folder records with the next save of `terminal-directories.json`.
 
-The last active top-level tab (Sessions, To Do or Inbox) and selected Inbox thread ID are saved
+The terminal's tabs and layouts are kept in the renderer's `localStorage`. A layout is a binary tree of
+pane identities and splits (stable split ID, axis, ratio and two children), checked strictly when it is read
+back (`isTerminalLayoutTree`: unique IDs, valid ratios and a bounded node count). The renderer positions panes in
+flat slots derived from the tree, keeping existing terminal components mounted as splits are inserted, removed or
+reordered. Terminal preferences are in `localStorage` too (`mde.terminal-settings`).
+
+The last active top-level tab (Inbox or To Do) and selected Inbox thread ID are saved
 in the renderer's `localStorage` (`mde.workspace-navigation`) whenever navigation changes after
 startup. Initialization restores the tab after loading the workspace and Inbox, and restores the
 thread only when it exists in the loaded Inbox (including newer thread events received during
 startup). A missing thread opens the Inbox's new-thread page; that page's empty selection is also
-remembered. Missing, malformed or unavailable storage defaults to Sessions. No existing workspace
+remembered. Missing, malformed or unavailable storage defaults to the Inbox. No existing workspace
 or Inbox records are changed to store this preference.
 
-F6, F7 and F8 open Sessions, To Do and the Inbox, and each title bar button shows its key as a small keycap. Like F9
+F7 and F8 open To Do and the Inbox, and each title bar button shows its key as a small keycap. Like F9
 to F11 they are caught in the main process (`src/main/workspace-view-key.ts`, `before-input-event` of the window and of
 MDE browser pages), so terminals and browser pages never see them, while the renderer says it is ready
 (`workspace-view-key:active`), and sent to it as `workspace-view:select`. A held key is
-swallowed. An open dialog ignores the key. The view that had the keyboard is gone, so the keyboard goes where typing
-belongs in the new one: the selected session's focused terminal (not while a file viewer covers it), or the Inbox
-message box (`focusInboxComposerWhenReady`, which waits a few frames for the box to mount). F2 stays the rename key and
+swallowed. An open dialog ignores the key. The view that had the keyboard is gone, so in the
+Inbox the keyboard goes to the message box (`focusInboxComposerWhenReady`, which waits a few frames for the box to mount). F2 stays the rename key and
 F5 the MDE browser's reload.
 
 #### Keyboard shortcuts
@@ -242,7 +221,7 @@ every pane as a rounded card on the panel background with a 6px margin around an
 (`TERMINAL_CARD_GAP_PX`; `terminalLayoutGeometry` takes the gap, and the dividers sit in the middle of it,
 showing as a thin rounded bar on hover). With more than one pane, the pane that last took focus gets an accent
 border and glow, and the titles of the others are muted; a lone pane is not singled out. The switch applies
-at once to every `TerminalView`, so the Sessions view and the Inbox sidebar terminal change together.
+at once.
 
 The Appearance section ends with **Fancy mode** (`src/renderer/fancy/`, `FancyModeSettings`), an opt-in extra that
 is off by default. Its settings (`enabled`, `background`, `backgroundEnabled`, `threadEffects`, `terminalStrikes`) live in the renderer's local storage under
@@ -256,7 +235,7 @@ reduced-motion setting nothing animates: each canvas draws one still picture.
   near the cursor lean toward it) and **Contours** (a topographic map of drifting noise traced with marching squares,
   `backgrounds/contours-math.ts`, with every fourth line heavier). `FancyBackground` is a canvas at `-z-10` in `App`'s
   root, which is `isolate`d, so it sits above the root's color and below every panel; it lets every click through. The
-  panels that carry `fancy-glass` (title bar, both sidebars, the Files panel, the session tab strip) become frosted
+  panels that carry `fancy-glass` (title bar, both sidebars, the Files panel) become frosted
   glass over it, by a rule in `index.css` that applies only under the `data-fancy-bg` attribute `App` sets while the
   background is on; terminals and dialogs stay solid. All three are 2D canvases, not shaders: terminals hold WebGL
   contexts, Chromium drops the oldest one past a limit, and a background must never take a terminal's. Each draws at
@@ -295,8 +274,7 @@ that is not on screen.
 
 The Settings dialog is a single dialog mounted by `App` (`src/renderer/components/SettingsDialog.tsx`)
 and opened through the workspace store's `openSettings(section)`, so any view can open it at a
-given section. The Settings button at the foot of the left sidebar opens it at Appearance and is there in every view (also when the
-Sessions sidebar is collapsed).
+given section. The Settings button at the foot of the left sidebar opens it at Appearance and is there in every view.
 
 It is a large window (up to 72 × 46 rem, inside the MDE window): a sidebar with a search field and the sections in
 three groups (General: Appearance, Notifications, Keyboard shortcuts; Workspace: Inbox, Terminal, Browser; Agents:
@@ -463,10 +441,10 @@ is for things the person should see or keep running. `MdeMcpTools` checks the ar
 resolved and checked like a project folder (but not added as one); then `AgentTerminals`
 (`src/main/mcp/agent-terminals.ts`) sends `agent-terminal:open` to the window. The window's
 `useInboxTerminal.openForAgent` (configuring the WSL distro first if the terminal was never shown) picks the
-pane: split off the last pane, to the right when floating, below in the sidebar; refused once there are nine
+pane: split off the last pane, to the right where the terminal is wide, below in the sidebar; refused once there are nine
 panes. It answers `agent-terminal:claim` with the new pane's terminal ID, and main starts that pane's shell
-itself (`start` in `ipc.ts`): only a new pane of the Inbox terminal (not a thread's terminal or a Sessions
-pane, not one already running), only when the directory is in the environment the Inbox terminal runs in, and
+itself (`start` in `ipc.ts`): only a new pane of the Inbox terminal (not one
+already running), only when the directory is in the environment the Inbox terminal runs in, and
 through the saved-directory record so the ordinary launch checks the folder again. The PTY starts with
 `background: true`: `PtyManager` keeps its output (the last 2 MB) until a view attaches (the renderer's next
 `pty:ensure` for it), so the shell runs while nothing shows it, for instance while the terminal is
@@ -511,7 +489,7 @@ terminal's WSL distribution and a new start of MDE all start a fresh shell under
 ends every ref to the earlier one; dragging the pane in again makes a new ref. Refs are not kept between runs (no
 shell outlives MDE), and the file earlier versions kept them in (`terminal-references.json`) is removed at start.
 A new pane of the Inbox terminal also gets a random key (`randomPaneId` in `src/renderer/terminal/tabs.ts`),
-never the lowest free number as in Sessions, and the window tells main when a pane closes
+never one a closed pane had, and the window tells main when a pane closes
 (`terminal-reference:forget`). An agent given a pane therefore never reads a shell the person did not share.
 Only Inbox terminal panes that are running can get one. After a drop the box asks whether OpenCode's configuration
 for the thread's target has the MDE MCP (`mde-mcp:status`); when it is missing, or starts another copy of MDE,
@@ -552,7 +530,7 @@ query on `.view-frame`).
 
 ### Inbox
 
-The Inbox is selected in the title bar beside Sessions and To Do. It lists OpenCode conversations
+The Inbox is selected in the title bar beside To Do. It lists OpenCode conversations
 ("threads") like a mail inbox, in groups (`inboxThreadGroups` in `lib/inbox.ts`), each under a quiet heading that
 counts its threads from two on: **Needs you** (waiting for an answer or a permission, and a failure until it has
 been seen; its heading in the accent), **Working** (the run that began last first), **Pinned**, then the rest by the
@@ -624,7 +602,7 @@ Dragging the thread list's right edge makes it wider or narrower (`components/in
 220 px, never over 640 px or 40% of the window, and never so wide that the conversation beside it gets narrower than
 480 px. The edge is the same keyboard-operable separator as the right-hand sidebar's (`components/ui/resize-handle.tsx`:
 arrows by 16 px, 64 with Shift, Home and End for the limits, double-click back to 260 px). The width is kept in
-`localStorage` (`mde.inbox-thread-list-width`) and applies only in the Inbox; Sessions and To Do keep 260 px. While the
+`localStorage` (`mde.inbox-thread-list-width`) and applies only in the Inbox; To Do keeps 260 px. While the
 list is hidden it has no handle, and peeks out at the width it was given. On screen, both sidebars are laid out by
 CSS alone: the conversation has a 480 px `min-width` and the sidebars shrink, down to their minimums, when the
 window is too narrow for the widths they were given. Each sidebar measures the room it has only to stop a drag.
@@ -1392,7 +1370,7 @@ commits loaded). The Show menu's switch **Threads on their commits** takes the m
 and is kept in `localStorage` (`mde.gitGraph.threads`, on by default). Opening a thread closes the
 graph. The graph is read again when a listed thread changes state or the number of threads
 changes, since an agent that stopped may have committed. `git:graph` takes an optional `threads`
-flag (sent by the Inbox and Sessions graphs alike); the main process then also runs
+flag (sent by a thread's and a terminal's graph alike); the main process then also runs
 `git worktree list --porcelain` and returns, for each thread that is not archived, whose worktree
 was not deleted, and that is on the same machine as the checkout (native, or the same WSL
 distribution), the checkout its recorded directory is in (the innermost, comparing Windows paths
@@ -1402,7 +1380,7 @@ these with the threads it already has; no thread content is read. The pieces are
 `readInboxGitGraphWithThreads` in `src/main/inbox/changes.ts` and
 `components/inbox/GitGraphThreads.tsx`.
 
-The same graph opens in Sessions from a terminal's Git chip (see Git below). `git:graph` takes a
+The same graph opens from a terminal's Git chip (see Git below). `git:graph` takes a
 root (a thread ID or a terminal ID, never both and never a path), a commit limit (1 to 5,000) and the
 scope; the main process resolves the thread's recorded directory, or the terminal's current
 directory verified on disk as for the terminal's Git chip, and reads the checkout from its root with `rev-parse`, `symbolic-ref`,
@@ -1439,8 +1417,8 @@ state is kept per thread in memory. The main process coalesces concurrent reques
 Newer rename events take precedence over an in-flight readback; deleted threads stay deleted.
 Updating a title preserves the thread's status, activity time, read state and parked flag (`archived`).
 
-The Sessions tab works with terminal sessions in `workspace.json`. Inbox mode keeps its own list
-of folders in `inbox.json` and never reads or changes workspace sessions. An Inbox folder is a directory and a
+The Inbox keeps its list
+of folders in `inbox.json`. An Inbox folder is a directory and a
 target: the Mac, or a WSL distro on Windows, where only WSL paths are accepted because OpenCode
 runs there. The Inbox calls these folders projects. In the Add a project form the path can be typed or chosen with Browse. On the Mac that
 opens the system folder dialog. On Windows it opens MDE's own folder browser, which lists only the
@@ -1478,17 +1456,17 @@ takes the picture of the project it was cut from. There are no image files: noth
 or fetched, an emoji or monogram is only ever drawn as text, and a stored icon that does not validate is dropped
 when `inbox.json` is read, leaving the plain folder.
 
-The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal and Browser. The Files tab shows the open thread's folder, or the folder a new thread starts in. It is the same tree and viewer as in Sessions mode. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store when no workspace session has that ID.
+The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal and Browser. The Files tab shows the open thread's folder, or the folder a new thread starts in. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store.
 
-**Opening a folder.** The Sessions file sidebar has Open folder in VS Code and Open folder in File Explorer buttons in its header; the Inbox's Files tab does not (the tree's right-click menu still opens a folder in File Explorer). A thread's header has one **Open** button in its tool cluster: it opens the folder in the file manager, and where VS Code is offered a chevron beside it adds that choice. The thread's inspector ends with the same two as buttons. VS Code is offered for a WSL folder on Windows with WSL installed, as in Sessions; the file manager works for a folder on the Mac as well, and opens a WSL folder through its `\\wsl.localhost` path. The renderer sends only the thread or project ID (`path:reveal-inbox`, `path:open-inbox-in-vscode`); the main process resolves it in the Inbox store and checks the folder like a terminal's directory (a plain absolute path that is still a directory in the distro, with symlinks resolved) before handing it to the desktop, and does nothing for an ID that is no longer in the Inbox.
+**Opening a folder.** The Files tree's right-click menu opens a folder in File Explorer. A thread's header has one **Open** button in its tool cluster: it opens the folder in the file manager, and where VS Code is offered a chevron beside it adds that choice. The thread's inspector ends with the same two as buttons. VS Code is offered for a WSL folder on Windows with WSL installed; the file manager works for a folder on the Mac as well, and opens a WSL folder through its `\\wsl.localhost` path. The renderer sends only the thread or project ID (`path:reveal-inbox`, `path:open-inbox-in-vscode`); the main process resolves it in the Inbox store and checks the folder like a terminal's directory (a plain absolute path that is still a directory in the distro, with symlinks resolved) before handing it to the desktop, and does nothing for an ID that is no longer in the Inbox.
 
-**Right-click in the Files tree.** In both views, right-clicking a folder in the Files tree offers **Open folder in File Explorer** for that folder, right-clicking a file offers its containing folder, and right-clicking empty space in the tree opens the folder the tree shows. The renderer sends the tree's root (terminal or Inbox ID, as for a listing) and the folder's path relative to it (`path:reveal-tree-folder`, `''` for the root); the main process checks the relative path like a listing's, verifies root and folder as directories, resolves both to their real paths (`realpath` inside the distro for WSL) and refuses a folder that is not the root or below it, so a link out of the tree opens nothing.
+**Right-click in the Files tree.** Right-clicking a folder in the Files tree offers **Open folder in File Explorer** for that folder, right-clicking a file offers its containing folder, and right-clicking empty space in the tree opens the folder the tree shows. The renderer sends the tree's root (the thread's or project's ID, as for a listing) and the folder's path relative to it (`path:reveal-tree-folder`, `''` for the root); the main process checks the relative path like a listing's, verifies root and folder as directories, resolves both to their real paths (`realpath` inside the distro for WSL) and refuses a folder that is not the root or below it, so a link out of the tree opens nothing.
 
-The same menu has **Open in Terminal** (on a file, **Open containing folder in Terminal**): in Sessions it adds a pane to the open tab, beside the pane the tree follows, and in the Inbox it adds a pane to the shared Inbox terminal (below the last-used pane in the sidebar, beside it where the terminal is wide) and brings the terminal into view. Before the new terminal mounts, the renderer sends its terminal ID, its session and the tree folder (`pty:start-in-folder`). Main accepts only a terminal ID of that session that is not running yet (never a thread's own terminal), resolves the folder exactly as for File Explorer, refuses a folder in another environment than the terminal's (a Windows folder for a WSL terminal, or another distro), and records it as the terminal's saved directory, so the ordinary launch checks it once more and starts the shell there. The pane is added only after main has accepted the folder; if main refuses it, no pane is added and the reason is shown under the tree. If the layout changed meanwhile so that the new pane would get another ID than the one main was told about, nothing is added.
+The same menu has **Open in Terminal** (on a file, **Open containing folder in Terminal**): it adds a pane to the terminal's open tab (below the last-used pane in the sidebar, beside it where the terminal is wide) and brings the terminal into view. Before the new terminal mounts, the renderer sends its terminal ID, its session and the tree folder (`pty:start-in-folder`). Main accepts only a terminal ID of that session that is not running yet (never a thread's own terminal), resolves the folder exactly as for File Explorer, refuses a folder in another environment than the terminal's (a Windows folder for a WSL terminal, or another distro), and records it as the terminal's saved directory, so the ordinary launch checks it once more and starts the shell there. The pane is added only after main has accepted the folder; if main refuses it, no pane is added and the reason is shown under the tree. If the layout changed meanwhile so that the new pane would get another ID than the one main was told about, nothing is added.
 
 **Resizing.** Dragging the sidebar's left edge makes it wider (up to 70% of the window, and never so wide that the conversation beside it gets narrower than 480 px) or narrower (never under 260 px). A width set on a bigger window is kept and shows only as wide as the current window allows. The edge is a keyboard-operable separator: Left and Right arrows change the width by 16 px (64 with Shift), Home and End go to the limits, and a double-click restores 260 px. One width serves every view and is kept in the renderer's `localStorage` (`mde.inbox-sidebar-width`).
 
-**Terminal tab.** The Inbox has one terminal, shared by every thread: it is the same whichever thread (or the new-thread page) is open, and it keeps running while the sidebar shows another tab or the Sessions view is open. It reuses the Sessions view's terminal layout (`TerminalView` in its embedded mode: no tab strip or session header, and Ctrl split controls, Ctrl+Shift+Enter and the pane-switch shortcuts acting only while the keyboard is inside it, so typing in the composer is never intercepted). Splitting any pane on any side, resizing the dividers, reordering panes, pane titles, fullscreen and restart work as in Sessions. Each pane reopens in its last reported directory, falling back to home: `~` in the chosen WSL distro on Windows, the home directory on the Mac. The layout and its dividers are kept in `localStorage` (`mde.inbox-terminal-layout`) and come back as fresh shells on the next run; the shell processes themselves are not restored. Directories are saved separately in the main-process terminal records. The layout edits shared with the Sessions view live in `src/renderer/terminal/layout-edits.ts`, and the Inbox's copy of the state in `src/renderer/store/inbox-terminal.ts`.
+**Terminal tab.** The Inbox has one terminal, shared by every thread: it is the same whichever thread (or the new-thread page) is open, and it keeps running while the sidebar shows another tab or To Do is open. `TerminalView` draws the open tab's panes; its Ctrl split controls, Ctrl+Shift+Enter and the pane-switch shortcuts act only while the keyboard is inside it, so typing in the composer is never intercepted. Each pane reopens in its last reported directory, falling back to home: `~` in the chosen WSL distro on Windows, the home directory on the Mac. The layout and its dividers are kept in `localStorage` (`mde.inbox-terminal-layout`) and come back as fresh shells on the next run; the shell processes themselves are not restored. Directories are saved separately in the main-process terminal records. The layout edits live in `src/renderer/terminal/layout-edits.ts`, and the state in `src/renderer/store/inbox-terminal.ts`.
 
 **Tabs.** The terminal has tabs of its own, up to 20 (`tabs` and `activeTabId` in `store/inbox-terminal.ts`; `layout` is always the open tab's). A tab is only a tab: the panes are what is split, inside it. The header holds them (`TerminalTabs`): a strip where it is wide, and in a narrow sidebar the open tab's name, which opens a list of them. **+** opens a tab at home; the menu beside it offers the folder of the open thread (or of the project a new thread starts in) and Home, and is not there for a sandbox thread, a deleted worktree or outside the Inbox. A tab is named after its folder, or its only pane's title, until it is given a name (double-click or F2; clearing it goes back). Opening a tab gives the keyboard to the pane last used in it. The shells of the other tabs keep running. Closing a tab ends its shells; a tab also goes when its last shell ends, except the only one, whose pane stays to be restarted. A pane an agent opens goes into the tab that was open when it asked, its limit counts the panes of all tabs, and a tab holding a command that waits for approval carries a dot while another is shown. The tabs' names and arrangements are kept in `mde.inbox-terminal-layout`; what was saved before there were tabs is not read.
 
@@ -1512,7 +1490,7 @@ home with the split layout intact. Reapplying the same effective distribution ke
 distribution that is no longer installed shows an error and can be replaced in Settings → Terminal; it never
 silently falls back to another distribution. Project and OpenCode thread targets are independent.
 
-The terminal is not a workspace session and is never stored. Terminal requests name it with the reserved session ID `inbox-terminal` (`src/shared/inbox-terminal.ts`), which the main process resolves on demand (`src/main/inbox/terminal.ts`) for terminal requests. File and Git requests can also name a live terminal ID and its expected directory; naming `inbox-terminal` as a saved file-root session still fails.
+The main process does not store the terminal. Terminal requests name it with the reserved session ID `inbox-terminal` (`src/shared/inbox-terminal.ts`), which the main process resolves on demand (`src/main/inbox/terminal.ts`) for terminal requests. Git requests can also name a live terminal ID; file requests name an Inbox thread or project only, so `inbox-terminal` gives access to no folder.
 
 **New thread.** "New thread" at the top of the Inbox, or selecting nothing, shows "What should we
 build in ‹project›?". The project name, with its icon, opens a menu of the Inbox projects with
@@ -1935,8 +1913,8 @@ there is a query the earlier messages that are not loaded yet are loaded, so tha
 is searched, and the matches are found again as messages stream in. Text selected in the
 conversation when the bar is opened becomes the query. Nothing is stored.
 
-**Thread switcher.** Ctrl+O (Cmd+O on a Mac) opens the session switcher everywhere but the Inbox view, where it
-opens the same kind of overlay for threads (`InboxThreadSwitcher`, `lib/inbox-thread-switcher.ts`). With nothing
+**Thread switcher.** Ctrl+O (Cmd+O on a Mac) opens, in the Inbox, an
+overlay for switching threads (`InboxThreadSwitcher`, `lib/inbox-thread-switcher.ts`). With nothing
 typed it lists the threads of the sidebar list in its order, with the open thread highlighted; typed words search
 the title, the project and the branch of every thread, archived and snoozed ones too (those after the listed
 threads that match as well). Nothing is stored.
@@ -1954,7 +1932,7 @@ terminal keeps its Ctrl+P (the shell's previous command). Nothing is stored.
 cards and the attached files (each removed from the draft as the remove button would). With a selection Ctrl+C
 copies as usual; Cmd+C on a Mac only ever copies.
 
-**Search over all threads.** Ctrl+Shift+F (Cmd+Shift+F on a Mac), in the Inbox view only, opens an overlay like the session switcher (`InboxSearchDialog`). The
+**Search over all threads.** Ctrl+Shift+F (Cmd+Shift+F on a Mac), in the Inbox view only, opens an overlay like the thread switcher (`InboxSearchDialog`). The
 conversations live in OpenCode, so the main process reads them (`main/inbox/search.ts`, `InboxSearch`):
 every thread that is not parked (parked ones too only with Settings → Inbox → Search parked threads,
 sent as `includeParked`; text read of them is dropped once they are left out again), newest first, three at
@@ -2572,8 +2550,8 @@ draws the focus ring on it as for a keyboard user, which would stay until the ne
 dropdown menu (`DropdownMenuContent` in `components/ui/dropdown-menu.tsx`) therefore keeps the focus where
 the click put it when the mouse closed or chose from the menu, and hands it back, ring included, only when
 the last input was a key (`lib/input-modality.ts`, which watches the window's key and pointer presses). A
-menu that sets its own `onCloseAutoFocus` (the model menu returning to the message box, the Sessions
-menus) is not affected.
+menu that sets its own `onCloseAutoFocus` (the model menu returning to the message box, the terminal's
+tab menus) is not affected.
 
 Menus look like the message box: dropdown menus, right-click menus and select lists (`components/ui/dropdown-menu.tsx`,
 `context-menu.tsx`, `select.tsx`) wear `.soft-menu` in `index.css`, a hairline border and a soft lift a little
@@ -2957,8 +2935,7 @@ The OS title bar is hidden (`titleBarStyle: 'hidden'`) and the renderer draws it
 `TitleBar`, across the top of the window. It is the window's drag
 handle (`-webkit-app-region: drag`; buttons inside it opt out with `app-no-drag`). The title bar
 places workspace navigation beside the title; the Settings button is at the foot of the left sidebar.
-The Sessions sidebar has a collapse toggle beside New session; To Do and Inbox always use the full
-sidebar. On Windows and Linux the OS still draws the minimize, maximize
+The Terminal button is at its right. On Windows and Linux the OS still draws the minimize, maximize
 and close buttons over the right edge (Electron's Window Controls Overlay), so snap layouts and
 resize borders keep working; the bar's content is confined to the area left of them with
 `env(titlebar-area-x)` and `env(titlebar-area-width)`. macOS keeps its traffic lights and the bar
@@ -3199,15 +3176,8 @@ This avoids reopening Windows pathnames after containment validation. Linux uses
 verification; macOS pathname rechecks still require stronger containment.
 
 
-In Sessions mode, the Files tree follows the selected terminal’s current directory. Selecting another
-pane or changing directory switches to the tree for that root. File previews belong to that terminal and
-directory, so the same relative filename in another root cannot reuse an earlier preview.
-The Files panel keeps its width (or its collapsed rail) while a newly opened session or terminal
-reports its directory. Until that report arrives it shows a loading state without listing another
-folder, so terminal startup does not expand and shrink the terminal area.
-
-Sessions and Inbox share a renderer cache of the 12 most recent roots. Even with Files closed,
-the active terminal directory or Inbox folder can preload its first level. Opening Files restores
+The renderer keeps a cache of the 12 most recent roots. Even with Files closed,
+the open thread's or project's folder preloads its first level. Opening Files restores
 cached rows, expanded folders and scroll position. On opening, returning to the window or expanding
 a folder, listings older than five seconds refresh in place. Refresh bypasses the age check.
 Concurrent requests for the same listing share one read. A failed refresh leaves the previous
@@ -3217,16 +3187,13 @@ Home and End move to the first and last visible rows. Escape closes the filter.
 
 Drag a file or folder from the Files tree on the right into any terminal to paste its full path.
 A floating preview follows the drag, and the receiving terminal highlights where the path will land.
-Paths use the source tree’s root. The main process resolves a terminal root from the live PTY and
-checks the expected directory before listing, previewing, attaching, or resolving a drag; stale
-requests fail if that terminal has moved to another directory. Inbox folder roots still use their
-saved folder or thread identity.
+Paths use the source tree’s root, which the main process resolves from the thread's or project's ID.
 
 Files can also be dragged from Finder, Explorer, or another file manager into any terminal pane. In a
-normal shell MDE inserts target-shell-escaped paths without submitting them. In an alternate-screen
+normal shell MDE inserts shell-escaped paths without submitting them. In an alternate-screen
 terminal agent, MDE pastes each target-side path separately so agents that support image paths can
-create their native attachments immediately. Native sessions accept files from their host filesystem;
-Windows WSL sessions translate accessible host paths into the active distro and explain why paths
+create their native attachments immediately. Terminals on a Mac accept files from its filesystem;
+WSL terminals on Windows translate accessible host paths into the active distro and explain why paths
 cannot be reached there. File drops do not copy file contents or stage clipboard image bytes.
 
 Open a Markdown file from the Files tree to preview it, or switch to Source to read its code.
@@ -3312,7 +3279,7 @@ directory. Changes without line counts, including untracked entries and binary c
 changed-entry count, and a clean checkout shows the branch alone. Commits ahead, the worktree root
 and the clean state are in the chip's tooltip. In a pane narrower than 22rem the chip shrinks to the
 branch icon, plus a dot when there are changes, so the title keeps its room. Clicking the chip lays
-the checkout's Git graph over the session's terminals (`SessionGitGraph`), the same view as the
+the checkout's Git graph over the session's terminals (`TerminalGitGraph`), the same view as the
 Inbox's (see **Inbox changes**), and clicking it again, Escape or the close button hides it; the
 terminals stay mounted beneath it. It shows the folder the terminal is in when it opens (the
 terminal cannot change folder while the graph covers it). It is read again when the chip's summary

@@ -1,8 +1,5 @@
-import type {
-  PersistedTerminalLayout,
-  Session,
-  SessionTab
-} from '@shared/types'
+import type { TerminalLayoutNode } from '@shared/types'
+import { terminalPaneIds } from '@shared/terminal-layouts'
 import {
   mapTerminalTree,
   paneKey,
@@ -12,45 +9,12 @@ import {
   type TerminalSplitSide
 } from './layout'
 
-export function defaultSessionTab(sessionId: string): SessionTab {
-  return {
-    id: `${sessionId}:tab:default`,
-    name: 'Tab 1',
-    layout: {
-      tree: { type: 'pane', paneId: 'pane-1' },
-      panes: [{ id: 'pane-1' }]
-    }
-  }
-}
-
-export function sessionTabs(session: Session): SessionTab[] {
-  return session.tabs && session.tabs.length > 0 ? session.tabs : [defaultSessionTab(session.id)]
-}
-
-export function activeSessionTab(session: Session): SessionTab {
-  const tabs = sessionTabs(session)
-  return tabs.find((tab) => tab.id === session.activeTabId) ?? tabs[0]!
-}
-
 export function terminalIdForPane(sessionId: string, tabId: string, paneId: string): string {
   return `${sessionId}:tab:${tabId}:pane:${paneId}`
 }
 
-/** Returns the first split-pane key not already used by a runtime layout. */
-export function nextPaneId(panes: readonly TerminalPaneState[]): string {
-  const used = new Set(
-    panes
-      .map((pane) => pane.paneId)
-      .filter((paneId): paneId is string => paneId !== undefined)
-  )
-  let index = 1
-  while (used.has(`pane-${index}`)) index += 1
-  return `pane-${index}`
-}
-
 /**
- * A pane key no pane has had before: random, where `nextPaneId` hands out the lowest number free. The Inbox terminal
- * uses it because an agent can be given a pane to read (see `@shared/terminal-references`), and a pane that took the
+ * A pane key no pane has had before: random, because an agent can be given a pane to read (see `@shared/terminal-references`), and a pane that took the
  * key of a closed one would also take what the agent was given.
  */
 export function randomPaneId(panes: readonly TerminalPaneState[]): string {
@@ -68,7 +32,7 @@ export function splitRuntimePane(
   layout: SessionTerminalLayout,
   sourceTerminalId: string,
   side: TerminalSplitSide,
-  newPaneId: (panes: readonly TerminalPaneState[]) => string = nextPaneId,
+  newPaneId: (panes: readonly TerminalPaneState[]) => string = randomPaneId,
 ): SessionTerminalLayout | null {
   if (layout.panes.length >= MAX_TERMINAL_COUNT) return null
   const source = layout.panes.find((pane) => pane.terminalId === sourceTerminalId)
@@ -94,47 +58,10 @@ export function splitRuntimePane(
   return { tree, panes }
 }
 
-export function createRuntimeLayout(sessionId: string, tab: SessionTab): SessionTerminalLayout {
+/** A tab's arrangement as it runs, from the tree that was kept. */
+export function createRuntimeLayout(sessionId: string, tabId: string, tree: TerminalLayoutNode): SessionTerminalLayout {
   return {
-    tree: structuredClone(tab.layout.tree),
-    panes: tab.layout.panes.map((pane) => ({
-      terminalId: terminalIdForPane(sessionId, tab.id, pane.id),
-      paneId: pane.id,
-      ...(pane.title?.trim() ? { title: pane.title.trim() } : {})
-    }))
+    tree,
+    panes: terminalPaneIds(tree).map((paneId) => ({ terminalId: terminalIdForPane(sessionId, tabId, paneId), paneId })),
   }
-}
-
-export function persistRuntimeLayout(layout: SessionTerminalLayout): PersistedTerminalLayout {
-  return {
-    tree: structuredClone(layout.tree),
-    panes: layout.panes.map((pane) => ({
-      id: pane.paneId ?? pane.terminalId,
-      ...(pane.title?.trim() ? { title: pane.title.trim() } : {})
-    }))
-  }
-}
-
-export function tabForTerminal(
-  session: Session,
-  terminalId: string
-): { tab: SessionTab; pane: TerminalPaneState } | null {
-  for (const tab of sessionTabs(session)) {
-    const layout = createRuntimeLayout(session.id, tab)
-    const pane = layout.panes.find((candidate) => candidate.terminalId === terminalId)
-    if (pane) return { tab, pane }
-  }
-  return null
-}
-
-export function tabCloseSelection(
-  tabs: readonly SessionTab[],
-  closedTabId: string,
-  activeTabId: string | undefined
-): string | null {
-  if (tabs.length <= 1) return null
-  const index = tabs.findIndex((tab) => tab.id === closedTabId)
-  if (index < 0) return activeTabId ?? tabs[0]?.id ?? null
-  if (activeTabId !== closedTabId) return activeTabId ?? tabs[0]?.id ?? null
-  return tabs[index + 1]?.id ?? tabs[index - 1]?.id ?? tabs[0]?.id ?? null
 }

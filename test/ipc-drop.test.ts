@@ -1,4 +1,3 @@
-import { tmpdir } from 'node:os'
 import { trustedIpcSender } from './helpers/ipc-sender'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '../src/shared/types'
@@ -28,22 +27,13 @@ const electronMock = vi.hoisted(() => {
 const workspaceMock = vi.hoisted(() => ({
   createTodoProject: vi.fn(),
   createTodoTask: vi.fn(),
-  createSession: vi.fn(),
-  duplicateSession: vi.fn(),
   getSession: vi.fn(),
   loadWorkspace: vi.fn(),
   moveTodoTask: vi.fn(),
   removeTodoProject: vi.fn(),
   removeTodoTask: vi.fn(),
-  removeSession: vi.fn(),
-  reorderSession: vi.fn(),
-  createSessionTab: vi.fn(),
-  removeSessionTab: vi.fn(),
-  selectSessionTab: vi.fn(),
   updateTodoProject: vi.fn(),
   updateTodoTask: vi.fn(),
-  updateSession: vi.fn(),
-  updateSessionTab: vi.fn()
 }))
 
 const dropMock = vi.hoisted(() => ({
@@ -53,6 +43,10 @@ const dropMock = vi.hoisted(() => ({
 
 vi.mock('electron', () => electronMock)
 vi.mock('../src/main/store/workspace', () => workspaceMock)
+// The terminal's session as main resolves it; `inbox-terminal-session.test.ts` covers that lookup itself.
+vi.mock('../src/main/inbox/terminal', () => ({
+  terminalSessionResolver: () => Object.assign((id: string) => workspaceMock.getSession(id), { setInboxSession: vi.fn() }),
+}))
 vi.mock('../src/main/pty/drop', () => dropMock)
 vi.mock('../src/main/wsl/paths', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/main/wsl/paths')>(),
@@ -81,8 +75,8 @@ function nativeSession(): Session {
   }
 }
 
-function registerForTest(ptyManager: { terminalInfo: ReturnType<typeof vi.fn>; status: ReturnType<typeof vi.fn> }): void {
-  registerIpcHandlers(security, ptyManager as never, {} as never, {} as never)
+function registerForTest(ptyManager: { terminalInfo: ReturnType<typeof vi.fn>; status: ReturnType<typeof vi.fn> }, inbox: unknown = {}): void {
+  registerIpcHandlers(security, ptyManager as never, {} as never, inbox as never)
 }
 
 function handler(channel: string): Handler {
@@ -150,31 +144,21 @@ describe('terminal file-drop IPC', () => {
   })
 
 
-  it('resolves a tree drag from the source terminal directory', async () => {
+  it('resolves a tree drag from the folder of the thread or project it came from', async () => {
     const target = nativeSession()
-    const source = { ...target, id: 'source', path: '/workspace/launch' }
-    const directory = tmpdir()
-    workspaceMock.getSession.mockImplementation(async (id) => id === source.id ? source : target)
-    const descriptor = { name: 'src', nativePath: '/workspace/current/src' }
+    const source = { ...target, id: 'ses_source', path: '/workspace/app' }
+    workspaceMock.getSession.mockResolvedValue(target)
+    const descriptor = { name: 'src', nativePath: '/workspace/app/src' }
     dropMock.fileTreeDropFile.mockResolvedValue(descriptor)
-    registerForTest({
-      terminalInfo: vi.fn((id) => ({ sessionId: id === 'source-pane' ? source.id : target.id, directory })),
-      status: vi.fn(() => 'running'),
+    const fileRoot = vi.fn((id: string) => id === source.id ? source : null)
+    registerForTest({ terminalInfo: vi.fn(() => ({ sessionId: target.id, directory: '/tmp' })), status: vi.fn(() => 'running') }, { chat: { fileRoot } })
+    const drop = (sessionId: string) => handler(IpcChannels.ptyDropFiles)(trustedEvent, {
+      terminalId: 'target-pane', files: [], mode: 'shell', treeEntry: { sessionId, path: 'src' },
     })
-    await handler(IpcChannels.ptyDropFiles)(trustedEvent, {
-      terminalId: 'target-pane', files: [], mode: 'shell', treeEntry: { terminalId: 'source-pane', directory, path: 'src' },
-    })
-    expect(dropMock.fileTreeDropFile).toHaveBeenCalledWith({ ...source, path: directory }, 'src', process.platform)
+    await drop(source.id)
+    expect(dropMock.fileTreeDropFile).toHaveBeenCalledWith(source, 'src', process.platform)
     expect(dropMock.resolveTerminalDrop).toHaveBeenCalledWith(target, process.platform, [descriptor], 'shell')
-  })
-
-  it('rejects a tree drag when the source terminal has changed directory', async () => {
-    workspaceMock.getSession.mockResolvedValue(nativeSession())
-    registerForTest({ terminalInfo: vi.fn(() => ({ sessionId: 'session-1', directory: '/workspace/new' })), status: vi.fn(() => 'running') })
-    await expect(handler(IpcChannels.ptyDropFiles)(trustedEvent, {
-      terminalId: 'target-pane', files: [], mode: 'shell', treeEntry: { terminalId: 'source-pane', directory: '/workspace/old', path: 'src' },
-    })).rejects.toThrow('The terminal directory has changed.')
-    expect(dropMock.fileTreeDropFile).not.toHaveBeenCalled()
+    await expect(drop('ses_gone')).rejects.toThrow('Folder no longer exists.')
   })
 
   it('reports a tree drop onto a stopped terminal', async () => {
@@ -241,7 +225,6 @@ describe('registered IPC security boundary', () => {
       await expect(registered({ sender: trustedEvent.sender, senderFrame: null }, hostile)).rejects.toThrow('Unauthorized IPC sender.')
     }
     expect(workspaceMock.getSession).not.toHaveBeenCalled()
-    expect(workspaceMock.createSession).not.toHaveBeenCalled()
     expect(workspaceMock.loadWorkspace).not.toHaveBeenCalled()
     expect(electronMock.clipboard.writeText).not.toHaveBeenCalled()
     expect(electronMock.shell.openExternal).not.toHaveBeenCalled()
@@ -253,7 +236,6 @@ describe('registered IPC security boundary', () => {
       await expect(registered(trustedEvent, null)).rejects.toThrow(`Invalid IPC payload for ${channel}.`)
     }
     expect(workspaceMock.getSession).not.toHaveBeenCalled()
-    expect(workspaceMock.createSession).not.toHaveBeenCalled()
     expect(electronMock.clipboard.writeText).not.toHaveBeenCalled()
     expect(electronMock.app.getVersion).not.toHaveBeenCalled()
   })

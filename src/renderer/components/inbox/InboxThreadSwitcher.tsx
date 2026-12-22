@@ -12,7 +12,7 @@ import { useInboxChat } from '@/store/inbox-chat'
 import { useWorkspace } from '@/store/workspace'
 
 /**
- * Ctrl+O in the Inbox: switch to another thread, as the session switcher does for sessions. The open thread is
+ * Ctrl+O in the Inbox: switch to another thread. The open thread is
  * highlighted to begin with, so ↓ Enter goes to the next one down the list.
  */
 export function InboxThreadSwitcher({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }): JSX.Element {

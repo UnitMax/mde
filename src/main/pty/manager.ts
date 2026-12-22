@@ -17,7 +17,7 @@ import { buildLaunchSpec, type LaunchContext, type LaunchSpec } from './launch'
 import { TerminalQueryResponder } from './terminal-queries'
 import { HeldQueryAnswerer } from './held-queries'
 import type { TerminalDirectoryStore } from './directories'
-import { resolveWindowsShell, resolveWslExecutable } from '../windows-executable'
+import { resolveWslExecutable } from '../windows-executable'
 
 interface PtySession {
   pty: IPty
@@ -77,12 +77,10 @@ function clampSize(size: PtySize): PtySize {
   }
 }
 
-function launchContext(session: Session): LaunchContext {
+function launchContext(): LaunchContext {
   const context: LaunchContext = { platform: process.platform }
   if (process.platform === 'win32') {
-    context.windowsExecutable = session.kind === 'wsl'
-      ? resolveWslExecutable()
-      : { file: resolveWindowsShell(session.shell) }
+    context.windowsExecutable = resolveWslExecutable()
   }
   if (process.platform === 'darwin') context.defaultShell = nativeLoginShell()
   else if (process.env.SHELL) context.defaultShell = process.env.SHELL
@@ -124,9 +122,8 @@ function spawnPty(
 }
 
 /**
- * Owns every node-pty instance, keyed by runtime terminal id. Multiple PTYs
- * may be launched from one persisted workspace session when the terminal view
- * is split.
+ * Owns every node-pty instance, keyed by runtime terminal id. The terminal's
+ * tabs and splits each have one.
  */
 export class PtyManager {
   private readonly sessions = new Map<string, PtySession>()
@@ -201,7 +198,7 @@ export class PtyManager {
 
     const foreign = options?.spec !== undefined
     const spec = options?.spec ?? buildLaunchSpec(session, {
-      ...launchContext(session),
+      ...launchContext(),
       workingDirectory: options?.directory,
     })
     const { cols, rows } = clampSize(size)

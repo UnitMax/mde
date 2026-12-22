@@ -1,4 +1,3 @@
-import { isFileRoot } from '@shared/file-root'
 import type { FileTreeDropEntry, PtyDropRejection, TerminalDropMode } from '@shared/ipc'
 
 export const FILE_TREE_DROP_TYPE = 'application/x-mde-file-tree-entry'
@@ -7,11 +6,8 @@ export function readFileTreeDrop(dataTransfer: Pick<DataTransfer, 'getData'>): F
   try {
     const entry: unknown = JSON.parse(dataTransfer.getData(FILE_TREE_DROP_TYPE))
     if (!entry || typeof entry !== 'object') return null
-    const { path } = entry as Record<string, unknown>
-    if (!isFileRoot(entry) || typeof path !== 'string' || !path) return null
-    return entry.terminalId
-      ? { terminalId: entry.terminalId, directory: entry.directory, path }
-      : { sessionId: entry.sessionId!, path }
+    const { sessionId, path } = entry as Record<string, unknown>
+    return typeof sessionId === 'string' && sessionId && typeof path === 'string' && path ? { sessionId, path } : null
   } catch {
     return null
   }

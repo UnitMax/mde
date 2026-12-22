@@ -18,7 +18,7 @@ const TYPING_DELAY_MS = 150
 const POLL_MS = 400
 
 /**
- * Search over the text of every thread (Ctrl+Shift+F), in an overlay like the session switcher. Each result is a
+ * Search over the text of every thread (Ctrl+Shift+F), in an overlay like the thread switcher. Each result is a
  * message with the query in it, under the heading of its thread; choosing one opens the thread with its own search
  * bar on that message. The threads are read by the main process in the background, so the list fills in while it
  * works, and the dialog asks again until they are all read.

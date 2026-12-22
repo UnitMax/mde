@@ -1,4 +1,3 @@
-import { testLayout } from './helpers/terminal-layout'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type {
   InboxThread,
@@ -58,12 +57,6 @@ describe('renderer workspace event bridge', () => {
       })),
       reorder: vi.fn()
     },
-    tabs: {
-      create: vi.fn(),
-      select: vi.fn(),
-      update: vi.fn(),
-      remove: vi.fn()
-    },
     pty: {
       statuses: vi.fn(async () => ({})),
       directories: vi.fn(async () => ({})),
@@ -89,12 +82,10 @@ describe('renderer workspace event bridge', () => {
     })
     useWorkspace.setState({
       ready: false,
-      sessions: [],
       todoProjects: [],
       todoTasks: [],
-      selectedSessionId: null,
       selectedTodoProjectId: null,
-      activeWorkspaceView: 'sessions',
+      activeWorkspaceView: 'inbox',
       inboxThreads: [],
       selectedInboxThreadId: null,
       settingsDialog: { open: false, section: 'appearance' },
@@ -105,10 +96,6 @@ describe('renderer workspace event bridge', () => {
     api.inbox.setArchived.mockClear()
     api.inbox.remove.mockClear()
     api.pty.onExit.mockClear()
-    api.sessions.create.mockReset()
-    api.sessions.duplicate.mockReset()
-    api.sessions.update.mockClear()
-    api.sessions.reorder.mockReset()
     api.todoProjects.create.mockReset()
     api.todoProjects.update.mockReset()
     api.todoProjects.remove.mockReset()
@@ -116,10 +103,6 @@ describe('renderer workspace event bridge', () => {
     api.todoTasks.update.mockReset()
     api.todoTasks.move.mockReset()
     api.todoTasks.remove.mockReset()
-    api.tabs.create.mockReset()
-    api.tabs.select.mockReset()
-    api.tabs.update.mockReset()
-    api.tabs.remove.mockReset()
   })
 
   it('tracks exits by runtime terminal ID, including split panes', () => {
@@ -148,29 +131,6 @@ describe('renderer workspace event bridge', () => {
       'session-1': 'running',
       'session-1:split:1': 'running'
     })
-  })
-
-  it('creates and selects a terminal session', async () => {
-    api.sessions.create.mockResolvedValue({
-      id: 'terminal-session',
-      name: 'App',
-      kind: 'native',
-      createdAt: '2026-01-01T00:00:00.000Z'
-    })
-
-    const session = await useWorkspace.getState().addSession({
-      name: 'App',
-      kind: 'native',
-
-    })
-
-    expect(api.sessions.create).toHaveBeenCalledWith({
-      name: 'App',
-      kind: 'native'
-    })
-    expect(session.id).toBe('terminal-session')
-    expect(useWorkspace.getState().selectedSessionId).toBe('terminal-session')
-    expect(useWorkspace.getState().activeWorkspaceView).toBe('sessions')
   })
 
   it('creates, selects, renames, and removes independent To Do projects', async () => {
@@ -239,19 +199,14 @@ describe('renderer workspace event bridge', () => {
         createdAt: '2026-01-01T00:00:00.000Z'
       }],
       selectedTodoProjectId: 'todo-1',
-      selectedSessionId: 'session-1',
-      activeWorkspaceView: 'sessions'
+      activeWorkspaceView: 'inbox'
     })
 
     useWorkspace.getState().setWorkspaceView('todo')
     expect(useWorkspace.getState()).toMatchObject({
       selectedTodoProjectId: 'todo-1',
-      selectedSessionId: 'session-1',
       activeWorkspaceView: 'todo'
     })
-
-    useWorkspace.getState().selectSession('session-1')
-    expect(useWorkspace.getState().activeWorkspaceView).toBe('sessions')
   })
 
   it('creates, updates, moves, and removes To Do tasks', async () => {
@@ -288,148 +243,6 @@ describe('renderer workspace event bridge', () => {
     api.todoTasks.remove.mockResolvedValue(undefined)
     await useWorkspace.getState().removeTodoTask(task.id)
     expect(useWorkspace.getState().todoTasks).toEqual([])
-  })
-
-  it('appends and selects a duplicated session returned by the main process', async () => {
-    const source: Session = {
-      id: 'terminal-1',
-      name: 'App',
-      color: 'teal',
-      kind: 'wsl',
-      distro: 'Ubuntu-24.04',
-      shell: '/bin/zsh',
-      createdAt: '2026-01-01T00:00:00.000Z'
-    }
-    const duplicate: Session = {
-      ...source,
-      id: 'terminal-2',
-      name: 'App (copy)',
-      createdAt: '2026-01-02T00:00:00.000Z'
-    }
-    useWorkspace.setState({ sessions: [source] })
-    api.sessions.duplicate.mockResolvedValue(duplicate)
-
-    const result = await useWorkspace.getState().duplicateSession(source.id)
-
-    expect(api.sessions.duplicate).toHaveBeenCalledWith(source.id)
-    expect(result).toEqual(duplicate)
-    expect(useWorkspace.getState().sessions).toEqual([source, duplicate])
-    expect(useWorkspace.getState().selectedSessionId).toBe(duplicate.id)
-  })
-
-  it('creates and selects a tab returned by the main process', async () => {
-    const firstTab = {
-      id: 'tab-1',
-      name: 'Tab 1',
-      layout: testLayout([{ id: 'pane-1' }])
-    }
-    const secondTab = { ...firstTab, id: 'tab-2', name: 'Tab 2' }
-    const session: Session = {
-      id: 'session-1',
-      name: 'App',
-      kind: 'native',
-      createdAt: '2026-01-01T00:00:00.000Z',
-      tabs: [firstTab],
-      activeTabId: firstTab.id
-    }
-    const withSecondTab = { ...session, tabs: [firstTab, secondTab], activeTabId: secondTab.id }
-    useWorkspace.setState({ sessions: [session] })
-    api.tabs.create.mockResolvedValue(withSecondTab)
-
-    const created = await useWorkspace.getState().addTab(session.id)
-
-    expect(api.tabs.create).toHaveBeenCalledWith({ sessionId: session.id })
-    expect(created).toEqual(withSecondTab)
-    expect(useWorkspace.getState().sessions[0]).toEqual(withSecondTab)
-
-    const selected = { ...withSecondTab, activeTabId: firstTab.id }
-    api.tabs.select.mockResolvedValue(selected)
-    await useWorkspace.getState().selectTab(session.id, firstTab.id)
-
-    expect(api.tabs.select).toHaveBeenCalledWith({ sessionId: session.id, tabId: firstTab.id })
-    expect(useWorkspace.getState().sessions[0]?.activeTabId).toBe(firstTab.id)
-  })
-
-  it('persists and updates a session color', async () => {
-    const session: Session = {
-      id: 'session-1',
-      name: 'App',
-      kind: 'native',
-      createdAt: '2026-01-01T00:00:00.000Z'
-    }
-    useWorkspace.setState({ sessions: [session] })
-    api.sessions.update.mockResolvedValueOnce({ ...session, color: 'teal' })
-
-    await useWorkspace.getState().setSessionColor('session-1', 'teal')
-
-    expect(api.sessions.update).toHaveBeenCalledWith({
-      id: 'session-1',
-      patch: { color: 'teal' }
-    })
-    expect(useWorkspace.getState().sessions[0]).toMatchObject({ id: 'session-1', color: 'teal' })
-  })
-
-  it('persists and updates a session icon', async () => {
-    const session: Session = {
-      id: 'session-1',
-      name: 'App',
-      kind: 'native',
-      createdAt: '2026-01-01T00:00:00.000Z'
-    }
-    useWorkspace.setState({ sessions: [session] })
-    api.sessions.update.mockResolvedValueOnce({ ...session, icon: 'robot' })
-
-    await useWorkspace.getState().setSessionIcon('session-1', 'robot')
-
-    expect(api.sessions.update).toHaveBeenCalledWith({
-      id: 'session-1',
-      patch: { icon: 'robot' }
-    })
-    expect(useWorkspace.getState().sessions[0]).toMatchObject({ id: 'session-1', icon: 'robot' })
-
-    api.sessions.update.mockResolvedValueOnce(session)
-    await useWorkspace.getState().setSessionIcon('session-1', null)
-
-    expect(api.sessions.update).toHaveBeenLastCalledWith({
-      id: 'session-1',
-      patch: { icon: null }
-    })
-    expect(useWorkspace.getState().sessions[0]?.icon).toBeUndefined()
-  })
-
-  it('persists and applies a reordered session list without changing selection', async () => {
-    const first: Session = {
-      id: 'session-1',
-      name: 'First',
-      kind: 'native',
-      createdAt: '2026-01-01T00:00:00.000Z'
-    }
-    const second: Session = { ...first, id: 'session-2', name: 'Second' }
-    const third: Session = { ...first, id: 'session-3', name: 'Other' }
-    const reordered = [second, third, first]
-    useWorkspace.setState({ sessions: [first, second, third], selectedSessionId: first.id })
-    api.sessions.reorder.mockResolvedValue(reordered)
-
-    await useWorkspace.getState().reorderSession(first.id, second.id)
-
-    expect(api.sessions.reorder).toHaveBeenCalledWith({ id: first.id, beforeId: second.id })
-    expect(useWorkspace.getState().sessions).toEqual(reordered)
-    expect(useWorkspace.getState().selectedSessionId).toBe(first.id)
-  })
-
-  it('leaves the session list unchanged when reorder is rejected', async () => {
-    const session: Session = {
-      id: 'session-1',
-      name: 'App',
-      kind: 'native',
-      createdAt: '2026-01-01T00:00:00.000Z'
-    }
-    useWorkspace.setState({ sessions: [session] })
-    api.sessions.reorder.mockResolvedValue(null)
-
-    await useWorkspace.getState().reorderSession(session.id, null)
-
-    expect(useWorkspace.getState().sessions).toEqual([session])
   })
 
   it('registers process-lifetime push listeners only once', async () => {
@@ -472,7 +285,7 @@ describe('renderer workspace event bridge', () => {
   })
 
   describe('remembered navigation', () => {
-    it.each(['sessions', 'todo', 'inbox'] as const)('restores the %s tab after startup', async (view) => {
+    it.each(['todo', 'inbox'] as const)('restores the %s tab after startup', async (view) => {
       navigationStorage.set(WORKSPACE_NAVIGATION_STORAGE_KEY, JSON.stringify({ view, selectedInboxThreadId: null }))
       await useWorkspace.getState().init()
       expect(useWorkspace.getState().activeWorkspaceView).toBe(view)
@@ -487,7 +300,7 @@ describe('renderer workspace event bridge', () => {
       useWorkspace.getState().setWorkspaceView('todo')
       expect(getWorkspaceNavigation()).toEqual({ view: 'todo', selectedInboxThreadId: 'ses_one' })
       useWorkspace.getState().setWorkspaceView('inbox')
-      useWorkspace.setState({ ready: false, activeWorkspaceView: 'sessions', selectedInboxThreadId: null, inboxThreads: [] })
+      useWorkspace.setState({ ready: false, activeWorkspaceView: 'todo', selectedInboxThreadId: null, inboxThreads: [] })
       api.inbox.list.mockResolvedValueOnce([inboxThread()])
       await useWorkspace.getState().init()
       expect(useWorkspace.getState()).toMatchObject({ activeWorkspaceView: 'inbox', selectedInboxThreadId: 'ses_one' })
@@ -519,12 +332,6 @@ describe('renderer workspace event bridge', () => {
       expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: null })
     })
 
-    it('saves implicit tab changes when a session is selected', async () => {
-      await useWorkspace.getState().init()
-      useWorkspace.getState().setWorkspaceView('inbox')
-      useWorkspace.getState().selectSession('session-1')
-      expect(getWorkspaceNavigation().view).toBe('sessions')
-    })
   })
 
   it('loads the inbox at startup, keeping pushes that arrived first', async () => {
@@ -621,7 +428,7 @@ describe('renderer workspace event bridge', () => {
     })
 
     it('only counts the open thread, and only in the Inbox', async () => {
-      useWorkspace.setState({ activeWorkspaceView: 'sessions' })
+      useWorkspace.setState({ activeWorkspaceView: 'todo' })
       useWorkspace.getState().upsertInboxThread(inboxThread({ lastActivityAt: 300, readAt: 200 }))
       useWorkspace.getState().markOpenInboxThreadSeen()
       await new Promise((resolve) => setTimeout(resolve, 5))

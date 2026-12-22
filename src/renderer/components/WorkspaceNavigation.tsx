@@ -6,9 +6,8 @@ import { useShortcutLabel } from '@/store/shortcuts'
 
 /** The key that opens each section is caught in the main process (`src/main/workspace-view-key.ts`). */
 const sections = [
-  { id: 'sessions' as const, label: 'Sessions', command: 'view-sessions' as const },
-  { id: 'todo' as const, label: 'To Do', command: 'view-todo' as const },
   { id: 'inbox' as const, label: 'Inbox', command: 'view-inbox' as const },
+  { id: 'todo' as const, label: 'To Do', command: 'view-todo' as const },
 ]
 
 export function WorkspaceNavigation(): JSX.Element {
@@ -17,7 +16,7 @@ export function WorkspaceNavigation(): JSX.Element {
   const unread = useWorkspace((state) => countUnreadInboxThreads(state.inboxThreads))
 
   const keys = {
-    'view-sessions': useShortcutLabel('view-sessions'), 'view-todo': useShortcutLabel('view-todo'), 'view-inbox': useShortcutLabel('view-inbox'),
+    'view-todo': useShortcutLabel('view-todo'), 'view-inbox': useShortcutLabel('view-inbox'),
   }
 
   return (

@@ -2182,35 +2182,6 @@ html.mde-toast-window body {
 }
 
 /* A project's monogram: the provider mark's shape, with a hue from the project's name or a chosen tint. */
-/*
- * A Sessions row in the color picked for it. The colors are dark ones made to lie under light text; a light theme
- * keeps the hue and draws it as a pale tint under its dark text. In the menu the same color is a stronger dot, since
- * ten pale tints would look alike.
- */
-.session-tint {
-  background-color: var(--session-color);
-  transition: filter 150ms;
-}
-
-.session-tint:hover {
-  filter: brightness(1.1);
-}
-
-.session-swatch {
-  background-color: var(--session-color);
-}
-
-:root[data-mode='light'] .session-tint {
-  background-color: oklch(from var(--session-color) 0.915 calc(c * 0.6) h);
-}
-
-:root[data-mode='light'] .session-tint:hover {
-  filter: brightness(0.97);
-}
-
-:root[data-mode='light'] .session-swatch {
-  background-color: oklch(from var(--session-color) 0.66 calc(c * 1.6) h);
-}
 
 .project-mark {
   display: inline-flex;

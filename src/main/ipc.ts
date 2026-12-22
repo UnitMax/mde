@@ -10,7 +10,6 @@ import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTest
 import type { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { testToolReviewer } from './inbox/tool-reviewer'
 import { constants, promises as fs } from 'node:fs'
-import { isFileRoot } from '@shared/file-root'
 import type {
   OpenCodeConfigPreview,
   OpenCodeConfigPreviewRequest,
@@ -34,11 +33,8 @@ import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell } 
 import { checkImage } from './image-size'
 import {
   type AppInfo,
-  type CreateSessionTabRequest,
   type DropPtyFile,
   type DropPtyFilesRequest,
-  type TerminalDirectoryRequest,
-  type FileRoot,
   type GitTerminalInfoRequest,
   IpcChannels,
   IpcEvents,
@@ -51,8 +47,6 @@ import {
   type ChatImageRequest,
   type MoveTodoTaskRequest,
   type PlatformInfo,
-  type ReorderSessionRequest,
-  type RemoveSessionTabRequest,
   type ResizePtyRequest,
   type ResolvePathRequest,
   type WindowChromeColors,
@@ -65,9 +59,6 @@ import {
   type UpdatePtyPaletteRequest,
   type UpdateTodoProjectRequest,
   type UpdateTodoTaskRequest,
-  type UpdateSessionRequest,
-  type UpdateSessionTabRequest,
-  type SelectSessionTabRequest,
   type ValidatePathRequest,
   type ListWslDirectoriesRequest,
   type WritePtyRequest,
@@ -82,7 +73,6 @@ import type {
   GitTerminalInfoResponse,
   NewTodoProject,
   NewTodoTask,
-  NewSession,
   DirectoryContext,
   PathCheckResult,
   PathResolution,
@@ -217,22 +207,12 @@ import { isSafeRelativePath, isWithinRoot, listCommandFolder, listSessionDirecto
 import {
   createTodoProject,
   createTodoTask,
-  createSession,
-  duplicateSession,
-  getSession,
   loadWorkspace,
   removeTodoProject,
   removeTodoTask,
-  removeSession,
-  reorderSession,
-  createSessionTab,
-  removeSessionTab,
-  selectSessionTab,
   updateTodoProject,
   updateTodoTask,
   moveTodoTask,
-  updateSession,
-  updateSessionTab
 } from './store/workspace'
 
 function hostPlatform(): HostPlatform {
@@ -465,7 +445,7 @@ export function registerIpcHandlers(
   // The Inbox terminal has a reserved identity, resolved from main-owned state.
   let inboxTerminalGeneration = 0
   let pendingInboxConfiguration: symbol | undefined
-  const getShellSession = terminalSessionResolver({ getSession, listDistros, platform: process.platform })
+  const getShellSession = terminalSessionResolver({ listDistros, platform: process.platform })
   const restoredShellLaunch = async (
     req: EnsurePtyRequest,
     session: Session,
@@ -513,29 +493,11 @@ export function registerIpcHandlers(
     const sandboxId = req.sessionId === INBOX_TERMINAL_SESSION_ID ? sandboxOfTerminal(req.terminalId) : null
     return sandboxId ? sandboxShellLaunch(req.terminalId, sandboxId, restarting) : restoredShellLaunch(req, session, restarting)
   }
-  // The renderer names a terminal and an expected cwd, never an arbitrary filesystem root.
-  const terminalDirectory = async (req: TerminalDirectoryRequest): Promise<DirectoryContext> => {
-    if (!isFileRoot(req) || !req.terminalId) throw new Error('Invalid terminal directory request.')
-    const terminal = ptyManager.terminalInfo(req.terminalId)
-    if (!terminal) throw new Error('Terminal no longer exists.')
-    const session = await getShellSession(terminal.sessionId)
-    if (!session) throw new Error('Session no longer exists.')
-    const candidate = terminal.directory
-    if (!candidate || candidate !== req.directory) throw new Error('The terminal directory has changed.')
-    const directory = await verifiedDirectory(session, candidate)
-    if (!directory) throw new Error('Terminal folder not found.')
-    const current = ptyManager.terminalInfo(req.terminalId)
-    if (!current || current.sessionId !== terminal.sessionId || current.directory !== candidate) {
-      throw new Error('The terminal directory has changed.')
-    }
-    return { ...session, path: directory }
-  }
-  const fileRoot = async (root: FileRoot): Promise<DirectoryContext> => {
-    if (!isFileRoot(root)) throw new Error('Invalid file root.')
-    if (root.terminalId) return terminalDirectory(root)
-    const session = chat.fileRoot(root.sessionId!)
-    if (!session) throw new Error('Session no longer exists.')
-    return session
+  // The renderer names an Inbox thread or project, never a filesystem root.
+  const fileRoot = async ({ sessionId }: { sessionId: string }): Promise<DirectoryContext> => {
+    const root = chat.fileRoot(sessionId)
+    if (!root) throw new Error('Folder no longer exists.')
+    return root
   }
   const handle = <Req, Res>(
     channel: IpcChannel,
@@ -600,31 +562,6 @@ export function registerIpcHandlers(
     moveTodoTask(req)
   )
   handle<string, void>(IpcChannels.todoTasksRemove, (id) => removeTodoTask(id))
-
-  handle<NewSession, Session>(IpcChannels.sessionsCreate, (input) => createSession(input))
-  handle<string, Session | null>(IpcChannels.sessionsDuplicate, (id) => duplicateSession(id))
-  handle<UpdateSessionRequest, Session | null>(IpcChannels.sessionsUpdate, (req) =>
-    updateSession(req)
-  )
-  handle<ReorderSessionRequest, Session[] | null>(IpcChannels.sessionsReorder, (req) =>
-    reorderSession(req)
-  )
-  handle<string, void>(IpcChannels.sessionsRemove, async (id) => {
-    ptyManager.disposeForSourceSession(id)
-    await removeSession(id)
-  })
-  handle<CreateSessionTabRequest, Session | null>(IpcChannels.tabsCreate, (req) =>
-    createSessionTab(req)
-  )
-  handle<SelectSessionTabRequest, Session | null>(IpcChannels.tabsSelect, (req) =>
-    selectSessionTab(req)
-  )
-  handle<UpdateSessionTabRequest, Session | null>(IpcChannels.tabsUpdate, (req) =>
-    updateSessionTab(req)
-  )
-  handle<RemoveSessionTabRequest, Session | null>(IpcChannels.tabsRemove, (req) =>
-    removeSessionTab(req)
-  )
 
   handle<void, InboxThread[]>(IpcChannels.inboxList, () => inboxRecorder.list())
   handle<InboxSetReadRequest, InboxThread | null>(IpcChannels.inboxSetRead, (req) =>
@@ -729,7 +666,6 @@ export function registerIpcHandlers(
       return true
     },
     start: async (terminalId, target, directory, palette) => {
-      // Only a new pane of the Inbox terminal: never a Sessions pane.
       if (!terminalId.startsWith(`${INBOX_TERMINAL_SESSION_ID}:tab:`)) {
         throw new Error('MDE could not add the pane to its terminal.')
       }
@@ -1067,7 +1003,7 @@ export function registerIpcHandlers(
       !req.files.every(isDropPtyFile) ||
       (req.treeEntry !== undefined && (
         !req.treeEntry ||
-        !isFileRoot(req.treeEntry) ||
+        typeof req.treeEntry.sessionId !== 'string' ||
         typeof req.treeEntry.path !== 'string' ||
         req.treeEntry.path.length === 0 ||
         !isSafeRelativePath(req.treeEntry.path)
@@ -1163,9 +1099,7 @@ export function registerIpcHandlers(
     req: FilesListRequest,
     allowed: (session: Session) => boolean = () => true,
   ): Promise<{ context: DirectoryContext; directory: string } | null> => {
-    if (!isFileRoot(req) || typeof req.path !== 'string' || !isSafeRelativePath(req.path)) {
-      throw new Error('Invalid folder request.')
-    }
+    if (!isSafeRelativePath(req.path)) throw new Error('Invalid folder request.')
     const context = await fileRoot(req)
     if (!allowed(context)) return null
     const root = await realDirectory(context, context.path)
@@ -1226,30 +1160,27 @@ export function registerIpcHandlers(
   )
 
   /** A sandbox thread's folder is inside its container: the tree and viewer read it there, with the same checks. */
-  const sandboxFiles = async (root: FileRoot): Promise<CommandFolder | null> => {
+  const sandboxFiles = async ({ sessionId }: { sessionId: string }): Promise<CommandFolder | null> => {
     // Without sandboxes (a build or test without them) a sandbox thread's ID resolves to nothing, as before.
-    if (!root.sessionId || !inbox.sandboxes) return null
-    const thread = inboxRecorder.list().find((item) => item.id === root.sessionId)
+    if (!inbox.sandboxes) return null
+    const thread = inboxRecorder.list().find((item) => item.id === sessionId)
     if (thread?.target.kind !== 'sandbox') return null
     return inbox.sandboxes.manager.files(thread.target.sandbox)
   }
 
   handle<FilesListRequest, FileTreeListResponse>(IpcChannels.filesList, async (req) => {
-    if (!isFileRoot(req) || typeof req.path !== 'string') throw new Error('Invalid file request.')
     const sandbox = await sandboxFiles(req)
     if (sandbox) return listCommandFolder(sandbox, req.path)
     return listSessionDirectory(await fileRoot(req), req.path)
   })
 
   handle<FilesReadRequest, FileReadResponse>(IpcChannels.filesRead, async (req) => {
-    if (!isFileRoot(req) || typeof req.path !== 'string') throw new Error('Invalid file request.')
     const sandbox = await sandboxFiles(req)
     if (sandbox) return readCommandFolderFile(sandbox, req.path)
     return readSessionFile(await fileRoot(req), req.path)
   })
 
   handle<FilesImageRequest, ImageReadResponse>(IpcChannels.filesImage, async (req) => {
-    if (!isFileRoot(req) || typeof req.path !== 'string') throw new Error('Invalid file request.')
     const sandbox = await sandboxFiles(req)
     if (sandbox) return readCommandFolderImage(sandbox, req.path)
     return readSessionImage(await fileRoot(req), req.path)

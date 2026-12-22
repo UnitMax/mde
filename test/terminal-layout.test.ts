@@ -4,17 +4,14 @@ import {
   terminalFocusTargetAfterRemoval, swapTerminalPanes, orderTerminalPanes,
   terminalSplitRatio, terminalLayoutGeometry, MAX_TERMINAL_COUNT, TERMINAL_CARD_GAP_PX,
 } from '../src/renderer/terminal/layout'
-import { createRuntimeLayout, defaultSessionTab, persistRuntimeLayout, splitRuntimePane } from '../src/renderer/terminal/tabs'
+import { createRuntimeLayout, randomPaneId, splitRuntimePane } from '../src/renderer/terminal/tabs'
 import { layoutResized } from '../src/renderer/terminal/layout-edits'
-import { isPersistedTerminalLayout, terminalPaneIds } from '../src/shared/terminal-layouts'
-import { assertIpcPayload } from '../src/main/ipc-validation'
-import { IpcChannels } from '../src/shared/ipc'
-import { validateSession } from '../src/main/store/workspace'
+import { isTerminalLayoutTree, terminalPaneIds } from '../src/shared/terminal-layouts'
 
-const single = () => createRuntimeLayout('s', defaultSessionTab('s'))
-const id = (pane: number) => `s:tab:s:tab:default:pane:pane-${pane}`
+const single = () => createRuntimeLayout('s', 't', { type: 'pane', paneId: 'pane-1' })
+const id = (pane: number) => `s:tab:t:pane:pane-${pane}`
 const split = (layout: ReturnType<typeof single>, source: number, side: 'left' | 'right' | 'top' | 'bottom') =>
-  splitRuntimePane('s', 's:tab:default', layout, id(source), side)!
+  splitRuntimePane('s', 't', layout, id(source), side, (panes) => `pane-${panes.length + 1}`)!
 
 describe('dynamic terminal layouts', () => {
   it('starts with one neutral pane', () => {
@@ -27,7 +24,7 @@ describe('dynamic terminal layouts', () => {
     expect(next.tree).toMatchObject({ type: 'split', axis: side === 'left' || side === 'right' ? 'column' : 'row', ratio: 0.5 })
     expect(terminalPaneIds(next.tree)).toEqual(side === 'left' || side === 'top' ? ['pane-2', 'pane-1'] : ['pane-1', 'pane-2'])
     expect(next.panes.find((pane) => pane.terminalId === id(1))).toBe(base.panes[0])
-    expect(isPersistedTerminalLayout(persistRuntimeLayout(next))).toBe(true)
+    expect(isTerminalLayoutTree(next.tree)).toBe(true)
   })
 
   it('splits only the chosen pane and preserves other dividers', () => {
@@ -57,7 +54,7 @@ describe('dynamic terminal layouts', () => {
     for (let count = 2; count <= MAX_TERMINAL_COUNT; count += 1) {
       layout = split(layout, 1, count % 2 ? 'right' : 'bottom')
       expect(layout.panes).toHaveLength(count)
-      expect(isPersistedTerminalLayout(persistRuntimeLayout(layout))).toBe(true)
+      expect(isTerminalLayoutTree(layout.tree)).toBe(true)
     }
     expect(splitRuntimePane('s', 't', layout, id(1), 'right')).toBeNull()
   })
@@ -90,12 +87,6 @@ describe('dynamic terminal layouts', () => {
     expect(terminalSplitRatio(1000, 1000)).toBeCloseTo(879 / 999)
     expect(terminalSplitRatio(0, 100)).toBe(0.5)
     expect(terminalSplitRatio(0, 0)).toBe(0.5)
-  })
-
-  it('round trips a mixed arrangement through IPC validation and the workspace store', () => {
-    const layout = persistRuntimeLayout(split(split(split(single(), 1, 'top'), 2, 'left'), 1, 'bottom'))
-    expect(() => assertIpcPayload(IpcChannels.tabsUpdate, { sessionId: 's', tabId: 't', patch: { layout } })).not.toThrow()
-    expect(validateSession({ id: 's', name: 'App', kind: 'native', path: '/workspace/app', createdAt: '2026-01-01T00:00:00.000Z', tabs: [{ id: 't', name: 'Tab', layout }] })?.tabs?.[0]?.layout).toEqual(layout)
   })
 
   it('allows any existing pane to close while another pane remains', () => {
@@ -185,5 +176,39 @@ describe('dynamic terminal layouts', () => {
     expect(orderTerminalPanes(panes, ['pane-1', 'pane-1'])).toBeNull()
     expect(orderTerminalPanes(panes, ['pane-1', 'missing'])).toBeNull()
   })
+})
 
+describe('a stored arrangement', () => {
+  it('runs again with the same splits, dividers and terminal IDs', () => {
+    const layout = split(split(split(single(), 1, 'top'), 2, 'left'), 1, 'bottom')
+    const stored: unknown = JSON.parse(JSON.stringify(layout.tree))
+    if (!isTerminalLayoutTree(stored)) throw new Error('Expected a valid tree')
+    const restored = createRuntimeLayout('s', 't', stored)
+    expect(restored.tree).toEqual(layout.tree)
+    expect(new Set(restored.panes.map((pane) => pane.terminalId))).toEqual(new Set(layout.panes.map((pane) => pane.terminalId)))
+  })
+
+  it('is refused when malformed, without reading a getter', () => {
+    const tree = split(single(), 1, 'right').tree
+    if (tree.type !== 'split') throw new Error('Expected split')
+    const cycle = { ...tree }
+    cycle.first = cycle
+    for (const value of [
+      null, [], 'tree', {}, { type: 'pane' }, { type: 'pane', paneId: 'line\nfeed' }, cycle,
+      { ...tree, ratio: Infinity }, { ...tree, ratio: 0 }, { ...tree, ratio: 1 }, { ...tree, axis: 'diagonal' },
+      { ...tree, second: tree.first }, { ...tree, unexpected: true }, Object.create(tree),
+      { ...tree, get ratio() { throw new Error('Must not access getter') } },
+    ]) expect(isTerminalLayoutTree(value)).toBe(false)
+  })
+})
+
+describe('pane keys that are never handed out again', () => {
+  it('are random, and used for a split', () => {
+    const keys = new Set(Array.from({ length: 200 }, () => randomPaneId([])))
+    expect(keys.size).toBe(200)
+    for (const key of keys) expect(key).toMatch(/^pane-[0-9a-f]{12}$/)
+    const added = splitRuntimePane('s', 't', single(), id(1), 'right')!.panes[1]!
+    expect(added.paneId).toMatch(/^pane-[0-9a-f]{12}$/)
+    expect(added.terminalId).toBe(`s:tab:t:pane:${added.paneId}`)
+  })
 })

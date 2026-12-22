@@ -1,5 +1,3 @@
-import { testLayout } from './helpers/terminal-layout'
-import { MAX_TERMINAL_COUNT } from '../src/shared/terminal-layouts'
 import { describe, expect, it } from 'vitest'
 import { IpcChannels } from '../src/shared/ipc'
 import { assertIpcPayload, IPC_LIMITS, ipcPayloadValidators, type IpcChannel } from '../src/main/ipc-validation'
@@ -7,10 +5,7 @@ import { assertIpcPayload, IPC_LIMITS, ipcPayloadValidators, type IpcChannel } f
 const palette = { foreground: '#ffffff', background: '#000000' }
 const size = { cols: 80, rows: 24 }
 const ensure = { terminalId: 'pane', sessionId: 'session', palette, size }
-const layout = testLayout([{ id: 'pane' }])
-const sessionId = { sessionId: 'session' }
 const terminalId = { terminalId: 'pane' }
-const tab = { sessionId: 'session', tabId: 'tab' }
 const model = { id: 'model-1', providerId: 'provider-1' }
 
 /** Explicit legitimate fixtures prevent an exhaustive registry that rejects normal use. */
@@ -42,15 +37,6 @@ const validPayloads = {
   [IpcChannels.todoTasksUpdate]: { id: 'task', patch: { description: '' } },
   [IpcChannels.todoTasksMove]: { id: 'task', columnId: 'done', beforeId: null },
   [IpcChannels.todoTasksRemove]: 'task',
-  [IpcChannels.sessionsCreate]: { name: 'Shell', kind: 'wsl', distro: 'Ubuntu-24.04', shell: undefined },
-  [IpcChannels.sessionsDuplicate]: 'session',
-  [IpcChannels.sessionsUpdate]: { id: 'session', patch: { shell: '', icon: null, color: 'blue' } },
-  [IpcChannels.sessionsReorder]: { id: 'session', beforeId: null },
-  [IpcChannels.sessionsRemove]: 'session',
-  [IpcChannels.tabsCreate]: sessionId,
-  [IpcChannels.tabsSelect]: tab,
-  [IpcChannels.tabsUpdate]: { ...tab, patch: { name: 'Tab', layout } },
-  [IpcChannels.tabsRemove]: tab,
   [IpcChannels.ptyEnsure]: ensure,
   [IpcChannels.ptyConfigureInbox]: { distro: 'Debian' },
   [IpcChannels.ptyRestart]: ensure,
@@ -76,7 +62,7 @@ const validPayloads = {
   [IpcChannels.pathOpenTerminalInVsCode]: 'pane',
   [IpcChannels.pathRevealInbox]: 'ses_thread',
   [IpcChannels.pathOpenInboxInVsCode]: 'fld_1234',
-  [IpcChannels.pathRevealTreeFolder]: { terminalId: 'pane', directory: '/home/me', path: 'src/lib' },
+  [IpcChannels.pathRevealTreeFolder]: { sessionId: 'ses_one', path: 'src/lib' },
   [IpcChannels.gitTerminalInfo]: terminalId,
   [IpcChannels.filesList]: { sessionId: 'session', path: '' },
   [IpcChannels.filesRead]: { sessionId: 'session', path: 'src/file.ts' },
@@ -612,12 +598,12 @@ describe('IPC payload boundary', () => {
   it('rejects getters without executing them and inherited/unknown nested fields', () => {
     let accessed = false
     const payload = Object.defineProperty({}, 'name', { get: () => { accessed = true; return 'Project' } })
-    rejects(IpcChannels.sessionsCreate, payload)
+    rejects(IpcChannels.todoProjectsCreate, payload)
     expect(accessed).toBe(false)
-    rejects(IpcChannels.sessionsUpdate, { id: 'session', patch: { kind: 'wsl' } })
+    rejects(IpcChannels.todoTasksUpdate, { id: 'task', patch: { number: 2 } })
     rejects(IpcChannels.todoTasksUpdate, { id: 'task', patch: Object.create({ title: 'Inherited' }) })
-    rejects(IpcChannels.sessionsUpdate, { id: 'project', patch: JSON.parse('{"constructor":{}}') })
-    rejects(IpcChannels.sessionsCreate, { name: 'Shell', kind: 'native', [Symbol('extra')]: true })
+    rejects(IpcChannels.todoProjectsUpdate, { id: 'project', patch: JSON.parse('{"constructor":{}}') })
+    rejects(IpcChannels.todoProjectsCreate, { name: 'Plan', shorthand: 'PLAN', [Symbol('extra')]: true })
   })
 
   it.each([NaN, Infinity, -Infinity, 0, -1, 1.5, IPC_LIMITS.terminalDimension + 1, '80'])('rejects invalid terminal dimensions: %s', (cols) => {
@@ -626,20 +612,18 @@ describe('IPC payload boundary', () => {
   })
 
   it('bounds labels, IDs, paths and text without logging the payload', () => {
-    rejects(IpcChannels.sessionsCreate, { name: 'x'.repeat(IPC_LIMITS.label + 1), kind: 'native' })
-    rejects(IpcChannels.sessionsRemove, 'x'.repeat(IPC_LIMITS.id + 1))
+    rejects(IpcChannels.todoProjectsCreate, { name: 'x'.repeat(IPC_LIMITS.label + 1), shorthand: 'PLAN' })
+    rejects(IpcChannels.todoProjectsRemove, 'x'.repeat(IPC_LIMITS.id + 1))
     rejects(IpcChannels.pathValidate, { kind: 'native', path: 'x'.repeat(IPC_LIMITS.path + 1) })
     rejects(IpcChannels.ptyWrite, { terminalId: 'pane', data: 'private'.repeat(IPC_LIMITS.text) })
     expect(() => assertIpcPayload(IpcChannels.clipboardWriteText, 'private'.repeat(IPC_LIMITS.text)))
       .toThrow(/^Invalid IPC payload for clipboard:write-text\.$/)
     rejects(IpcChannels.todoTasksCreate, { ...validPayloads[IpcChannels.todoTasksCreate], description: 42 })
-    rejects(IpcChannels.sessionsUpdate, { id: 'session', patch: null })
+    rejects(IpcChannels.todoProjectsUpdate, { id: 'project', patch: null })
   })
 
   it('rejects invalid enums and controls in process/path/identity fields', () => {
-    rejects(IpcChannels.sessionsCreate, { ...validPayloads[IpcChannels.sessionsCreate], kind: 'remote' })
-    rejects(IpcChannels.sessionsUpdate, { id: 'session', patch: { color: 'anything' } })
-    rejects(IpcChannels.sessionsUpdate, { id: 'session', patch: { icon: 'anything' } })
+    rejects(IpcChannels.pathValidate, { kind: 'remote', path: '/tmp' })
     for (const color of ['red', 'rgb(0,0,0)', 'url(x)', '#12', '#12345', '#1234567', '#gggggg', '10141b', '#10141b;', ' #10141b', '']) {
       rejects(IpcChannels.windowChromeSet, { color, symbolColor: '#ffffff' })
       rejects(IpcChannels.windowChromeSet, { color: '#ffffff', symbolColor: color })
@@ -668,7 +652,7 @@ describe('IPC payload boundary', () => {
     expect(() => assertIpcPayload(IpcChannels.attentionUpdate, { indicator: { tone: 'input', count: 99 }, flash: 'continuous' })).not.toThrow()
     expect(() => assertIpcPayload(IpcChannels.windowChromeSet, { color: '#FFF', symbolColor: '#aBc123' })).not.toThrow()
     rejects(IpcChannels.pathResolve, { kind: 'native', rawPath: '/tmp/a\0b' })
-    rejects(IpcChannels.sessionsRemove, 'session\r')
+    rejects(IpcChannels.todoProjectsRemove, 'project\r')
   })
 
   it('refuses a renderer-supplied launch on ensure and restart', () => {
@@ -690,54 +674,15 @@ describe('IPC payload boundary', () => {
     }
   })
 
-  it('accepts terminal directory roots and rejects mixed or unsafe selectors', () => {
-    const root = { terminalId: 'pane', directory: '/workspace/current' }
-    expect(() => assertIpcPayload(IpcChannels.filesList, { ...root, path: '' })).not.toThrow()
-    expect(() => assertIpcPayload(IpcChannels.filesRead, { ...root, path: 'src/main.ts' })).not.toThrow()
-    expect(() => assertIpcPayload(IpcChannels.ptyDropFiles, { terminalId: 'target', files: [], mode: 'shell', treeEntry: { ...root, path: 'src' } })).not.toThrow()
-    expect(() => assertIpcPayload(IpcChannels.chatDraft, { key: 'draft:drf_one', action: 'tree', ...root, path: 'src/main.ts' })).not.toThrow()
+  it('names a folder of the Files tree by an Inbox ID only, never by a terminal or a path outside it', () => {
     for (const channel of [IpcChannels.filesList, IpcChannels.filesRead]) {
-      rejects(channel, { ...root, sessionId: 'session', path: 'src/main.ts' })
-      rejects(channel, { terminalId: 'pane', path: 'src/main.ts' })
-      rejects(channel, { ...root, directory: '', path: 'src/main.ts' })
-      rejects(channel, { ...root, path: '../outside' })
+      expect(() => assertIpcPayload(channel, { sessionId: 'ses_one', path: 'src/main.ts' })).not.toThrow()
+      rejects(channel, { terminalId: 'pane', directory: '/workspace/current', path: 'src/main.ts' })
+      rejects(channel, { sessionId: 'ses_one', directory: '/workspace/current', path: 'src/main.ts' })
+      rejects(channel, { sessionId: 'ses_one', path: '../outside' })
     }
   })
 
-  it('rejects malformed trees, unmatched pane references and invalid ratios', () => {
-    const valid = testLayout([{ id: 'a' }, { id: 'b' }])
-    if (valid.tree.type !== 'split') throw new Error('Expected split')
-    const update = (value: unknown) => ({ ...tab, patch: { layout: value } })
-    for (const value of [
-      { ...layout, layout: 'unknown' },
-      { ...layout, panes: [] },
-      { ...valid, panes: [{ id: 'a' }, { id: 'a' }] },
-      { ...valid, tree: { ...valid.tree, ratio: Infinity } },
-      { ...valid, tree: { ...valid.tree, ratio: 0 } },
-      { ...valid, tree: { ...valid.tree, ratio: 1 } },
-      { ...valid, tree: { ...valid.tree, axis: 'diagonal' } },
-      { ...valid, tree: { ...valid.tree, second: valid.tree.first } },
-      { ...valid, tree: { ...valid.tree, first: { type: 'pane', paneId: 'missing' } } },
-      { ...valid, panes: [...valid.panes].reverse() },
-      { ...layout, panes: [{ id: 'pane', unexpected: true }] },
-      { ...layout, tree: { ...layout.tree, unexpected: true } },
-      { ...layout, tree: Object.create(layout.tree) },
-      { ...layout, panes: Array(1) },
-      { ...layout, panes: [{ id: 'pane', get title() { throw new Error('Must not access getter') } }] },
-      { ...valid, tree: { ...valid.tree, get ratio() { throw new Error('Must not access getter') } } },
-    ]) rejects(IpcChannels.tabsUpdate, update(value))
-    const cycle = { ...valid.tree }
-    cycle.first = cycle
-    rejects(IpcChannels.tabsUpdate, update({ ...valid, tree: cycle }))
-  })
-
-  it('accepts nested layouts beyond nine panes and rejects excessive tree sizes', () => {
-    const make = (count: number) => testLayout(Array.from({ length: count }, (_, index) => ({ id: `pane-${index}` })))
-    const update = (value: unknown) => ({ ...tab, patch: { layout: value } })
-    expect(() => assertIpcPayload(IpcChannels.tabsUpdate, update(make(12)))).not.toThrow()
-    expect(() => assertIpcPayload(IpcChannels.tabsUpdate, update(make(MAX_TERMINAL_COUNT)))).not.toThrow()
-    rejects(IpcChannels.tabsUpdate, update(make(MAX_TERMINAL_COUNT + 1)))
-  })
 })
 
 

@@ -85,15 +85,15 @@ markup, and the store validates it again when `inbox.json` is read. Chat request
 (`chat:*`) accept `ses_`, `per_` and `frm_` IDs by pattern, prompts of at most
 100,000 code units without controls other than newline and tab, permission
 decisions from the fixed set `once`, `always`, `reject`, and form answers of
-bounded keys, strings, numbers, booleans and string lists. `files:list` and `files:read` accept an Inbox `fld_` folder ID or `ses_` thread ID, or a live terminal with its expected directory; the main process resolves it to that folder's directory, and the usual containment checks apply. Domain handlers still verify resource
-existence, session/source ownership, filesystem containment and platform
+bounded keys, strings, numbers, booleans and string lists. `files:list` and `files:read` accept an Inbox `fld_` folder ID or `ses_` thread ID; the main process resolves it to that folder's directory, and the usual containment checks apply. Domain handlers still verify resource
+existence, ownership, filesystem containment and platform
 constraints after the central validation.
 
 `pty:configure-inbox` accepts only a WSL distribution name (up to 128 code units, without controls or
 option syntax), or `null` for the Windows default. The main process matches explicit names against
 installed distributions and rejects WSL choices on other platforms. It resolves the sidebar's reserved
 session itself for all subsequent terminal and filesystem requests. Switching targets invalidates
-pending sidebar launches and disposes its old shells; other sessions and Inbox threads keep their targets.
+pending sidebar launches and disposes its old shells; Inbox threads keep their targets.
 
 OpenCode configuration requests (`opencode-config:read`, `opencode-config:preview`,
 `opencode-config:save`) carry a target (`native`, or `wsl` with a distro name) and, for preview and save,
@@ -103,11 +103,11 @@ disabled providers; bounded strings without controls); the rules for what is val
 `src/shared/opencode-config.ts`) run again in the main process, so the form and the file cannot disagree.
 See "OpenCode configuration boundary".
 
-The Inbox terminal belongs to no workspace session. Terminal requests accept the reserved session ID `inbox-terminal`; the main process builds its launch session on demand, as a shell in its saved directory or the home directory (`~` in the default WSL distro on Windows), and the reserved ID always wins over a stored session. File browsing, previews, tree drops and attachments accept either an Inbox folder/thread identity or a live terminal ID with its expected directory. For a terminal root, main resolves the launch environment and current directory from the PTY, verifies the directory on disk, and rejects a mismatch or a terminal that moves during verification. The renderer’s directory is a consistency check, not an arbitrary filesystem root. Relative-path and symlink containment checks still apply below the resolved root. Terminal Git summaries likewise resolve the live terminal’s verified directory and run from its checkout root. Mixed root selectors are rejected at the IPC boundary. Naming `inbox-terminal` as a saved file-root session still fails. This adds no authority the renderer does not already have through `pty:write`.
+Terminal requests accept only the reserved session ID `inbox-terminal`; the main process builds its launch session on demand, as a shell in its saved directory or the home directory (`~` in the chosen or default WSL distro on Windows). File browsing, previews, tree drops and attachments accept only an Inbox folder or thread ID, which main resolves from its own records, so neither a terminal ID nor a path from the renderer names a filesystem root. The relative-path and symlink containment checks apply below that folder. Git requests may name a live terminal: main takes its current directory from the PTY and verifies it on disk.
 
 Terminal directory restoration uses main-process records (`src/main/pty/directories.ts`), populated
 from PTY directory reports and explicit main-owned launch directories. Records must match both
-the terminal ID and its owning session and target; a changed WSL distro cannot inherit another
+the terminal ID and its target; a changed WSL distro cannot inherit another
 distro's directory. Native paths must be absolute for the host and WSL paths must be plain absolute
 Linux paths. The directory is verified on disk before launch, with home as the fallback. The renderer
 cannot provide a restoration path through IPC. No agent command is restored, and Inbox conversation
@@ -323,7 +323,7 @@ the validated `chat:*` channels.
   `files.image` (below). Links open only for HTTP(S) URLs and
   go through the same main-process URL validator as other external links.
 
-Inbox folders are separate from workspace sessions; adding one
+Adding an Inbox folder
 resolves and validates its target-native path before storing the folder.
 
 The Inbox message input is a plain-text CodeMirror editor with decorations for Markdown bullet
@@ -400,7 +400,7 @@ the same policy:
   Removal also inspects the target worktree's settings before its cleanliness check.
 - Branch discovery uses repository/ref metadata only. Local and cached
   remote-tracking branches remain available without scanning files or fetching
-  objects. The Git graph (Inbox and Sessions) reads history the same way (`log`,
+  objects. The Git graph (a thread's or a terminal's) reads history the same way (`log`,
   `for-each-ref`, `diff-tree` without external diff or textconv), and `git:commit`
   accepts only a full 40- or 64-digit object name. `git:commit-diff` also takes a
   path, which must be one of the files that commit changed. The `git:*` graph channels take
@@ -518,7 +518,7 @@ a megabyte without completing one.
 ### WSL folder browser boundary
 
 The Windows file dialog cannot show a WSL distro's own filesystem, so choosing a WSL folder uses a
-browser built into MDE (the Add folder dialog of the Inbox and the New session dialog). It is backed
+browser built into MDE (the Add folder dialog of the Inbox). It is backed
 by one read-only channel, `path:list-wsl-directories`, which takes a distro name, an optional
 absolute Linux path and a flag for hidden folders.
 
@@ -696,8 +696,8 @@ container isolation itself is Docker's. What MDE adds:
   options and environment there as well, reads files with the same containment checks as in WSL (no link out of
   the folder), and treats the output like any repository's. Fetch is refused there.
 - **A terminal in a sandbox** is `docker exec` into the agent container as uid 1000, named by an Inbox terminal pane
-  key that main parses itself (`@shared/sandbox-terminal`); only a sandbox in `sandboxes.json` is accepted, and a
-  Sessions pane never becomes one. The shell has the agent's network rules. Folders it reports are ignored, so its
+  key that main parses itself (`@shared/sandbox-terminal`); only a sandbox in `sandboxes.json` is
+  accepted. The shell has the agent's network rules. Folders it reports are ignored, so its
   output cannot point MDE's host-side Git, Files or folder buttons at a host path. A clipboard write it asks for
   (OSC 52) always needs the person's approval, whatever the OSC 52 setting, and Inbox terminal panes cannot be
   dropped into a sandbox thread's message box, since nothing in the sandbox could read them.
@@ -941,7 +941,7 @@ place where something other than the window can ask the main process to act, so 
   something other than what runs). Main types the command from its own copy, keyed by the terminal it
   started; the window only names a terminal and an answer, so it cannot change the command or run one main is
   not keeping. Main starts the shell itself only for a pane ID of the Inbox terminal that is not running yet
-  (never a thread's terminal or a Sessions pane), only for a directory checked like a project folder and in
+  and only for a directory checked like a project folder and in
   the environment the Inbox terminal runs in, and through the ordinary launch's folder checks. The pane never
   takes the keyboard, so nothing the person types goes into it by surprise. Limits: ten terminals a minute,
   four requests waiting for the window at once, none once the terminal has nine panes, and a background
@@ -987,24 +987,21 @@ and the validator cases in `test/ipc-validation.test.ts`.
 `src/main/windows-executable.ts` resolves Windows host programs before launch.
 WSL commands, WSL PTYs and OpenCode service discovery use the canonical absolute
 `SystemRoot\System32\wsl.exe` path and an explicit host working directory.
-Native Windows sessions use the system PowerShell by default; `powershell` /
-`powershell.exe` and `cmd` / `cmd.exe` overrides map to their system locations.
-Other native Windows shell overrides require a full drive-qualified `.exe` or
-`.com` path, including PowerShell 7 (`pwsh.exe`). Bare names, drive-relative
-paths, UNC/device paths, dot segments, controls and alternate streams are
-rejected instead of searching the application's startup directory or `PATH`.
+Terminals on Windows run in WSL only: MDE starts no Windows shell, and there is no setting that names one.
+The system PowerShell is resolved the same way for the fixed file-reading helper (see **Windows ancestor
+containment**). Drive-relative paths, UNC/device paths, dot segments, controls and alternate streams are
+rejected, and the application's startup directory and `PATH` are never searched.
 
 The resolver reads `SystemRoot` case-insensitively, canonicalizes paths, checks
 regular-file type and rejects system programs redirected outside the Windows
 installation tree. It resolves only the program being used and caches successful
-results, so missing WSL does not disable native shells. Missing/invalid paths
-fail without a bare-name fallback. Native PTYs start in a verified restored directory or the user's home directory. WSL `--cd` likewise selects the verified Linux directory,
+results. Missing/invalid paths
+fail without a bare-name fallback. PTYs outside Windows start in a verified restored directory or the user's home directory. WSL `--cd` likewise selects the verified Linux directory,
 defaulting to `~`.
 Launch-spec construction receives resolved host paths and remains free of
 filesystem lookup. These changes add no renderer or preload capabilities.
 
-The inherited Windows installation location and explicitly configured custom
-shell remain trusted account configuration. This does not verify publisher
+The inherited Windows installation location remains trusted account configuration. This does not verify publisher
 signatures or protect against an attacker who already controls the OS, the
 launch environment or the selected executable. Shell/agent command lookup
 inside a Linux distro follows that user's shell configuration. The Linux WSL
@@ -1016,7 +1013,7 @@ launch, PTY, WSL buffer and OpenCode transport tests cover consumers and failed
 resolution before side effects. The opt-in native Windows integration test
 plants runnable harmless executables in both cwd and `PATH`, verifies the
 sentinel itself works, and exercises real distro queries, PowerShell and
-native/WSL ConPTY. See the Windows release checklist for running
+WSL ConPTY. See the Windows release checklist for running
 it. It uses only scratch data and terminals.
 
 ## Dependency security maintenance

@@ -25,7 +25,7 @@ beforeEach(() => {
   localStorage.clear()
   resetAlertSettingsCache()
   useToasts.setState({ toasts: [] })
-  useWorkspace.setState({ ready: true, inboxThreads: [], selectedInboxThreadId: null, activeWorkspaceView: 'sessions' })
+  useWorkspace.setState({ ready: true, inboxThreads: [], selectedInboxThreadId: null, activeWorkspaceView: 'todo' })
   useInboxChat.setState({ folders: [{ id: 'fld_app', name: 'app' } as never] })
   vi.stubGlobal('api', { inbox: { setRead: vi.fn(async () => null) } })
 })

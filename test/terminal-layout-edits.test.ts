@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { layoutReordered, layoutResized, layoutTitled } from '../src/renderer/terminal/layout-edits'
-import { createRuntimeLayout, defaultSessionTab, splitRuntimePane } from '../src/renderer/terminal/tabs'
+import { createRuntimeLayout, splitRuntimePane } from '../src/renderer/terminal/tabs'
 import { terminalPaneIds } from '../src/shared/terminal-layouts'
 
-const single = createRuntimeLayout('s', defaultSessionTab('s'))
-const two = () => splitRuntimePane('s', 't', single, single.panes[0]!.terminalId, 'right')!
+const single = createRuntimeLayout('s', 't', { type: 'pane', paneId: 'pane-1' })
+const two = () => splitRuntimePane('s', 't', single, single.panes[0]!.terminalId, 'right', () => 'pane-2')!
 
 describe('terminal layout edits', () => {
   it('moves only the named divider and ignores invalid ratios', () => {

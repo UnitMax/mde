@@ -25,8 +25,8 @@ export const PROJECT_NAME_MAX_LENGTH = 200
 
 /**
  * The form that adds a project to the Inbox: the folder, and optionally a name and an icon. On Windows the
- * folder is in a WSL distro, where OpenCode runs; on macOS it is a local folder. Workspace sessions are not
- * touched. It starts empty each time it is shown, so the dialog and the project manager both mount it fresh.
+ * folder is in a WSL distro, where OpenCode runs; on macOS it is a local folder.
+ * It starts empty each time it is shown, so the dialog and the project manager both mount it fresh.
  */
 export function AddProjectForm({
   onAdded,
@@ -195,7 +195,7 @@ export function AddInboxFolderDialog({
         <DialogHeader>
           <DialogTitle>Add a project</DialogTitle>
           <DialogDescription>
-            New threads start OpenCode in this folder. Projects are separate from your terminal sessions.
+            New threads start OpenCode in this folder.
           </DialogDescription>
         </DialogHeader>
         <AddProjectForm onAdded={onAdded} onClose={() => onOpenChange(false)} />

@@ -1,5 +1,5 @@
 import { Check, ChevronDown, FolderOpen, House, Plus, X } from 'lucide-react'
-import { SessionTabStrip, type StripTab } from '@/components/SessionTabStrip'
+import { TerminalTabStrip, type StripTab } from '@/components/inbox/TerminalTabStrip'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -130,7 +130,7 @@ export function TerminalTabs(): JSX.Element {
   const { selectTab, closeTab, renameTab } = useInboxTerminal.getState()
   return (
     <div className="flex min-w-0 flex-1 items-center">
-      <SessionTabStrip
+      <TerminalTabStrip
         className="@max-[34rem]/terminal-header:hidden"
         tabs={tabs}
         activeTabId={activeTabId}
@@ -141,7 +141,7 @@ export function TerminalTabs(): JSX.Element {
         onClose={closeTab}
       >
         <NewTabMenu />
-      </SessionTabStrip>
+      </TerminalTabStrip>
       <div className="flex min-w-0 items-center gap-1 @min-[34rem]/terminal-header:hidden">
         <TabPicker tabs={tabs} activeTabId={activeTabId} />
         <Button variant="ghost" size="icon-sm" className={NEW_TAB_BUTTON} title="New terminal tab" aria-label="New terminal tab" data-testid="terminal-new-tab" onClick={() => openTab()}>

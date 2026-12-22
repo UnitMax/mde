@@ -1,6 +1,4 @@
-import type { FileRoot } from '@shared/ipc'
-import type { Session } from '@shared/types'
-import { fileRootKey } from './file-root'
+import type { DirectoryContext } from '@shared/types'
 import { ipcErrorMessage } from './ipc-error'
 import type { FileTreeDirectoryState } from './file-tree'
 
@@ -18,7 +16,7 @@ export class ExplorerCache {
   private readonly listeners = new Set<() => void>()
   readonly failures = new Map<string, string>()
 
-  constructor(private readonly root: FileRoot | null) {}
+  constructor(private readonly rootId: string) {}
 
   snapshot = () => this.directories
   subscribe = (listener: () => void) => {
@@ -27,13 +25,13 @@ export class ExplorerCache {
   }
 
   async load(path: string, force = false): Promise<void> {
-    if (!this.root || this.pending.has(path)) return
+    if (this.pending.has(path)) return
     const timestamp = this.updated.get(path)
     if (!force && timestamp !== undefined && Date.now() - timestamp < FRESH_MS) return
     const request = Symbol()
     this.pending.set(path, request)
     try {
-      const { entries, truncated } = await window.api.files.list({ ...this.root, path })
+      const { entries, truncated } = await window.api.files.list({ sessionId: this.rootId, path })
       if (this.pending.get(path) !== request) return
       this.updated.set(path, Date.now())
       const recovered = this.failures.delete(path)
@@ -69,10 +67,9 @@ export class ExplorerCache {
 }
 
 const roots = new Map<string, ExplorerCache>()
-export function explorerCache(session: Session & { path?: string }, root: FileRoot | null): ExplorerCache {
-  if (!root) return new ExplorerCache(null)
-  const key = JSON.stringify([fileRootKey(root), session.kind, session.distro, root.directory ?? session.path])
-  const cache = roots.get(key) ?? new ExplorerCache(root)
+export function explorerCache(session: DirectoryContext): ExplorerCache {
+  const key = JSON.stringify([session.id, session.kind, session.distro, session.path])
+  const cache = roots.get(key) ?? new ExplorerCache(session.id)
   roots.delete(key)
   roots.set(key, cache)
   if (roots.size > MAX_ROOTS) roots.delete(roots.keys().next().value!)

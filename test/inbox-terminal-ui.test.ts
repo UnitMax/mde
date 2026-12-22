@@ -7,7 +7,7 @@ import { InboxTerminal } from '../src/renderer/components/inbox/InboxTerminal'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession } from '../src/shared/inbox-terminal'
 import { FIRST_INBOX_TERMINAL_TAB_ID, useInboxTerminal } from '../src/renderer/store/inbox-terminal'
 import { useWorkspace } from '../src/renderer/store/workspace'
-import { createRuntimeLayout, defaultSessionTab, splitRuntimePane } from '../src/renderer/terminal/tabs'
+import { createRuntimeLayout, splitRuntimePane } from '../src/renderer/terminal/tabs'
 import { attachSession, detachSession } from '../src/renderer/terminal/sessions'
 import type { SessionTerminalLayout } from '../src/renderer/terminal/layout'
 import { emitOsc52 } from '../src/renderer/terminal/osc52-notices'
@@ -46,13 +46,8 @@ const press = (target: Element, key: string, init: KeyboardEventInit = {}): Prom
 function props(layout: SessionTerminalLayout, overrides: Record<string, unknown> = {}) {
   return {
     session,
-    activeTab: defaultSessionTab(session.id),
+    tabId: 'tab',
     terminalLayout: layout,
-    onSelectTab: vi.fn(),
-    onAddTab: vi.fn(),
-    onTabRenameStart: vi.fn(),
-    onRenameTab: vi.fn(),
-    onCloseTab: vi.fn(),
     onSplitPane: vi.fn(),
     onLayoutResize: vi.fn(),
     onPaneOrderChange: vi.fn(),
@@ -85,21 +80,12 @@ afterEach(async () => {
 
 const controls = () => container.querySelectorAll('[data-testid="terminal-split-controls"]')
 const host = () => container.querySelector('.terminal-host')!
-const initial = () => createRuntimeLayout(session.id, defaultSessionTab(session.id))
+const initial = () => createRuntimeLayout(session.id, 'tab', { type: 'pane', paneId: 'pane-1' })
 const release = () => act(async () => {
   window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', ctrlKey: false, bubbles: true }))
 })
 
 describe('TerminalView dynamic splits', () => {
-  it('shows the session tabs directly above its panes', async () => {
-    await render(createElement(TerminalView, props(initial())))
-    expect(container.querySelector('[role="tablist"]')).not.toBeNull()
-    expect(container.querySelector('header:not([data-testid="terminal-pane-title-bar"])')).toBeNull()
-    expect(container.querySelectorAll('.terminal-host')).toHaveLength(1)
-    expect(layoutButtons()).toHaveLength(0)
-    expect(controls()).toHaveLength(0)
-  })
-
   it.each(['left', 'right', 'top', 'bottom'] as const)('reveals controls while Ctrl is held and splits to the %s', async (side) => {
     const layout = initial()
     const view = props(layout)
@@ -151,7 +137,7 @@ describe('TerminalView dynamic splits', () => {
     await render(createElement(TerminalView, props(layout)))
     const firstHost = host()
     for (const side of ['left', 'top', 'right', 'bottom'] as const) {
-      layout = splitRuntimePane(session.id, defaultSessionTab(session.id).id, layout, layout.panes[0]!.terminalId, side)!
+      layout = splitRuntimePane(session.id, 'tab', layout, layout.panes[0]!.terminalId, side)!
       await render(createElement(TerminalView, props(layout)))
       expect(firstHost.isConnected).toBe(true)
     }
@@ -196,7 +182,7 @@ describe('TerminalView dynamic splits', () => {
 })
 
 describe('TerminalView embedded in the Inbox sidebar', () => {
-  const embedded = (overrides: Record<string, unknown> = {}) => createElement(TerminalView, props(initial(), { embedded: true, ...overrides }))
+  const embedded = (overrides: Record<string, unknown> = {}) => createElement(TerminalView, props(initial(), overrides))
 
   it('embeds the panes without session chrome', async () => {
     await render(embedded())
@@ -231,7 +217,7 @@ describe('TerminalView embedded in the Inbox sidebar', () => {
 
 describe('InboxTerminal', () => {
   beforeEach(() => {
-    const layout = createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, defaultSessionTab(INBOX_TERMINAL_SESSION_ID))
+    const layout = createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, FIRST_INBOX_TERMINAL_TAB_ID, { type: 'pane', paneId: 'pane-1' })
     useInboxTerminal.setState({ layout, tabs: [{ id: FIRST_INBOX_TERMINAL_TAB_ID, layout }], activeTabId: FIRST_INBOX_TERMINAL_TAB_ID, distro: null, session: undefined, configuring: false, error: null })
   })
 

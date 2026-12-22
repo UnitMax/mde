@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useSyncExternalStore, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useSyncExternalStore, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import {
   ChevronRight,
   ChevronsDownUp,
@@ -15,21 +15,17 @@ import {
   FileSymlink,
   Folder,
   FolderOpen,
-  PanelRightClose,
-  PanelRightOpen,
   RefreshCw,
   SquareTerminal,
   X
 } from 'lucide-react'
 import { FILE_TREE_DROP_TYPE } from '@/terminal/drop'
-import type { Session } from '@shared/types'
-import type { FileRoot, FilesListRequest } from '@shared/ipc'
-import { fileRootKey } from '@/lib/file-root'
+import type { DirectoryContext } from '@shared/types'
+import type { FilesListRequest } from '@shared/ipc'
 import { explorerCache } from '@/lib/file-tree-cache'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Button } from '@/components/ui/button'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
-import { OpenFolderButtons, type OpenFolderTarget } from '@/components/OpenFolderButtons'
 import { useWorkspace } from '@/store/workspace'
 import { cn } from '@/lib/utils'
 import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
@@ -44,8 +40,6 @@ import {
 
 const INDENT_PX = 16
 const BASE_PADDING_PX = 8
-
-type FileTreeContext = Session & { path?: string }
 
 function rowPadding(depth: number): number {
   return BASE_PADDING_PX + depth * INDENT_PX
@@ -75,26 +69,15 @@ function statusText(row: Exclude<FileTreeRow, FileTreeEntryRow>): string {
 
 function FileTree({
   session,
-  root,
-  onCollapse,
-  browseOnly,
-  actions,
-  fill,
-  bare,
   active,
   openInTerminal
 }: {
-  session: FileTreeContext
-  root: FileRoot | null
-  onCollapse: () => void
-  browseOnly: boolean
-  actions?: ReactNode
+  session: DirectoryContext
   active: boolean
-  bare: boolean
-  fill: boolean
   openInTerminal?: (folder: FilesListRequest) => Promise<void>
 }): JSX.Element {
-  const model = useMemo(() => explorerCache(session, root), [root, session.kind, session.distro, session.path])
+  const rootId = session.id
+  const model = useMemo(() => explorerCache(session), [session.id, session.kind, session.distro, session.path])
   const cache = useSyncExternalStore(model.subscribe, model.snapshot)
   const [expanded, setExpanded] = useState(model.expanded)
   const [focusedPath, setFocusedPath] = useState(model.focused)
@@ -107,22 +90,14 @@ function FileTree({
   const [menuError, setMenuError] = useState<string | null>(null)
   const dragPreviewRef = useRef<HTMLElement | null>(null)
   const treeRef = useRef<HTMLDivElement>(null)
-  const terminalReady = useWorkspace((state) => !root?.terminalId || (state.statuses[root.terminalId] ?? 'none') !== 'none')
   // A sandbox thread's files are inside its container: nothing on this computer to show in File Explorer or a terminal.
-  const inSandbox = useWorkspace((state) => Boolean(root?.sessionId && state.inboxThreads.some((thread) => thread.id === root.sessionId && thread.target.kind === 'sandbox')))
-  const rootId = root ? fileRootKey(root) : null
-  const directory = root ? root.directory ?? session.path : undefined
-  const openFilePath = useWorkspace((state) => rootId ? state.openFiles[rootId] : undefined)
+  const inSandbox = useWorkspace((state) => state.inboxThreads.some((thread) => thread.id === rootId && thread.target.kind === 'sandbox'))
+  const directory = session.path
+  const openFilePath = useWorkspace((state) => state.openFiles[rootId])
   const openFile = useWorkspace((state) => state.openFile)
-  // Only an Inbox tree has a conversation to open a file beside.
-  const openBeside = browseOnly && rootId ? (path: string) => openFile(rootId, path, true) : undefined
-  // A terminal's current folder, or the Inbox thread or project the tree was opened on.
-  const folderTarget: OpenFolderTarget | null = root?.terminalId
-    ? { terminalId: root.terminalId }
-    : root && browseOnly ? { inboxId: session.id } : null
+  const openBeside = (path: string): void => openFile(rootId, path, true)
 
   const refresh = (force = true): void => {
-    if (!terminalReady) return
     void model.load('', force)
     for (const row of visibleFileTreeRows(model.snapshot(), model.expanded)) {
       if (row.type === 'entry' && row.expanded) void model.load(row.path, force)
@@ -131,14 +106,14 @@ function FileTree({
 
   useEffect(() => {
     if (!active) {
-      if (terminalReady) void model.load('')
+      void model.load('')
       return
     }
     refresh(false)
     const onFocus = () => refresh(false)
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [model, terminalReady, active])
+  }, [model, active])
 
   useLayoutEffect(() => {
     model.expanded = expanded
@@ -174,7 +149,7 @@ function FileTree({
     [rows]
   )
   useLayoutEffect(() => {
-    if (!active || !terminalReady || query) return
+    if (!active || query) return
     for (const row of rows) {
       if (row.type === 'loading' && row.path) void model.load(row.path)
     }
@@ -183,13 +158,13 @@ function FileTree({
     const item = treeRef.current?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
     if (item) item.scrollIntoView({ block: 'nearest' })
     if (item || !rows.some(row => row.type === 'loading')) revealPath.current = null
-  }, [rows, active, terminalReady, model, query])
+  }, [rows, active, model, query])
 
   useLayoutEffect(() => {
-    if (!active || !terminalReady || model.lastFile === openFilePath) return
+    if (!active || model.lastFile === openFilePath) return
     model.lastFile = openFilePath
     if (openFilePath) reveal(openFilePath)
-  }, [model, openFilePath, active, terminalReady])
+  }, [model, openFilePath, active])
 
   const tabStopPath =
     entryRows.find((row) => row.path === focusedPath)?.path ?? entryRows[0]?.path ?? null
@@ -252,7 +227,7 @@ function FileTree({
       }
     } else if (event.key === 'Enter' || event.key === ' ') {
       if (isDirectory) setDirectoryExpanded(row.path, !row.expanded)
-      else if (rootId) openFile(rootId, row.path)
+      else openFile(rootId, row.path)
     } else {
       handled = false
     }
@@ -267,7 +242,7 @@ function FileTree({
     const element = (event.target as Element).closest<HTMLElement>('[role="treeitem"][data-path]')
     const row = element ? entryRows.find((candidate) => candidate.path === element.dataset.path) : undefined
     // In a sandbox only a file has something to offer (Open, Open beside the chat); a folder's menu would be empty.
-    if (inSandbox && (!row || row.kind === 'directory' || !openBeside)) {
+    if (inSandbox && (!row || row.kind === 'directory')) {
       event.preventDefault()
       return
     }
@@ -278,13 +253,13 @@ function FileTree({
 
   const revealMenuTarget = (): void => {
     setMenuError(null)
-    if (root) void window.api.paths.revealTreeFolder({ ...root, path: menuTarget.path })
+    void window.api.paths.revealTreeFolder({ sessionId: rootId, path: menuTarget.path })
   }
 
   const openMenuTargetInTerminal = (): void => {
     setMenuError(null)
-    if (!root || !openInTerminal) return
-    void openInTerminal({ ...root, path: menuTarget.path }).catch((error: unknown) => {
+    if (!openInTerminal) return
+    void openInTerminal({ sessionId: rootId, path: menuTarget.path }).catch((error: unknown) => {
       setMenuError(ipcErrorMessage(error, 'Could not open a terminal in that folder.'))
     })
   }
@@ -293,8 +268,7 @@ function FileTree({
     <div
       ref={treeRef}
       role="tree"
-      aria-label={directory ? `Files in ${directory}` : 'Files'}
-      aria-busy={!root || !terminalReady}
+      aria-label={`Files in ${directory}`}
       onScroll={event => {
         if (active && !query) model.scrollTop = event.currentTarget.scrollTop
       }}
@@ -342,7 +316,7 @@ function FileTree({
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'copy'
               event.dataTransfer.setData(FILE_TREE_DROP_TYPE, JSON.stringify({
-                ...root,
+                sessionId: rootId,
                 path: row.path,
               }))
               const preview = document.createElement('div')
@@ -365,16 +339,16 @@ function FileTree({
             onFocus={() => setFocusedPath(row.path)}
             onClick={() => {
               if (isDirectory) setDirectoryExpanded(row.path, !row.expanded)
-              else if (rootId) openFile(rootId, row.path)
+              else openFile(rootId, row.path)
             }}
             // The middle button retains the file in a tab; held down, it would start scrolling instead.
             onMouseDown={(event) => {
-              if (event.button === 1 && rootId && !isDirectory) event.preventDefault()
+              if (event.button === 1 && !isDirectory) event.preventDefault()
             }}
             onAuxClick={(event) => {
-              if (event.button !== 1 || !rootId || isDirectory) return
+              if (event.button !== 1 || isDirectory) return
               event.preventDefault()
-              openFile(rootId, row.path, browseOnly || undefined, true)
+              openFile(rootId, row.path, true, true)
             }}
             onKeyDown={(event) => onRowKeyDown(event, row)}
           >
@@ -399,19 +373,15 @@ function FileTree({
   return (
     <aside
       data-testid="file-tree-panel"
-      className={cn(
-        bare ? 'flex min-w-0 flex-col pt-1' : 'fancy-glass flex h-full min-h-0 flex-col border-l border-line bg-panel',
-        !bare && (fill ? 'w-full min-w-0' : 'w-[260px] shrink-0')
-      )}
+      className="fancy-glass flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel"
     >
-      {!bare && <>
         <div className={SIDEBAR_TITLE_ROW}>
           <span className={SIDEBAR_TITLE_TEXT}>Files</span>
           <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Filter files" title="Filter loaded files"
             aria-pressed={filter !== null} onClick={() => setFilter(filter === null ? '' : null)}>
             <Search className="size-3.5" />
           </Button>
-          <Button variant="ghost" size="icon-sm" className="cursor-pointer" disabled={!root || !terminalReady}
+          <Button variant="ghost" size="icon-sm" className="cursor-pointer"
             title="Refresh files" aria-label="Refresh files" onClick={() => refresh()}>
             <RefreshCw className="size-3.5" />
           </Button>
@@ -434,17 +404,11 @@ function FileTree({
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-          {actions !== undefined ? actions : (
-            <Button variant="ghost" size="icon-sm" className="cursor-pointer" onClick={onCollapse} title="Collapse files" aria-label="Collapse files">
-              <PanelRightClose className="size-3.5" />
-            </Button>
-          )}
         </div>
         <div className="flex h-8 shrink-0 items-center gap-1 pl-3 pr-1.5">
-          <span data-testid={root?.directory ? 'terminal-file-root' : undefined} title={directory} className="min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">
+          <span title={directory} className="min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">
             {directory?.split(/[\/]/).filter(Boolean).pop() || directory || session.name}
           </span>
-          {folderTarget && !browseOnly && <OpenFolderButtons className="shrink-0 cursor-pointer" target={folderTarget} kind={session.kind} distro={session.distro} />}
         </div>
         {filter !== null && <div className="mx-2 mb-1 flex items-center rounded-md border border-line bg-elevated px-1 focus-within:border-accent">
           <input autoFocus aria-label="Filter loaded files" placeholder="Filter loaded files" value={filter}
@@ -459,19 +423,17 @@ function FileTree({
             }} />
           <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Close filter" onClick={() => setFilter(null)}><X className="size-3.5" /></Button>
         </div>}
-      </>}
       {model.failures.size > 0 && <div role="status" className="px-3 py-1 text-xs text-warn" title={model.failures.values().next().value}>
         Refresh failed. Showing saved entries.
       </div>}
-      {root && folderTarget ? (
         <ContextMenu>
           <ContextMenuTrigger asChild onContextMenuCapture={pickMenuTarget}>
             {tree}
           </ContextMenuTrigger>
           <ContextMenuContent>
-            {openBeside && menuTarget.file !== undefined && (
+            {menuTarget.file !== undefined && (
               <>
-                <ContextMenuItem onSelect={() => openFile(rootId!, menuTarget.file!, false)} data-testid="file-tree-open">
+                <ContextMenuItem onSelect={() => openFile(rootId, menuTarget.file!, false)} data-testid="file-tree-open">
                   <File aria-hidden />
                   Open
                 </ContextMenuItem>
@@ -496,7 +458,6 @@ function FileTree({
             )}
           </ContextMenuContent>
         </ContextMenu>
-      ) : tree}
       {menuError && (
         <div role="alert" className="mx-2 mb-2 flex items-start gap-2 rounded border border-line bg-panel p-2 text-[11px] leading-snug text-danger">
           <span className="min-w-0 flex-1">{menuError}</span>
@@ -509,57 +470,12 @@ function FileTree({
   )
 }
 
-/** Sessions follows the selected terminal. Inbox passes a project or thread ID. */
-export function FileTreePanel({
-  session,
-  root: requestedRoot,
-  browseOnly = false,
-  actions,
-  fill = false,
-  bare = false,
-  active = true,
-  openInTerminal
-}: {
-  session: FileTreeContext
-  /** Omit for an Inbox folder; null keeps the panel loading until a terminal reports its directory. */
-  root?: FileRoot | null
-  browseOnly?: boolean
-  /** Replaces the collapse button at the end of the header, for a host with buttons of its own there; `null` for none. */
-  actions?: ReactNode
-  /** Only the tree, without header, footer or panel chrome, for a host that frames it itself (the floating card). */
-  bare?: boolean
+/** The files of an Inbox thread's or project's folder. */
+export function FileTreePanel({ session, active = true, openInTerminal }: {
+  session: DirectoryContext
   active?: boolean
-  /** Takes the width of its container instead of its own 260px, for a host whose sidebar can be resized. */
-  fill?: boolean
   /** Offers "Open in Terminal" in the tree's right-click menu: a new terminal whose shell starts in that folder. */
   openInTerminal?: (folder: FilesListRequest) => Promise<void>
 }): JSX.Element {
-  const root = useMemo<FileRoot | null>(
-    () => {
-      if (requestedRoot === null) return null
-      return requestedRoot?.terminalId
-        ? { terminalId: requestedRoot.terminalId, directory: requestedRoot.directory }
-        : { sessionId: session.id }
-    },
-    [requestedRoot === null, requestedRoot?.terminalId, requestedRoot?.directory, session.id]
-  )
-  const collapsed = useWorkspace((state) => state.fileTreeCollapsed)
-  const toggleFileTree = useWorkspace((state) => state.toggleFileTree)
-
-  const ready = useWorkspace(state => !root?.terminalId || (state.statuses[root.terminalId] ?? 'none') !== 'none')
-  useEffect(() => {
-    if (collapsed && root && ready) void explorerCache(session, root).load('')
-  }, [collapsed, root, ready, session.id, session.kind, session.path, session.distro])
-
-  if (collapsed) {
-    return (
-      <aside data-testid="file-tree-rail" className="fancy-glass flex h-full min-h-0 w-11 shrink-0 flex-col items-center border-l border-line bg-panel py-2">
-        <Button variant="ghost" size="icon" className="cursor-pointer" onClick={toggleFileTree} title="Expand files" aria-label="Expand files">
-          <PanelRightOpen className="h-4 w-4" />
-        </Button>
-      </aside>
-    )
-  }
-
-  return <FileTree active={active} key={JSON.stringify([root && fileRootKey(root), session.path, session.kind, session.distro])} session={session} root={root} onCollapse={toggleFileTree} browseOnly={browseOnly} actions={actions} fill={fill} bare={bare} openInTerminal={openInTerminal} />
+  return <FileTree active={active} key={JSON.stringify([session.id, session.path, session.kind, session.distro])} session={session} openInTerminal={openInTerminal} />
 }

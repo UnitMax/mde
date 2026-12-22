@@ -23,6 +23,7 @@ import { useInboxView } from '@/store/inbox-view'
 import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
 import { useShortcutEditor } from '@/store/shortcut-editor'
 import { useWorkspace, type SettingsSection } from '@/store/workspace'
+import { useInboxTerminal } from '@/store/inbox-terminal'
 import { applyTerminalSettings, fitSession, getSession } from '@/terminal/sessions'
 import { isOsc52Policy, OSC52_POLICIES, type Osc52Policy } from '@/terminal/osc52'
 import {
@@ -106,7 +107,7 @@ function RowSelect({ value, onChange, children, testId }: { value: string; onCha
  * three groups with a search above them; each section is a page of cards. Searching shows the matching settings of
  * every page at once, still editable where they are.
  */
-export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.Element {
+export function SettingsDialog(): JSX.Element {
   const open = useWorkspace((state) => state.settingsDialog.open)
   const searchThreadsKey = useShortcutLabel('search-threads')
   const requestedSection = useWorkspace((state) => state.settingsDialog.section)
@@ -184,7 +185,8 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
     if (patch.theme) syncWindowChrome(next.theme)
     applyTerminalSettings(next)
 
-    terminalIds.forEach((terminalId) => {
+    // Terminals that are not on screen are fitted when they are shown again.
+    useInboxTerminal.getState().layout.panes.forEach(({ terminalId }) => {
       const terminal = getSession(terminalId)
       const size = terminal ? fitSession(terminal) : null
       if (size) void window.api.pty.resize({ terminalId, size })
@@ -299,7 +301,7 @@ export function SettingsDialog({ terminalIds }: { terminalIds: string[] }): JSX.
       </SettingsPage>
     ),
     terminal: () => (
-      <SettingsPage title="Terminal" description="How terminals look and behave, in Sessions and in the Inbox." searching={searching} icon={<SquareTerminal aria-hidden className="h-3.5 w-3.5" />}>
+      <SettingsPage title="Terminal" description="How the terminal looks and behaves." searching={searching} icon={<SquareTerminal aria-hidden className="h-3.5 w-3.5" />}>
         <SettingsGroup title="Font">
           <SettingRow title="Font family" keywords="terminal font typeface" control={
             <RowSelect value={settings.family} onChange={(family) => updateSettings({ family })} testId="terminal-font-family">{fontItems}</RowSelect>

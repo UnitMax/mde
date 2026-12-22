@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, Copy, Maximize2 } from 'lucide-react'
-import type { FileRoot } from '@shared/ipc'
-import { fileRootKey } from '@/lib/file-root'
 import { formatFileSize } from '@/lib/file-viewer'
 import { formatImageDimensions, isImagePath } from '@/lib/images'
 import { ipcErrorMessage } from '@/lib/ipc-error'
@@ -29,19 +27,19 @@ const BACKDROPS: Record<Backdrop, string> = {
 }
 
 /** The key of a file's picture in the image cache, shared with the chat where it shows the same file. */
-export function fileImageKey(root: FileRoot, path: string): string {
-  return `file:${fileRootKey(root)}:${path}`
+export function fileImageKey(rootId: string, path: string): string {
+  return `file:${rootId}:${path}`
 }
 
 /** A picture of the folder for the viewer. */
-export function fileViewerImage(root: FileRoot, path: string, group: string): ViewerImage {
+export function fileViewerImage(rootId: string, path: string, group: string): ViewerImage {
   const name = path.split('/').pop() ?? path
   return {
-    key: fileImageKey(root, path),
+    key: fileImageKey(rootId, path),
     name,
     file: path,
     group,
-    read: () => window.api.files.image({ ...root, path }),
+    read: () => window.api.files.image({ sessionId: rootId, path }),
   }
 }
 
@@ -73,15 +71,15 @@ function Segment<T extends string>({ value, options, onChange, label }: {
  * A picture opened in the file viewer: fitted or at its own size, on a checkerboard (to show transparency), dark or
  * light. ← and → open the folder's other pictures; Space or the button opens the full-window viewer with them.
  */
-export function ImageFileView({ root, path, reload, onOpenFile }: {
-  root: FileRoot
+export function ImageFileView({ rootId, path, reload, onOpenFile }: {
+  rootId: string
   path: string
   /** Changes when the file is to be read again. */
   reload: number
   onOpenFile: (path: string) => void
 }): JSX.Element {
   const folder = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
-  const image = useMemo(() => fileViewerImage(root, path, folder ? `${folder}/` : 'Folder'), [root, path, folder])
+  const image = useMemo(() => fileViewerImage(rootId, path, folder ? `${folder}/` : 'Folder'), [rootId, path, folder])
   // The reload button lets go of the cached copy first (see FileViewer); a new `reload` reads it again.
   const load = useLoadedImage(image, true, reload)
   const viewRef = useRef<HTMLDivElement>(null)
@@ -93,7 +91,7 @@ export function ImageFileView({ root, path, reload, onOpenFile }: {
   // The folder's pictures, in the tree's order, for ← → and the viewer's filmstrip.
   useEffect(() => {
     let alive = true
-    window.api.files.list({ ...root, path: folder }).then((listing) => {
+    window.api.files.list({ sessionId: rootId, path: folder }).then((listing) => {
       if (!alive) return
       const names = listing.entries.filter((entry) => entry.kind !== 'directory' && isImagePath(entry.name)).map((entry) => entry.name)
       names.sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' }))
@@ -101,7 +99,7 @@ export function ImageFileView({ root, path, reload, onOpenFile }: {
       setSiblings(paths.includes(path) ? paths : [path, ...paths])
     }, () => undefined)
     return () => { alive = false }
-  }, [root, folder, path])
+  }, [rootId, folder, path])
 
   useEffect(() => {
     if (copied !== 'done') return
@@ -111,7 +109,7 @@ export function ImageFileView({ root, path, reload, onOpenFile }: {
 
   const openViewer = (): void => {
     const group = folder ? `${folder}/` : 'Folder'
-    showImage(siblings.map((item) => ({ ...fileViewerImage(root, item, group), openFile: () => onOpenFile(item) })), image.key)
+    showImage(siblings.map((item) => ({ ...fileViewerImage(rootId, item, group), openFile: () => onOpenFile(item) })), image.key)
   }
   const step = (direction: 1 | -1): void => {
     const at = siblings.indexOf(path)

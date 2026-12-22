@@ -5,7 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SettingsDialog } from '../src/renderer/components/SettingsDialog'
 import { TerminalView } from '../src/renderer/components/TerminalView'
 import { useWorkspace } from '../src/renderer/store/workspace'
-import { defaultSessionTab } from '../src/renderer/terminal/tabs'
 import { TERMINAL_CARD_GAP_PX, TERMINAL_RESIZE_GAP_PX, type SessionTerminalLayout } from '../src/renderer/terminal/layout'
 import {
   getTerminalSettings,
@@ -49,9 +48,8 @@ function layoutOf(count: number, ratio = 0.5): SessionTerminalLayout {
 function view(layout: SessionTerminalLayout, overrides: Record<string, unknown> = {}): ReactElement {
   return createElement(TerminalView, {
     session,
-    activeTab: defaultSessionTab(session.id),
+    tabId: 'tab',
     terminalLayout: layout,
-    embedded: true,
     onSplitPane: vi.fn(),
     onLayoutResize: vi.fn(),
     onPaneOrderChange: vi.fn(),

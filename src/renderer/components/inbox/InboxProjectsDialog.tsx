@@ -231,7 +231,7 @@ export function InboxProjectsDialog({
                 : shown.kind === 'worktrees'
                   ? 'The Git worktrees MDE made for threads, and the threads in each. Deleting one keeps its threads to read.'
                   : shown.kind === 'add'
-                  ? 'New threads start OpenCode in this folder. Projects are separate from your terminal sessions.'
+                  ? 'New threads start OpenCode in this folder.'
                   : 'Rename the project or give it another icon.'}
             </DialogDescription>
           </DialogHeader>

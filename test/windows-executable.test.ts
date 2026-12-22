@@ -14,16 +14,12 @@ function dependencies() {
 }
 
 describe('Windows executable resolution', () => {
-  it('pins WSL and built-in shells to an unusual Windows installation without PATH lookup', () => {
+  it('pins WSL and PowerShell to an unusual Windows installation without PATH lookup', () => {
     const deps = dependencies()
     const resolver = createWindowsExecutableResolver(deps)
 
     expect(resolver.wsl()).toEqual({ file: wsl, cwd: `${systemRoot}\\System32` })
-    expect(resolver.shell()).toBe(powershell)
-    expect(resolver.shell('PowerShell')).toBe(powershell)
-    expect(resolver.shell('POWERSHELL.EXE')).toBe(powershell)
-    expect(resolver.shell('cmd')).toBe(`${systemRoot}\\System32\\cmd.exe`)
-    expect(resolver.shell('CMD.EXE')).toBe(`${systemRoot}\\System32\\cmd.exe`)
+    expect(resolver.powershell()).toBe(powershell)
     expect(deps.readStats.mock.calls.flat()).not.toContain('C:\\Projects\\Hostile\\wsl.exe')
   })
 
@@ -31,14 +27,13 @@ describe('Windows executable resolution', () => {
     const deps = dependencies()
     const resolver = createWindowsExecutableResolver(deps)
     expect(deps.canonicalize).not.toHaveBeenCalled()
-    resolver.shell()
-    resolver.shell()
-    resolver.shell('powershell')
+    resolver.powershell()
+    resolver.powershell()
     expect(deps.readStats).toHaveBeenCalledExactlyOnceWith(powershell)
     expect(deps.readStats).not.toHaveBeenCalledWith(wsl)
   })
 
-  it('a missing WSL does not disable native PowerShell and is never replaced through PATH', () => {
+  it('a missing WSL does not disable PowerShell and is never replaced through PATH', () => {
     const deps = dependencies()
     deps.readStats.mockImplementation((path?: string) => {
       if (path === wsl) throw new Error('ENOENT')
@@ -46,7 +41,7 @@ describe('Windows executable resolution', () => {
     })
     const resolver = createWindowsExecutableResolver(deps)
     expect(() => resolver.wsl()).toThrow('Windows WSL executable is unavailable')
-    expect(resolver.shell()).toBe(powershell)
+    expect(resolver.powershell()).toBe(powershell)
     expect(deps.readStats.mock.calls.flat()).not.toContain('C:\\Projects\\Hostile\\wsl.exe')
   })
 
@@ -64,38 +59,12 @@ describe('Windows executable resolution', () => {
     expect(() => createWindowsExecutableResolver(deps).wsl()).toThrow('outside the Windows installation')
   })
 
-  it('does not let a cached custom-shell resolution bypass system-program containment', () => {
-    const deps = dependencies()
-    const redirected = 'C:\\Tools\\custom-shell.exe'
-    deps.canonicalize.mockImplementation((path) => path === wsl ? redirected : path)
-    const resolver = createWindowsExecutableResolver(deps)
-    expect(resolver.shell(wsl)).toBe(redirected)
-    expect(() => resolver.wsl()).toThrow('outside the Windows installation')
-  })
-
   it('rejects a directory or missing executable without falling back', () => {
     const deps = dependencies()
     deps.readStats.mockReturnValue({ isFile: () => false })
-    expect(() => createWindowsExecutableResolver(deps).shell()).toThrow('Windows PowerShell is unavailable')
+    expect(() => createWindowsExecutableResolver(deps).powershell()).toThrow('Windows PowerShell is unavailable')
     deps.readStats.mockImplementation(() => { throw new Error('ENOENT') })
-    expect(() => createWindowsExecutableResolver(deps).shell()).toThrow('Windows PowerShell is unavailable')
-  })
-
-  it('accepts a full custom shell path without requiring WSL or SystemRoot', () => {
-    const deps = { ...dependencies(), environment: {} }
-    expect(createWindowsExecutableResolver(deps).shell('E:/Tools/PowerShell 7/pwsh.exe'))
-      .toBe('E:\\Tools\\PowerShell 7\\pwsh.exe')
-  })
-
-  it.each(['pwsh', 'pwsh.exe', 'zsh.exe', '.\\shell.exe', 'E:shell.exe', '\\shell.exe', 'E:\\Tools\\..\\shell.exe', 'E:\\Tools\\shell.exe:stream', '\\\\server\\share\\shell.exe', 'E:\\Tools\\shell.exe\u0000'])('refuses ambiguous or unsafe custom shell %j', (shell) => {
-    const deps = dependencies()
-    expect(() => createWindowsExecutableResolver(deps).shell(shell)).toThrow()
-    expect(deps.readStats).not.toHaveBeenCalled()
-  })
-
-  it('does not accept command scripts as native shell executables', () => {
-    expect(() => createWindowsExecutableResolver(dependencies()).shell('E:\\Tools\\shell.cmd'))
-      .toThrow('must be an .exe or .com')
+    expect(() => createWindowsExecutableResolver(deps).powershell()).toThrow('Windows PowerShell is unavailable')
   })
 
   it('rejects root-relative paths even though win32.isAbsolute accepts them', () => {

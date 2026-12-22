@@ -95,9 +95,8 @@ export function InboxTerminal({ focusOnMount = false }: { focusOnMount?: boolean
     <TerminalSelectionActionsContext.Provider value={selectionActions}>
     <TerminalView
       session={session}
-      activeTab={{ id: activeTabId }}
+      tabId={activeTabId}
       terminalLayout={layout}
-      embedded
       onSplitPane={splitPane}
       onLayoutResize={resize}
       onPaneOrderChange={reorder}

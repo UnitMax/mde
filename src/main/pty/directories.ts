@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 import type { Session } from '@shared/types'
+import { INBOX_TERMINAL_SESSION_ID } from '@shared/inbox-terminal'
 import { writeJsonAtomic } from '../store/atomic-json'
 import { isPlainAbsolutePath } from '../wsl/paths'
 
@@ -45,7 +46,8 @@ export class TerminalDirectoryStore {
       const value: unknown = JSON.parse(await fs.readFile(this.file, 'utf8'))
       if (!value || typeof value !== 'object' || !('terminals' in value) || !Array.isArray(value.terminals)) return
       for (const entry of value.terminals) {
-        if (savedDirectory(entry)) this.entries.set(entry.terminalId, entry)
+        // Folders of the workspace sessions MDE used to have are dropped.
+        if (savedDirectory(entry) && entry.sessionId === INBOX_TERMINAL_SESSION_ID) this.entries.set(entry.terminalId, entry)
       }
     } catch {
       // Missing or damaged records mean fresh shells start at home.

@@ -1,32 +1,19 @@
-import { isPersistedTerminalLayout } from '@shared/terminal-layouts'
 import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import type {
   MoveTodoTaskRequest,
-  ReorderSessionRequest,
-  CreateSessionTabRequest,
-  RemoveSessionTabRequest,
-  SelectSessionTabRequest,
   UpdateTodoProjectRequest,
   UpdateTodoTaskRequest,
-  UpdateSessionRequest,
-  UpdateSessionTabRequest,
   WorkspaceData
 } from '@shared/ipc'
 import type {
   NewTodoProject,
   NewTodoTask,
-  NewSession,
-  PersistedTerminalLayout,
   TodoProject,
   TodoColumn,
-  TodoTask,
-  Session,
-  SessionTab
+  TodoTask
 } from '@shared/types'
-import { isSessionColor } from '@shared/session-colors'
-import { isSessionIcon } from '@shared/session-icons'
 import { writeJsonAtomic } from './atomic-json'
 
 const FILE_NAME = 'workspace.json'
@@ -79,51 +66,6 @@ function uniqueEntries<T extends { id: string }>(entries: T[], kind: string): T[
     seen.add(entry.id)
     return true
   })
-}
-
-function defaultTab(sessionId: string): SessionTab {
-  return {
-    id: `${sessionId}:tab:default`,
-    name: 'Tab 1',
-    layout: {
-      tree: { type: 'pane', paneId: 'pane-1' },
-      panes: [{ id: 'pane-1' }]
-    }
-  }
-}
-
-function validateTerminalLayout(raw: unknown): PersistedTerminalLayout | null {
-  if (!isPersistedTerminalLayout(raw)) return null
-  return {
-    tree: structuredClone(raw.tree),
-    panes: raw.panes.map((pane) => ({ id: pane.id, ...(pane.title ? { title: pane.title.trim() } : {}) })),
-  }
-}
-
-function validateSessionTab(raw: unknown): SessionTab | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const record = raw as Record<string, unknown>
-  if (!isNonEmptyString(record.id) || !isNonEmptyString(record.name)) return null
-  const layout = validateTerminalLayout(record.layout)
-  return { id: record.id, name: record.name.trim(), layout: layout ?? defaultTab(record.id).layout }
-}
-
-function sessionTabs(raw: unknown, sessionId: string): { tabs: SessionTab[]; activeTabId: string } {
-  const tabs = Array.isArray(raw)
-    ? uniqueEntries(
-        raw.map(validateSessionTab).filter((tab): tab is SessionTab => tab !== null),
-        'session tab'
-      )
-    : []
-  const normalizedTabs = tabs.length > 0 ? tabs : [defaultTab(sessionId)]
-  return { tabs: normalizedTabs, activeTabId: normalizedTabs[0]!.id }
-}
-
-function nextTabName(tabs: readonly SessionTab[]): string {
-  const names = new Set(tabs.map((tab) => tab.name))
-  let index = 1
-  while (names.has(`Tab ${index}`)) index += 1
-  return `Tab ${index}`
 }
 
 export function validateTodoProject(raw: unknown): TodoProject | null {
@@ -235,73 +177,15 @@ export function validateTodoTaskList(
   )
 }
 
-export function validateSession(raw: unknown): Session | null {
-  if (typeof raw !== 'object' || raw === null) return null
-  const r = raw as Record<string, unknown>
-  if (
-    !isNonEmptyString(r.id) ||
-    !isNonEmptyString(r.name) ||
-    (r.kind !== 'native' && r.kind !== 'wsl')
-  ) {
-    return null
-  }
-  if (r.kind === 'wsl' && !isNonEmptyString(r.distro)) return null
-
-  const normalizedTabs = sessionTabs(r.tabs, r.id)
-  const session: Session = {
-    id: r.id,
-    name: r.name,
-    kind: r.kind,
-    createdAt: isNonEmptyString(r.createdAt) ? r.createdAt : new Date(0).toISOString(),
-    tabs: normalizedTabs.tabs,
-    activeTabId: typeof r.activeTabId === 'string' && normalizedTabs.tabs.some((tab) => tab.id === r.activeTabId)
-      ? r.activeTabId
-      : normalizedTabs.activeTabId
-  }
-  if (r.kind === 'wsl' && isNonEmptyString(r.distro)) session.distro = r.distro
-  if (isSessionColor(r.color)) session.color = r.color
-  if (isSessionIcon(r.icon)) session.icon = r.icon
-  if (isNonEmptyString(r.shell)) session.shell = r.shell
-  return session
-}
-
-export function validateSessionList(raw: unknown): Session[] {
-  if (!Array.isArray(raw)) return []
-  return uniqueEntries(
-    raw
-      .map((entry) => validateSession(entry))
-      .filter((session): session is Session => session !== null),
-    'session'
-  )
-}
-
 export function validateWorkspace(raw: unknown): WorkspaceData {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    return { todoProjects: [], todoTasks: [], sessions: [] }
+    return { todoProjects: [], todoTasks: [] }
   }
   const record = raw as Record<string, unknown>
   const todoProjects = validateTodoProjectList(record.todoProjects)
   const todoProjectMap = new Map(todoProjects.map((project) => [project.id, project]))
   const todoTasks = validateTodoTaskList(record.todoTasks, todoProjectMap)
-  // Keep the former sidebar order while discarding legacy project links.
-  const projectRanks = new Map<string, number>()
-  if (Array.isArray(record.projects)) {
-    for (const project of record.projects) {
-      if (project && typeof project === 'object' && typeof project.id === 'string' && !projectRanks.has(project.id)) {
-        projectRanks.set(project.id, projectRanks.size)
-      }
-    }
-  }
-  const rawSessions = Array.isArray(record.sessions) ? [...record.sessions] : []
-  const rank = (value: unknown): number => {
-    if (!value || typeof value !== 'object' || !('projectId' in value) || typeof value.projectId !== 'string') {
-      return projectRanks.size
-    }
-    return projectRanks.get(value.projectId) ?? projectRanks.size
-  }
-  if (projectRanks.size) rawSessions.sort((left, right) => rank(left) - rank(right))
-  const sessions = validateSessionList(rawSessions)
-  return { todoProjects, todoTasks, sessions }
+  return { todoProjects, todoTasks }
 }
 
 export async function loadWorkspace(): Promise<WorkspaceData> {
@@ -315,7 +199,7 @@ export async function loadWorkspace(): Promise<WorkspaceData> {
     if (code !== 'ENOENT') {
       console.warn('[workspace] could not read workspace.json, starting empty:', error)
     }
-    cache = { todoProjects: [], todoTasks: [], sessions: [] }
+    cache = { todoProjects: [], todoTasks: [] }
     return cache
   }
 
@@ -324,7 +208,7 @@ export async function loadWorkspace(): Promise<WorkspaceData> {
     parsed = JSON.parse(text)
   } catch (error) {
     console.warn('[workspace] workspace.json is not valid JSON, starting empty:', error)
-    cache = { todoProjects: [], todoTasks: [], sessions: [] }
+    cache = { todoProjects: [], todoTasks: [] }
     return cache
   }
 
@@ -505,224 +389,4 @@ export async function removeTodoTask(id: string): Promise<void> {
   const workspace = await loadWorkspace()
   cache = { ...workspace, todoTasks: workspace.todoTasks.filter((task) => task.id !== id) }
   await enqueueWrite(cache)
-}
-
-export async function createSession(input: NewSession): Promise<Session> {
-  const workspace = await loadWorkspace()
-  if (!input.name.trim()) throw new Error('Session name is required')
-  if (input.kind === 'wsl' && !input.distro?.trim()) {
-    throw new Error('WSL sessions require a distro')
-  }
-
-  const session: Session = {
-    id: randomUUID(),
-    name: input.name.trim(),
-    kind: input.kind,
-    createdAt: new Date().toISOString(),
-    tabs: []
-  }
-  session.tabs = [defaultTab(session.id)]
-  session.activeTabId = session.tabs[0]!.id
-  if (input.kind === 'wsl' && input.distro) session.distro = input.distro.trim()
-  if (input.shell?.trim()) session.shell = input.shell.trim()
-
-  cache = { ...workspace, sessions: [...workspace.sessions, session] }
-  await enqueueWrite(cache)
-  return session
-}
-
-function duplicateSessionName(name: string, existingNames: Set<string>): string {
-  const base = `${name} (copy)`
-  if (!existingNames.has(base)) return base
-
-  let suffix = 2
-  while (existingNames.has(`${name} (copy ${suffix})`)) suffix += 1
-  return `${name} (copy ${suffix})`
-}
-
-export async function duplicateSession(id: string): Promise<Session | null> {
-  const workspace = await loadWorkspace()
-  const source = workspace.sessions.find((session) => session.id === id)
-  if (!source) return null
-
-  const existingNames = new Set(
-    workspace.sessions
-      .map((session) => session.name)
-  )
-  const session: Session = {
-    id: randomUUID(),
-    name: duplicateSessionName(source.name, existingNames),
-    ...(source.color ? { color: source.color } : {}),
-    ...(source.icon ? { icon: source.icon } : {}),
-    kind: source.kind,
-    ...(source.distro ? { distro: source.distro } : {}),
-    ...(source.shell ? { shell: source.shell } : {}),
-    createdAt: new Date().toISOString(),
-    tabs: []
-  }
-  session.tabs = [defaultTab(session.id)]
-  session.activeTabId = session.tabs[0]!.id
-
-  cache = { ...workspace, sessions: [...workspace.sessions, session] }
-  await enqueueWrite(cache)
-  return session
-}
-
-export async function updateSession(req: UpdateSessionRequest): Promise<Session | null> {
-  const workspace = await loadWorkspace()
-  const index = workspace.sessions.findIndex((session) => session.id === req.id)
-  const existing = workspace.sessions[index]
-  if (!existing) return null
-
-  const updated: Session = { ...existing }
-  if (req.patch.name?.trim()) updated.name = req.patch.name.trim()
-  if (isSessionColor(req.patch.color)) updated.color = req.patch.color
-  if (req.patch.icon === null) delete updated.icon
-  else if (isSessionIcon(req.patch.icon)) updated.icon = req.patch.icon
-  if (req.patch.shell !== undefined) {
-    if (req.patch.shell.trim()) updated.shell = req.patch.shell.trim()
-    else delete updated.shell
-  }
-  const sessions = [...workspace.sessions]
-  sessions[index] = updated
-  cache = { ...workspace, sessions }
-  await enqueueWrite(cache)
-  return updated
-}
-
-function replaceSession(workspace: WorkspaceData, index: number, updated: Session): void {
-  const sessions = [...workspace.sessions]
-  sessions[index] = updated
-  cache = { ...workspace, sessions }
-}
-
-export async function createSessionTab(req: CreateSessionTabRequest): Promise<Session | null> {
-  if (!req || typeof req.sessionId !== 'string' || !req.sessionId) return null
-  const workspace = await loadWorkspace()
-  const index = workspace.sessions.findIndex((session) => session.id === req.sessionId)
-  const existing = workspace.sessions[index]
-  if (!existing) return null
-
-  const tabs = existing.tabs ?? [defaultTab(existing.id)]
-  const tab: SessionTab = {
-    id: randomUUID(),
-    name: nextTabName(tabs),
-    layout: defaultTab(existing.id).layout
-  }
-  const updated = { ...existing, tabs: [...tabs, tab], activeTabId: tab.id }
-  replaceSession(workspace, index, updated)
-  await enqueueWrite(cache as WorkspaceData)
-  return updated
-}
-
-export async function selectSessionTab(req: SelectSessionTabRequest): Promise<Session | null> {
-  if (!req || typeof req.sessionId !== 'string' || !req.sessionId || typeof req.tabId !== 'string' || !req.tabId) return null
-  const workspace = await loadWorkspace()
-  const index = workspace.sessions.findIndex((session) => session.id === req.sessionId)
-  const existing = workspace.sessions[index]
-  if (!existing) return null
-  const tabs = existing.tabs ?? [defaultTab(existing.id)]
-  if (!tabs.some((tab) => tab.id === req.tabId)) return null
-  if (existing.activeTabId === req.tabId && existing.tabs) return existing
-
-  const updated = { ...existing, tabs, activeTabId: req.tabId }
-  replaceSession(workspace, index, updated)
-  await enqueueWrite(cache as WorkspaceData)
-  return updated
-}
-
-export async function updateSessionTab(req: UpdateSessionTabRequest): Promise<Session | null> {
-  if (!req || typeof req.sessionId !== 'string' || !req.sessionId || typeof req.tabId !== 'string' || !req.tabId || !req.patch) return null
-  const workspace = await loadWorkspace()
-  const index = workspace.sessions.findIndex((session) => session.id === req.sessionId)
-  const existing = workspace.sessions[index]
-  if (!existing) return null
-  const tabs = existing.tabs ?? [defaultTab(existing.id)]
-  const tabIndex = tabs.findIndex((tab) => tab.id === req.tabId)
-  const tab = tabs[tabIndex]
-  if (!tab) return null
-
-  const updatedTab: SessionTab = { ...tab }
-  if (req.patch.name !== undefined) {
-    const name = req.patch.name.trim()
-    if (!name) return null
-    updatedTab.name = name
-  }
-  if (req.patch.layout !== undefined) {
-    const layout = validateTerminalLayout(req.patch.layout)
-    if (!layout) return null
-    updatedTab.layout = layout
-  }
-
-  const updatedTabs = [...tabs]
-  updatedTabs[tabIndex] = updatedTab
-  const updated = {
-    ...existing,
-    tabs: updatedTabs,
-    activeTabId: existing.activeTabId && updatedTabs.some((candidate) => candidate.id === existing.activeTabId)
-      ? existing.activeTabId
-      : updatedTabs[0]!.id
-  }
-  replaceSession(workspace, index, updated)
-  await enqueueWrite(cache as WorkspaceData)
-  return updated
-}
-
-export async function removeSessionTab(req: RemoveSessionTabRequest): Promise<Session | null> {
-  if (!req || typeof req.sessionId !== 'string' || !req.sessionId || typeof req.tabId !== 'string' || !req.tabId) return null
-  const workspace = await loadWorkspace()
-  const index = workspace.sessions.findIndex((session) => session.id === req.sessionId)
-  const existing = workspace.sessions[index]
-  if (!existing) return null
-  const tabs = existing.tabs ?? [defaultTab(existing.id)]
-  if (tabs.length <= 1) return null
-  const tabIndex = tabs.findIndex((tab) => tab.id === req.tabId)
-  if (tabIndex < 0) return null
-
-  const updatedTabs = tabs.filter((tab) => tab.id !== req.tabId)
-  const activeTabId = existing.activeTabId === req.tabId
-    ? (updatedTabs[tabIndex] ?? updatedTabs[tabIndex - 1] ?? updatedTabs[0]!).id
-    : existing.activeTabId
-  const updated = { ...existing, tabs: updatedTabs, activeTabId }
-  replaceSession(workspace, index, updated)
-  await enqueueWrite(cache as WorkspaceData)
-  return updated
-}
-
-/** Reorders sessions while preserving every other session's relative order. */
-export function reorderSessionList(
-  sessions: readonly Session[],
-  req: ReorderSessionRequest
-): Session[] | null {
-  if (!req || typeof req.id !== 'string' || (req.beforeId !== null && typeof req.beforeId !== 'string')) {
-    return null
-  }
-  const source = sessions.find((session) => session.id === req.id)
-  if (!source) return null
-  const remaining = sessions.filter((session) => session.id !== req.id)
-  const index = req.beforeId === null ? remaining.length : remaining.findIndex((session) => session.id === req.beforeId)
-  if (index < 0) return null
-  remaining.splice(index, 0, source)
-  return remaining
-}
-
-export async function reorderSession(req: ReorderSessionRequest): Promise<Session[] | null> {
-  const workspace = await loadWorkspace()
-  const sessions = reorderSessionList(workspace.sessions, req)
-  if (!sessions) return null
-
-  cache = { ...workspace, sessions }
-  await enqueueWrite(cache)
-  return sessions
-}
-
-export async function removeSession(id: string): Promise<void> {
-  const workspace = await loadWorkspace()
-  cache = { ...workspace, sessions: workspace.sessions.filter((session) => session.id !== id) }
-  await enqueueWrite(cache)
-}
-
-export async function getSession(id: string): Promise<Session | null> {
-  const workspace = await loadWorkspace()
-  return workspace.sessions.find((session) => session.id === id) ?? null
 }

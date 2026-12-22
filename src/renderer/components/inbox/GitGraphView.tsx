@@ -814,7 +814,7 @@ type Panel = { level: 'details' } | { level: 'diff'; path: string }
 /**
  * The Git graph of a checkout: every commit up to the newest with the lanes that join them, the
  * branches, remote branches and tags that point at them, and where HEAD is. Laid over the conversation
- * (Inbox) or the terminals (Sessions), as a page with the app's floating header.
+ * or the terminals, as a page with the app's floating header.
  *
  * It is one stack of levels, and Escape (or Left) always goes back exactly one: the diff to the commit, the
  * commit to the list, the list back to what the graph was opened from. Each level keeps its place.

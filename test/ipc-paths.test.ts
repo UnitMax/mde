@@ -33,18 +33,13 @@ const electronMock = vi.hoisted(() => {
 const workspaceMock = vi.hoisted(() => ({
   createTodoProject: vi.fn(),
   createTodoTask: vi.fn(),
-  createSession: vi.fn(),
-  duplicateSession: vi.fn(),
   getSession: vi.fn(),
   loadWorkspace: vi.fn(),
   moveTodoTask: vi.fn(),
   removeTodoProject: vi.fn(),
   removeTodoTask: vi.fn(),
-  removeSession: vi.fn(),
-  reorderSession: vi.fn(),
   updateTodoProject: vi.fn(),
   updateTodoTask: vi.fn(),
-  updateSession: vi.fn()
 }))
 
 const wslPathsMock = vi.hoisted(() => ({
@@ -63,6 +58,10 @@ const wslDistrosMock = vi.hoisted(() => ({
 
 vi.mock('electron', () => electronMock)
 vi.mock('../src/main/store/workspace', () => workspaceMock)
+// The terminal's session as main resolves it; `inbox-terminal-session.test.ts` covers that lookup itself.
+vi.mock('../src/main/inbox/terminal', () => ({
+  terminalSessionResolver: () => Object.assign((id: string) => workspaceMock.getSession(id), { setInboxSession: vi.fn() }),
+}))
 vi.mock('../src/main/wsl/paths', async () => {
   // The shape check and the argv builder are pure and are themselves part of
   // what these tests assert, so the real ones are used; only the functions that
@@ -128,7 +127,6 @@ describe('terminal Explorer IPC', () => {
     electronMock.handlers.clear()
     electronMock.shell.openPath.mockClear()
     electronMock.shell.openExternal.mockClear()
-    workspaceMock.createSession.mockReset()
     workspaceMock.getSession.mockReset()
     wslPathsMock.canonicalizeWslPath.mockReset()
     wslPathsMock.resolveForTarget.mockReset()
@@ -738,9 +736,9 @@ describe('file tree IPC', () => {
     await expect(list(trustedEvent, { sessionId: '', path: '' })).rejects.toThrow('Invalid IPC payload for files:list.')
 
     workspaceMock.getSession.mockResolvedValue(undefined)
-    await expect(list(trustedEvent, { sessionId: 'missing', path: '' })).rejects.toThrow('Session no longer exists.')
+    await expect(list(trustedEvent, { sessionId: 'missing', path: '' })).rejects.toThrow('Folder no longer exists.')
     workspaceMock.getSession.mockResolvedValue(wslSession())
-    await expect(list(trustedEvent, { sessionId: 'session-1', path: '' })).rejects.toThrow('Session no longer exists.')
+    await expect(list(trustedEvent, { sessionId: 'session-1', path: '' })).rejects.toThrow('Folder no longer exists.')
   })
 
   it('refuses paths outside the session root before reaching the distro', async () => {
@@ -776,7 +774,7 @@ describe('file tree IPC', () => {
 
     await expect(read(trustedEvent, { sessionId: 'session-1' })).rejects.toThrow('Invalid IPC payload for files:read.')
     workspaceMock.getSession.mockResolvedValue(undefined)
-    await expect(read(trustedEvent, { sessionId: 'missing', path: 'a.md' })).rejects.toThrow('Session no longer exists.')
+    await expect(read(trustedEvent, { sessionId: 'missing', path: 'a.md' })).rejects.toThrow('Folder no longer exists.')
 
     workspaceMock.getSession.mockResolvedValue(wslSession())
     await expect(read(trustedEvent, { sessionId: 'session-1', path: '../../etc/passwd' })).rejects.toThrow('Invalid IPC payload for files:read.')
@@ -793,44 +791,6 @@ describe('file tree IPC', () => {
       handler(IpcChannels.filesRead)(trustedEvent, { sessionId: 'fld_app', path: 'README.md' })
     ).resolves.toEqual({ path: 'README.md', content: 'hi\n', size: 3, binary: false, tooLarge: false })
     expect(wslDistrosMock.runWslCommandBuffer.mock.calls[0]?.[1]).toContain('/home/me/configured/README.md')
-  })
-
-  it('lists and reads relative to the live terminal, outside its launch folder', async () => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-    workspaceMock.getSession.mockResolvedValue(wslSession())
-    wslPathsMock.canonicalizeWslPath.mockResolvedValue('/home/me/current')
-    wslDistrosMock.runWslCommand.mockImplementation(async (_distro: string, command: string[]) => ({
-      stdout: command[0] === 'find' ? 'f\tREADME.md\n' : '', stderr: '', code: 0,
-    }))
-    wslDistrosMock.runWslCommandBuffer.mockResolvedValue({ stdout: Buffer.from('3\nhi\n'), stderr: '', code: 0 })
-    registerForTest(vi.fn(() => ({ sessionId: 'session-1', directory: '/home/me/current' })))
-    const root = { terminalId: 'pane-1', directory: '/home/me/current' }
-    await expect(handler(IpcChannels.filesList)(trustedEvent, { ...root, path: '' })).resolves.toMatchObject({ entries: [{ name: 'README.md' }] })
-    expect(wslDistrosMock.runWslCommand).toHaveBeenCalledWith('Ubuntu-24.04', expect.arrayContaining(['/home/me/current']))
-    await expect(handler(IpcChannels.filesRead)(trustedEvent, { ...root, path: 'README.md' })).resolves.toMatchObject({ content: 'hi\n' })
-    expect(wslDistrosMock.runWslCommandBuffer.mock.calls[0]?.[1]).toContain('/home/me/current/README.md')
-  })
-
-  it.each([IpcChannels.filesList, IpcChannels.filesRead])('rejects a stale or invented terminal directory for %s', async (channel) => {
-    workspaceMock.getSession.mockResolvedValue(wslSession())
-    const terminalInfo = vi.fn(() => ({ sessionId: 'session-1', directory: '/home/me/current' }))
-    registerForTest(terminalInfo)
-    await expect(handler(channel)(trustedEvent, { terminalId: 'pane-1', directory: '/home/me/other', path: 'README.md' })).rejects.toThrow('The terminal directory has changed.')
-    expect(wslDistrosMock.runWslCommand).not.toHaveBeenCalled()
-  })
-
-  it('rechecks the terminal after directory verification finishes', async () => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('win32')
-    workspaceMock.getSession.mockResolvedValue(wslSession())
-    wslPathsMock.canonicalizeWslPath.mockResolvedValue('/home/me/current')
-    const terminal = { sessionId: 'session-1', directory: '/home/me/current' }
-    wslDistrosMock.runWslCommand.mockImplementation(async () => {
-      terminal.directory = '/home/me/new'
-      return { stdout: '', stderr: '', code: 0 }
-    })
-    registerForTest(vi.fn(() => ({ ...terminal })))
-    await expect(handler(IpcChannels.filesList)(trustedEvent, { terminalId: 'pane-1', directory: '/home/me/current', path: '' })).rejects.toThrow('The terminal directory has changed.')
-    expect(wslDistrosMock.runWslCommand.mock.calls.every(([, command]) => command[0] === 'test')).toBe(true)
   })
 
   it('lists WSL folders through the browser channel, starting at the distro home', async () => {

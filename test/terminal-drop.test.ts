@@ -33,7 +33,6 @@ import {
   isSafeDroppedPath,
   isShellInertPath,
   resolveTerminalDrop,
-  terminalDropShell
 } from '../src/main/pty/drop'
 import {
   FILE_TREE_DROP_TYPE,
@@ -68,22 +67,13 @@ describe('terminal file drops', () => {
 
   it('formats POSIX paths with safe single-quote escaping', () => {
     expect(
-      formatTerminalDrop(['/tmp/My Screenshot.png', "/tmp/it's.png"], 'posix')
+      formatTerminalDrop(['/tmp/My Screenshot.png', "/tmp/it's.png"])
     ).toBe("'/tmp/My Screenshot.png' '/tmp/it'\\''s.png' ")
-  })
-
-  it('formats PowerShell and cmd paths', () => {
-    expect(formatTerminalDrop([String.raw`C:\Users\O'Brien\image.png`], 'powershell')).toBe(
-      "'C:\\Users\\O''Brien\\image.png' "
-    )
-    expect(formatTerminalDrop([String.raw`C:\Users\Me\image.png`], 'cmd')).toBe(
-      '"C:\\Users\\Me\\image.png" '
-    )
   })
 
   it('keeps agent-TUI paths separate', () => {
     expect(
-      formatAgentDrop(['/mnt/c/Users/TestUser/My Image.png', '/tmp/other.png'], 'posix')
+      formatAgentDrop(['/mnt/c/Users/TestUser/My Image.png', '/tmp/other.png'])
     ).toEqual({
       insertions: ['/mnt/c/Users/TestUser/My Image.png ', '/tmp/other.png '],
       quotedForSafety: 0
@@ -91,10 +81,10 @@ describe('terminal file drops', () => {
   })
 
   it('classifies which paths a shell would act on', () => {
-    expect(isShellInertPath('/tmp/My Screenshot.png', 'posix')).toBe(true)
+    expect(isShellInertPath('/tmp/My Screenshot.png')).toBe(true)
     // Ordinary non-ASCII names must not be dragged into the quoted path.
-    expect(isShellInertPath('/tmp/Berichte/Übersicht 2026.pdf', 'posix')).toBe(true)
-    expect(isShellInertPath('/tmp/写真.png', 'posix')).toBe(true)
+    expect(isShellInertPath('/tmp/Berichte/Übersicht 2026.pdf')).toBe(true)
+    expect(isShellInertPath('/tmp/写真.png')).toBe(true)
 
     for (const hostile of [
       '/tmp/a$(touch sentinel).png',
@@ -106,37 +96,19 @@ describe('terminal file drops', () => {
       "/tmp/it's.png",
       '/tmp/a\\b.png'
     ]) {
-      expect(isShellInertPath(hostile, 'posix')).toBe(false)
+      expect(isShellInertPath(hostile)).toBe(false)
     }
-
-    // Shell-specific expansions.
-    expect(isShellInertPath('C:\\Users\\Me\\%PATH%.png', 'cmd')).toBe(false)
-    expect(isShellInertPath('C:\\Users\\Me\\a^b.png', 'cmd')).toBe(false)
-    expect(isShellInertPath('C:\\Users\\Me\\a@b.png', 'powershell')).toBe(false)
-    expect(isShellInertPath('C:\\Users\\Me\\a,b.png', 'powershell')).toBe(false)
-    // A backslash is a path separator on Windows, not an escape.
-    expect(isShellInertPath('C:\\Users\\Me\\image.png', 'powershell')).toBe(true)
-    expect(isShellInertPath('C:\\Users\\Me\\image.png', 'cmd')).toBe(true)
   })
 
   it('quotes an agent-TUI drop the shell would act on, and only that one', () => {
     // The pane says TUI, but terminal output controls that state, so the
     // hostile name still has to land inert.
     expect(
-      formatAgentDrop(['/tmp/plain.png', '/tmp/a$(touch sentinel).png'], 'posix')
+      formatAgentDrop(['/tmp/plain.png', '/tmp/a$(touch sentinel).png'])
     ).toEqual({
       insertions: ["/tmp/plain.png ", "'/tmp/a$(touch sentinel).png' "],
       quotedForSafety: 1
     })
-  })
-
-  it('selects shell rules for native and WSL terminals', () => {
-    expect(terminalDropShell(session(), 'darwin')).toBe('posix')
-    expect(terminalDropShell(session({ shell: 'cmd.exe' }), 'win32')).toBe('cmd')
-    expect(terminalDropShell(session({ shell: 'powershell.exe' }), 'win32')).toBe('powershell')
-    expect(
-      terminalDropShell(session({ kind: 'wsl', distro: 'Ubuntu-24.04', path: '/home/me' }), 'win32')
-    ).toBe('posix')
   })
 
   it('rejects control characters before they reach a shell', () => {

@@ -18,7 +18,6 @@ import {
   toWsl,
 } from '../wsl/paths'
 
-export type TerminalDropShell = 'posix' | 'powershell' | 'cmd'
 export type TerminalDropResult = PtyDropResult
 
 const unsafePathCharacters = /[\u0000-\u001f\u007f]/
@@ -43,46 +42,14 @@ export async function fileTreeDropFile(
   return { name, nativePath: `\\\\wsl.localhost\\${source.distro}${path.replaceAll('/', '\\')}` }
 }
 
-function shellBasename(shell: string): string {
-  const normalised = shell.replaceAll('\\', '/')
-  return (normalised.split('/').pop() ?? normalised).toLowerCase()
-}
-
-/** Selects the quoting rules used by the terminal's target shell. */
-export function terminalDropShell(session: Session, platform: NodeJS.Platform): TerminalDropShell {
-  if (session.kind === 'wsl' || platform !== 'win32') return 'posix'
-
-  const shell = shellBasename(session.shell ?? 'powershell.exe')
-  if (shell === 'cmd' || shell === 'cmd.exe') return 'cmd'
-  if (
-    shell === 'bash' ||
-    shell === 'bash.exe' ||
-    shell === 'dash' ||
-    shell === 'dash.exe' ||
-    shell === 'fish' ||
-    shell === 'fish.exe' ||
-    shell === 'ksh' ||
-    shell === 'ksh.exe' ||
-    shell === 'sh' ||
-    shell === 'sh.exe' ||
-    shell === 'zsh' ||
-    shell === 'zsh.exe'
-  ) {
-    return 'posix'
-  }
-  return 'powershell'
-}
-
-export function quoteDroppedPath(path: string, shell: TerminalDropShell): string {
-  if (shell === 'posix') return `'${path.replaceAll("'", "'\\''")}'`
-  if (shell === 'powershell') return `'${path.replaceAll("'", "''")}'`
-  return `"${path.replaceAll('"', '""')}"`
+export function quoteDroppedPath(path: string): string {
+  return `'${path.replaceAll("'", "'\\''")}'`
 }
 
 /** Formats paths as one shell-safe, bracketed-paste-friendly insertion. */
-export function formatTerminalDrop(paths: readonly string[], shell: TerminalDropShell): string {
+export function formatTerminalDrop(paths: readonly string[]): string {
   if (paths.length === 0) return ''
-  return `${paths.map((path) => quoteDroppedPath(path, shell)).join(' ')} `
+  return `${paths.map((path) => quoteDroppedPath(path)).join(' ')} `
 }
 
 export interface AgentDropInsertions {
@@ -101,14 +68,13 @@ export interface AgentDropInsertions {
  * filenames that make it necessary.
  */
 export function formatAgentDrop(
-  paths: readonly string[],
-  shell: TerminalDropShell
+  paths: readonly string[]
 ): AgentDropInsertions {
   let quotedForSafety = 0
   const insertions = paths.map((path) => {
-    if (isShellInertPath(path, shell)) return `${path} `
+    if (isShellInertPath(path)) return `${path} `
     quotedForSafety += 1
-    return `${quoteDroppedPath(path, shell)} `
+    return `${quoteDroppedPath(path)} `
   })
   return { insertions, quotedForSafety }
 }
@@ -118,17 +84,13 @@ export function isSafeDroppedPath(path: string): boolean {
 }
 
 /**
- * Characters each shell acts on rather than treating as ordinary path text.
+ * Characters a shell acts on rather than treating as ordinary path text.
  *
  * A space is deliberately absent: it cannot inject anything, and passing spaces
  * through unquoted is the entire reason `formatAgentDrop` exists. Word-splitting
  * is a correctness concern for the shell branch, which quotes everything anyway.
  */
-const shellActiveCharacters: Record<TerminalDropShell, RegExp> = {
-  posix: /[`$();&|<>'"\\*?[\]{}~!#\n\r]/,
-  powershell: /[`$();&|<>'"{}[\]@,#\n\r]/,
-  cmd: /[%!^&|<>();'"\n\r]/
-}
+const shellActiveCharacters = /[`$();&|<>'"\\*?[\]{}~!#\n\r]/
 
 /**
  * True when a path would mean nothing but itself to the target shell.
@@ -138,8 +100,8 @@ const shellActiveCharacters: Record<TerminalDropShell, RegExp> = {
  * drawing in the alternate buffer. Classifying the *path* instead of the pane
  * removes the need to know: inert text is inert wherever it lands.
  */
-export function isShellInertPath(path: string, shell: TerminalDropShell): boolean {
-  return isSafeDroppedPath(path) && !shellActiveCharacters[shell].test(path)
+export function isShellInertPath(path: string): boolean {
+  return isSafeDroppedPath(path) && !shellActiveCharacters.test(path)
 }
 
 /** Converts a browser file URL into a host-native path without accepting other URL schemes. */
@@ -294,10 +256,9 @@ export async function resolveTerminalDrop(
     else rejections.push(rejectionFor(file, resolution))
   })
 
-  const shell = terminalDropShell(session, platform)
 
   if (mode === 'tui') {
-    const agent = formatAgentDrop(acceptedPaths, shell)
+    const agent = formatAgentDrop(acceptedPaths)
     return {
       insertions: agent.insertions,
       acceptedCount: acceptedPaths.length,
@@ -307,7 +268,7 @@ export async function resolveTerminalDrop(
   }
 
   return {
-    insertions: acceptedPaths.length > 0 ? [formatTerminalDrop(acceptedPaths, shell)] : [],
+    insertions: acceptedPaths.length > 0 ? [formatTerminalDrop(acceptedPaths)] : [],
     acceptedCount: acceptedPaths.length,
     rejections
   }

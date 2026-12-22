@@ -7,7 +7,7 @@ import { InboxTerminal } from '../src/renderer/components/inbox/InboxTerminal'
 import { registerNewThreadInput, registerThreadInput } from '../src/renderer/lib/inbox-thread-input'
 import { inboxTerminalSession } from '../src/shared/inbox-terminal'
 import { useWorkspace } from '../src/renderer/store/workspace'
-import { createRuntimeLayout, defaultSessionTab } from '../src/renderer/terminal/tabs'
+import { createRuntimeLayout } from '../src/renderer/terminal/tabs'
 import type { Session } from '../src/shared/types'
 
 // What the pane's terminal says about itself; each test sets it.
@@ -58,12 +58,11 @@ async function rightClick(init: MouseEventInit = {}): Promise<MouseEvent> {
 const choose = (testId: string): Promise<void> => act(async () => document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!.click())
 
 function sessionsTerminal(): ReactElement {
-  const layout = createRuntimeLayout(session.id, defaultSessionTab(session.id))
+  const layout = createRuntimeLayout(session.id, 'tab', { type: 'pane', paneId: 'pane-1' })
   return createElement(TerminalView, {
     session,
-    activeTab: defaultSessionTab(session.id),
+    tabId: 'tab',
     terminalLayout: layout,
-    onSelectTab: vi.fn(), onAddTab: vi.fn(), onTabRenameStart: vi.fn(), onRenameTab: vi.fn(), onCloseTab: vi.fn(),
     onSplitPane: vi.fn(), onLayoutResize: vi.fn(), onPaneOrderChange: vi.fn(), onClosePane: vi.fn(), onPaneFocus: vi.fn(), onPaneTitleChange: vi.fn(),
   })
 }

@@ -1,6 +1,5 @@
 import type { SandboxStack } from './sandbox'
 import type { ChatPermissionReview } from './tool-reviewer'
-import type { FileRoot } from './ipc'
 import type { ThreadPermissionMode } from './permission-modes'
 
 export type SessionKind = 'native' | 'wsl'
@@ -10,30 +9,6 @@ export interface AgentCommand {
   executable: string
   args: string[]
 }
-
-export type SessionIcon =
-  | 'computer'
-  | 'robot'
-  | 'rocket'
-  | 'tools'
-  | 'bug'
-  | 'lightning'
-  | 'globe'
-  | 'package'
-  | 'test'
-  | 'palette'
-
-export type SessionColor =
-  | 'default'
-  | 'blue'
-  | 'indigo'
-  | 'violet'
-  | 'plum'
-  | 'rose'
-  | 'red'
-  | 'orange'
-  | 'green'
-  | 'teal'
 
 /** Narrow platform union so the renderer does not need Node's types. */
 export type HostPlatform = 'win32' | 'linux' | 'darwin' | 'other'
@@ -77,41 +52,13 @@ export type TerminalLayoutNode =
       second: TerminalLayoutNode
     }
 
-export interface PersistedTerminalPane {
-  /** Stable logical pane identity; runtime PTY IDs are derived from it. */
-  id: string
-  /** Optional user-defined title for this pane. */
-  title?: string
-}
-
-export interface PersistedTerminalLayout {
-  tree: TerminalLayoutNode
-  panes: PersistedTerminalPane[]
-}
-
-export interface SessionTab {
-  id: string
-  name: string
-  layout: PersistedTerminalLayout
-}
-
 export interface Session {
   id: string
   name: string
-  /** Optional predefined sidebar color; absent means the default Slate color. */
-  color?: SessionColor
-  /** Optional predefined collapsed-sidebar icon; absent means the session initials. */
-  icon?: SessionIcon
   kind: SessionKind
   /** Required when kind === 'wsl', e.g. "Ubuntu-24.04". */
   distro?: string
-  /** Optional shell override; default is resolved per platform. */
-  shell?: string
   createdAt: string
-  /** Persisted terminal tabs; absent only for legacy/test-shaped session values. */
-  tabs?: SessionTab[]
-  /** The tab to restore when this session is selected. */
-  activeTabId?: string
 }
 
 /** Runtime filesystem root resolved from a live terminal or an Inbox folder. Never stored as a session. */
@@ -122,7 +69,6 @@ export interface NewTodoProject {
   shorthand: string
 }
 export type NewTodoTask = Pick<TodoTask, 'todoProjectId' | 'columnId' | 'title' | 'description'>
-export type NewSession = Omit<Session, 'id' | 'createdAt' | 'color' | 'icon' | 'tabs' | 'activeTabId'>
 
 export interface Distro {
   name: string
@@ -326,8 +272,8 @@ export type InboxFolderIcon =
   | { kind: 'monogram'; text?: string; color?: InboxFolderColor }
 
 /**
- * A folder the Inbox can start chat threads in. Inbox folders are separate
- * from the Sessions view and never change workspace sessions. The Inbox calls them projects.
+ * A folder the Inbox can start chat threads in. The Inbox calls them
+ * projects.
  */
 export interface InboxFolder {
   id: string
@@ -1396,7 +1342,7 @@ export type ChatDraftRequest = (
   /** Puts text above what the draft already holds. */
   | { key: ChatDraftKey; action: 'prepend'; text: string }
   | { key: ChatDraftKey; action: 'add'; name: string; mime: string; data: Uint8Array }
-  | (FileRoot & { key: ChatDraftKey; action: 'tree'; path: string })
+  | { key: ChatDraftKey; action: 'tree'; sessionId: string; path: string }
   | { key: ChatDraftKey; action: 'remove'; attachmentId: string }
   /** Puts the draft's files in this order; `ids` names each of them once. */
   | { key: ChatDraftKey; action: 'order'; ids: string[] }
@@ -1481,7 +1427,7 @@ export type GitGraphScope = 'all' | 'local' | 'head'
 
 /**
  * The checkout a Git graph request reads: an Inbox thread's (its recorded directory) or a
- * Sessions terminal's (its current directory, verified by main). Exactly one is given.
+ * terminal's (its current directory, verified by main). Exactly one is given.
  */
 export type GitRootRequest = { threadId: string } | { terminalId: string }
 

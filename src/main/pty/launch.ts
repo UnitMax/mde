@@ -211,15 +211,6 @@ function shellBasename(shell: string): string {
   return normalised.slice(normalised.lastIndexOf('/') + 1).toLowerCase()
 }
 
-function powershellStartupCommand(): string {
-  return String.raw`$mdeOriginalPrompt = $function:prompt
-function global:prompt {
-  $mdePath = (Get-Location).Path.Replace('\', '/')
-  [Console]::Write(([char]27 + "]7;file://localhost/" + $mdePath + [char]27 + '\'))
-  if ($null -ne $mdeOriginalPrompt) { & $mdeOriginalPrompt } else { "PS $((Get-Location).Path)> " }
-}`
-}
-
 function nativeZshShellCommand(): string {
   return `
 shell=$1
@@ -269,10 +260,8 @@ export function buildLaunchSpec(session: Session, context: LaunchContext): Launc
         context.agent ? wslAgentShellCommand() : wslShellCommand(),
         context.agent ? 'mde-agent' : 'mde-shell',
         ...(context.agent
-          ? [session.shell ?? WSL_DEFAULT_SHELL_MARKER, context.agent.executable, ...context.agent.args]
-          : session.shell
-            ? [session.shell]
-            : [])
+          ? [WSL_DEFAULT_SHELL_MARKER, context.agent.executable, ...context.agent.args]
+          : [])
       ]
       // --cd sets the distro directory; cwd is the trusted Windows-side folder.
     }
@@ -283,32 +272,16 @@ export function buildLaunchSpec(session: Session, context: LaunchContext): Launc
       return {
         file: '/bin/sh',
         args: ['-c', wslAgentShellCommand(), 'mde-agent',
-          session.shell ?? context.defaultShell ?? '/bin/zsh', context.agent.executable, ...context.agent.args],
+          context.defaultShell ?? '/bin/zsh', context.agent.executable, ...context.agent.args],
         cwd: context.workingDirectory
       }
     }
     throw new Error('Coding agents can only be launched in WSL sessions on Windows')
   }
 
-  if (context.platform === 'win32') {
-    if (!context.windowsExecutable) throw new Error('A resolved Windows shell executable is required.')
-    const shell = assertWindowsExecutablePath(context.windowsExecutable.file)
-    if (['powershell', 'powershell.exe', 'pwsh', 'pwsh.exe'].includes(shellBasename(shell))) {
-      return {
-        file: shell,
-        args: ['-NoExit', '-Command', powershellStartupCommand()],
-        cwd: context.workingDirectory
-      }
-    }
+  if (context.platform === 'win32') throw new Error('Terminals run in WSL on Windows.')
 
-    return {
-      file: shell,
-      args: [],
-      cwd: context.workingDirectory
-    }
-  }
-
-  const shell = session.shell ?? context.defaultShell ?? DEFAULT_POSIX_SHELL
+  const shell = context.defaultShell ?? DEFAULT_POSIX_SHELL
   if (shellBasename(shell) === 'bash') {
     return {
       file: '/bin/bash',

@@ -602,7 +602,7 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
   // A thread whose worktree was deleted has no folder: nothing to list, and nothing to ask Git about.
   const gone = thread?.worktreeRemovedAt !== undefined
   useEffect(() => {
-    if (!gone && (collapsed || squeezed)) void explorerCache(session, { sessionId: session.id }).load('')
+    if (!gone && (collapsed || squeezed)) void explorerCache(session).load('')
   }, [gone, collapsed, squeezed, session.id, session.path, session.kind, session.distro])
   // The change count on the activity bar stays current: one thread, so one cheap read.
   useEffect(() => {
@@ -629,9 +629,6 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
           <FileTreePanel
             active={tab === 'files'}
             session={session}
-            browseOnly
-            fill
-            actions={null}
             openInTerminal={(folder) => openInInboxTerminal(folder, session)}
           />
         </div>}

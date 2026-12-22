@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession } from '../src/shared/inbox-terminal'
 import { terminalSessionResolver } from '../src/main/inbox/terminal'
-import type { Distro, Session } from '../src/shared/types'
+import type { Distro } from '../src/shared/types'
 
 const distro = (name: string, isDefault = false): Distro => ({ name, state: 'Running', version: 2, isDefault })
-const stored: Session = { id: 'ses-1', name: 'App', kind: 'native', createdAt: '' }
 
 describe('the Inbox terminal session', () => {
   it('uses a native shell environment off Windows', () => {
@@ -34,7 +33,6 @@ describe('the Inbox terminal session', () => {
 describe('the terminal session lookup', () => {
   const resolver = (overrides: Partial<Parameters<typeof terminalSessionResolver>[0]> = {}) => {
     const dependencies = {
-      getSession: vi.fn(async (id: string) => id === stored.id ? stored : null),
       listDistros: vi.fn(async () => [distro('Ubuntu', true)]),
       platform: 'darwin',
       ...overrides,
@@ -42,12 +40,10 @@ describe('the terminal session lookup', () => {
     return { dependencies, resolve: terminalSessionResolver(dependencies) }
   }
 
-  it('hands workspace sessions through and builds the Inbox terminal for its reserved ID', async () => {
-    const { resolve, dependencies } = resolver()
-    expect(await resolve('ses-1')).toBe(stored)
-    expect(await resolve('missing')).toBeNull()
+  it('builds the Inbox terminal for its reserved ID and knows no other', async () => {
+    const { resolve } = resolver()
+    expect(await resolve('ses-1')).toBeNull()
     expect(await resolve(INBOX_TERMINAL_SESSION_ID)).toMatchObject({ kind: 'native' })
-    expect(dependencies.getSession).not.toHaveBeenCalledWith(INBOX_TERMINAL_SESSION_ID)
   })
 
   it('does not ask WSL for distros off Windows, and asks once on Windows however often it is used', async () => {

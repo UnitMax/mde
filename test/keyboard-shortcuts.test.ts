@@ -144,7 +144,7 @@ describe('the keyboard shortcuts page', () => {
     expect(caps('switcher')).toBe('Ctrl P')
     expect(row('go-to-file').textContent).toContain('Not set')
     click(q('shortcut-reset', row('go-to-file')))
-    expect(q('shortcut-clash', row('go-to-file'))?.textContent).toContain('Switch session or thread')
+    expect(q('shortcut-clash', row('go-to-file'))?.textContent).toContain('Switch thread')
     // It has nothing to give in return.
     expect(q('shortcut-swap')).toBeNull()
     act(() => { expect(useShortcutEditor.getState().escape()).toBe(true) })

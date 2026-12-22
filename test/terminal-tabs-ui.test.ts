@@ -62,14 +62,14 @@ afterEach(async () => {
 describe('the Inbox terminal\'s tabs', () => {
   it('opens a tab at home with the plus, and shows, names and closes tabs', async () => {
     await setUp([tab('one', 'Server')])
-    await click('session-tab-add')
+    await click('terminal-tab-add')
     const { tabs, activeTabId } = useInboxTerminal.getState()
     expect(tabs).toHaveLength(2)
     expect(activeTabId).toBe(tabs[1]!.id)
     expect(startInFolder).not.toHaveBeenCalled()
-    await click('session-tab-one')
+    await click('terminal-tab-one')
     expect(useInboxTerminal.getState().activeTabId).toBe('one')
-    await click(`session-tab-close-${tabs[1]!.id}`)
+    await click(`terminal-tab-close-${tabs[1]!.id}`)
     expect(useInboxTerminal.getState().tabs.map((item) => item.id)).toEqual(['one'])
   })
 
@@ -95,7 +95,7 @@ describe('the Inbox terminal\'s tabs', () => {
   ])('has only the plus where there is no folder to start in: %s', async (_name, view) => {
     await setUp([tab('one')], view)
     expect(q('terminal-new-tab-menu')).toBeNull()
-    expect(q('session-tab-add')).not.toBeNull()
+    expect(q('terminal-tab-add')).not.toBeNull()
   })
 
   it('says why no tab could be opened', async () => {
@@ -120,9 +120,9 @@ describe('the Inbox terminal\'s tabs', () => {
   it('marks a tab whose pane waits for a command to be approved', async () => {
     const other = tab('two', 'Logs')
     await setUp([tab('one', 'Server'), other])
-    expect(q('session-tab-waiting')).toBeNull()
+    expect(q('terminal-tab-waiting')).toBeNull()
     await act(async () => useInboxTerminal.setState({ agentCommands: { [other.layout.panes[0]!.terminalId]: { command: 'npm run dev', from: null } } }))
-    expect(q('session-tab-waiting')!.closest('[role="tab"]')!.textContent).toBe('Logs')
+    expect(q('terminal-tab-waiting')!.closest('[role="tab"]')!.textContent).toBe('Logs')
     expect(q('terminal-tab-picker')!.getAttribute('aria-label')).toContain('another tab waits for you')
   })
 })
