@@ -218,41 +218,53 @@ describe('badgeBitmap', () => {
     expect(bitmap.length).toBe(16 * 16 * 4)
     expect(pixel(bitmap, 0, 0)[3]).toBe(0)
     expect(pixel(bitmap, 15, 15)[3]).toBe(0)
-    expect(pixel(bitmap, 2, 8)).toEqual([220, 38, 38, 255])
+    expect(pixel(bitmap, 2, 8)).toEqual([209, 36, 47, 255])
   })
 
   it('uses a colour for each tone', () => {
-    expect(pixel(badgeBitmap('input', 1), 2, 8).slice(0, 3)).toEqual([245, 184, 0])
-    expect(pixel(badgeBitmap('done', 1), 2, 8).slice(0, 3)).toEqual([22, 150, 70])
+    expect(pixel(badgeBitmap('input', 1), 2, 8).slice(0, 3)).toEqual([255, 193, 20])
+    expect(pixel(badgeBitmap('done', 1), 2, 8).slice(0, 3)).toEqual([15, 132, 62])
   })
 
-  it('draws the number in a different colour from the disc, and different numbers differently', () => {
-    const ink = (bitmap: Buffer): number => {
-      let pixels = 0
-      for (let y = 0; y < BADGE_SIZE; y += 1) {
-        for (let x = 0; x < BADGE_SIZE; x += 1) {
-          if (pixel(bitmap, x, y).join() === '255,255,255,255') pixels += 1
-        }
-      }
-      return pixels
+  /** How much of the badge is number, from the red of the green badge: 0 for the bare disc, 1 a whole white pixel. */
+  const ink = (bitmap: Buffer, x: number, y: number): number => {
+    const [red, , , alpha] = pixel(bitmap, x, y)
+    return alpha < 255 ? 0 : (red - 15) / (255 - 15)
+  }
+  const cells = Array.from({ length: BADGE_SIZE * BADGE_SIZE }, (_, index) => [index % BADGE_SIZE, Math.floor(index / BADGE_SIZE)] as const)
+
+  it('fills the whole 16 pixels with the disc', () => {
+    const bitmap = badgeBitmap('done', 1)
+    for (const [x, y] of [[8, 0], [0, 8], [15, 8], [8, 15]] as const) expect(pixel(bitmap, x, y)[3]).toBeGreaterThan(200)
+  })
+
+  it('draws every number differently, with smooth edges', () => {
+    const drawn = new Set(Array.from({ length: 99 }, (_, index) => badgeBitmap('failed', index + 1).toString('hex')))
+    expect(drawn.size).toBe(99)
+    const six = badgeBitmap('done', 6)
+    const amounts = cells.map(([x, y]) => ink(six, x, y))
+    expect(amounts.some((amount) => amount === 1)).toBe(true)
+    expect(amounts.some((amount) => amount > 0.2 && amount < 0.8)).toBe(true)
+  })
+
+  it('keeps the holes of a digit open', () => {
+    expect(ink(badgeBitmap('done', 8), 8, 10)).toBeLessThan(0.5)
+    expect(ink(badgeBitmap('done', 6), 8, 9)).toBeLessThan(0.5)
+  })
+
+  it('never draws a colour brighter than its alpha allows', () => {
+    const bitmap = badgeBitmap('input', 88)
+    for (const [x, y] of cells) {
+      const [red, green, blue, alpha] = pixel(bitmap, x, y)
+      expect(Math.max(red, green, blue)).toBeLessThanOrEqual(alpha)
     }
-    expect(ink(badgeBitmap('failed', 1))).toBeGreaterThan(0)
-    expect(ink(badgeBitmap('failed', 8))).toBeGreaterThan(ink(badgeBitmap('failed', 1)))
-    expect(badgeBitmap('failed', 2).equals(badgeBitmap('failed', 3))).toBe(false)
-    expect(badgeBitmap('failed', 12).equals(badgeBitmap('failed', 21))).toBe(false)
   })
 
   it('keeps a two-digit number inside the disc, and caps the number at 99', () => {
-    const bitmap = badgeBitmap('done', 88)
-    for (let y = 0; y < BADGE_SIZE; y += 1) {
-      for (let x = 0; x < BADGE_SIZE; x += 1) {
-        const [, , , alpha] = pixel(bitmap, x, y)
-        if (pixel(bitmap, x, y).join() === '255,255,255,255') {
-          const dx = x + 0.5 - BADGE_SIZE / 2
-          const dy = y + 0.5 - BADGE_SIZE / 2
-          expect(dx * dx + dy * dy).toBeLessThan(7.5 * 7.5)
-          expect(alpha).toBe(255)
-        }
+    for (const count of [10, 44, 88, 99]) {
+      const bitmap = badgeBitmap('done', count)
+      for (const [x, y] of cells) {
+        if (ink(bitmap, x, y) > 0.05) expect(Math.hypot(x + 0.5 - 8, y + 0.5 - 8)).toBeLessThan(7.5)
       }
     }
     expect(badgeBitmap('done', 250).equals(badgeBitmap('done', 99))).toBe(true)

@@ -3101,7 +3101,9 @@ are read or answered. Only the flash is for when MDE is not in use, and the focu
 - **Colour (Windows only):** a full progress bar on the button, `error` (red) for Failed, `paused` (yellow) for
   Needs input, `normal` (green) for Done.
 - **Badge (Windows only):** an overlay icon with the number, 16 x 16. It is drawn in code as raw pixels
-  (`taskbar-badge.ts`: a disc and a 3 x 5 pixel font), so no image or font ships.
+  (`taskbar-badge.ts`: a disc, and digits made of smooth lines), so no image or font ships. Electron scales every
+  overlay to 16 real pixels, so Windows enlarges it on a scaled display and it is a little soft there. Windows'
+  own number badges need a packaged app (package identity), which a ZIP is not.
 - **When the colour and badge are set (Windows only):** the threads can be loaded before the window is shown, and
   Windows drops what is set before the taskbar button exists. So the main process remembers the indicator, sets
   it when the window is shown, and again every second for five seconds, because the button comes a little later
