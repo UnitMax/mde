@@ -45,7 +45,7 @@ export function TodoProjectView({
   if (!project) {
     return (
       <div className="flex h-full min-h-0 flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-end gap-1 px-3">{actions}</header>
+        <header className="app-drag flex h-12 shrink-0 items-center justify-end gap-1 pl-3 pr-[calc(0.75rem+var(--controls-inset))]">{actions}</header>
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 pb-12 text-center">
           <ListTodo className="h-6 w-6 text-fg-subtle" />
           <div>
@@ -172,7 +172,7 @@ export function TodoProjectView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line pl-5 pr-3">
+      <header className="app-drag flex h-12 shrink-0 items-center gap-3 border-b border-line pl-5 pr-[calc(0.75rem+var(--controls-inset))]">
         <h1 className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{project.name}</h1>
         {searchShortcut && <span className="shrink-0 text-[11px] text-fg-subtle" data-testid="todo-search-hint">
           <kbd className="rounded border border-line-strong px-1.5 font-sans text-[10px] leading-4">

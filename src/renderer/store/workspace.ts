@@ -54,7 +54,7 @@ function withBeside(besideFiles: Record<string, true>, rootId: string, beside: b
   return next
 }
 
-/** Where To Do is: out of sight, dropped down over the window, or filling it below the title bar. */
+/** Where To Do is: out of sight, dropped down over the window, or filling it. */
 export type TodoPlace = 'hidden' | 'drop-down' | 'full'
 
 interface WorkspaceState {

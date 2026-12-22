@@ -98,7 +98,7 @@ export function TodoTaskDialog({
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-h-[90vh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto">
+        <DialogContent className="max-h-(--dialog-room) w-[calc(100%-2rem)] max-w-3xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{task ? 'Edit task' : 'New task'}</DialogTitle>
             <DialogDescription>

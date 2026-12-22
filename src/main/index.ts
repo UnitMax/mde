@@ -13,7 +13,7 @@ import { registerToastWindowIpc, toastPageUrl, toastWindowFactory } from './toas
 import { ShortcutKeys } from './shortcut-keys'
 import { TerminalKey } from './terminal-key'
 import { ComposerKey } from './composer-key'
-import { WorkspaceViewKey } from './workspace-view-key'
+import { TodoKey } from './todo-key'
 import { FileViewerKey } from './file-viewer-key'
 import { WslResourceMonitor } from './wsl/resources'
 import { BADGE_SIZE, badgeBitmap } from './taskbar-badge'
@@ -150,10 +150,10 @@ const titleBar = new TitleBarController({
 const shortcutKeys = new ShortcutKeys()
 const terminalKey = new TerminalKey(shortcutKeys)
 const composerKey = new ComposerKey(shortcutKeys)
-/** Whether F6, F7 and F8 open the title bar's sections; the renderer says so when it is ready. */
-const workspaceViewKey = new WorkspaceViewKey(shortcutKeys)
+/** Whether F7 shows and hides To Do; the renderer says so when it is ready. */
+const todoKey = new TodoKey(shortcutKeys)
 const fileViewerKey = new FileViewerKey(shortcutKeys)
-/** Reads WSL's CPU and memory while the renderer shows the title bar meter. */
+/** Reads WSL's CPU and memory while the renderer shows the meter. */
 const wslResources = new WslResourceMonitor((sample) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.wslResources, sample)
 })
@@ -187,7 +187,7 @@ const ptyManager = new PtyManager({
   }
 }, terminalDirectories, () => app.getLocale())
 /**
- * The keys (F6 to F11 unless changed) of the Inbox's terminal, message box and sidebar, and of the title bar's sections,
+ * The keys (F7 and F9 to F11 unless changed) of the Inbox's terminal, message box and sidebar, and of To Do,
  * which work whichever page has the keyboard: the window's, or a page of the MDE browser. True when the key was taken.
  */
 function windowKey(input: Electron.Input): boolean {
@@ -211,12 +211,12 @@ function windowKey(input: Electron.Input): boolean {
     }
     return true
   }
-  const view = workspaceViewKey.action(input)
-  if (view) {
-    if (view !== 'ignore') {
-      // From a page of the MDE browser, the keyboard comes back to the window, which may no longer show that page.
+  const todoAction = todoKey.action(input)
+  if (todoAction) {
+    if (todoAction === 'toggle') {
+      // From a page of the MDE browser, the keyboard comes back to the window for To Do to have it.
       mainWindow?.webContents.focus()
-      mainWindow?.webContents.send(IpcEvents.workspaceViewSelect, view)
+      mainWindow?.webContents.send(IpcEvents.todoKeyToggle)
     }
     return true
   }
@@ -233,7 +233,7 @@ function createWindow(): void {
     backgroundColor: '#0b0d10',
     autoHideMenuBar: true,
     title: 'MDE',
-    // The renderer draws its own title bar; the OS keeps only the window buttons.
+    // There is no title bar; the OS keeps only the window buttons, over the page.
     ...titleBar.windowOptions(),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
@@ -278,7 +278,7 @@ function createWindow(): void {
   // A reloaded page is not ready for the terminal's key until it says so again.
   mainWindow.webContents.on('did-start-loading', () => terminalKey.setActive(false))
   mainWindow.webContents.on('did-start-loading', () => composerKey.setActive(false))
-  mainWindow.webContents.on('did-start-loading', () => workspaceViewKey.setActive(false))
+  mainWindow.webContents.on('did-start-loading', () => todoKey.setActive(false))
   // Nor is it recording a shortcut.
   mainWindow.webContents.on('did-start-loading', () => shortcutKeys.setRecording(false))
   // Nor a file viewer.
@@ -562,7 +562,7 @@ if (bridgeLaunch) {
       fileViewerKey,
       browser,
       composerKey,
-      workspaceViewKey,
+      todoKey,
       desktopToasts ? {
         focused: () => Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isFocused()),
         update: (toasts) => desktopToasts.update(toasts),

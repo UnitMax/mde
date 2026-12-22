@@ -68,6 +68,20 @@ describe('hiding the Inbox thread list', () => {
     expect(localStorage.getItem(INBOX_THREAD_LIST_HIDDEN_STORAGE_KEY)).toBe('off')
   })
 
+  it('shows the WSL meter under the list, and takes no readings while the list is out of sight', () => {
+    const watchResources = vi.fn(async () => undefined)
+    vi.stubGlobal('api', { wsl: { watchResources, onResources: () => () => undefined } })
+    localStorage.setItem('mde.terminal-settings', JSON.stringify({ wslResourceMeter: true }))
+    useWorkspace.setState({ platform: { platform: 'win32', isWindows: true } })
+    render()
+    expect(query('sidebar')!.contains(query('wsl-resource-meter'))).toBe(true)
+    expect(watchResources).toHaveBeenLastCalledWith(true)
+    act(() => query('inbox-thread-list-toggle')!.click())
+    expect(query('wsl-resource-meter')).toBeNull()
+    expect(watchResources).toHaveBeenLastCalledWith(false)
+    act(() => useWorkspace.setState({ platform: null }))
+  })
+
   describe('showing the hidden list from the left edge', () => {
     let outside: HTMLElement
     beforeEach(() => {

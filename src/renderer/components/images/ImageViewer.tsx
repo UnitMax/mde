@@ -96,8 +96,6 @@ function ViewerBody({ images, index }: { images: ViewerImage[]; index: number })
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [copied, setCopied] = useState<'done' | string | null>(null)
   const drag = useRef<{ x: number; y: number; from: { x: number; y: number }; moved: boolean } | null>(null)
-  // The title bar stays usable: the viewer starts under it.
-  const [top] = useState(() => Math.max(0, Math.round(document.querySelector('.title-bar')?.getBoundingClientRect().bottom ?? 0)))
 
   // The portal draws the stage a moment after the viewer itself, so it is measured from when it is there.
   const observer = useRef<ResizeObserver | null>(null)
@@ -233,17 +231,16 @@ function ViewerBody({ images, index }: { images: ViewerImage[]; index: number })
 
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-x-0 bottom-0 z-[70] bg-[color-mix(in_oklab,#04060a_92%,transparent)] backdrop-blur-md" style={{ top }} />
+      <DialogPrimitive.Overlay className="fixed inset-0 z-[70] bg-[color-mix(in_oklab,#04060a_92%,transparent)] backdrop-blur-md" />
       <DialogPrimitive.Content
         aria-describedby={undefined}
         data-testid="image-viewer"
         onKeyDown={onKeyDown}
         onOpenAutoFocus={(event) => { event.preventDefault(); stageRef.current?.focus() }}
-        className="fixed inset-x-0 bottom-0 z-[70] flex flex-col text-fg outline-none"
-        style={{ top }}
+        className="fixed inset-0 z-[70] flex flex-col text-fg outline-none"
       >
         <DialogPrimitive.Title className="sr-only">{image.name}</DialogPrimitive.Title>
-        <div className="flex h-14 shrink-0 items-center gap-3 px-4">
+        <div className="app-drag flex h-14 shrink-0 items-center gap-3 pl-[calc(1rem+var(--window-lights))] pr-[calc(1rem+var(--window-controls))]">
           <div className={cn(CAPSULE, 'min-w-0 gap-2.5 pl-4 pr-1.5')} data-testid="image-viewer-caption">
             <span className="min-w-0 max-w-[22rem] truncate text-[13px] font-medium" title={image.name}>{image.name}</span>
             {detail && <span className="min-w-0 truncate text-xs text-fg-subtle tabular-nums">{detail}</span>}

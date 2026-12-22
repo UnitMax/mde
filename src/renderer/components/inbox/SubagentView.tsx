@@ -45,7 +45,7 @@ function SubagentHeader({ thread, trail, running }: { thread: InboxThread; trail
   const removed = thread.worktreeRemovedAt !== undefined
   return (
     <header
-      className="thread-header @container/thread pointer-events-none absolute inset-x-0 top-0 z-30 grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 pl-3 pr-3"
+      className="thread-header @container/thread pointer-events-none absolute inset-x-0 top-0 z-30 grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 pb-2 pl-[calc(0.75rem+var(--lights-inset))] pr-[calc(0.75rem+var(--controls-inset))]"
       style={{ height: THREAD_HEADER_SPACE }}
       data-testid="subagent-view-header"
     >

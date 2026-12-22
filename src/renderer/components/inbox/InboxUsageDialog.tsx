@@ -401,7 +401,7 @@ export function InboxUsageDialog({ open, onOpenChange, project }: { open: boolea
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="usage-overview flex h-[min(52rem,calc(100vh-3rem))] w-[calc(100vw-3rem)] max-w-[58rem] flex-col overflow-hidden rounded-2xl border-line p-0 focus:outline-none"
+        className="usage-overview flex h-[min(52rem,var(--dialog-room))] w-[calc(100vw-3rem)] max-w-[58rem] flex-col overflow-hidden rounded-2xl border-line p-0 focus:outline-none"
         data-testid="inbox-usage"
         showCloseButton={false}
         // Not the first range button: its focus ring would read as the chosen range.

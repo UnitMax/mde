@@ -1,13 +1,17 @@
 /**
- * Height of the custom title bar, in device-independent pixels. It stays constant at every page
- * zoom: the renderer sizes its bar from `env(titlebar-area-height)`, which is this value
- * converted to CSS pixels at the current zoom, so the two always agree. Scaling it by zoom here
- * instead would break whenever main's idea of the zoom differs from the page's, for instance
- * when Chromium restores a saved zoom at startup.
+ * Height of the native window buttons, in device-independent pixels. There is no title bar: they lie over the row at the
+ * top of each column (the sidebar's title, the thread's header), and this is that row's height at 100%. It stays
+ * constant at every page zoom; the renderer reads the room they take back from `env(titlebar-area-*)`, which is in CSS
+ * pixels at the current zoom, so a row is never lower than the buttons and never runs beneath them. Scaling it by zoom
+ * here instead would break whenever main's idea of the zoom differs from the page's, for instance when Chromium
+ * restores a saved zoom at startup.
  */
-export const TITLE_BAR_HEIGHT = 32
+export const WINDOW_BUTTONS_HEIGHT = 44
+/** What is beneath the buttons shows through: a sidebar's title row, the conversation, or the veil of a dialog. */
+const SEE_THROUGH = '#00000000'
 
 export interface TitleBarColors {
+  /** The panel color; only its brightness matters, as the buttons have no ground of their own. */
   color: string
   symbolColor: string
 }
@@ -34,9 +38,11 @@ export function isDarkColor(hex: string): boolean {
   return (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255 < 0.5
 }
 
+const overlay = (colors: TitleBarColors): TitleBarColors & { height: number } =>
+  ({ color: SEE_THROUGH, symbolColor: colors.symbolColor, height: WINDOW_BUTTONS_HEIGHT })
+
 /**
- * Hides the OS title bar but keeps its window buttons, drawn in the given colors so they
- * blend into the custom bar. Windows and Linux overlay them; macOS keeps its traffic lights.
+ * Hides the OS title bar but keeps its window buttons, drawn see-through over the page. Windows and Linux overlay them; macOS keeps its traffic lights.
  */
 export function windowChromeOptions(
   platform: string,
@@ -45,11 +51,11 @@ export function windowChromeOptions(
   if (platform === 'win32' || platform === 'linux') {
     return {
       titleBarStyle: 'hidden',
-      titleBarOverlay: { ...colors, height: TITLE_BAR_HEIGHT }
+      titleBarOverlay: overlay(colors)
     }
   }
   if (platform === 'darwin') {
-    return { titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 10 } }
+    return { titleBarStyle: 'hidden', trafficLightPosition: { x: 12, y: 16 } }
   }
   return {}
 }
@@ -70,7 +76,7 @@ export interface TitleBarDependencies {
   /**
    * Chooses the brightness the OS draws its own parts of the window in. The window buttons'
    * hover wash is light on a dark theme and dark on a light one, so left on the OS setting
-   * it can darken an already dark bar and be invisible.
+   * it can darken an already dark ground and be invisible.
    */
   setThemeSource(source: ThemeSource): void
 }
@@ -105,6 +111,6 @@ export class TitleBarController {
     const window = this.deps.getWindow()
     if (!window || window.isDestroyed()) return
     // Every field is sent each time: a partial update is not guaranteed to keep the rest.
-    window.setTitleBarOverlay({ ...this.colors, height: TITLE_BAR_HEIGHT })
+    window.setTitleBarOverlay(overlay(this.colors))
   }
 }

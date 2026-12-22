@@ -424,7 +424,7 @@ export function NewThreadView(): JSX.Element {
 
   return (
     <div className="flex h-full min-h-0 flex-col items-center overflow-y-auto px-6" data-testid="inbox-new-thread">
-      <div className="flex w-full max-w-3xl flex-1 flex-col justify-center gap-6 py-10">
+      <div className="flex w-full max-w-3xl flex-1 flex-col justify-center gap-6 pb-(--window-row)">
         <div className="text-center">
           <h1 className="text-[28px] font-semibold tracking-tight text-fg">
             {folder ? (

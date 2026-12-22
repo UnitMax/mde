@@ -2,13 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   DEFAULT_TITLE_BAR_COLORS,
   isDarkColor,
-  TITLE_BAR_HEIGHT,
+  WINDOW_BUTTONS_HEIGHT,
   TitleBarController,
   windowChromeOptions,
   type TitleBarTarget
 } from '../src/main/window-chrome'
 
 const colors = { color: '#211614', symbolColor: '#bca58f' }
+/** The buttons have no ground of their own, so what is beneath them shows through. */
+const overlay = { color: '#00000000', symbolColor: colors.symbolColor, height: 44 }
 
 function fakeWindow(destroyed = false) {
   const state = { destroyed }
@@ -29,15 +31,15 @@ describe('windowChromeOptions', () => {
   it.each(['win32', 'linux'])('hides the title bar and themes the native buttons on %s', (platform) => {
     expect(windowChromeOptions(platform, colors)).toEqual({
       titleBarStyle: 'hidden',
-      titleBarOverlay: { ...colors, height: TITLE_BAR_HEIGHT }
+      titleBarOverlay: overlay
     })
   })
 
-  it('keeps the traffic lights on macOS, inset into the bar', () => {
+  it('keeps the traffic lights on macOS, level with the row at the top', () => {
     const options = windowChromeOptions('darwin', colors)
     expect(options.titleBarStyle).toBe('hidden')
     expect(options.titleBarOverlay).toBeUndefined()
-    expect(options.trafficLightPosition).toEqual({ x: 12, y: 10 })
+    expect(options.trafficLightPosition).toEqual({ x: 12, y: 16 })
   })
 
   it('leaves unknown platforms with the normal frame', () => {
@@ -45,7 +47,7 @@ describe('windowChromeOptions', () => {
   })
 
   it('defaults to the Slate palette', () => {
-    expect(windowChromeOptions('win32').titleBarOverlay).toMatchObject(DEFAULT_TITLE_BAR_COLORS)
+    expect(windowChromeOptions('win32').titleBarOverlay?.symbolColor).toBe(DEFAULT_TITLE_BAR_COLORS.symbolColor)
   })
 })
 
@@ -55,10 +57,10 @@ describe('TitleBarController', () => {
     controllerFor('win32', fake.target).setColors(colors)
 
     expect(fake.target.setTitleBarOverlay).toHaveBeenCalledOnce()
-    expect(fake.target.setTitleBarOverlay).toHaveBeenCalledWith({ ...colors, height: 32 })
+    expect(fake.target.setTitleBarOverlay).toHaveBeenCalledWith(overlay)
   })
 
-  it('keeps the buttons a constant height; the page derives its bar from it at any zoom', () => {
+  it('keeps the buttons a constant height; the page reads the room they take from the OS at any zoom', () => {
     const fake = fakeWindow()
     const controller = controllerFor('linux', fake.target)
 
@@ -66,9 +68,9 @@ describe('TitleBarController', () => {
     controller.setColors({ color: '#131f2b', symbolColor: '#93a8bc' })
 
     for (const call of fake.target.setTitleBarOverlay.mock.calls) {
-      expect(call[0].height).toBe(TITLE_BAR_HEIGHT)
+      expect(call[0].height).toBe(WINDOW_BUTTONS_HEIGHT)
     }
-    expect(controller.windowOptions().titleBarOverlay?.height).toBe(TITLE_BAR_HEIGHT)
+    expect(controller.windowOptions().titleBarOverlay?.height).toBe(WINDOW_BUTTONS_HEIGHT)
   })
 
   it('keeps the latest colors for windows created later', () => {
@@ -76,7 +78,7 @@ describe('TitleBarController', () => {
 
     controller.setColors(colors)
 
-    expect(controller.windowOptions().titleBarOverlay).toEqual({ ...colors, height: 32 })
+    expect(controller.windowOptions().titleBarOverlay).toEqual(overlay)
   })
 
   it('copies the colors it is given', () => {
@@ -88,8 +90,8 @@ describe('TitleBarController', () => {
     mutable.color = '#000000'
     controller.setColors(colors)
 
-    expect(fake.target.setTitleBarOverlay).toHaveBeenLastCalledWith({ ...colors, height: 32 })
-    expect(fake.target.setTitleBarOverlay.mock.calls[0]?.[0].color).toBe(colors.color)
+    expect(fake.target.setTitleBarOverlay).toHaveBeenLastCalledWith(overlay)
+    expect(controller.setThemeSource).toHaveBeenCalledTimes(1)
   })
 
   it('does nothing on macOS, where there is no overlay', () => {

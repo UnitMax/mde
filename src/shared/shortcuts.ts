@@ -13,7 +13,7 @@ export type ShortcutPlace = 'inbox' | 'message' | 'file' | 'terminal' | 'browser
 export type ShortcutGroupId = 'everywhere' | 'inbox' | 'message' | 'terminal' | 'browser' | 'files'
 
 export type ShortcutId =
-  | 'view-todo' | 'view-inbox' | 'switcher' | 'find' | 'rename' | 'zoom-in' | 'zoom-out' | 'zoom-reset'
+  | 'view-todo' | 'switcher' | 'find' | 'rename' | 'zoom-in' | 'zoom-out' | 'zoom-reset'
   | 'new-thread' | 'search-threads' | 'go-to-file' | 'focus-message' | 'toggle-sidebar' | 'toggle-terminal' | 'git-graph'
   | 'back' | 'forward' | 'quote'
   | 'newline' | 'send-background' | 'save-draft' | 'next-agent' | 'dictate' | 'quote-up' | 'quote-down'
@@ -73,8 +73,7 @@ function command(id: ShortcutId, group: ShortcutGroupId, title: string, places: 
 }
 
 export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
-  command('view-todo', 'everywhere', 'Show or hide To Do', EVERY_PLACE, ['F7'], { main: true, detail: 'Dropped down over the Inbox', keywords: 'open view section title bar tasks board drop-down' }),
-  command('view-inbox', 'everywhere', 'Back to the Inbox', EVERY_PLACE, ['F8'], { main: true, detail: 'Puts away To Do or a terminal lying over it', keywords: 'open view section title bar' }),
+  command('view-todo', 'everywhere', 'Show or hide To Do', EVERY_PLACE, ['F7'], { main: true, detail: 'Dropped down over the Inbox', keywords: 'open view tasks board drop-down' }),
   command('toggle-terminal', 'everywhere', 'Show or hide the terminal', EVERY_PLACE, ['F11'], { main: true, detail: 'In the sidebar, the bottom panel or dropped down', keywords: 'drop-down shell' }),
 
   command('find', 'everywhere', 'Find', [...IN_INBOX, 'todo'], ['Mod+F'], { detail: 'In the open thread, file, Git graph or To Do project', keywords: 'search' }),

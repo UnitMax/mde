@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode, type CSSProperties } from 'react'
 import {
   INBOX_BESIDE_FILE_DEFAULT_SHARE,
   INBOX_BESIDE_FILE_MAX_SHARE,
@@ -72,10 +72,11 @@ export function BesideFilePane({ children }: { children: ReactNode }): JSX.Eleme
       // Its own stacking layer, so the floating sidebar card stays above the file as it does above the conversation.
       className="relative isolate h-full shrink-0 border-l border-line"
       style={{
+        '--lights-inset': '0px',
         width: `${share * 100}%`,
         minWidth: `min(${INBOX_BESIDE_MIN_WIDTH}px, 50%)`,
         maxWidth: `max(calc(100% - ${INBOX_BESIDE_MIN_WIDTH}px), 50%)`,
-      }}
+      } as CSSProperties}
     >
       <div
         role="separator"

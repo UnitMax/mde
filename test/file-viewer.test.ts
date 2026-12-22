@@ -524,7 +524,7 @@ describe('FileViewer', () => {
     const modes = markdown.querySelector('[aria-label="Markdown view"]')!
     await act(async () => modes.querySelectorAll('button')[1]!.click())
     expect(modes.previousElementSibling?.getAttribute('aria-label')).toBe('Wrap long lines')
-    expect(modes.parentElement?.classList.contains('h-9')).toBe(true)
+    expect(modes.parentElement?.classList.contains('h-(--window-row)')).toBe(true)
     localStorage.clear()
   })
 

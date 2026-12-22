@@ -1,5 +1,6 @@
 import { Fragment, useMemo } from 'react'
 import { FileDiff, Folder, Globe, Image as ImageIcon, PanelBottom, PanelRightClose, PanelRightOpen, PanelTop, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { ActivityBarFrame, activityButtonClass, TerminalNewsDot } from './ActivityBarFrame'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { useHiddenTerminalNews } from './terminal-news'
 import { toggleTerminal } from './TerminalOverlay'
@@ -95,10 +96,11 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   }
 
   return (
-    <nav
+    <ActivityBarFrame
+      sidebarOpen={!collapsed}
       aria-label="Thread sidebar views"
       data-testid="inbox-activity-bar"
-      className="fancy-glass flex h-full min-h-0 w-11 shrink-0 flex-col items-center border-l border-line bg-panel py-2"
+      foot={<InboxSidebarToggle collapsed={collapsed} />}
     >
       <div
         role="tablist"
@@ -147,11 +149,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
                 : shown ? `${name} (click to hide the sidebar)` : name}
               tabIndex={item === tab ? 0 : -1}
               onClick={(event) => choose(item, event.detail > 0)}
-              className={cn(
-                'relative flex h-9 w-9 items-center justify-center rounded-md transition-colors',
-                'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent',
-                shown ? 'bg-active text-fg' : elsewhere && awayShown ? 'text-fg hover:bg-hover' : 'text-fg-subtle hover:bg-hover hover:text-fg'
-              )}
+              className={cn(activityButtonClass(shown), elsewhere && awayShown && 'text-fg')}
             >
               <Icon aria-hidden className="h-[18px] w-[18px]" />
               {elsewhere && (
@@ -164,9 +162,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
                   <Where className="h-2.5 w-2.5" strokeWidth={2.25} />
                 </span>
               )}
-              {item === 'terminal' && terminalNews && (
-                <span aria-hidden data-testid="inbox-sidebar-terminal-news" className="absolute right-1 top-1 h-[7px] w-[7px] rounded-full bg-accent ring-2 ring-panel hidden-terminal-ping" />
-              )}
+              {item === 'terminal' && terminalNews && <TerminalNewsDot />}
               {isPinnable(item) && <Pin aria-hidden data-testid={`inbox-sidebar-pinned-${item}`} className="absolute left-1 top-1 h-2 w-2 text-accent" strokeWidth={3} />}
               {count > 0 && (
                 <span
@@ -182,8 +178,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
           )
         })}
       </div>
-      <InboxSidebarToggle collapsed={collapsed} />
-    </nav>
+    </ActivityBarFrame>
   )
 }
 
@@ -199,7 +194,7 @@ function InboxSidebarToggle({ collapsed }: { collapsed: boolean }): JSX.Element 
       title={`${label}${sidebarKey.hint}`}
       aria-label={label}
       aria-expanded={!collapsed}
-      className="mt-auto flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      className={cn('mt-auto', activityButtonClass(false))}
     >
       <Icon aria-hidden className="h-[18px] w-[18px]" />
     </button>

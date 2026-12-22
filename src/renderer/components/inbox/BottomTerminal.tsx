@@ -22,7 +22,7 @@ const KEY_STEP_LARGE = 64
  */
 export function BottomTerminal(): JSX.Element | null {
   const shown = useTerminalPlace((state) => state.placement === 'bottom' && !state.bottomHidden && !state.full)
-  // Shown with F11 or the title bar's button, it takes the keyboard; there when the Inbox opens, it leaves it where it is.
+  // Shown with F11 or the activity bar's button, it takes the keyboard; there when the Inbox opens, it leaves it where it is.
   const wasShown = useRef(shown)
   const opened = shown && !wasShown.current
   useEffect(() => { wasShown.current = shown })

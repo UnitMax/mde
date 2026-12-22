@@ -191,7 +191,7 @@ export function AddInboxFolderDialog({
 }): JSX.Element {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100vh-2rem)] max-w-md overflow-y-auto">
+      <DialogContent className="max-h-(--dialog-room) max-w-md overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Add a project</DialogTitle>
           <DialogDescription>

@@ -67,12 +67,17 @@ export function InboxThreadView(): JSX.Element {
   const trail = useSubagentNav((state) => (thread ? state.stacks[thread.id] : undefined))
   useInboxHistoryKeys()
 
-  // Without a thread there is no title bar to hold the thread list's button, so it sits in the corner.
-  const corner = <ThreadListToggle className="absolute left-3 top-2 z-10" />
-  if (lock) return <div className="relative h-full">{corner}<InboxLockedNotice /></div>
+  // Without a thread there is no header to hold the thread list's button, so it sits in the corner, in the row the
+  // window is dragged by.
+  const corner = (
+    <div className="app-drag h-(--window-row) shrink-0 pl-[calc(0.75rem+var(--lights-inset))] pt-2">
+      <ThreadListToggle />
+    </div>
+  )
+  if (lock) return <div className="flex h-full flex-col">{corner}<div className="min-h-0 flex-1 pb-(--window-row)"><InboxLockedNotice /></div></div>
   if (!thread) {
     return (
-      <div className="relative h-full">
+      <div className="flex h-full flex-col">
         {corner}
         <ThreadArea page><NewThreadView /></ThreadArea>
         <InboxAutomationsDialog />

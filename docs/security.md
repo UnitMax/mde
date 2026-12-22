@@ -507,7 +507,7 @@ malformed record on a folder is dropped and the folder stays.
 
 ### WSL resource meter boundary
 
-The title bar meter (see **WSL resource meter** in `docs/architecture.md`) has one channel,
+The meter under the thread list (see **WSL resource meter** in `docs/architecture.md`) has one channel,
 `wsl:resources-watch`, whose only value is a boolean: on or off. The renderer names no distro, path or
 command. The main process picks a running WSL 2 distro itself and runs a constant script through
 `wsl.exe -e sh -c`, into which no outside value is placed; it reads the `cpu` lines of `/proc/stat` and

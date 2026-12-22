@@ -171,7 +171,7 @@ import type { TaskbarAttention } from './taskbar-attention'
 import type { ShortcutKeys } from './shortcut-keys'
 import type { TerminalKey } from './terminal-key'
 import type { ComposerKey } from './composer-key'
-import type { WorkspaceViewKey } from './workspace-view-key'
+import type { TodoKey } from './todo-key'
 import type { FileViewerKey } from './file-viewer-key'
 import type { WslResourceMonitor } from './wsl/resources'
 import type { ShortcutOverrides } from '@shared/shortcuts'
@@ -434,7 +434,7 @@ export function registerIpcHandlers(
   fileViewerKey?: FileViewerKey,
   browser?: MdeBrowser,
   composerKey?: ComposerKey,
-  workspaceViewKey?: WorkspaceViewKey,
+  todoKey?: TodoKey,
   /** Absent where toasts stay inside the window (anywhere but Windows). */
   desktopToasts?: { focused(): boolean; update(toasts: DesktopToast[]): void },
   shortcutKeys?: ShortcutKeys
@@ -892,7 +892,7 @@ export function registerIpcHandlers(
   handle<{ active: boolean }, void>(IpcChannels.shortcutsRecording, ({ active }) => shortcutKeys?.setRecording(active))
   handle<{ open: boolean }, void>(IpcChannels.fileViewerOpen, ({ open }) => fileViewerKey?.setOpen(open))
   handle<{ active: boolean }, void>(IpcChannels.inboxComposerKeyActive, ({ active }) => composerKey?.setActive(active))
-  handle<{ active: boolean }, void>(IpcChannels.workspaceViewKeyActive, ({ active }) => workspaceViewKey?.setActive(active))
+  handle<{ active: boolean }, void>(IpcChannels.todoKeyActive, ({ active }) => todoKey?.setActive(active))
 
   // The MDE browser. Without one (no window yet), the calls fail rather than pretend.
   const browserOnly = (): MdeBrowser => {

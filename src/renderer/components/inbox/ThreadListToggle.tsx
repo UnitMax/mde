@@ -5,7 +5,7 @@ import { useInboxView } from '@/store/inbox-view'
 
 /**
  * Hides or shows the Inbox's left-hand sidebar, the thread list, so the conversation can have the whole width. Sits
- * just left of the conversation's title; on the new-thread page, which has no title bar, in its top-left corner.
+ * just left of the conversation's title; on the new-thread page, which has no header, in its top-left corner.
  */
 export function ThreadListToggle({ className }: { className?: string }): JSX.Element {
   const hidden = useInboxView((state) => state.threadListHidden)

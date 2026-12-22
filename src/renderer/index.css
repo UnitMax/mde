@@ -358,34 +358,37 @@
     margin-inline: -0.375rem;
   }
 
-  /* The OS title bar is hidden, so the custom bar is what the window is dragged by. */
-  .app-drag {
+  /*
+   * There is no title bar: the rows at the top of the window are what it is dragged by. A drag region takes every click
+   * in its rectangle, whatever is drawn over it, except where something later in the page opts out. So the controls in
+   * such a row opt out, and so does everything that opens over one. An overlay's own header can be a drag region again.
+   */
+  .app-drag,
+  .thread-header::before {
     -webkit-app-region: drag;
   }
 
-  /* Interactive controls inside a drag region must opt out or they never get clicks. */
-  .app-no-drag {
+  /* Such a header fades out below its row, over text that scrolls beneath it and can be clicked: only the row drags. */
+  .thread-header::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: var(--window-row);
+    pointer-events: none;
+  }
+
+  .app-no-drag,
+  :is(.app-drag, .thread-header) :is(button, input, select, textarea, a, [role='button'], [role='tab'], [role='separator']),
+  [data-window-overlay]:not(.app-drag),
+  [data-radix-popper-content-wrapper],
+  :is([role='dialog'], [role='alertdialog'], [role='menu']) {
     -webkit-app-region: no-drag;
   }
 
-  /*
-   * The title bar is as tall as the native window buttons the OS draws beside it. Their height is
-   * set in device pixels, so reading it back as a CSS length keeps the two equal at any page
-   * zoom. The floor only keeps the bar from collapsing where the OS reports no height
-   * (fullscreen); it is the smallest real value, 32 device pixels at the 2x zoom limit. The
-   * fallback covers platforms without the overlay.
-   */
-  .title-bar {
-    height: max(env(titlebar-area-height, 2rem), 1rem);
-  }
-
-  /*
-   * Confines the title bar's content to the area the OS leaves free next to its window buttons
-   * (Window Controls Overlay). Without an overlay the fallbacks make it the full bar.
-   */
-  .title-bar-content {
-    margin-left: env(titlebar-area-x, 0px);
-    width: env(titlebar-area-width, 100%);
+  /* The hidden thread list slides in over the conversation's header, which comes later in the page. */
+  [data-testid='sidebar'][data-peek='true'] ~ main .app-drag,
+  [data-testid='sidebar'][data-peek='true'] ~ main .thread-header::before {
+    -webkit-app-region: no-drag;
   }
 
   /* xterm paints its own background; keep the viewport flush with the panel. */
@@ -2246,3 +2249,23 @@ html.mde-toast-window body {
 @keyframes voice-dot { 50% { opacity: 0.35; } }
 @keyframes voice-capsule-in { from { opacity: 0; transform: translateY(4px) scale(0.98); } }
 @keyframes voice-word-in { from { opacity: 0; filter: blur(2px); } }
+
+/*
+ * The room the window's own buttons take (Window Controls Overlay on Windows and Linux, the traffic lights on a Mac),
+ * and the height of the rows at the top of the window. The buttons' size is set in device pixels, so reading it back as
+ * CSS lengths is right at any page zoom; without them the room is zero. `--controls-inset` and `--lights-inset` are
+ * what a header has to leave free at its right and left end where it is; they are set where that is known (App.tsx).
+ */
+:root {
+  --window-row: max(2.75rem, env(titlebar-area-height, 0px));
+  --window-controls: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  --window-lights: 0px;
+  /* The most a dialog, which is centred, may be high to stay clear of the buttons. */
+  --dialog-room: calc(100vh - 2 * var(--window-row) - 1rem);
+  --controls-inset: 0px;
+  --lights-inset: 0px;
+}
+
+:root[data-platform='darwin'] {
+  --window-lights: 4.875rem;
+}

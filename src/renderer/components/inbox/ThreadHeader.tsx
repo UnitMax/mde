@@ -380,7 +380,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
 
   return (
     <header
-      className="thread-header @container/thread pointer-events-none absolute inset-x-0 top-0 z-30 grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 pl-3 pr-3"
+      className="thread-header @container/thread pointer-events-none absolute inset-x-0 top-0 z-30 grid grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-2 pb-2 pl-[calc(0.75rem+var(--lights-inset))] pr-[calc(0.75rem+var(--controls-inset))]"
       style={{ height: THREAD_HEADER_SPACE }}
       data-testid="inbox-thread-view"
     >
@@ -995,7 +995,7 @@ function ThreadInspector({
       {dialog === 'lineage' && <ForkLineageDialog threadId={thread.id} open onOpenChange={(next) => { if (!next) setDialog(null) }} />}
       {dialog === 'permissions' && (
         <Dialog open onOpenChange={(next) => { if (!next) setDialog(null) }}>
-          <DialogContent className="flex max-h-[min(36rem,calc(100vh-4rem))] max-w-lg flex-col gap-0 overflow-hidden p-0" data-testid="inbox-permissions-dialog">
+          <DialogContent className="flex max-h-[min(36rem,var(--dialog-room))] max-w-lg flex-col gap-0 overflow-hidden p-0" data-testid="inbox-permissions-dialog">
             <div className="flex items-start gap-3 border-b border-line px-5 py-4">
               <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-hover text-fg-muted">
                 <ShieldCheck aria-hidden className="h-4 w-4" />

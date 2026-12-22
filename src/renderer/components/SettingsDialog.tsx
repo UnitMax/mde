@@ -217,7 +217,7 @@ export function SettingsDialog(): JSX.Element {
             <SwitchRow
               checked={settings.wslResourceMeter}
               label="WSL resource meter"
-              description="Show the CPU and memory use of WSL in the title bar. Click it for each processor and a graph. While it is shown, WSL does not shut down for being idle."
+              description="Show the CPU and memory use of WSL under the thread list. Click it for each processor and a graph. While it is shown, WSL does not shut down for being idle."
               testId="wsl-resource-meter-setting"
               onClick={() => updateSettings({ wslResourceMeter: !settings.wslResourceMeter })}
             />
@@ -472,7 +472,7 @@ export function SettingsDialog(): JSX.Element {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent
-        className="flex h-[min(46rem,calc(100vh-3rem))] w-[calc(100vw-3rem)] max-w-[72rem] overflow-hidden rounded-2xl border-line p-0"
+        className="flex h-[min(46rem,var(--dialog-room))] w-[calc(100vw-3rem)] max-w-[72rem] overflow-hidden rounded-2xl border-line p-0"
         onEscapeKeyDown={(event) => {
           // Escape first leaves what the shortcuts are in the middle of, then clears a search; the next one closes Settings.
           if (useShortcutEditor.getState().escape()) {

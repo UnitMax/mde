@@ -17,7 +17,7 @@ export interface TerminalSettings {
    * highlighted active one, instead of tiling edge to edge. Applies to every terminal layout.
    */
   terminalCards: boolean
-  /** Whether the title bar shows WSL's CPU and memory. Only offered on Windows. */
+  /** Whether a row under the thread list shows WSL's CPU and memory. Only offered on Windows. */
   wslResourceMeter: boolean
   /**
    * How much confirmation a program needs before OSC 52 may set the host

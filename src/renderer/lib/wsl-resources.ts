@@ -17,7 +17,7 @@ export function formatShare(share: number): string {
 
 /**
  * A size the way Task Manager writes it: binary units, labelled GB and MB. Never more than four
- * digits' worth of text ("999 MB", "99.9 GB", "128 GB"): the title bar gives it a fixed width, so
+ * digits' worth of text ("999 MB", "99.9 GB", "128 GB"): the meter has little room for it, so
  * a size just under a gigabyte is written "1.0 GB", not "1020 MB".
  */
 export function formatMemory(bytes: number): string {

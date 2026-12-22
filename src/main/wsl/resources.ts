@@ -4,7 +4,7 @@ import { resolveWslExecutable } from '../windows-executable'
 import { buildWslExecArgs, listRunningDistros, wslEnv } from './distros'
 
 /**
- * CPU and memory of WSL, for the meter in the title bar.
+ * CPU and memory of WSL, for the meter under the thread list.
  *
  * All WSL 2 distros run in one virtual machine and share its processors and memory, so the numbers
  * describe WSL as a whole, whichever distro they are read in. They are read from `/proc/stat` and

@@ -551,6 +551,16 @@ function DeletedWorktreeAside({ branch, tab }: { branch?: string; tab: 'files' |
 }
 
 /**
+ * The terminal's header as the sidebar's title row. What follows its buttons is room for the window's own. A narrow
+ * sidebar has no room for the tabs in the same row, so there they get a row of their own.
+ */
+const TERMINAL_TITLE_ROW = cn(
+  "min-h-(--window-row) pl-2 after:h-(--window-row) after:w-[max(0rem,calc(var(--window-controls)-2.75rem))] after:shrink-0 after:content-['']",
+  '@max-[32rem]/sidebar-title:flex-wrap @max-[32rem]/sidebar-title:pr-2 @max-[32rem]/sidebar-title:[&>:first-child]:order-1',
+  '@max-[32rem]/sidebar-title:[&>:first-child]:h-8 @max-[32rem]/sidebar-title:[&>:first-child]:basis-full @max-[32rem]/sidebar-title:[&>:first-child]:pb-1',
+)
+
+/**
  * The Terminal view: the Inbox's one terminal. It is the same whichever thread is open, so it is not tied to
  * one, and it is shown with the new-thread page as well. Its title row is the terminal's own header, the same as in
  * the bottom panel and the drop-down. Only while the terminal is in the sidebar: elsewhere, the activity bar's
@@ -563,7 +573,11 @@ function TerminalAside(): JSX.Element {
     <SidebarPanel
       tab="terminal"
       testId="inbox-terminal-panel"
-      header={<TerminalHeader className={SIDEBAR_TITLE_ROW} />}
+      header={
+        <div className="@container/sidebar-title app-drag shrink-0 border-b border-line">
+          <TerminalHeader className={TERMINAL_TITLE_ROW} />
+        </div>
+      }
     >
       {!full && <InboxTerminal />}
     </SidebarPanel>
@@ -707,7 +721,7 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
   }
   return (
     <div
-      className="@container/gitpage absolute inset-0 z-20 flex min-h-0 flex-col bg-bg outline-none"
+      className="app-no-drag @container/gitpage absolute inset-0 z-20 flex min-h-0 flex-col bg-bg outline-none"
       data-testid="inbox-change-viewer"
       data-path={file.path}
       style={{ '--inbox-code-font': codeViewerFontFamily(family) } as CSSProperties}
@@ -717,7 +731,7 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
         close()
       }}
     >
-      <div className="thread-header absolute inset-x-0 top-0 z-20 grid h-[52px] grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-3 px-3">
+      <div className="thread-header absolute inset-x-0 top-0 z-20 grid h-[52px] grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-3 pb-2 pl-[calc(0.75rem+var(--lights-inset))] pr-[calc(0.75rem+var(--controls-inset))]">
         <div className="flex items-center">
           <button
             type="button"

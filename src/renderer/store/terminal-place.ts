@@ -18,7 +18,7 @@ interface Store {
   bottomHeight: number
   /** The terminal is dropped down over the window. Where the Inbox, which has the other places, cannot be used, it always drops down. */
   dropped: boolean
-  /** The terminal fills the window below the title bar, wherever it is. Ends with a place chosen or the terminal hidden. */
+  /** The terminal fills the window, wherever it is. Ends with a place chosen or the terminal hidden. */
   full: boolean
   /** Moves the terminal to `placement` and shows it there. */
   place: (placement: InboxTerminalPlacement) => void

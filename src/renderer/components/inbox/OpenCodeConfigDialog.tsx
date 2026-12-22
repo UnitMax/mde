@@ -123,7 +123,7 @@ export function OpenCodeConfigDialog(): JSX.Element {
       <Dialog open={open} onOpenChange={(next) => { if (!next) requestClose() }}>
         <DialogContent
           data-testid="opencode-config-dialog"
-          className="flex h-[min(46rem,calc(100vh-2rem))] max-w-4xl flex-col"
+          className="flex h-[min(46rem,var(--dialog-room))] max-w-4xl flex-col"
           onInteractOutside={(event) => { if (dirty) event.preventDefault() }}
         >
           <DialogHeader className="mb-3 flex flex-row items-start justify-between gap-4 pr-6">

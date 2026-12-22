@@ -186,7 +186,7 @@ const validPayloads = {
   [IpcChannels.desktopToastsUpdate]: { toasts: [{ id: 'toast-3', tone: 'accent', icon: 'approval', label: 'Command waits for approval', title: 'npm test\n  --watch', detail: 'Dev server', duration: 10_000, openable: true }, { id: 'toast-4', tone: 'ok', icon: 'done', label: 'Done', title: 'Fix the build', duration: 6000, leaving: true, openable: false }] },
   [IpcChannels.terminalKeyActive]: { active: true },
   [IpcChannels.inboxComposerKeyActive]: { active: true },
-  [IpcChannels.workspaceViewKeyActive]: { active: true },
+  [IpcChannels.todoKeyActive]: { active: true },
   [IpcChannels.fileViewerOpen]: { open: true },
   [IpcChannels.shortcutsSet]: { overrides: { 'new-thread': ['Ctrl+Shift+N'], 'toggle-sidebar': [] } },
   [IpcChannels.shortcutsRecording]: { active: true },
@@ -639,7 +639,7 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.terminalKeyActive, { active: 'yes' })
     rejects(IpcChannels.terminalKeyActive, {})
     rejects(IpcChannels.inboxComposerKeyActive, { active: 1 })
-    rejects(IpcChannels.workspaceViewKeyActive, { active: 'yes' })
+    rejects(IpcChannels.todoKeyActive, { active: 'yes' })
     rejects(IpcChannels.shortcutsRecording, { active: 1 })
     rejects(IpcChannels.shortcutsSet, {})
     rejects(IpcChannels.shortcutsSet, { overrides: { unknown: ['Ctrl+K'] } })

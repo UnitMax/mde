@@ -129,9 +129,6 @@ import type {
   TerminalReferenceCreateRequest
 } from './terminal-references'
 
-/** The title bar's sections: the Inbox, and To Do, which drops down over it. */
-export type WorkspaceViewName = 'todo' | 'inbox'
-
 export interface WorkspaceData {
   todoProjects: TodoProject[]
   todoTasks: TodoTask[]
@@ -306,7 +303,7 @@ export const IpcChannels = {
   /** The Inbox is on screen (or no longer is), so F9 should put the keyboard in its message box. */
   inboxComposerKeyActive: 'inbox-composer-key:active',
   /** The renderer is ready, so F6, F7 and F8 should open its sections. */
-  workspaceViewKeyActive: 'workspace-view-key:active',
+  todoKeyActive: 'todo-key:active',
   fileViewerOpen: 'file-viewer:open',
   shortcutsSet: 'shortcuts:set',
   shortcutsRecording: 'shortcuts:recording',
@@ -362,14 +359,14 @@ export const IpcEvents = {
   inboxComposerFocus: 'inbox-composer:focus',
   inboxSidebarToggle: 'inbox-sidebar:toggle',
   /** F7 or F8 was pressed: open To Do or the Inbox. Carries the section. */
-  workspaceViewSelect: 'workspace-view:select',
+  todoKeyToggle: 'todo-key:toggle',
   /** Ctrl+W (Cmd+W) was pressed while a file viewer is open: close it. */
   fileViewerClose: 'file-viewer:close',
   /** An agent asked, through the MDE MCP, for a new pane in the Inbox terminal. */
   agentTerminalOpen: 'agent-terminal:open',
   /** An agent reads, through the MDE MCP, a pane of the Inbox terminal the person put into a message. */
   terminalRead: 'terminal-read:request',
-  /** A reading of WSL's CPU and memory, while the title bar meter is shown. */
+  /** A reading of WSL's CPU and memory, while the meter is shown. */
   wslResources: 'wsl:resources',
   /** The MDE browser changed: a tab opened, loaded, was refused a host, or closed. Carries all of it. */
   browserChanged: 'browser:changed',
@@ -572,7 +569,7 @@ export interface UpdatePtyPaletteRequest {
   palette: TerminalPalette
 }
 
-/** Hex colors for the native window buttons, so they blend into the custom title bar. */
+/** Hex colors for the native window buttons, so they match the theme. */
 export interface WindowChromeColors {
   color: string
   symbolColor: string
@@ -651,7 +648,7 @@ export interface RendererApi {
   wsl: {
     available(): Promise<boolean>
     distros(): Promise<Distro[]>
-    /** Starts or stops the readings behind the title bar meter. */
+    /** Starts or stops the readings behind the meter. */
     watchResources(enabled: boolean): Promise<void>
     onResources(listener: (sample: WslResourceSample) => void): () => void
   }
@@ -934,11 +931,11 @@ export interface RendererApi {
     /** F10 was pressed while it is: show or hide the right-hand sidebar. */
     onSidebarToggle(listener: () => void): () => void
   }
-  workspaceViewKey: {
-    /** Says whether the renderer is ready, so the main process hands F7 and F8 to it instead of letting them through. */
+  todoKey: {
+    /** Says whether the renderer is ready, so the main process hands F7 to it instead of letting it through. */
     setActive(active: boolean): Promise<void>
-    /** F7 or F8 was pressed while it is: show or hide To Do, or go back to the Inbox. */
-    onSelect(listener: (view: WorkspaceViewName) => void): () => void
+    /** F7 was pressed while it is: show or hide To Do. */
+    onToggle(listener: () => void): () => void
   }
   /** The MDE browser in the Inbox sidebar; see `src/shared/browser.ts`. */
   browser: {

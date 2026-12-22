@@ -19,7 +19,7 @@ export function toggleTodo(): void {
 const hide = (): void => useWorkspace.getState().setTodoPlace('hidden')
 
 /**
- * To Do over the window, below the title bar: its projects and the open one's board, dropped down from the top (a click
+ * To Do over the window: its projects and the open one's board, dropped down from the top (a click
  * beside it or Escape puts it away) or filling the window. Its dialogs are not part of what drops down, so a task being
  * written stays when To Do is put away.
  */

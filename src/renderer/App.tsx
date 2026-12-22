@@ -1,9 +1,8 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Terminal } from 'lucide-react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { FileViewer } from '@/components/FileViewer'
+import { BareActivityBar } from '@/components/inbox/ActivityBarFrame'
 import { BottomTerminal } from '@/components/inbox/BottomTerminal'
 import { TerminalOverlay } from '@/components/inbox/TerminalOverlay'
-import { TerminalTitleButton } from '@/components/inbox/TerminalTitleButton'
 import { useTerminalPlace } from '@/store/terminal-place'
 import { InboxChangeViewer, InboxSidebar } from '@/components/inbox/InboxChanges'
 import { GitGraphView } from '@/components/inbox/GitGraphView'
@@ -12,10 +11,6 @@ import { Sidebar } from '@/components/Sidebar'
 import { InboxThreadSwitcher } from '@/components/inbox/InboxThreadSwitcher'
 import { InboxFilePicker } from '@/components/inbox/InboxFilePicker'
 import { inTerminal } from '@/lib/inbox-file-picker'
-import { TitleBar } from '@/components/TitleBar'
-import { WslResourceMeter } from '@/components/WslResourceMeter'
-import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
-import { showInbox, WorkspaceNavigation } from '@/components/WorkspaceNavigation'
 import { TodoOverlay, toggleTodo } from '@/components/TodoOverlay'
 import { InboxThreadView } from '@/components/InboxThreadView'
 import { BesideFilePane } from '@/components/inbox/BesideFilePane'
@@ -50,9 +45,9 @@ export function App(): JSX.Element {
   const openFileAction = useWorkspace((state) => state.openFile)
   const opencodeConfigOpen = useWorkspace((state) => state.opencodeConfigDialog.open)
   const closeFileAction = useWorkspace((state) => state.closeFile)
-  const isWindows = useWorkspace((state) => state.platform?.isWindows === true)
-  const [resourceMeter, setResourceMeter] = useState(() => getTerminalSettings().wslResourceMeter)
-  useEffect(() => subscribeTerminalSettings(() => setResourceMeter(getTerminalSettings().wslResourceMeter)), [])
+  const platform = useWorkspace((state) => state.platform?.platform)
+  // Where a Mac's traffic lights are is known to the style sheet (`--window-lights`).
+  useLayoutEffect(() => { if (platform) document.documentElement.dataset.platform = platform }, [platform])
   const [threadSwitcherOpen, setThreadSwitcherOpen] = useState(false)
   const [filePickerOpen, setFilePickerOpen] = useState(false)
   const [inboxSearchOpen, setInboxSearchOpen] = useState(false)
@@ -190,17 +185,14 @@ export function App(): JSX.Element {
       void api.setActive(false)
     }
   }, [composerKeyActive, inboxRootId])
-  // F7 drops To Do down or puts it away, and F8 goes back to the Inbox, like the title bar's buttons, from anywhere in
-  // the window: the main process catches them so a terminal or a browser page never sees them. An open dialog keeps
-  // the keyboard.
+  // F7 drops To Do down or puts it away, from anywhere in the window: the main process catches it so a terminal or a
+  // browser page never sees it. An open dialog keeps the keyboard.
   useEffect(() => {
     if (!ready) return
-    const api = window.api.workspaceViewKey
+    const api = window.api.todoKey
     void api.setActive(true)
-    const stop = api.onSelect((view) => {
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-      if (view === 'todo') toggleTodo()
-      else if (view === 'inbox') showInbox()
+    const stop = api.onToggle(() => {
+      if (!document.querySelector('[role="dialog"], [role="alertdialog"]')) toggleTodo()
     })
     return () => {
       stop()
@@ -263,19 +255,6 @@ export function App(): JSX.Element {
     // Isolated, so the fancy background (a negative z-index) lands above this color and below every panel.
     <div className="relative isolate flex h-full w-full flex-col overflow-hidden bg-bg" data-fancy-bg={fancyBackground || undefined}>
       <FancyBackground />
-      <TitleBar
-        icon={<Terminal className="h-3.5 w-3.5 shrink-0 text-accent" />}
-        title="MDE"
-        navigation={<WorkspaceNavigation />}
-      >
-        {ready && <TerminalTitleButton />}
-        {resourceMeter && isWindows && (
-          <>
-            <span aria-hidden className="mx-1.5 h-4 w-px bg-line" />
-            <WslResourceMeter />
-          </>
-        )}
-      </TitleBar>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar />
 
@@ -283,7 +262,13 @@ export function App(): JSX.Element {
           ref={mainRef}
           className="relative flex h-full min-w-0 flex-1 flex-col"
           // The Inbox's sidebars shrink before the conversation gets narrower than this.
-          style={{ minWidth: conversationMinWidth(inboxRoom, inboxPanelShown) }}
+          style={{
+            minWidth: conversationMinWidth(inboxRoom, inboxPanelShown),
+            // Without the sidebar beside it, the conversation's header runs up to the window's buttons, which reach
+            // over the activity bar; without the thread list, up to a Mac's traffic lights.
+            '--controls-inset': inboxRoot && inboxPanelShown ? '0px' : 'max(0px, calc(var(--window-controls) - 2.75rem))',
+            '--lights-inset': threadListHidden ? 'var(--window-lights)' : '0px',
+          } as CSSProperties}
         >
           {ready && (
             <>
@@ -292,7 +277,10 @@ export function App(): JSX.Element {
                 {/* A file opened beside the conversation takes a column at its right; the conversation stays mounted
                     in the same place either way. */}
                 <div className="flex h-full min-h-0">
-                  <div className="relative h-full min-w-0 flex-1">
+                  <div
+                    className="relative h-full min-w-0 flex-1"
+                    style={inboxFileViewer?.beside ? { '--controls-inset': '0px' } as CSSProperties : undefined}
+                  >
                     <InboxThreadView />
                   </div>
                   {inboxFileViewer?.beside && <BesideFilePane>{inboxFileViewer.viewer}</BesideFilePane>}
@@ -307,8 +295,8 @@ export function App(): JSX.Element {
           )}
         </main>
 
-        {ready && inboxRoot && <InboxSidebar session={inboxRoot} threadId={selectedInboxThreadId ?? undefined} />}
-        {/* Over everything below the title bar, one at a time. */}
+        {ready && (inboxRoot ? <InboxSidebar session={inboxRoot} threadId={selectedInboxThreadId ?? undefined} /> : <BareActivityBar />)}
+        {/* Over the whole window, one at a time. */}
         {ready && <TerminalOverlay />}
         {ready && <TodoOverlay />}
 

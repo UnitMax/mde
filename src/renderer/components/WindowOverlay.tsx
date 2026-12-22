@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { Maximize2, Minimize2, Minus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -7,7 +7,7 @@ interface WindowOverlayProps {
   /** Which overlay it is, for its test IDs. */
   id: 'terminal' | 'todo'
   label: string
-  /** Fills the window below the title bar rather than hanging from it. */
+  /** Fills the window rather than hanging from its top. */
   full: boolean
   onHide: () => void
   /** Takes the keyboard as it opens. The terminal does so itself, once its shell is there. */
@@ -16,8 +16,8 @@ interface WindowOverlayProps {
 }
 
 /**
- * What lies over the window, below the title bar: dropped down from the top, with a veil beside it that puts it away
- * on a click, or filling the window. The terminal and To Do are shown this way.
+ * What lies over the window: dropped down from the top, with a veil beside it that puts it away
+ * on a click, or filling the window. Neither gets under the window's own buttons. The terminal and To Do are shown this way.
  */
 export function WindowOverlay({ id, label, full, onHide, focusOnOpen = false, children }: WindowOverlayProps): JSX.Element {
   // Where the keyboard was, so putting the overlay away hands it back there instead of leaving it nowhere.
@@ -53,8 +53,11 @@ export function WindowOverlay({ id, label, full, onHide, focusOnOpen = false, ch
         data-full={full || undefined}
         className={cn(
           'absolute top-0 z-40 flex min-h-0 flex-col overflow-hidden bg-panel outline-none',
-          full ? 'inset-0' : 'inset-x-[max(1rem,7%)] h-2/3 min-h-60 max-h-full rounded-b-xl border border-t-0 border-line-strong shadow-2xl shadow-shade/30'
+          full
+            ? 'inset-0'
+            : 'left-[max(1rem,7%,calc(var(--window-lights)+0.75rem))] right-[max(1rem,7%,calc(var(--window-controls)+0.75rem))] h-2/3 min-h-60 max-h-full rounded-b-xl border border-t-0 border-line-strong shadow-2xl shadow-shade/30'
         )}
+        style={(full ? { '--controls-inset': 'var(--window-controls)', '--lights-inset': 'var(--window-lights)' } : {}) as CSSProperties}
       >
         {children}
       </section>

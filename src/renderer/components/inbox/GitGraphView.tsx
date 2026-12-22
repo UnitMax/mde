@@ -1366,7 +1366,7 @@ export function GitGraphPanel({ open, identity, source, onClose, backLabel = 'Ba
 
   return (
     <div
-      className="@container/gitpage absolute inset-0 z-20 flex min-h-0 flex-col bg-bg outline-none"
+      className="app-no-drag @container/gitpage absolute inset-0 z-20 flex min-h-0 flex-col bg-bg outline-none"
       data-testid="git-graph-view"
       data-level={level}
       style={{ '--inbox-code-font': codeViewerFontFamily(family) } as CSSProperties}
@@ -1388,7 +1388,7 @@ export function GitGraphPanel({ open, identity, source, onClose, backLabel = 'Ba
         back()
       }}
     >
-      <div className="thread-header absolute inset-x-0 top-0 z-20 grid h-[52px] grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-3 px-3">
+      <div className="thread-header absolute inset-x-0 top-0 z-20 grid h-[52px] grid-cols-[minmax(max-content,1fr)_minmax(0,auto)_minmax(max-content,1fr)] items-center gap-3 pb-2 pl-[calc(0.75rem+var(--lights-inset))] pr-[calc(0.75rem+var(--controls-inset))]">
         <div className="flex items-center">
           <button
             type="button"

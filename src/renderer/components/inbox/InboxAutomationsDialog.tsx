@@ -300,7 +300,7 @@ export function InboxAutomationsDialog(): JSX.Element {
   return (
     <>
       <Dialog open={manager.open} onOpenChange={(next) => { if (!next) closeManager() }}>
-        <DialogContent className="max-h-[calc(100vh-2rem)] max-w-xl overflow-y-auto" data-testid="inbox-automations">
+        <DialogContent className="max-h-(--dialog-room) max-w-xl overflow-y-auto" data-testid="inbox-automations">
           {editing ? (
             <>
               <DialogHeader>

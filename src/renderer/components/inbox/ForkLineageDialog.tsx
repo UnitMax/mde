@@ -77,7 +77,7 @@ export function ForkLineageDialog({ threadId, open, onOpenChange }: { threadId: 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[min(36rem,calc(100vh-4rem))] max-w-xl flex-col gap-0 overflow-hidden p-0"
+        className="flex max-h-[min(36rem,var(--dialog-room))] max-w-xl flex-col gap-0 overflow-hidden p-0"
         data-testid="fork-lineage-dialog"
         onOpenAutoFocus={(event) => {
           // Starts on the open thread, so that the arrows go from where the person is.

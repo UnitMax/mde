@@ -564,7 +564,7 @@ it('hides the sidebar when the view already shown is chosen again, and opens it 
 })
 
 const sidebarToggle = (): HTMLButtonElement =>
-  container.querySelector<HTMLButtonElement>('[data-testid="inbox-activity-bar"] > [data-testid="inbox-sidebar-toggle"]:last-child')!
+  container.querySelector<HTMLButtonElement>('[data-testid="inbox-activity-bar"] [data-testid="inbox-sidebar-toggle"]:last-child')!
 
 it.each([false, true])('opens Files on the first click in a narrow window (collapsed %s)', async (fileTreeCollapsed) => {
   useWorkspace.setState({ fileTreeCollapsed })
@@ -703,7 +703,7 @@ it('titles every view, keeps only its own buttons in a footer, and keeps the tog
     expect(footers).toHaveLength(0)
   }
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
-  expect(Array.from(bar.querySelectorAll('button:not([role="tab"])'))).toEqual([sidebarToggle()])
+  expect(Array.from(bar.querySelectorAll('button:not([role="tab"])'))).toEqual([bar.querySelector('[data-testid="activity-todo"]'), sidebarToggle()])
   expect(bar.querySelector('[data-testid="inbox-sidebar-float"]')).toBeNull()
 })
 

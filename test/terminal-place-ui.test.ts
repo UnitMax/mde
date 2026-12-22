@@ -25,7 +25,7 @@ import {
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useTerminalPlace } from '../src/renderer/store/terminal-place'
 import { useInboxTerminal } from '../src/renderer/store/inbox-terminal'
-import { TerminalTitleButton } from '../src/renderer/components/inbox/TerminalTitleButton'
+import { BareActivityBar } from '../src/renderer/components/inbox/ActivityBarFrame'
 import { useWorkspace } from '../src/renderer/store/workspace'
 
 // The column the panel sits in, under the conversation.
@@ -279,12 +279,12 @@ describe('the drop-down terminal', () => {
   })
 })
 
-describe('the title bar\'s Terminal button', () => {
+describe('the activity bar without a sidebar', () => {
   it('shows and hides the terminal and says what happened in it while it was hidden', async () => {
-    const button = (): HTMLElement => query('title-terminal')!
+    const button = (): HTMLElement => query('activity-terminal')!
     useInboxTerminal.setState({ agentCommands: {} })
     useWorkspace.setState({ fileTreeCollapsed: true })
-    await act(async () => root.render(createElement(Fragment, null, createElement(TerminalTitleButton), createElement(TerminalOverlay))))
+    await act(async () => root.render(createElement(Fragment, null, createElement(BareActivityBar), createElement(TerminalOverlay))))
     expect(button().getAttribute('aria-pressed')).toBe('false')
     await act(async () => useInboxTerminal.setState({ agentArrivals: useInboxTerminal.getState().agentArrivals + 1 }))
     expect(button().title).toContain('an agent opened a terminal')
@@ -293,9 +293,20 @@ describe('the title bar\'s Terminal button', () => {
     await act(async () => button().click())
     expect(button().getAttribute('aria-pressed')).toBe('true')
     expect(useInboxChanges.getState().tab).toBe('terminal')
-    expect(query('title-terminal-news')).toBeNull()
+    expect(query('inbox-sidebar-terminal-news')).toBeNull()
     await act(async () => button().click())
     expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
+  })
+
+  it('shows and hides To Do', async () => {
+    await act(async () => root.render(createElement(BareActivityBar)))
+    const todo = query('activity-todo')!
+    expect(todo.getAttribute('aria-keyshortcuts')).toBe('F7')
+    await act(async () => todo.click())
+    expect(useWorkspace.getState().todoPlace).toBe('drop-down')
+    expect(todo.getAttribute('aria-pressed')).toBe('true')
+    await act(async () => todo.click())
+    expect(useWorkspace.getState().todoPlace).toBe('hidden')
   })
 })
 

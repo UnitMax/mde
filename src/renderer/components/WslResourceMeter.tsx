@@ -67,22 +67,20 @@ function Track({ share, className }: { share: number | null; className?: string 
   )
 }
 
-/** One number in the title bar: an icon, the value, and a hairline bar under both. */
+/** One number of the meter: an icon, the value, and a hairline bar under both. */
 function Gauge({
   icon,
   value,
   share,
-  width,
   testId,
 }: {
   icon: JSX.Element
   value: string
   share: number | null
-  width: string
   testId: string
 }): JSX.Element {
   return (
-    <span className="flex flex-col gap-[3px]" style={{ width }} data-testid={testId}>
+    <span className="flex min-w-0 flex-1 flex-col gap-[3px]" data-testid={testId}>
       <span className="flex items-center gap-1 leading-none">
         {icon}
         <span className="flex-1 whitespace-nowrap text-right">{value}</span>
@@ -195,14 +193,14 @@ function Details({ sample, history }: { sample: RunningSample; history: number[]
 }
 
 /**
- * WSL's CPU and memory in the title bar, with the details in a panel. Mounting it starts the
+ * WSL's CPU and memory in a row under the thread list, with the details in a panel. Mounting it starts the
  * readings in the main process and unmounting stops them, so it costs nothing while switched off.
  */
 export function WslResourceMeter(): JSX.Element | null {
   const { sample, history } = useWslResources()
   if (sample?.state === 'unavailable') return null
 
-  const chip = 'app-no-drag mr-1 flex h-6 shrink-0 items-center gap-2.5 whitespace-nowrap rounded px-1.5 text-[11px] tabular-nums text-fg-muted'
+  const chip = 'flex h-7 min-w-0 flex-1 items-center gap-3 whitespace-nowrap rounded-md px-1.5 text-[11px] tabular-nums text-fg-muted transition-colors'
 
   if (!sample || sample.state === 'stopped') {
     return (
@@ -235,18 +233,16 @@ export function WslResourceMeter(): JSX.Element | null {
             icon={<Cpu className="h-3 w-3 shrink-0" />}
             value={sample.cpu === null ? '…' : formatShare(sample.cpu)}
             share={sample.cpu}
-            width="2.9rem"
           />
           <Gauge
             testId="wsl-resource-memory"
             icon={<MemoryStick className="h-3 w-3 shrink-0" />}
             value={formatMemory(sample.memoryUsed)}
             share={memoryShare}
-            width="4rem"
           />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="p-1">
+      <DropdownMenuContent side="top" align="start" className="p-1">
         <Details sample={sample} history={history} />
       </DropdownMenuContent>
     </DropdownMenu>

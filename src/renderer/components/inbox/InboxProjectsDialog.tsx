@@ -207,7 +207,7 @@ export function InboxProjectsDialog({
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         {/* The icon picker makes the form tall; in a short window the dialog scrolls instead of running off the screen. */}
-        <DialogContent className={cn('max-h-[calc(100vh-2rem)] overflow-y-auto', shown.kind === 'worktrees' ? 'max-w-2xl' : 'max-w-lg')} data-testid="inbox-projects">
+        <DialogContent className={cn('max-h-(--dialog-room) overflow-y-auto', shown.kind === 'worktrees' ? 'max-w-2xl' : 'max-w-lg')} data-testid="inbox-projects">
           <DialogHeader>
             {(shown.kind === 'add' || shown.kind === 'edit') && (
               <Button

@@ -483,7 +483,7 @@ export function SandboxOverviewDialog(): JSX.Element {
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) close() }}>
-      <DialogContent className="flex h-[min(44rem,calc(100vh-2rem))] max-w-4xl flex-col gap-0 overflow-hidden p-0" data-testid="sandbox-overview">
+      <DialogContent className="flex h-[min(44rem,var(--dialog-room))] max-w-4xl flex-col gap-0 overflow-hidden p-0" data-testid="sandbox-overview">
         <div className="flex items-center gap-2 border-b border-line px-5 py-3 pr-12">
           <Box aria-hidden className="h-4 w-4 text-accent" />
           <DialogTitle className="text-[14px]">Sandboxes</DialogTitle>

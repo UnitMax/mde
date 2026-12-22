@@ -139,7 +139,7 @@ export function TodoProjectList({ onNewProject, onNewTask }: { onNewProject: () 
   const selectTodoProject = useWorkspace((state) => state.selectTodoProject)
   return (
     <div data-testid="todo-project-list" className="flex w-52 shrink-0 flex-col border-r border-line">
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-2.5">
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 pt-[calc(0.625rem+min(var(--lights-inset),2rem))]">
         <div className="flex items-center px-2 py-1">
           <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-fg-muted">
             To Do projects

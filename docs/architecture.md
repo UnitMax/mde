@@ -111,8 +111,7 @@ changes after startup. Initialization restores the thread only when it exists in
 thread events received during startup). A missing thread opens the Inbox's new-thread page; that page's empty selection
 is also remembered. Missing, malformed or unavailable storage opens the new-thread page.
 
-**What lies over the window.** The Inbox is the only view. To Do and the drop-down terminal lie over it, below the title
-bar, both drawn by `components/WindowOverlay.tsx`: dropped down over two thirds of the height with a veil beside it, where
+**What lies over the window.** The Inbox is the only view. To Do and the drop-down terminal lie over it, both drawn by `components/WindowOverlay.tsx`: dropped down over two thirds of the height with a veil beside it, where
 a click puts it away, or filling the window with the button in its header. Only one is there at a time (each puts the
 other away as it opens), neither is kept between runs, and the keyboard goes back to where it was. `todoPlace` in
 `store/workspace.ts` is `hidden`, `drop-down` or `full`; To Do always opens dropped down. Escape puts it away too, except
@@ -122,11 +121,9 @@ so on) check `todoPlace` and do nothing meanwhile; Ctrl+N and Ctrl+F are To Do's
 dialogs are not part of what drops down, so a task being written stays when To Do goes. A thread under To Do does not
 count as being looked at: its news still alerts.
 
-F7 shows or hides To Do, and F8 goes back to the Inbox: it puts away To Do or a terminal lying over the window and
-gives the message box the keyboard. Each title bar button shows its key as a small keycap. Like F9
-to F11 they are caught in the main process (`src/main/workspace-view-key.ts`, `before-input-event` of the window and of
-MDE browser pages), so terminals and browser pages never see them, while the renderer says it is ready
-(`workspace-view-key:active`), and sent to it as `workspace-view:select`. A held key is
+F7 shows or hides To Do, like its icon in the activity bar. Like F9 to F11 it is caught in the main process
+(`src/main/todo-key.ts`, `before-input-event` of the window and of MDE browser pages), so terminals and browser pages
+never see it, while the renderer says it is ready (`todo-key:active`), and sent to it as `todo-key:toggle`. A held key is
 swallowed. An open dialog ignores the key. F2 stays the rename key and F5 the MDE browser's reload.
 
 #### Keyboard shortcuts
@@ -242,7 +239,7 @@ reduced-motion setting nothing animates: each canvas draws one still picture.
   near the cursor lean toward it) and **Contours** (a topographic map of drifting noise traced with marching squares,
   `backgrounds/contours-math.ts`, with every fourth line heavier). `FancyBackground` is a canvas at `-z-10` in `App`'s
   root, which is `isolate`d, so it sits above the root's color and below every panel; it lets every click through. The
-  panels that carry `fancy-glass` (title bar, both sidebars, the Files panel) become frosted
+  panels that carry `fancy-glass` (both sidebars, the activity bar) become frosted
   glass over it, by a rule in `index.css` that applies only under the `data-fancy-bg` attribute `App` sets while the
   background is on; terminals and dialogs stay solid. All three are 2D canvases, not shaders: terminals hold WebGL
   contexts, Chromium drops the oldest one past a limit, and a background must never take a terminal's. Each draws at
@@ -475,7 +472,7 @@ whole command, the thread that asked, and **Run**, **Run, and allow for an hour*
 and a change to the setting made while a pane is being added still applies to it. Closing the pane or its
 shell ending drops a waiting command.
 
-While the terminal cannot be seen, an agent opening one puts a dot on the title bar's Terminal button and on
+While the terminal cannot be seen, an agent opening one puts a dot on
 the activity bar's Terminal icon until it is shown. While commands wait, the dots stay, and the button's accessible
 name says so ("a command waits for approval"), until they are answered.
 
@@ -600,7 +597,7 @@ search and status filter, so parked pinned threads stay under Parked. The option
 `inbox.json` through `inbox:set-pinned`; older records without it are unpinned.
 
 The button just left of the thread's title (`ThreadListToggle`; in the top-left corner of the new-thread page, which has
-no title bar) hides the left-hand sidebar with the thread list so the conversation gets the full width, and shows it
+no header) hides the left-hand sidebar with the thread list so the conversation gets the full width, and shows it
 again. The sidebar is only hidden with CSS, not unmounted, because the Inbox panel also handles Ctrl+N and reads the
 drafts. The choice is kept in `localStorage` (`mde.inbox-thread-list-hidden`), off by default, and only applies in the
 Inbox. Ctrl+O still switches threads while the list is hidden.
@@ -622,7 +619,7 @@ narrower, so nothing is cut off at the window's edge (`store/inbox-room.ts`, mea
 width less its fixed icon columns, never from the sidebars' drawn widths).
 
 While hidden, the list can be shown for a moment from the window's left edge, like a hidden Dock
-(`components/inbox/thread-list-peek.ts`): a 6 px strip along the left of the area under the title bar shows it after
+(`components/inbox/thread-list-peek.ts`): a 6 px strip along the window's left edge shows it after
 the pointer rests there for 100 ms (not while a mouse button is held, so a drag past the edge does not), and it slides
 in over the conversation and the terminal without taking room. It slides out 300 ms after the pointer leaves
 it, unless a text field in it, such as the search box, has the keyboard (then it goes once the keyboard moves
@@ -1479,11 +1476,11 @@ The same menu has **Open in Terminal** (on a file, **Open containing folder in T
 
 **Where the terminal is.** In the Inbox the terminal has three places: the sidebar's Terminal view, a panel below the conversation, and dropping down over the window (`placement` in `store/terminal-place.ts`: `sidebar`, `bottom` or `drop-down`). Wherever it is, it has the same header (`TerminalHeader` in `components/inbox/TerminalHeader.tsx`): its tabs, a switch of three icons for the places (a `radiogroup`, the current place pressed), **Fill the window** and **Hide**. In the sidebar, the header is the Terminal view's title row, and Hide hides the sidebar. An Inbox that cannot be used (Linux) has neither a sidebar nor a conversation, so there the terminal always drops down, whatever place it has in the Inbox, and the switch is not offered.
 
-The title bar's **Terminal** button (`TerminalTitleButton`) and F11 show and hide the terminal where it is (`toggleTerminal`); under To Do, they put To Do away and bring it into view; shown, it takes the keyboard, and hidden, it gives it back. The button is pressed while the terminal is on screen, and carries a dot when an agent opened a terminal or waits for a command's approval while it was hidden (`useHiddenTerminalNews`). F11 is caught in the main process (`before-input-event`, `src/main/terminal-key.ts`), so it works whichever pane or browser page has the keyboard and the shell never receives it, and a held key is swallowed. The window tells the main process through `terminal-key:active` when it is ready for the key (and the main process forgets it when the page reloads); until then F11 puts the window in full screen. The press comes back as the `terminal-key:toggle` event, which an open dialog ignores.
+The activity bar's **Terminal** icon, while the terminal is not in the sidebar, and F11 show and hide the terminal where it is (`toggleTerminal`); under To Do, they put To Do away and bring it into view; shown, it takes the keyboard, and hidden, it gives it back. The icon carries a dot when an agent opened a terminal or waits for a command's approval while it was hidden (`useHiddenTerminalNews`). F11 is caught in the main process (`before-input-event`, `src/main/terminal-key.ts`), so it works whichever pane or browser page has the keyboard and the shell never receives it, and a held key is swallowed. The window tells the main process through `terminal-key:active` when it is ready for the key (and the main process forgets it when the page reloads); until then F11 puts the window in full screen. The press comes back as the `terminal-key:toggle` event, which an open dialog ignores.
 
 While the terminal is not in the sidebar, the activity bar keeps its Terminal icon, with a small mark of where it is on its corner; clicking it shows or hides the terminal there, and the sidebar never shows a placeholder for it (the stored Terminal tab falls back to Files). It carries the same dot.
 
-**Drop-down and full window.** `TerminalOverlay` draws the terminal over everything below the title bar. Dropped down, it hangs from the title bar over two thirds of the height, with a veil beside it: a click on the veil puts it away. Filling the window (`full`) works from every place and ends with the same button, a place chosen, or the terminal hidden; the terminal then is where it was. Neither is kept between runs, so a restart never covers the conversation, and both end when To Do is opened. Whatever opens beneath it goes in front by putting it away (`uncover`): a pane's or the thread's Git graph, a diff under review, a file from the tree, F9 to the message box, text or a pane sent to a message. A pane can be dropped into the message box through the veil. MDE browser pages, which are native views above the window, step aside while it is there.
+**Drop-down and full window.** `TerminalOverlay` draws the terminal over everything. Dropped down, it hangs from the top of the window over two thirds of the height, with a veil beside it: a click on the veil puts it away. Filling the window (`full`) works from every place and ends with the same button, a place chosen, or the terminal hidden; the terminal then is where it was. Neither is kept between runs, so a restart never covers the conversation, and both end when To Do is opened. Whatever opens beneath it goes in front by putting it away (`uncover`): a pane's or the thread's Git graph, a diff under review, a file from the tree, F9 to the message box, text or a pane sent to a message. A pane can be dropped into the message box through the veil. MDE browser pages, which are native views above the window, step aside while it is there.
 
 **Bottom panel.** The terminal can also sit in a panel along the bottom of the conversation, like an editor's bottom panel: the header's switch puts it there from any place. Only the terminal can go there; the other sidebar tabs stay in the sidebar. The panel sits inside the conversation's `<main>` column, below the conversation area (`components/inbox/BottomTerminal.tsx`, mounted in `App.tsx`), so the thread list and the right-hand sidebar keep their full height, and what opens over the conversation (a Git graph, a diff, a file) covers only the area above it. Its top edge drags it taller or shorter (arrow keys, Home and End work on it, a double-click resets it to 300 px); it is never shorter than 120 px and never so tall that the conversation above gets under 200 px, and a height set in a taller window is kept but shown only as tall as this one allows. The placement, the height and whether the panel was hidden are kept in `localStorage` (`mde.inbox-terminal-place`). The panel covers nothing, so it opens as it was left, without taking the keyboard. While the terminal is there or over the window, new panes from the Files tree or an agent split to the right.
 
@@ -2938,30 +2935,37 @@ read that service's server list again.
 
 ### Window chrome
 
-The OS title bar is hidden (`titleBarStyle: 'hidden'`) and the renderer draws its own bar,
-`TitleBar`, across the top of the window. It is the window's drag
-handle (`-webkit-app-region: drag`; buttons inside it opt out with `app-no-drag`). The title bar
-places workspace navigation beside the title; the Settings button is at the foot of the left sidebar.
-The Terminal button is at its right. On Windows and Linux the OS still draws the minimize, maximize
-and close buttons over the right edge (Electron's Window Controls Overlay), so snap layouts and
-resize borders keep working; the bar's content is confined to the area left of them with
-`env(titlebar-area-x)` and `env(titlebar-area-width)`. macOS keeps its traffic lights and the bar
-leaves room for them.
+The OS title bar is hidden (`titleBarStyle: 'hidden'`) and there is none in its place: every column runs up to the top of
+the window, where its own first row is (the thread list's search, the thread's header, the sidebar's title). On Windows
+and Linux the OS still draws the minimize, maximize and close buttons over the top right corner (Electron's Window
+Controls Overlay), so snap layouts and resize borders keep working; macOS keeps its traffic lights at the top left.
 
-`src/main/window-chrome.ts` keeps those native buttons matching the app. The renderer sends the
-current theme's panel and muted-text colors over `window-chrome:set` at startup and whenever the
-theme changes, and the main process re-applies them with `setTitleBarOverlay`. The buttons are a
-constant 32 device pixels tall. The bar does not hard-code a height: `.title-bar` reads it back
-from `env(titlebar-area-height)`, which is that height as a CSS length at the current page zoom, so
-the bar and the buttons stay level at any zoom. This also covers a zoom Chromium restores at
-startup or that changes by mouse wheel, which the main process never sees. Do not scale the overlay
-height by zoom in the main process: if its idea of the zoom differs from the page's, the buttons
-overhang the bar and the bar's bottom line no longer meets them.
+**Room for the buttons.** `index.css` reads it back from the OS: `--window-controls` is the width the buttons take
+(from `env(titlebar-area-x)` and `env(titlebar-area-width)`, zero without an overlay), `--window-lights` that of a Mac's
+traffic lights, and `--window-row` the height of the rows at the top, never lower than the buttons. The buttons are a
+constant 44 device pixels tall (`WINDOW_BUTTONS_HEIGHT` in `src/main/window-chrome.ts`) and these are CSS lengths at the
+current page zoom, so nothing runs beneath them at any zoom, also at one Chromium restores at startup or that changes by
+mouse wheel, which the main process never sees. The activity bar starts below the buttons, and the sidebar's title row
+ends before them. With the sidebar hidden, whatever is at the top of the conversation does: `App.tsx` sets
+`--controls-inset` and `--lights-inset` on `<main>`, and every header that can be there (the thread's, a subagent's, the
+file viewer's, the Git graph's, the change review's) pads by them; a file beside the conversation takes over the right
+one, and To Do or the terminal filling the window sets both for itself. A new header at the top has to do the same.
+Tall dialogs stay below the buttons with `--dialog-room`. In the narrowest sidebars the terminal's tabs go into a row of
+their own, as the buttons leave them no room.
+
+**Dragging the window.** The window is dragged by those rows (`app-drag`, and the row of a `thread-header`). A drag region
+takes every click in its rectangle whatever is drawn above it, except where an element later in the page opts out. The
+style sheet therefore opts out the controls inside such a row, and dialogs, menus and what lies over the window. Anything
+else that opens over the top of a column needs `app-no-drag` on its root; its own header can be a drag region again.
+
+The renderer sends the current theme's panel and muted-text colors over `window-chrome:set` at startup and whenever the
+theme changes. The buttons are drawn in the muted color with no ground of their own (`setTitleBarOverlay`), so the
+sidebar, the conversation or the veil of a dialog shows through.
 
 The hover and pressed backgrounds of the minimize and maximize buttons are a fixed wash of the
 OS's own caption color, not something the app can set, and that color follows the OS light or dark
-setting. On a dark bar under a light OS theme the wash is black and the hover is invisible, so the
-main process sets `nativeTheme.themeSource` to match the brightness of the bar color. The close
+setting. On a dark theme under a light OS theme the wash is black and the hover is invisible, so the
+main process sets `nativeTheme.themeSource` to match the brightness of the panel color. The close
 button keeps its fixed red.
 
 ### Themes
@@ -2988,7 +2992,7 @@ normal ones on a light theme, where the bright ones fade; light terminals set xt
 (4.5, and 7 for High contrast light) so the faint grays a program picks for a dark ground stay readable, and dark
 terminals use 3, which lifts only the deep reds and blues a palette leaves too dark for its ground; an
 agent's own color in the composer is blended with the text color on a light theme (`--agent-color-strength`);
-and the native window gets the brightness of the title bar (see **Window chrome** above). The terminal's
+and the native window gets the brightness of the panel color (see **Window chrome** above). The terminal's
 foreground and background still go to the PTY, so a program asking for the background color (OSC 11) hears that
 the ground is light and can pick its own light colors.
 
@@ -3416,7 +3420,7 @@ Regression evidence and platform limits are in
 ### WSL resource meter
 
 Settings → Appearance → **WSL resource meter** (Windows only, off by default, saved with the local
-terminal settings) puts WSL's CPU and memory use in the title bar of the full window
+terminal settings) puts WSL's CPU and memory use in a row under the thread list
 (`WslResourceMeter`): the processor load as a percentage and the memory in use, each with a thin bar
 that turns amber from 75% and red from 90%. Clicking it opens a panel with the load over the last two
 minutes, one bar for each logical processor, and memory and swap. With no distro running it reads
@@ -3536,8 +3540,8 @@ full-window image viewer. Nothing is fetched from the web for it, and no instruc
   address can carry data out. The reply shows a card with the address and **Open in browser**, which hands it to the
   system browser (`openInSystemBrowser`, with the main process's URL check). A path outside the folder, a file that is
   not there or not a picture says so in a card of its own. Before this, the Markdown kept only the alt text.
-- **The viewer** (`components/images/ImageViewer.tsx`, store `store/image-viewer.ts`) opens over the whole window under
-  the title bar: a capsule with the picture's name, file, size and bytes, and where it came from ("You · 14:28",
+- **The viewer** (`components/images/ImageViewer.tsx`, store `store/image-viewer.ts`) opens over the whole window: a
+  capsule with the picture's name, file, size and bytes, and where it came from ("You · 14:28",
   "Agent · 14:30"), which closes the viewer and scrolls to that message; position ("4 of 7"); zoom out, Fit or the
   percentage, zoom in, Copy (drawn through a canvas to PNG and handed to `clipboard.writeImage`, which the main process
   checks and writes with Electron's `clipboard.write`), open the file in MDE, close. A filmstrip at the bottom holds every
