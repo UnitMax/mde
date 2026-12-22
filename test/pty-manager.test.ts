@@ -1,7 +1,5 @@
-import { homedir, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { homedir } from 'node:os'
 import fs from 'node:fs'
-import { pathToFileURL } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Session } from '@shared/types'
 
@@ -70,6 +68,8 @@ function wslSession(): Session {
 
 describe('PtyManager runtime terminal identities', () => {
   beforeEach(() => {
+    // Native terminals exist on Linux and macOS only; the Windows tests below run WSL ones and say so themselves.
+    vi.spyOn(process, 'platform', 'get').mockReturnValue('linux')
     vi.spyOn(hostExecutables, 'resolveWslExecutable').mockReturnValue(wslExecutable)
     ptyMock.children.clear()
     ptyMock.spawn.mockReset()
@@ -397,11 +397,10 @@ describe('PtyManager runtime terminal identities', () => {
     const source = sourceSession()
     manager.ensure('pane-a', source, { cols: 80, rows: 24 }, palette)
     manager.ensure('pane-b', source, { cols: 80, rows: 24 }, palette)
-    // A native Windows directory is kept as `C:/...`, the form Git and fs accept, whichever way it was reported.
-    const first = join(tmpdir(), 'mde-first').replaceAll('\\', '/')
-    const second = join(tmpdir(), 'mde-second').replaceAll('\\', '/')
-    ptyMock.children.get('pane-1')?.dataListener?.(`\u001b]7;${pathToFileURL(first).href}\u0007`)
-    ptyMock.children.get('pane-2')?.dataListener?.(`\u001b]7;${pathToFileURL(second).href}\u0007`)
+    const first = '/tmp/mde-first'
+    const second = '/tmp/mde-second'
+    ptyMock.children.get('pane-1')?.dataListener?.(`\u001b]7;file://${first}\u0007`)
+    ptyMock.children.get('pane-2')?.dataListener?.(`\u001b]7;file://${second}\u0007`)
     manager.disposeAll()
 
     const nextRun = new PtyManager(events, saved)

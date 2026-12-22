@@ -59,6 +59,9 @@ function droppedFile(nativePath?: string, name = 'image.png'): DropPtyFile {
   return { name, ...(nativePath ? { nativePath } : {}) }
 }
 
+/** A native terminal takes this computer's own paths. Windows has none: its terminals run in WSL, and those drops have tests of their own. */
+const nativeTerminalIt = it.skipIf(process.platform === 'win32')
+
 describe('terminal file drops', () => {
   beforeEach(() => {
     wslMock.runWslCommand.mockReset()
@@ -240,7 +243,7 @@ describe('terminal file drops', () => {
     }
   })
 
-  it('does not paste a live command when a spoofed pane claims to be a TUI', async () => {
+  nativeTerminalIt('does not paste a live command when a spoofed pane claims to be a TUI', async () => {
     // Terminal output can enter the alternate screen and never leave it, so a
     // real shell prompt can be drawing in a pane mde classifies as a TUI. A
     // dropped filename from a cloned repository must stay inert there.
@@ -269,7 +272,7 @@ describe('terminal file drops', () => {
     }
   })
 
-  it('leaves an ordinary agent-TUI drop unquoted', async () => {
+  nativeTerminalIt('leaves an ordinary agent-TUI drop unquoted', async () => {
     const directory = await mkdtemp(join(tmpdir(), 'mde-drop-'))
     const plain = join(directory, 'My Screenshot.png')
     await writeFile(plain, '')
