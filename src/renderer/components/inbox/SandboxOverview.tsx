@@ -1,10 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowDownToLine, Box, LoaderCircle, MessageSquare, MessageSquarePlus, Play, RefreshCw, Settings, ShieldAlert, Square, Trash2 } from 'lucide-react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import {
-  formatSandboxRules,
-  parseSandboxRules,
+  ArrowDownToLine,
+  Box,
+  Globe,
+  LoaderCircle,
+  MessageSquare,
+  Play,
+  Plus,
+  RefreshCw,
+  Settings,
+  Square,
+  SquareTerminal,
+  Trash2,
+  TriangleAlert,
+  X,
+} from 'lucide-react'
+import {
   type SandboxDecision,
-  type SandboxDiskUsage,
   type SandboxQuestion,
   type SandboxState,
   type SandboxSummary,
@@ -20,171 +32,87 @@ import {
   AlertDialogFooter,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { SandboxNetworkWarning } from '@/components/inbox/SandboxNetworkWarning'
-import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Button, type ButtonProps } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { CopyButton } from '@/components/inbox/chat-ui'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
-import { NetworkLog, QuestionCard, bytes } from '@/components/inbox/SandboxChip'
+import { useSandboxBringBack } from '@/components/inbox/SandboxBringBack'
+import { NetworkLog, QuestionCard, bytes, sandboxShortName } from '@/components/inbox/SandboxChip'
+import { SandboxDisk } from '@/components/inbox/SandboxDisk'
+import { DirectModelAccess, SandboxHosts } from '@/components/inbox/SandboxHosts'
+import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
+import { inboxStatusChip, shortAge } from '@/lib/inbox'
 import { ipcErrorMessage } from '@/lib/ipc-error'
+import { sandboxConnections } from '@/lib/sandbox-network'
+import { DOT_CLASS, SANDBOX_GROUPS, sandboxGroup, sandboxStatusLabel, TONE_CLASS } from '@/lib/sandbox-status'
 import { notify, notifyActionError, threadDisplayTitle } from '@/lib/toasts'
 import { cn } from '@/lib/utils'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxDrafts } from '@/store/inbox-drafts'
+import { useInboxTerminal } from '@/store/inbox-terminal'
 import { useSandboxOverview } from '@/store/sandbox-overview'
 import { useSandboxRecipeNames } from '@/store/sandbox-recipes'
-import { useWorkspace } from '@/store/workspace'
-import { useSandboxBringBack } from '@/components/inbox/SandboxBringBack'
-import { sandboxStatusLabel, TONE_CLASS, DOT_CLASS } from '@/lib/sandbox-status'
 import { refreshSandboxStatus as refresh, useSandboxStatus, watchSandboxStatus } from '@/store/sandbox-status'
+import { useWorkspace } from '@/store/workspace'
+
+const CONTAINERS: Record<SandboxSummary['containers'], string> = {
+  running: 'Running', partly: 'Partly running', stopped: 'Stopped', missing: 'Missing', unknown: 'Unknown',
+}
 
 function dateLabel(time: number): string {
   return new Date(time).toLocaleString([], { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
 }
 
-function Section({ title, children, aside }: { title: string; children: React.ReactNode; aside?: React.ReactNode }): JSX.Element {
+/** A button of the dialog, with a spinner in its icon's place while what it started runs. */
+function Action({ icon, busy = false, className, children, ...props }: ButtonProps & { icon: ReactNode; busy?: boolean }): JSX.Element {
   return (
-    <section className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        <h3 className="text-[11px] font-medium uppercase tracking-wide text-fg-subtle">{title}</h3>
-        <span className="flex-1" />
-        {aside}
-      </div>
+    <Button size="sm" variant="secondary" className={cn('h-[30px] rounded-lg', className)} {...props}>
+      {busy ? <LoaderCircle aria-hidden className="h-3.5 w-3.5 motion-safe:animate-spin" /> : icon}
       {children}
-    </section>
+    </Button>
   )
 }
 
-/** The rules of one sandbox only, as lines; the rules of every sandbox are in Settings. */
-function SandboxRules({ summary }: { summary: SandboxSummary }): JSX.Element {
-  const saved = formatSandboxRules(summary.allow)
-  const [text, setText] = useState(saved)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-  useEffect(() => { setText(saved); setError(null) }, [summary.sandboxId, saved])
-  const parsed = useMemo(() => parseSandboxRules(text), [text])
-  const changed = text.trim() !== saved.trim()
-  const save = (): void => {
-    if (parsed.problem) return
-    setBusy(true)
-    setError(null)
-    window.api.sandbox.setRules({ sandboxId: summary.sandboxId, allow: parsed.rules }).then(
-      () => setText(formatSandboxRules(parsed.rules)),
-      (failure) => setError(ipcErrorMessage(failure, 'Could not save the rules.')),
-    ).finally(() => setBusy(false))
-  }
+function CloseButton({ className }: { className?: string }): JSX.Element {
   return (
-    <div className="flex flex-col gap-1">
-      <textarea
-        value={text}
-        onChange={(event) => setText(event.target.value)}
-        rows={Math.min(8, Math.max(3, text.split('\n').length + 1))}
-        spellCheck={false}
-        data-testid="sandbox-overview-rules"
-        aria-label="Hosts this sandbox may reach"
-        placeholder="None of its own yet. Hosts allowed with “In this sandbox” show up here."
-        className="block w-full resize-y rounded border border-line-strong bg-bg px-2.5 py-1.5 font-mono text-[12px] text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
-      />
-      <SandboxNetworkWarning hosts={parsed.rules.map((rule) => rule.host)} />
-      <div className="flex items-center gap-2">
-        <p className={cn('min-w-0 flex-1 text-[11px]', parsed.problem || error ? 'text-danger' : 'text-fg-subtle')} role={parsed.problem || error ? 'alert' : undefined}>
-          {parsed.problem ?? error ?? 'Enter one host per line. Use host, host:port or *.domain. Add “private” to allow a local address.'}
-        </p>
-        {changed && (
-          <>
-            <Button size="sm" variant="ghost" onClick={() => setText(saved)} disabled={busy}>Undo</Button>
-            <Button size="sm" onClick={save} disabled={busy || !!parsed.problem} data-testid="sandbox-overview-rules-save">
-              {busy && <LoaderCircle aria-hidden className="mr-1 h-3 w-3 motion-safe:animate-spin" />}
-              Save
-            </Button>
-          </>
-        )}
-      </div>
-    </div>
+    <DialogClose className={cn('flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-fg-subtle transition-colors hover:bg-hover hover:text-fg', className)} title="Close">
+      <X aria-hidden className="h-4 w-4" />
+      <span className="sr-only">Close</span>
+    </DialogClose>
   )
 }
 
-/**
- * The sandbox's switch for reaching model hosts around the broker (P1.29). Off, they are reached only through the
- * broker, which always sends the person's key; on, a direct connection could carry any key to any account.
- */
-function DirectModelAccess({ sandboxId, on }: { sandboxId: string; on: boolean }): JSX.Element {
-  const [busy, setBusy] = useState(false)
-  const toggle = (next: boolean): void => {
-    setBusy(true)
-    window.api.sandbox.setDirectModel({ sandboxId, on: next })
-      .catch((failure) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(failure, next ? 'Could not turn on direct model access.' : 'Could not turn off direct model access.') }))
-      .finally(() => setBusy(false))
-  }
+/** A rule covers a refused destination by now, so its row need not offer to allow it. */
+function covered(summary: SandboxSummary, host: string, port: number): boolean {
+  return summary.allow.some((rule) => (!rule.port || rule.port === port)
+    && (rule.host.startsWith('*.') ? host.endsWith(rule.host.slice(1)) : rule.host === host))
+}
+
+/** The branch the sandbox began with, joined to the one it works on, as the thread list's hover card draws them. */
+function Branches({ base, branch }: { base: string; branch: string }): JSX.Element {
   return (
-    <div className="flex flex-col gap-1">
-      <label className={cn('flex cursor-pointer items-center gap-2 text-[12.5px]', on ? 'text-danger' : 'text-fg')}>
-        <input type="checkbox" checked={on} disabled={busy} onChange={(event) => toggle(event.target.checked)} className="accent-[var(--color-danger)]" data-testid="sandbox-overview-direct-model" />
-        <ShieldAlert aria-hidden className="h-3.5 w-3.5 shrink-0" />
-        Direct model access
-        {busy && <LoaderCircle aria-hidden className="h-3 w-3 motion-safe:animate-spin" />}
-      </label>
-      <p className="text-[11px] text-fg-subtle">
-        {on
-          ? 'On: the sandbox can reach your model hosts around the broker, with any API key, so it could send your code to another account. Your network rules still decide. Turning it off cuts every open connection.'
-          : 'Off: your model hosts are reached only through the broker, which always sends your own key. A direct connection asks with a warning first.'}
+    <div className="min-w-0 flex-1 text-[12.5px] leading-[18px]">
+      <p className="relative py-0.5 pl-[21px] text-fg-muted" title={`Started from ${base}`}>
+        <span aria-hidden className="absolute left-0.5 top-[7px] h-2 w-2 rounded-full border-[1.5px] border-fg-subtle" />
+        <span aria-hidden className="absolute -bottom-[7px] left-[5.25px] top-[15px] w-[1.5px] bg-fg/15" />
+        <span className="sr-only">Started from </span>
+        <span className="block truncate" data-testid="sandbox-overview-base">{base}</span>
+      </p>
+      <p className="relative py-0.5 pl-[21px] text-fg" title={`Works on ${branch}`}>
+        <span aria-hidden className="absolute left-0.5 top-[7px] h-2 w-2 rounded-full bg-fg" />
+        <span className="sr-only">Works on </span>
+        <span className="block truncate font-mono text-[12px]">{branch}</span>
       </p>
     </div>
   )
 }
 
-function diskSize(value: number | null): string {
-  if (value === null) return 'Unavailable'
-  if (value < 1000) return `${value} B`
-  const power = Math.min(4, Math.floor(Math.log10(value) / 3))
-  return `${(value / 1000 ** power).toFixed(1)} ${['B', 'KB', 'MB', 'GB', 'TB'][power]}`
-}
-
-function DiskUsage({ sandboxId }: { sandboxId: string }): JSX.Element {
-  const [usage, setUsage] = useState<SandboxDiskUsage | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [refresh, setRefresh] = useState(0)
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    window.api.sandbox.diskUsage({ sandboxId }).then(
-      (result) => { if (!cancelled) setUsage(result) },
-      () => { if (!cancelled) setUsage(null) },
-    ).finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [sandboxId, refresh])
-
-  const total = usage && usage.workspace !== null && usage.home !== null && usage.settings !== null && usage.containers !== null
-    ? usage.workspace + usage.home + usage.settings + usage.containers
-    : null
-
-  return (
-    <Section title="Disk usage" aside={(
-      <Button size="sm" variant="secondary" disabled={loading} onClick={() => setRefresh((n) => n + 1)}
-        aria-label="Refresh disk usage" data-testid="sandbox-overview-refresh-disk">
-        <RefreshCw aria-hidden className={cn('mr-1 h-3 w-3', loading && 'motion-safe:animate-spin')} />
-        Refresh
-      </Button>
-    )}>
-      <div role="status" className="text-[12px] text-fg-muted" data-testid="sandbox-overview-disk">
-        {loading ? 'Measuring disk usage…' : !usage ? 'Docker could not measure disk usage. Try refreshing.' : (
-          <>
-            <p className="font-medium tabular-nums text-fg">{total === null ? 'Total unavailable' : `About ${diskSize(total)} total`}</p>
-            <dl className="my-1 grid grid-cols-2 gap-x-4 gap-y-0.5">
-              <div className="flex justify-between"><dt>Workspace</dt><dd>{diskSize(usage.workspace)}</dd></div>
-              <div className="flex justify-between"><dt>Agent data</dt><dd>{diskSize(usage.home)}</dd></div>
-              <div className="flex justify-between"><dt>Settings and seed</dt><dd>{diskSize(usage.settings)}</dd></div>
-              <div className="flex justify-between"><dt>Container changes</dt><dd>{diskSize(usage.containers)}</dd></div>
-            </dl>
-            <p className="text-fg-subtle">Excludes shared images and Docker logs. Stopping keeps these files. Deleting the sandbox removes them.</p>
-          </>
-        )}
-      </div>
-    </Section>
-  )
-}
-
-function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSummary; onChanged: () => void; onRemoved: () => void }): JSX.Element {
+function SandboxDetail({ summary, askSeconds, onChanged, onRemoved }: {
+  summary: SandboxSummary
+  askSeconds: number | null
+  onChanged: () => void
+  onRemoved: () => void
+}): JSX.Element {
   const folder = useInboxChat((state) => state.folders.find((item) => item.id === summary.folderId))
   const threads = useWorkspace((state) => state.inboxThreads)
   const selectThread = useWorkspace((state) => state.selectInboxThread)
@@ -192,10 +120,12 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   const close = useSandboxOverview((state) => state.close)
   const recipes = useSandboxRecipeNames()
   const [state, setState] = useState<SandboxState | null>(null)
-  const [busy, setBusy] = useState<'start' | 'stop' | 'export' | 'remove' | 'models' | null>(null)
+  const [busy, setBusy] = useState<'start' | 'stop' | 'terminal' | 'export' | 'remove' | 'models' | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
   const [refusedOnly, setRefusedOnly] = useState(false)
+  /** A refused destination on its way to the Allowed hosts field. */
+  const [suggestion, setSuggestion] = useState<{ host: string } | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -211,11 +141,24 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   const running = currentStatus === 'running'
   const containersUp = summary.containers === 'running' || summary.containers === 'partly'
   const inSandbox = threads.filter((thread) => summary.threadIds.includes(thread.id))
+  const present = summary.containers !== 'missing'
+  const error = state?.error ?? summary.error
+  const refused = useMemo(() => sandboxConnections(state?.events ?? []).filter((row) => row.kind !== 'allowed').length, [state])
   const pending = busy !== null || currentStatus === 'starting'
 
   const act = (kind: 'start' | 'stop', call: () => Promise<void>, failure: string): void => {
     setBusy(kind)
     call().catch((error) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(error, failure) })).finally(() => { setBusy(null); onChanged() })
+  }
+  const openTerminal = (): void => {
+    setBusy('terminal')
+    // A stopped sandbox is started first: its shell runs in the sandbox's container.
+    const ready = running ? Promise.resolve() : window.api.sandbox.start({ sandboxId: summary.sandboxId })
+    ready.then(() => {
+      useInboxTerminal.getState().openSandbox(summary.sandboxId)
+      close()
+    }).catch((failure) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(failure, 'Could not open a terminal in the sandbox.') }))
+      .finally(() => { setBusy(null); onChanged() })
   }
   const restart = containersUp || running
   const updateModels = async (): Promise<void> => {
@@ -284,141 +227,205 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
       .catch((failure) => notifyActionError({ label: 'Sandbox', title: ipcErrorMessage(failure, 'Could not answer.') }))
       .finally(onChanged)
 
+  const section = 'border-b border-line py-3 last:border-b-0'
   return (
-    <div className="flex min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-5 py-4" data-testid="sandbox-overview-detail">
-      <div className="flex flex-col gap-1">
-        <div className="flex min-w-0 items-center gap-2">
-          <ProjectIcon icon={folder?.icon} name={folder?.name} size="md" className="text-fg-muted" />
-          <h2 className="min-w-0 truncate text-[15px] font-medium text-fg">{folder?.name ?? 'Removed project'}</h2>
-          <span className="shrink-0 text-[13px] text-fg-muted">· {sandboxStackLabel(summary.stack, recipes)}</span>
+    <div className="@container flex min-w-0 flex-1 flex-col" data-testid="sandbox-overview-detail">
+      <header className="flex shrink-0 items-center gap-3 border-b border-line py-[18px] pl-6 pr-3">
+        <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-fg/5 text-fg-muted">
+          <ProjectIcon icon={folder?.icon} name={folder?.name} size="lg" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <h2 className="min-w-0 truncate text-[17px] font-semibold leading-[22px] tracking-tight text-fg">{folder?.name ?? 'Removed project'}</h2>
+            <span className={cn('flex shrink-0 items-center gap-1.5 text-[12px] font-medium', status.tone === 'muted' ? 'text-fg-muted' : TONE_CLASS[status.tone])} data-testid="sandbox-overview-status">
+              <span aria-hidden className={cn('h-[7px] w-[7px] rounded-full', DOT_CLASS[status.tone])} />
+              {status.label}
+            </span>
+          </div>
+          <p className="text-[12.5px] text-fg-muted" data-testid="sandbox-overview-about">{sandboxStackLabel(summary.stack, recipes)} · {status.detail}</p>
         </div>
-        <p className="truncate font-mono text-[12px] text-fg-muted" title={`Started from ${summary.base}`}>{summary.branch}</p>
-        <p className="text-[12px] text-fg-subtle" data-testid="sandbox-overview-status">
-          <span aria-hidden className={cn('mr-1.5 inline-block h-2 w-2 rounded-full align-middle', DOT_CLASS[status.tone])} />
-          <span className={cn('whitespace-nowrap', TONE_CLASS[status.tone])}>{status.label}</span>
-          {' · '}{status.detail}
-        </p>
-        {(state?.error ?? summary.error) && <p role="alert" className="text-[12px] text-danger">{state?.error ?? summary.error}</p>}
-        {policyWarning && <p role="alert" className="text-[12px] text-danger">{policyWarning}</p>}
-      </div>
-
-      <div className="flex flex-wrap items-center gap-1.5">
-        {!running && summary.containers !== 'missing' && (
-          <Button size="sm" variant="secondary" disabled={busy !== null || summary.status === 'starting'} onClick={() => act('start', () => window.api.sandbox.start({ sandboxId: summary.sandboxId }), 'Could not start the sandbox.')} data-testid="sandbox-overview-start">
-            {busy === 'start' || summary.status === 'starting' ? <LoaderCircle aria-hidden className="mr-1 h-3.5 w-3.5 motion-safe:animate-spin" /> : <Play aria-hidden className="mr-1 h-3.5 w-3.5" />}
-            {containersUp ? 'Connect' : 'Start'}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {present && (
+            <Action icon={<SquareTerminal aria-hidden className="h-[15px] w-[15px] text-fg-muted" />} busy={busy === 'terminal'} disabled={pending} onClick={openTerminal} data-testid="sandbox-overview-terminal"
+              title={`A shell inside the sandbox, in a new pane of the Inbox terminal. It has the sandbox's network rules.${running ? '' : ' Starts the sandbox first.'}`}>
+              Terminal
+            </Action>
+          )}
+          {!running && present && (
+            <Action variant="default" icon={<Play aria-hidden className="h-3.5 w-3.5" />} busy={busy === 'start' || currentStatus === 'starting'} disabled={pending} onClick={() => act('start', () => window.api.sandbox.start({ sandboxId: summary.sandboxId }), 'Could not start the sandbox.')} data-testid="sandbox-overview-start">
+              {containersUp ? 'Connect' : 'Start'}
+            </Action>
+          )}
+          {(running || containersUp) && (
+            <Action icon={<Square aria-hidden className="h-3 w-3 text-fg-muted" />} busy={busy === 'stop'} disabled={busy !== null} onClick={() => act('stop', () => window.api.sandbox.stop({ sandboxId: summary.sandboxId }), 'Could not stop the sandbox.')} data-testid="sandbox-overview-stop">
+              Stop
+            </Action>
+          )}
+          <Button size="icon" variant="ghost" className="rounded-lg text-fg-subtle hover:bg-danger/10 hover:text-danger" disabled={pending} onClick={() => { setRemoveError(null); setConfirming(true) }} aria-label="Delete sandbox" title="Delete sandbox…" data-testid="sandbox-overview-delete">
+            <Trash2 aria-hidden className="h-[15px] w-[15px]" />
           </Button>
-        )}
-        {(running || containersUp) && (
-          <Button size="sm" variant="secondary" disabled={busy !== null} onClick={() => act('stop', () => window.api.sandbox.stop({ sandboxId: summary.sandboxId }), 'Could not stop the sandbox.')} data-testid="sandbox-overview-stop">
-            {busy === 'stop' ? <LoaderCircle aria-hidden className="mr-1 h-3.5 w-3.5 motion-safe:animate-spin" /> : <Square aria-hidden className="mr-1 h-3 w-3" />}
-            Stop
-          </Button>
-        )}
-        <Button size="sm" variant="secondary" disabled={busy !== null} onClick={bringBack} data-testid="sandbox-overview-export" title={`Bring the sandbox's work back to the project as the branch ${summary.branch}, including what is not committed. Your checkout is not changed. A stopped sandbox stays stopped.`}>
-          {busy === 'export' ? <LoaderCircle aria-hidden className="mr-1 h-3.5 w-3.5 motion-safe:animate-spin" /> : <ArrowDownToLine aria-hidden className="mr-1 h-3.5 w-3.5" />}
-          Bring back
-        </Button>
-        {summary.containers !== 'missing' && folder && (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => { close(); void useInboxDrafts.getState().openInSandbox(summary.folderId, summary.sandboxId) }}
-            data-testid="sandbox-overview-new-thread"
-            title="Open the new-thread page with this sandbox chosen. The thread shares its files and branch."
-          >
-            <MessageSquarePlus aria-hidden className="mr-1 h-3.5 w-3.5" />
-            New thread here
-          </Button>
-        )}
-        <span className="flex-1" />
-        <Button size="sm" variant="danger" disabled={pending} onClick={() => { setRemoveError(null); setConfirming(true) }} data-testid="sandbox-overview-delete">
-          <Trash2 aria-hidden className="mr-1 h-3.5 w-3.5" />
-          Delete sandbox
-        </Button>
-      </div>
+          <CloseButton />
+        </div>
+      </header>
 
-      {state && state.questions.length > 0 && (
-        <Section title="Waiting for an answer">
-          {state.questions.map((question) => (
-            <QuestionCard key={question.id} question={question} onDecide={(decision) => decide(question, decision)} />
-          ))}
-        </Section>
-      )}
+      {/* Side by side where there is room, each scrolling on its own; in a narrow window one under the other. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto @[45rem]:flex-row @[45rem]:overflow-hidden">
+        <div className="flex min-w-0 shrink-0 flex-col gap-5 px-6 py-5 @[45rem]:flex-1 @[45rem]:shrink @[45rem]:overflow-y-auto">
+          {(error || policyWarning) && (
+            <div className="flex shrink-0 items-start gap-2 rounded-xl bg-danger/10 px-3.5 py-2.5 text-[12px] leading-[18px] text-danger">
+              <TriangleAlert aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <div className="min-w-0 [overflow-wrap:anywhere]">
+                {error && <p role="alert">{error}</p>}
+                {policyWarning && <p role="alert">{policyWarning}</p>}
+              </div>
+            </div>
+          )}
+          {state && state.questions.length > 0 && (
+            <section aria-label="Waiting for an answer" className="flex shrink-0 flex-col gap-2">
+              {state.questions.map((question) => (
+                <QuestionCard key={question.id} question={question} onDecide={(decision) => decide(question, decision)} overview={{ askSeconds }} />
+              ))}
+            </section>
+          )}
 
-      <Section title={inSandbox.length === 1 ? 'Thread' : `Threads (${inSandbox.length})`}>
-        {inSandbox.length === 0 ? (
-          <p className="text-[12px] text-fg-subtle">No Inbox threads use this sandbox.</p>
-        ) : (
-          <ul className="flex flex-col">
-            {inSandbox.map((thread) => (
-              <li key={thread.id}>
-                <button
-                  type="button"
-                  onClick={() => { selectThread(thread.id); close() }}
-                  className="flex w-full min-w-0 items-center gap-2 rounded-md px-1.5 py-1 text-left text-[12.5px] text-fg hover:bg-hover"
-                  data-testid={`sandbox-overview-thread-${thread.id}`}
+          <section aria-label="Branch" className="shrink-0">
+            <div className="flex items-center gap-4 rounded-xl bg-fg/4 px-3.5 py-2.5">
+              <Branches base={summary.base} branch={summary.branch} />
+              <Action icon={<ArrowDownToLine aria-hidden className="h-3.5 w-3.5 text-fg-muted" />} busy={busy === 'export'} disabled={busy !== null} onClick={bringBack} data-testid="sandbox-overview-export"
+                title={`Bring the sandbox's work back to the project as the branch ${summary.branch}, including what is not committed. Your checkout is not changed. A stopped sandbox stays stopped.`}>
+                Bring back
+              </Action>
+            </div>
+            <p className="px-3.5 pt-1.5 text-[11.5px] leading-snug text-fg-subtle">Puts all its work, even uncommitted, on this branch in your project, not in your checkout.</p>
+          </section>
+
+          <section aria-label="Threads" className="shrink-0">
+            <div className="flex min-h-7 items-center gap-2">
+              <h3 className="text-[13px] font-semibold text-fg">{inSandbox.length === 1 ? 'Thread' : 'Threads'}</h3>
+              {inSandbox.length > 1 && <span className="text-[12.5px] tabular-nums text-fg-subtle">{inSandbox.length}</span>}
+              <span className="flex-1" />
+              {present && folder && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="-mr-2.5 rounded-lg"
+                  onClick={() => { close(); void useInboxDrafts.getState().openInSandbox(summary.folderId, summary.sandboxId) }}
+                  data-testid="sandbox-overview-new-thread"
+                  title="Open the new-thread page with this sandbox chosen. The thread shares its files and branch."
                 >
-                  <MessageSquare aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
-                  <span className="min-w-0 truncate">{threadDisplayTitle(thread)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Section>
+                  <Plus aria-hidden className="h-3.5 w-3.5" />
+                  New thread here
+                </Button>
+              )}
+            </div>
+            {inSandbox.length === 0 ? (
+              <p className="text-[12px] text-fg-subtle">No Inbox threads use this sandbox.</p>
+            ) : (
+              <ul className="-mx-2.5 mt-0.5 max-h-44 overflow-y-auto">
+                {inSandbox.map((thread) => {
+                  const chip = inboxStatusChip(thread)
+                  return (
+                    <li key={thread.id}>
+                      <button
+                        type="button"
+                        onClick={() => { selectThread(thread.id); close() }}
+                        className="flex h-[34px] w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-fg hover:bg-fg/5 focus-visible:-outline-offset-2"
+                        data-testid={`sandbox-overview-thread-${thread.id}`}
+                      >
+                        <MessageSquare aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
+                        <span className="min-w-0 flex-1 truncate">{threadDisplayTitle(thread)}</span>
+                        {chip && thread.status !== 'completed'
+                          ? <StatusMark tone={chip.tone} glyph={thread.woke && chip.label === 'Woke up' ? 'alarm' : statusGlyph(thread.status)}>{chip.label}</StatusMark>
+                          : <span className="shrink-0 text-[12px] tabular-nums text-fg-subtle">{shortAge(thread.lastActivityAt)}</span>}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </section>
 
-      <DiskUsage sandboxId={summary.sandboxId} />
-
-      <Section title="Allowed for this sandbox">
-        <SandboxRules summary={summary} />
-      </Section>
-
-      {summary.containers !== 'missing' && (
-        <Section title="Models">
-          <p className="text-[12px] text-fg-muted">
-            This sandbox keeps its own model list. Update it from Settings for all threads in this sandbox.
-            {restart && ' This restarts the agent and interrupts running tasks and terminals. Save your work first.'}
-          </p>
-          <Button size="sm" variant="secondary" className="self-start" disabled={pending || summary.containers === 'unknown'}
-            onClick={() => void updateModels()} data-testid="sandbox-overview-update-models">
-            {busy === 'models' && <LoaderCircle aria-hidden className="mr-1 h-3.5 w-3.5 motion-safe:animate-spin" />}
-            {restart ? 'Update models from Settings and restart agent' : 'Update models from Settings'}
-          </Button>
-        </Section>
-      )}
-
-      <Section title="Model hosts">
-        <DirectModelAccess sandboxId={summary.sandboxId} on={state ? state.directModel : summary.directModel} />
-      </Section>
-
-      <Section
-        title="Network"
-        aside={(
-          <span className="flex items-center gap-3 text-[11px] text-fg-subtle">
-            {state && state.uploaded > 0 && <span>Sent out so far: {bytes(state.uploaded)}</span>}
-            <label className="flex cursor-pointer items-center gap-1.5">
-              <input type="checkbox" checked={refusedOnly} onChange={(event) => setRefusedOnly(event.target.checked)} className="accent-[var(--color-accent)]" data-testid="sandbox-overview-refused-only" />
-              Refused only
-            </label>
-          </span>
-        )}
-      >
-        <div className="rounded-md border border-line px-1 py-0.5">
-          {state ? <NetworkLog events={state.events} refusedOnly={refusedOnly} /> : <p className="px-1 py-1 text-[12px] text-fg-subtle">Reading…</p>}
+          <section aria-label="Network" className="flex shrink-0 flex-col @[45rem]:min-h-56 @[45rem]:flex-1">
+            <div className="mb-2 flex min-h-[26px] items-center gap-2">
+              <h3 className="text-[13px] font-semibold text-fg">Network</h3>
+              {state && state.uploaded > 0 && <span className="text-[12px] tabular-nums text-fg-subtle">{bytes(state.uploaded)} sent out</span>}
+              <span className="flex-1" />
+              {state && state.events.length > 0 && (
+                <div role="group" aria-label="Connections shown" className="flex rounded-lg bg-fg/6 p-0.5 text-[12px] tabular-nums">
+                  {[false, true].map((only) => (
+                    <button
+                      key={String(only)}
+                      type="button"
+                      aria-pressed={refusedOnly === only}
+                      onClick={() => setRefusedOnly(only)}
+                      data-testid={only ? 'sandbox-overview-refused-only' : 'sandbox-overview-all-connections'}
+                      className={cn('h-[22px] rounded-md px-2.5', refusedOnly === only ? 'bg-elevated font-medium text-fg shadow-sm' : 'text-fg-muted hover:text-fg')}
+                    >
+                      {only ? `Refused ${refused}` : 'All'}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className={cn('flex min-h-0 flex-col overflow-hidden rounded-xl border border-line', !!state?.events.length && '@[45rem]:flex-1')}>
+              {state ? (
+                <NetworkLog
+                  events={state.events}
+                  refusedOnly={refusedOnly}
+                  className="max-h-72 @[45rem]:max-h-none"
+                  onAllow={(host, port) => setSuggestion({ host: port ? `${host}:${port}` : host })}
+                  isAllowed={(host, port) => covered(summary, host, port)}
+                  empty={state.events.length ? undefined : (
+                    <div className="flex flex-col items-center px-4 py-6 text-center">
+                      <Globe aria-hidden strokeWidth={1.75} className="mb-2 h-[18px] w-[18px] text-fg-subtle" />
+                      <p className="text-[13px] text-fg">No connections yet</p>
+                      <p className="mt-0.5 text-[11.5px] text-fg-subtle">Every connection shows up here while the sandbox runs, refused ones too.</p>
+                    </div>
+                  )}
+                />
+              ) : <p className="px-3.5 py-3 text-[12px] text-fg-subtle">Reading…</p>}
+            </div>
+            <p className="mt-1.5 text-[11.5px] leading-snug text-fg-subtle">Kept by the sandbox’s proxy since it last started, also while MDE is closed.</p>
+          </section>
         </div>
-        <p className="text-[11px] text-fg-subtle">Kept by the sandbox's proxy since the sandbox last started, also while MDE is closed.</p>
-      </Section>
 
-      <Section title="Details">
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-[12px]">
-          <dt className="text-fg-subtle">Started from</dt><dd className="min-w-0 truncate font-mono text-fg-muted">{summary.base}</dd>
-          <dt className="text-fg-subtle">Made</dt><dd className="text-fg-muted">{dateLabel(summary.createdAt)}</dd>
-          <dt className="text-fg-subtle">Runs in</dt><dd className="text-fg-muted">{summary.host}</dd>
-          <dt className="text-fg-subtle">Containers</dt><dd className="text-fg-muted">{summary.containers}</dd>
-          <dt className="text-fg-subtle">ID</dt><dd className="font-mono text-fg-muted">{summary.sandboxId}</dd>
-        </dl>
-      </Section>
+        <aside aria-label="Limits and details" className="shrink-0 border-t border-line bg-panel px-6 @[45rem]:w-[18.5rem] @[45rem]:overflow-y-auto @[45rem]:border-l @[45rem]:border-t-0 @[45rem]:px-5">
+          <div className={cn(section, 'flex flex-col gap-3.5')}>
+            <SandboxHosts summary={summary} suggestion={suggestion} />
+            <DirectModelAccess sandboxId={summary.sandboxId} on={state ? state.directModel : summary.directModel} />
+          </div>
+          <div className={section}><SandboxDisk sandboxId={summary.sandboxId} /></div>
+          {present && (
+            <section aria-label="Models" className={section}>
+              <div className="flex items-center gap-2">
+                <h3 className="flex-1 text-[13px] font-semibold text-fg">Models</h3>
+                <Action className="h-7" icon={<RefreshCw aria-hidden className="h-3 w-3 text-fg-muted" />} busy={busy === 'models'} disabled={pending || summary.containers === 'unknown'}
+                  onClick={() => void updateModels()} title={restart ? 'Update the models from Settings and restart the agent' : 'Update the models from Settings'} data-testid="sandbox-overview-update-models">
+                  {restart ? 'Update and restart' : 'Update from Settings'}
+                </Action>
+              </div>
+              <p className="mt-1.5 text-[11.5px] leading-snug text-fg-subtle">
+                {restart
+                  ? 'It keeps its own model list. Taking the one from Settings restarts the agent and interrupts running tasks and terminals.'
+                  : 'It keeps its own model list for all its threads.'}
+              </p>
+            </section>
+          )}
+          <section aria-label="Details" className={section}>
+            <h3 className="mb-1.5 text-[13px] font-semibold text-fg">Details</h3>
+            <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-[12px] tabular-nums [&>dd]:text-right [&>dd]:text-fg [&>dt]:text-fg-muted">
+              <dt>Made</dt><dd>{dateLabel(summary.createdAt)}</dd>
+              <dt>Runs in</dt><dd>{summary.host}</dd>
+              <dt>Containers</dt><dd>{CONTAINERS[summary.containers]}</dd>
+              <dt>ID</dt>
+              <dd className="flex items-center justify-end gap-1">
+                <span className="min-w-0 truncate font-mono text-[11.5px]">{summary.sandboxId}</span>
+                <CopyButton text={summary.sandboxId} label="Copy the ID" className="-my-0.5 -mr-1 shrink-0" />
+              </dd>
+            </dl>
+          </section>
+        </aside>
+      </div>
 
       <AlertDialog open={confirming} onOpenChange={(next) => { if (!next && busy === null) setConfirming(false) }}>
         <AlertDialogContent>
@@ -460,83 +467,139 @@ function SandboxDetail({ summary, onChanged, onRemoved }: { summary: SandboxSumm
   )
 }
 
+/** One sandbox in the list: its project, then the name its branch carries, its image and how many threads use it. */
+function SandboxRow({ summary, active, groupLabel, onSelect }: { summary: SandboxSummary; active: boolean; groupLabel: string; onSelect: () => void }): JSX.Element {
+  const folder = useInboxChat((state) => state.folders.find((item) => item.id === summary.folderId))
+  const recipes = useSandboxRecipeNames()
+  const status = sandboxStatusLabel(summary)
+  const said = status.label === groupLabel
+  return (
+    <button
+      type="button"
+      aria-current={active ? 'true' : undefined}
+      onClick={onSelect}
+      data-testid={`sandbox-overview-row-${summary.sandboxId}`}
+      className={cn('flex w-full min-w-0 gap-2 rounded-lg px-2.5 py-[7px] text-left transition-colors focus-visible:-outline-offset-2', active ? 'bg-fg/7' : 'hover:bg-fg/4')}
+    >
+      <ProjectIcon icon={folder?.icon} name={folder?.name} size="md" className="mt-0.5 text-fg-muted" />
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{folder?.name ?? 'Removed project'}</span>
+          {summary.questions > 0 && (
+            <span className="shrink-0 rounded-full bg-warn/12 px-1.5 text-[11px] font-medium leading-[17px] tabular-nums text-warn" title="Connections waiting for an answer">{summary.questions} waiting</span>
+          )}
+        </span>
+        <span className="truncate text-[11.5px] leading-[17px] text-fg-subtle" title={summary.branch}>
+          <span className="font-mono text-[11px]">{sandboxShortName(summary.branch)}</span>
+          {' · '}{sandboxStackShortLabel(summary.stack, recipes)}
+          {' · '}{summary.threadIds.length} {summary.threadIds.length === 1 ? 'thread' : 'threads'}
+        </span>
+        {(!said || summary.policyWarning) && (
+          <span className="truncate text-[11.5px] leading-[17px]">
+            {!said && <span className={TONE_CLASS[status.tone]}>{status.label}</span>}
+            {!said && summary.policyWarning && <span className="text-fg-subtle"> · </span>}
+            {summary.policyWarning && <span className="text-danger">Check network rules</span>}
+          </span>
+        )}
+      </span>
+    </button>
+  )
+}
+
 /**
- * Every sandbox at a glance: how each is doing (what MDE knows and what Docker says), its threads, the connections
- * waiting for an answer, its own rules, its network log, and starting, stopping, bringing back and deleting it.
+ * Every sandbox at a glance, grouped by how it is doing (what MDE knows and what Docker says), and one of them in
+ * full. In the middle is what goes on: the connections waiting for an answer, its branch and Bring back, its threads
+ * and its network log. At the right are its limits and facts: the hosts it may reach, its disk use, models and details.
  */
 export function SandboxOverviewDialog(): JSX.Element {
   const open = useSandboxOverview((state) => state.open)
   const wanted = useSandboxOverview((state) => state.sandboxId)
   const close = useSandboxOverview((state) => state.close)
-  const folders = useInboxChat((state) => state.folders)
-  const recipes = useSandboxRecipeNames()
   const openSettings = useWorkspace((state) => state.openSettings)
   const { summaries, error, refreshing } = useSandboxStatus()
   const [selected, setSelected] = useState<string | null>(null)
+  const [askSeconds, setAskSeconds] = useState<number | null>(null)
 
   useEffect(() => open ? watchSandboxStatus('overview') : undefined, [open])
   useEffect(() => {
-    if (open) setSelected(wanted)
+    setSelected(open ? wanted : null)
   }, [open, wanted])
+  useEffect(() => {
+    if (!open) return undefined
+    let cancelled = false
+    window.api.sandbox.settings().then((settings) => { if (!cancelled) setAskSeconds(settings.askSeconds ?? null) }, () => undefined)
+    return () => { cancelled = true }
+  }, [open])
 
-  const current = summaries?.find((item) => item.sandboxId === selected) ?? summaries?.[0] ?? null
+  const groups = SANDBOX_GROUPS
+    .map((group) => ({ ...group, items: (summaries ?? []).filter((item) => sandboxGroup(item) === group.id) }))
+    .filter((group) => group.items.length > 0)
+  const current = summaries?.find((item) => item.sandboxId === selected) ?? groups[0]?.items[0] ?? null
+  // Held on to once shown: starting or stopping it moves it to another group, and the first one is then another.
+  const currentId = current?.sandboxId ?? null
+  useEffect(() => {
+    // One asked for in the meantime (`wanted`) stays, as long as it is in the list.
+    if (open && currentId) setSelected((id) => id && summaries?.some((item) => item.sandboxId === id) ? id : currentId)
+  }, [open, currentId, summaries])
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) close() }}>
-      <DialogContent className="flex h-[min(44rem,var(--dialog-room))] max-w-4xl flex-col gap-0 overflow-hidden p-0" data-testid="sandbox-overview">
-        <div className="flex items-center gap-2 border-b border-line px-5 py-3 pr-12">
-          <Box aria-hidden className="h-4 w-4 text-accent" />
-          <DialogTitle className="text-[14px]">Sandboxes</DialogTitle>
-          <DialogDescription className="sr-only">Every sandbox, how it is doing, and what it may reach.</DialogDescription>
-          <span className="flex-1" />
-          <Button size="sm" variant="ghost" onClick={() => void refresh()} disabled={refreshing} aria-label="Refresh" title="Ask Docker again">
-            <RefreshCw aria-hidden className={cn('h-3.5 w-3.5', refreshing && 'motion-safe:animate-spin')} />
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => { close(); openSettings('sandboxes') }} data-testid="sandbox-overview-settings">
-            <Settings aria-hidden className="mr-1 h-3.5 w-3.5" />
+      <DialogContent
+        showCloseButton={false}
+        className="flex h-[min(50.5rem,var(--dialog-room))] w-[calc(100vw-3rem)] max-w-[70rem] gap-0 overflow-hidden rounded-2xl border-line p-0 focus:outline-none"
+        data-testid="sandbox-overview"
+        // The dialog itself takes the keyboard, so no button starts out marked.
+        onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).focus() }}
+      >
+        <DialogDescription className="sr-only">Every sandbox, how it is doing, and what it may reach.</DialogDescription>
+        <nav aria-label="Sandboxes" className="flex w-[14.75rem] shrink-0 flex-col border-r border-line bg-panel p-3">
+          <div className="flex items-center gap-2 pl-2.5">
+            <DialogTitle className="flex-1 text-[14px]">Sandboxes</DialogTitle>
+            <Button size="icon" variant="ghost" className="rounded-lg text-fg-subtle" onClick={() => void refresh()} disabled={refreshing} aria-label="Refresh" title="Ask Docker again">
+              <RefreshCw aria-hidden className={cn('h-3.5 w-3.5', refreshing && 'motion-safe:animate-spin')} />
+            </Button>
+          </div>
+          <div className="-mx-1.5 min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+            {error && <p role="alert" className="px-2.5 pt-2 text-[12px] text-danger">{error}</p>}
+            {!summaries && !error && <p className="px-2.5 pt-2 text-[12px] text-fg-subtle">Reading…</p>}
+            {groups.map((group) => (
+              <section key={group.id} aria-label={group.label}>
+                <h3 className="flex items-center gap-2 px-2.5 pb-1.5 pt-3.5 text-[11px] font-medium text-fg-subtle">
+                  <span aria-hidden className={cn('h-[7px] w-[7px] rounded-full', DOT_CLASS[group.tone])} />
+                  {group.label}
+                </h3>
+                <div className="flex flex-col gap-0.5">
+                  {group.items.map((summary) => (
+                    <SandboxRow key={summary.sandboxId} summary={summary} active={summary.sandboxId === currentId} groupLabel={group.label} onSelect={() => setSelected(summary.sandboxId)} />
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => { close(); openSettings('sandboxes') }}
+            data-testid="sandbox-overview-settings"
+            className="flex h-8 shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[12.5px] text-fg-muted transition-colors hover:bg-fg/4 hover:text-fg"
+          >
+            <Settings aria-hidden className="h-[15px] w-[15px] shrink-0" />
             Settings for all sandboxes
-          </Button>
-        </div>
-        <div className="flex min-h-0 flex-1">
-          <nav aria-label="Sandboxes" className="flex w-64 shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line p-2">
-            {error && <p role="alert" className="px-2 py-1 text-[12px] text-danger">{error}</p>}
-            {!summaries && !error && <p className="px-2 py-1 text-[12px] text-fg-subtle">Reading…</p>}
-            {summaries?.length === 0 && <p className="px-2 py-1 text-[12px] text-fg-subtle">No sandboxes. Choose Sandbox on the New thread page to make one.</p>}
-            {summaries?.map((summary) => {
-              const folder = folders.find((item) => item.id === summary.folderId)
-              const status = sandboxStatusLabel(summary)
-              const active = summary.sandboxId === current?.sandboxId
-              return (
-                <button
-                  key={summary.sandboxId}
-                  type="button"
-                  aria-current={active ? 'true' : undefined}
-                  onClick={() => setSelected(summary.sandboxId)}
-                  data-testid={`sandbox-overview-row-${summary.sandboxId}`}
-                  className={cn('flex w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left', active ? 'bg-hover' : 'hover:bg-hover/60')}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-fg">
-                    <span aria-hidden className={cn('h-2 w-2 shrink-0 rounded-full', DOT_CLASS[status.tone])} />
-                    <span className="min-w-0 truncate">{folder?.name ?? 'Removed project'}</span>
-                    <span className="shrink-0 text-fg-subtle">· {sandboxStackShortLabel(summary.stack, recipes)}</span>
-                    {summary.questions > 0 && (
-                      <span className="ml-auto shrink-0 rounded-full bg-warn/20 px-1.5 text-[10.5px] text-warn" title="Connections waiting for an answer">{summary.questions}</span>
-                    )}
-                  </span>
-                  <span className="truncate pl-3.5 font-mono text-[11px] text-fg-subtle">{summary.branch}</span>
-                  <span className={cn('pl-3.5 text-[11px]', TONE_CLASS[status.tone])}>
-                    {status.label}
-                    {summary.policyWarning && <span className="text-danger"> · Check network rules</span>}
-                    <span className="text-fg-subtle"> · {summary.threadIds.length} {summary.threadIds.length === 1 ? 'thread' : 'threads'}</span>
-                  </span>
-                </button>
-              )
-            })}
-          </nav>
-          {current ? (
-            <SandboxDetail key={current.sandboxId} summary={current} onChanged={() => void refresh()} onRemoved={() => { setSelected(null); void refresh() }} />
-          ) : <div className="flex-1" />}
-        </div>
+          </button>
+        </nav>
+        {current ? (
+          <SandboxDetail key={current.sandboxId} summary={current} askSeconds={askSeconds} onChanged={() => void refresh()} onRemoved={() => { setSelected(null); void refresh() }} />
+        ) : (
+          <div className="relative flex min-w-0 flex-1 flex-col items-center justify-center px-8 text-center">
+            <CloseButton className="absolute right-3 top-3" />
+            {summaries && (
+              <>
+                <Box aria-hidden strokeWidth={1.5} className="mb-3 h-7 w-7 text-fg-subtle" />
+                <p className="text-[14px] font-medium text-fg">No sandboxes</p>
+                <p className="mt-1 text-[12.5px] text-fg-muted">Choose Sandbox on the New thread page to make one.</p>
+              </>
+            )}
+          </div>
+        )}
       </DialogContent>
     </Dialog>
   )

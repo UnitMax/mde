@@ -55,6 +55,15 @@ export function sandboxConnections(events: readonly SandboxNetworkEvent[]): Sand
   return rows
 }
 
+/**
+ * Whether a rule of the person's would have let this connection through. Not for a host a rule denies, a model host
+ * (only the broker or the sandbox's switch opens it), an API call, or a failed connection: the proxy gives this
+ * reason only for a destination nobody allowed (sandbox/proxy/forward.go).
+ */
+export function sandboxConnectionAllowable(row: SandboxConnection): boolean {
+  return row.kind === 'refused' && row.reason === 'not allowed' && !!row.host && !row.provider && !row.call
+}
+
 /** Every host the sandbox reached or tried, once: how often, how much, and when last. */
 export interface SandboxHostSummary {
   key: string

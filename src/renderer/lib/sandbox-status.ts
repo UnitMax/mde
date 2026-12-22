@@ -11,14 +11,30 @@ export function sandboxStatusLabel(summary: Pick<SandboxSummary, 'status' | 'con
   if (summary.containers === 'partly') return { label: 'Partly running', tone: 'warn', detail: 'Only some containers are running. Stop the sandbox, then start it again.' }
   if (summary.status === 'running') {
     return summary.containers === 'running'
-      ? { label: 'Running', tone: 'ok', detail: 'Running, and MDE watches its network.' }
+      ? { label: 'Running', tone: 'ok', detail: 'MDE watches its network.' }
       : { label: 'Broken', tone: 'danger', detail: 'MDE thinks it runs, but its containers stopped. Stop it, then start it again.' }
   }
   if (summary.containers === 'running') {
     return { label: 'Running, not watched', tone: 'warn', detail: 'Its containers kept running while MDE was closed. Connect watches it again; Stop stops it.' }
   }
-  return { label: 'Stopped', tone: 'muted', detail: 'Stopped. Sending a message in one of its threads starts it.' }
+  return { label: 'Stopped', tone: 'muted', detail: 'Sending a message in one of its threads starts it.' }
 }
 
 export const TONE_CLASS: Record<Tone, string> = { ok: 'text-ok', warn: 'text-warn', danger: 'text-danger', muted: 'text-fg-subtle' }
 export const DOT_CLASS: Record<Tone, string> = { ok: 'bg-ok', warn: 'bg-warn', danger: 'bg-danger', muted: 'bg-fg-subtle/60' }
+
+export type SandboxGroup = 'attention' | 'running' | 'unknown' | 'stopped'
+export const SANDBOX_GROUPS: ReadonlyArray<{ id: SandboxGroup; label: string; tone: Tone }> = [
+  { id: 'attention', label: 'Needs attention', tone: 'danger' },
+  { id: 'running', label: 'Running', tone: 'ok' },
+  { id: 'unknown', label: 'Unknown', tone: 'muted' },
+  { id: 'stopped', label: 'Stopped', tone: 'muted' },
+]
+
+/** Which part of the overview's list a sandbox is in. A row says its own state only when the heading does not. */
+export function sandboxGroup(summary: Pick<SandboxSummary, 'status' | 'containers'>): SandboxGroup {
+  const { label, tone } = sandboxStatusLabel(summary)
+  if (tone === 'danger') return 'attention'
+  if (label === 'Unknown') return 'unknown'
+  return label === 'Stopped' ? 'stopped' : 'running'
+}

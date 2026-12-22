@@ -1,6 +1,6 @@
 import { sandboxStatusLabel, TONE_CLASS, DOT_CLASS } from '@/lib/sandbox-status'
 import { refreshSandboxStatus, useSandboxSummary } from '@/store/sandbox-status'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ArrowDownToLine, Box, Globe, KeyRound, LayoutList, LoaderCircle, MessageSquarePlus, Play, ShieldAlert, Square, SquareTerminal } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
@@ -13,7 +13,7 @@ import { HoverChevron, useChipClass, useChipPlace, useComposerSize } from '@/com
 import { atLeast } from '@/lib/composer-size'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notifyActionError } from '@/lib/toasts'
-import { sandboxConnections, sandboxHostSummaries, type SandboxHostSummary } from '@/lib/sandbox-network'
+import { sandboxConnectionAllowable, sandboxConnections, sandboxHostSummaries, type SandboxHostSummary } from '@/lib/sandbox-network'
 import { cn } from '@/lib/utils'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
@@ -62,26 +62,55 @@ export function bytes(value: number): string {
   return `${(value / 1024 / 1024).toFixed(1)} MB`
 }
 
-function Seconds({ until }: { until: number }): JSX.Element {
+function useSecondsLeft(until: number): number {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [])
-  return <span className="tabular-nums">{Math.max(0, Math.ceil((until - now) / 1000))} s</span>
+  return Math.max(0, Math.ceil((until - now) / 1000))
+}
+
+function Seconds({ until }: { until: number }): JSX.Element {
+  return <span className="tabular-nums">{useSecondsLeft(until)} s</span>
+}
+
+/** The time left to answer as a line along the foot of the card. */
+function TimeLeft({ until, total, danger }: { until: number; total: number; danger: boolean }): JSX.Element {
+  const left = Math.min(1, useSecondsLeft(until) / total)
+  return (
+    <span
+      aria-hidden
+      className={cn('absolute bottom-0 left-0 h-0.5 w-full origin-left', danger ? 'bg-danger/60' : 'bg-warn/60', 'transition-transform duration-1000 ease-linear motion-reduce:transition-none')}
+      style={{ transform: `scaleX(${left})` }}
+    />
+  )
 }
 
 /**
  * One connection the proxy holds until the person answers, or refuses on its own once the time runs out. Drawn like
- * OpenCode's permission requests, in the same place: everything the thread waits on looks alike.
+ * OpenCode's permission requests, in the same place: everything the thread waits on looks alike. In the overview
+ * (`overview`) the time left stands in the title's line, and as a line along the foot when `askSeconds`, the time a
+ * question gets, is known; allowing is on the left and refusing on the right.
  */
-export function QuestionCard({ question, onDecide }: { question: SandboxQuestion; onDecide: (decision: SandboxDecision) => Promise<void> }): JSX.Element {
+export function QuestionCard({ question, onDecide, overview }: {
+  question: SandboxQuestion
+  onDecide: (decision: SandboxDecision) => Promise<void>
+  overview?: { askSeconds: number | null }
+}): JSX.Element {
   const [pending, setPending] = useState<SandboxDecision | null>(null)
   const answer = (decision: SandboxDecision): void => {
     setPending(decision)
     onDecide(decision).finally(() => setPending(null))
   }
   const spinner = (decision: SandboxDecision) => pending === decision && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />
+  const refusal = <>Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span></>
+  const frame = overview && {
+    className: 'relative overflow-hidden rounded-xl px-4 py-3.5 [&_button]:rounded-lg',
+    aside: <span className="shrink-0 text-[12px] font-normal text-fg-muted" title="Without an answer">{refusal}</span>,
+  }
+  const foot = !!overview?.askSeconds && <TimeLeft until={question.expiresAt} total={overview.askSeconds} danger={question.model === true} />
+  const refusing = overview ? 'ml-auto flex gap-1.5' : 'contents'
   if (question.api) {
     // The broker passes inference on its own. Anything else would use the person's key for another purpose, so it
     // is asked about once at a time: a rule names a host, not a call.
@@ -90,21 +119,22 @@ export function QuestionCard({ question, onDecide }: { question: SandboxQuestion
     const details = [!complete && provider, method, path].filter(Boolean).join(' ')
     const title = complete ? `API call: ${provider} · ${method} ${path}` : `Unrecognized API request · ${hostPort(question.host, question.port)}`
     return (
-      <RequestCard testId="sandbox-api-question" icon={<KeyRound className="h-4 w-4 text-warn" />} title={title}>
+      <RequestCard {...frame} testId="sandbox-api-question" icon={<KeyRound className="h-4 w-4 text-warn" />} title={title}>
         <p className="mb-1.5 text-[13px] text-fg-muted">
           The sandbox wants to use your API key for something other than a model request.
           {!complete && ' MDE could not identify all the request details.'}
           {details && <span className="block break-all font-mono text-[12px] text-fg">{details}</span>}
           {' '}<span className="text-warn">This can cost money, read or change data in your account, or create keys.</span>
         </p>
-        <p className="mb-2 text-[12px] text-fg-muted">
-          Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span> without an answer.
-        </p>
+        {!overview && <p className="mb-2 text-[12px] text-fg-muted">{refusal} without an answer.</p>}
         <SandboxNetworkWarning hosts={[question.host]} prompt />
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" disabled={pending !== null} onClick={() => answer('once')} data-testid="sandbox-api-allow-once">{spinner('once')}Allow once</Button>
-          <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-api-deny">{spinner('deny')}Deny</Button>
+          <span className={refusing}>
+            <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-api-deny">{spinner('deny')}Deny</Button>
+          </span>
         </div>
+        {foot}
       </RequestCard>
     )
   }
@@ -112,37 +142,43 @@ export function QuestionCard({ question, onDecide }: { question: SandboxQuestion
     // The broker always sends the person's own key. A direct connection could carry any key, so the code could
     // end up in someone else's account. Rules cannot open it: only the sandbox's switch can, and this card sets it.
     return (
-      <RequestCard testId="sandbox-model-question" tone="danger" icon={<ShieldAlert className="h-4 w-4 text-danger" />} title={`Direct connection to your model host: ${hostPort(question.host, question.port)}`}>
+      <RequestCard {...frame} testId="sandbox-model-question" tone="danger" icon={<ShieldAlert className="h-4 w-4 text-danger" />} title={`Direct connection to your model host: ${hostPort(question.host, question.port)}`}>
         <p className="mb-1.5 text-[13px] text-fg">
           This skips the broker, so it can use a different API key and send your code to another account.
           {' '}<span className="font-medium text-danger">MDE cannot tell whether you or the agent started it.</span> Allow only if you just ran it yourself.
         </p>
         <p className="mb-2 text-[12px] text-fg-muted">
           Allowing turns on direct model access for this sandbox until you turn it off in the sandbox menu.
-          {' '}Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span> without an answer.
+          {!overview && <>{' '}{refusal} without an answer.</>}
         </p>
         <SandboxNetworkWarning hosts={[question.host]} prompt />
         <div className="flex flex-wrap gap-1.5">
           <Button size="sm" disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-model-deny">{spinner('deny')}Deny</Button>
           <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => answer('model')} data-testid="sandbox-model-allow">{spinner('model')}Allow and turn on direct model access</Button>
         </div>
+        {foot}
       </RequestCard>
     )
   }
   return (
-    <RequestCard testId="sandbox-question" icon={<Globe className="h-4 w-4 text-warn" />} title={`Network: ${hostPort(question.host, question.port)}`}>
-      <p className="mb-2 text-[13px] text-fg-muted">
-        The sandbox wants to connect to <span className="font-mono text-[12px] text-fg">{hostPort(question.host, question.port)}</span>.
-        {' '}Refused in <span className="text-fg" title="Refused when the time runs out"><Seconds until={question.expiresAt} /></span> without an answer.
-      </p>
+    <RequestCard {...frame} testId="sandbox-question" icon={<Globe className="h-4 w-4 shrink-0 text-warn" />} title={`${overview ? 'Wants to connect to' : 'Network:'} ${hostPort(question.host, question.port)}`}>
+      {!overview && (
+        <p className="mb-2 text-[13px] text-fg-muted">
+          The sandbox wants to connect to <span className="font-mono text-[12px] text-fg">{hostPort(question.host, question.port)}</span>.
+          {' '}{refusal} without an answer.
+        </p>
+      )}
       <SandboxNetworkWarning hosts={[question.host]} prompt />
       <div className="flex flex-wrap gap-1.5">
         <Button size="sm" disabled={pending !== null} onClick={() => answer('once')} data-testid="sandbox-allow-once">{spinner('once')}Allow once</Button>
         <Button size="sm" variant="secondary" disabled={pending !== null} onClick={() => answer('sandbox')} data-testid="sandbox-allow-sandbox" title="Allow this host and port for this sandbox from now on">{spinner('sandbox')}Allow in this sandbox</Button>
         <Button size="sm" variant="secondary" disabled={pending !== null} onClick={() => answer('always')} data-testid="sandbox-allow-always" title="Allow this host and port in every sandbox (Settings, Sandboxes)">{spinner('always')}Always allow</Button>
-        <Button size="sm" variant="danger" disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-deny">{spinner('deny')}Deny</Button>
-        <Button size="sm" variant="ghost" disabled={pending !== null} onClick={() => answer('deny-always')} data-testid="sandbox-deny-always" title="Refuse this host and port in every sandbox without asking">{spinner('deny-always')}Always deny</Button>
+        <span className={refusing}>
+          <Button size="sm" variant={overview ? 'ghost' : 'danger'} className={cn(overview && 'text-danger hover:bg-danger/10 hover:text-danger')} disabled={pending !== null} onClick={() => answer('deny')} data-testid="sandbox-deny">{spinner('deny')}Deny</Button>
+          <Button size="sm" variant="ghost" className={cn(overview && '-mr-2.5')} disabled={pending !== null} onClick={() => answer('deny-always')} data-testid="sandbox-deny-always" title="Refuse this host and port in every sandbox without asking">{spinner('deny-always')}Always deny</Button>
+        </span>
       </div>
+      {foot}
     </RequestCard>
   )
 }
@@ -157,7 +193,7 @@ function Destination({ host, port, provider, short = false }: { host?: string; p
     return (
       <>
         {host ? hostPort(host, port ?? 0) : provider}
-        <span className="text-fg-subtle" title={`Model endpoint ${provider}`}> · {short ? 'model' : `model endpoint${host ? ` ${provider}` : ''}`}</span>
+        <span className="text-fg-subtle" title={`Model endpoint ${provider}`}> · {short ? 'model' : 'model endpoint'}</span>
       </>
     )
   }
@@ -207,31 +243,56 @@ export function NetworkHosts({ events }: { events: SandboxNetworkEvent[] }): JSX
   )
 }
 
-/** Every connection, newest first: its opening and its end as one row, refusals in red. */
-export function NetworkLog({ events, refusedOnly = false, className }: { events: SandboxNetworkEvent[]; refusedOnly?: boolean; className?: string }): JSX.Element {
+/**
+ * Every connection, newest first: its opening and its end as one row, refusals in red. A destination that was refused
+ * only because nobody allowed it offers `onAllow`, unless `isAllowed` says a rule covers it by now.
+ */
+export function NetworkLog({ events, refusedOnly = false, empty, className, onAllow, isAllowed }: {
+  events: SandboxNetworkEvent[]
+  refusedOnly?: boolean
+  /** Shown while there is nothing to list. */
+  empty?: ReactNode
+  className?: string
+  onAllow?: (host: string, port: number) => void
+  isAllowed?: (host: string, port: number) => boolean
+}): JSX.Element {
   const shown = useMemo(() => {
     const rows = sandboxConnections(events)
     return (refusedOnly ? rows.filter((row) => row.kind !== 'allowed') : rows).slice(-200).reverse()
   }, [events, refusedOnly])
-  if (!shown.length) return <p className="px-1 py-1 text-[12px] text-fg-subtle">{refusedOnly ? 'Nothing refused.' : 'No connections yet.'}</p>
+  if (!shown.length) return <>{empty ?? <p className="px-3.5 py-3 text-[12px] text-fg-subtle">{refusedOnly ? 'Nothing refused.' : 'No connections yet.'}</p>}</>
   return (
-    <ol data-testid="sandbox-network-log" className={cn('max-h-64 overflow-y-auto text-[11.5px]', className)}>
-      {shown.map((row) => (
-        <li key={`${row.id}:${row.time}`} className="flex items-center gap-2 px-1 py-0.5">
-          <span className="shrink-0 whitespace-nowrap tabular-nums text-fg-subtle">{clock(row.time)}</span>
-          <span className={cn('w-14 shrink-0', row.kind === 'allowed' ? (row.open ? 'text-ok' : 'text-fg-muted') : 'text-danger')}>
-            {row.kind === 'refused' ? 'Refused' : row.kind === 'limit' ? 'Limit' : row.open ? 'Open' : 'Done'}
-          </span>
-          <span className="min-w-0 flex-1 truncate text-fg" title={row.reason}>
-            {row.host || row.provider ? <Destination {...(row.host ? { host: row.host } : {})} {...(row.port !== undefined ? { port: row.port } : {})} {...(row.provider ? { provider: row.provider } : {})} /> : row.reason ?? ''}
-            {row.call && <span className="font-mono text-[11px] text-warn" data-testid="sandbox-network-call"> · {row.call}</span>}
-            {row.reviewer && <span className="text-fg-subtle" title="Sent by MDE's tool reviewer from outside the sandbox" data-testid="sandbox-network-reviewer"> · tool reviewer</span>}
-          </span>
-          {(row.sent !== undefined || row.received !== undefined) && (
-            <span className="shrink-0 tabular-nums text-fg-subtle">↑{bytes(row.sent ?? 0)} ↓{bytes(row.received ?? 0)}</span>
-          )}
-        </li>
-      ))}
+    <ol data-testid="sandbox-network-log" className={cn('overflow-y-auto py-1 text-[12px] tabular-nums', className)}>
+      {shown.map((row) => {
+        const allowable = onAllow && sandboxConnectionAllowable(row) && !isAllowed?.(row.host!, row.port ?? 0)
+        return (
+          <li key={`${row.id}:${row.time}`} className="group flex min-h-[29px] items-center gap-3 px-3.5 hover:bg-fg/4" title={row.reason}>
+            <span className="shrink-0 whitespace-nowrap text-fg-subtle">{clock(row.time)}</span>
+            <span className={cn('w-12 shrink-0', row.kind === 'allowed' ? (row.open ? 'text-ok' : 'text-fg-muted') : 'text-danger')}>
+              {row.kind === 'refused' ? 'Refused' : row.kind === 'limit' ? 'Limit' : row.open ? 'Open' : 'Done'}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-fg">
+              {row.host || row.provider ? <Destination {...(row.host ? { host: row.host } : {})} {...(row.port !== undefined ? { port: row.port } : {})} {...(row.provider && !(row.reviewer && row.host) ? { provider: row.provider } : {})} /> : row.reason ?? ''}
+              {row.call && <span className="font-mono text-[11px] text-warn" data-testid="sandbox-network-call"> · {row.call}</span>}
+              {row.reviewer && <span className="text-fg-subtle" title="Sent by MDE's tool reviewer from outside the sandbox" data-testid="sandbox-network-reviewer"> · tool reviewer</span>}
+            </span>
+            {allowable && (
+              <button
+                type="button"
+                onClick={() => onAllow(row.host!, row.port ?? 0)}
+                aria-label={`Allow ${hostPort(row.host!, row.port ?? 0)}…`}
+                title="Puts this host in the Allowed hosts field, where you confirm it"
+                className="shrink-0 rounded px-1 font-medium text-accent opacity-0 hover:underline focus-visible:opacity-100 group-hover:opacity-100"
+              >
+                Allow…
+              </button>
+            )}
+            {(row.sent !== undefined || row.received !== undefined) && (
+              <span className="shrink-0 text-fg-subtle">↑{bytes(row.sent ?? 0)} ↓{bytes(row.received ?? 0)}</span>
+            )}
+          </li>
+        )
+      })}
     </ol>
   )
 }

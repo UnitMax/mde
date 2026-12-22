@@ -16,9 +16,14 @@ export function RequestCard({
   children,
   testId,
   tone = 'warn',
+  aside,
+  className,
 }: {
   icon: React.ReactNode
   title: string
+  /** At the end of the title's line, such as the time left to answer. */
+  aside?: React.ReactNode
+  className?: string
   /** Danger for a request whose approval can send data away in a way nothing else checks. */
   tone?: 'warn' | 'danger'
   /** A subagent of the thread asks, not the thread's own agent. */
@@ -31,7 +36,7 @@ export function RequestCard({
     <section
       data-testid={testId}
       data-subagent={subagent?.sessionId}
-      className={cn('rounded-lg border px-3.5 py-3', tone === 'danger' ? 'border-danger/60 bg-danger/10' : 'border-warn/40 bg-warn/5')}
+      className={cn('rounded-lg border px-3.5 py-3', tone === 'danger' ? 'border-danger/60 bg-danger/10' : 'border-warn/40 bg-warn/5', className)}
       aria-label={from ? `${from}: ${title}` : title}
     >
       {from && (
@@ -42,7 +47,8 @@ export function RequestCard({
       )}
       <h3 className="mb-2 flex items-center gap-1.5 text-[13px] font-semibold text-fg">
         {icon}
-        {title}
+        {aside ? <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{title}</span> : title}
+        {aside}
       </h3>
       {children}
     </section>

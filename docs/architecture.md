@@ -997,8 +997,12 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   anyway. Cancelling at that point leaves successfully stopped sandboxes stopped.
 - **Overview.** `SandboxManager.list()` reads the records and asks Docker once per host (`docker ps -a`) about the
   containers, because they can keep running when MDE quits: a sandbox MDE is not watching can still run ("Running, not
-  watched"; Connect starts watching it again). The dialog starts, stops, brings back and deletes a sandbox, answers
-  its questions and edits its own rules. Its IPC names a sandbox by ID; the thread chip names it through a thread
+  watched"; Connect starts watching it again). The list groups the sandboxes by state (`sandboxGroup`). The dialog
+  starts, stops, brings back and deletes a sandbox, opens a terminal in it, answers its questions and edits its own
+  rules. The middle column has what goes on (questions, branch, threads, network log), the right one its limits and
+  facts (`SandboxHosts.tsx`, `SandboxDisk.tsx`, models, details); in a narrow window the right one goes below.
+  **Allow…** on a refused connection only puts the host in the Allowed hosts field, where the person confirms it. It
+  is offered when a rule would help (`sandboxConnectionAllowable`: the proxy's reason is `not allowed`). Its IPC names a sandbox by ID; the thread chip names it through a thread
   (`SandboxRef`, exactly one of the two). The foot of the Inbox's thread list always offers **Sandboxes**, even with no threads.
   The overview lists sandbox records independently of the Inbox, so a sandbox with zero threads can still be
   managed, exported or joined from its project.
@@ -1072,7 +1076,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   omits providers removed from the broker and blocks sending if the configuration cannot be read. The agent and
   model picked for a sandbox thread are remembered in their own slot (`composer.sandbox` in `inbox.json`), so they
   never replace the host's choice: the next host thread starts with the model last used on the host.
-- **Update models from Settings.** The overview sends the selected ID and restart choice to `sandbox:update-models`.
+- **Update models from Settings** (**Update and restart** while it runs). The overview sends the selected ID and restart choice to `sandbox:update-models`.
   Main reads the saved settings and serializes the operation with starts, stops and deletion. A temporary helper
   with no network renames a staged file in the settings volume. The agent still mounts that volume read-only.
   Docker initializes the volume from the image’s config directory, owned by the helper UID. Setup copies
