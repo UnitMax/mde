@@ -8,7 +8,7 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
   focusInboxTerminalWhenShown: vi.fn(),
 }))
 import { focusInboxTerminalWhenShown } from '../src/renderer/components/inbox/InboxTerminal'
-import { useInboxFloatingTerminal } from '../src/renderer/store/inbox-floating-terminal'
+import { useTerminalPlace } from '../src/renderer/store/terminal-place'
 import { CHANGES_LIST_LIMIT, InboxChangesBadge, InboxChangeViewer, InboxSidebar } from '../src/renderer/components/inbox/InboxChanges'
 import { SandboxChip } from '../src/renderer/components/inbox/SandboxChip'
 import { useInboxRoom } from '../src/renderer/store/inbox-room'
@@ -646,35 +646,35 @@ it('shows the terminal for a new thread too: it belongs to no thread', async () 
 })
 
 it('keeps the Terminal icon while the terminal is elsewhere: marked with where, it shows and hides it there', async () => {
-  const floating = useInboxFloatingTerminal
-  floating.setState({ placement: 'sidebar', floating: false, visible: false, filledFrom: null })
+  const place = useTerminalPlace
+  useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false }, activeWorkspaceView: 'inbox' })
+  place.setState({ placement: 'sidebar', bottomHidden: false, dropped: false, full: false })
   await sidebar()
   await act(async () => tab('terminal')!.click())
   expect(terminalPanel()?.querySelector('[data-testid="terminal-place-sidebar"]')?.getAttribute('aria-checked')).toBe('true')
   await act(async () => terminalPanel()!.querySelector<HTMLElement>('[data-testid="terminal-place-bottom"]')!.click())
-  expect(floating.getState()).toMatchObject({ placement: 'bottom', visible: true })
+  expect(place.getState()).toMatchObject({ placement: 'bottom', bottomHidden: false })
   // No placeholder: the sidebar is back on its files, and the icon says where the terminal went.
   expect(terminalPanel()).toBeNull()
   expect(container.querySelector('[data-testid="inbox-sidebar-terminal-where"]')?.getAttribute('data-where')).toBe('bottom')
   expect(tab('terminal')?.getAttribute('aria-selected')).toBe('false')
   expect(tab('terminal')?.getAttribute('aria-label')).toBe('Terminal, in the bottom panel, shown')
   await act(async () => tab('terminal')!.click())
-  expect(floating.getState().visible).toBe(false)
+  expect(place.getState().bottomHidden).toBe(true)
   expect(terminalPanel()).toBeNull()
   expect(tab('terminal')?.title).toBe('Show the terminal, in the bottom panel (F11)')
   await act(async () => tab('terminal')!.click())
-  expect(floating.getState().visible).toBe(true)
+  expect(place.getState().bottomHidden).toBe(false)
   // An agent's terminal that arrives while it is hidden puts a dot on the icon until it is shown.
-  await act(async () => floating.getState().hide())
+  await act(async () => place.getState().hide())
   expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).toBeNull()
   await act(async () => useInboxTerminal.setState({ agentArrivals: useInboxTerminal.getState().agentArrivals + 1 }))
   expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).not.toBeNull()
   await act(async () => tab('terminal')!.click())
   expect(container.querySelector('[data-testid="inbox-sidebar-terminal-news"]')).toBeNull()
-  await act(async () => floating.getState().dock())
+  await act(async () => place.getState().place('sidebar'))
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
   expect(container.querySelector('[data-testid="inbox-sidebar-terminal-where"]')).toBeNull()
-  floating.setState({ placement: 'sidebar', floating: false, visible: false })
 })
 
 it('takes the keyboard to the terminal when the tab is clicked, but not when it is reached from the keyboard', async () => {

@@ -18,7 +18,6 @@ import {
   getInboxSidebarWidth,
   getInboxSnoozedOpen,
   getInboxPreviews,
-  getInboxTerminalTile,
   getInboxTurnChanges,
   saveInboxCommandNames,
   saveInboxCompactChat,
@@ -36,7 +35,6 @@ import {
   saveInboxSidebarWidth,
   saveInboxSnoozedOpen,
   saveInboxPreviews,
-  saveInboxTerminalTile,
   saveInboxTurnChanges,
   type InboxPinnableView,
 } from '@/lib/inbox-settings'
@@ -50,9 +48,6 @@ interface Store {
    */
   previews: boolean
   setPreviews: (on: boolean) => void
-  /** The terminal tile in the conversation's bottom-left corner (Settings → Terminal). On by default. */
-  terminalTile: boolean
-  setTerminalTile: (on: boolean) => void
   /**
    * The Compact layout rather than Every step: chat conversations fold each stretch of activity (thinking, commands,
    * reads, searches) into one line, a finished turn shuts under its time with the answer showing, and file changes
@@ -133,11 +128,6 @@ export const useInboxView = create<Store>((set) => ({
   setPreviews: (on) => {
     saveInboxPreviews(on)
     set({ previews: on })
-  },
-  terminalTile: getInboxTerminalTile(),
-  setTerminalTile: (on) => {
-    saveInboxTerminalTile(on)
-    set({ terminalTile: on })
   },
   nextSuggestion: getInboxNextSuggestion(),
   setNextSuggestion: (on) => {

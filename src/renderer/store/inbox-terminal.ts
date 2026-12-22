@@ -8,7 +8,7 @@ import { sandboxPaneId } from '@shared/sandbox-terminal'
 import { getInboxTerminalDistro, getInboxTerminalTabs, INBOX_TERMINAL_TAB_LIMIT, INBOX_TERMINAL_TAB_NAME_LIMIT, saveInboxTerminalDistro, saveInboxTerminalTabs } from '@/lib/inbox-settings'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, TOAST_URGENT_DURATION_MS } from '@/lib/toasts'
-import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
+import { terminalIsWide, useTerminalPlace } from '@/store/terminal-place'
 import { useWorkspace } from '@/store/workspace'
 import { getTerminalSettings } from '@/terminal/terminal-settings'
 import { getTerminalPalette } from '@/theme/themes'
@@ -137,12 +137,6 @@ interface Store {
   closeTab: (tabId: string) => void
   /** Names a tab, or, given nothing, lets it be named after its folder again. */
   renameTab: (tabId: string, name: string) => void
-  /**
-   * Shells have been started in this run: the terminal has been on screen, or an agent opened a pane. Until then the
-   * arrangement is only remembered, with nothing running in it.
-   */
-  started: boolean
-  markStarted: () => void
   splitPane: (terminalId: string, side: TerminalSplitSide) => void
   /**
    * Adds a pane whose shell starts in a folder of the Files tree, beside the pane last used. The folder must be
@@ -165,7 +159,7 @@ interface Store {
   decideAgentCommand: (terminalId: string, decision: AgentTerminalDecisionKind) => void
   /** Counts panes agents opened, so the hidden terminal's reminders can light up for each. */
   agentArrivals: number
-  /** Brings the terminal into view, in the sidebar or floating, and gives a pane the keyboard if it is still there. */
+  /** Brings the terminal into view, where it is, and gives a pane the keyboard if it is still there. */
   reveal: (terminalId?: string) => void
   resize: (splitId: string, ratio: number) => void
   reorder: (terminalIds: readonly string[]) => void
@@ -175,7 +169,7 @@ interface Store {
   paneFocused: (terminalId: string) => void
   /**
    * Gives the keyboard to the pane last used (or the first) while the terminal is on screen: in the sidebar's open
-   * Terminal tab, the bottom panel or the shown floating window. False, doing nothing, when no pane can be seen.
+   * Terminal view, the bottom panel or over the window. False, doing nothing, when no pane can be seen.
    */
   focusShown: () => boolean
   paneExited: (info: PtyExitInfo) => void
@@ -307,8 +301,6 @@ export const useInboxTerminal = create<Store>((set, get) => {
 
     ...starting,
     layout: starting.tabs.find((tab) => tab.id === starting.activeTabId)!.layout,
-    started: false,
-    markStarted: () => { if (!get().started) set({ started: true }) },
 
     splitPane: (terminalId, side) => {
       const previous = get().layout
@@ -383,9 +375,7 @@ export const useInboxTerminal = create<Store>((set, get) => {
     agentArrivals: 0,
 
     reveal: (terminalId) => {
-      const workspace = useWorkspace.getState()
-      if (workspace.activeWorkspaceView !== 'inbox') workspace.setWorkspaceView('inbox')
-      useInboxFloatingTerminal.getState().show()
+      useTerminalPlace.getState().show()
       const tab = terminalId ? get().tabs.find(holdsPane(terminalId)) : undefined
       if (terminalId && tab) {
         if (tab.id !== get().activeTabId) write(get().tabs, tab.id)
@@ -399,9 +389,9 @@ export const useInboxTerminal = create<Store>((set, get) => {
       let claimed: string | null = null
       try {
         await readySession()
-        // Floating or at the bottom, the pane goes beside the last one; in the narrow sidebar, below it. It is placed by the last
+        // Where the terminal is wide, the pane goes beside the last one; in the narrow sidebar, below it. It is placed by the last
         // pane rather than the one in use, so it never lands in the middle of what the person is working in.
-        const side: TerminalSplitSide = useInboxFloatingTerminal.getState().placement !== 'sidebar' ? 'right' : 'bottom'
+        const side: TerminalSplitSide = terminalIsWide() ? 'right' : 'bottom'
         const tab = activeTab()
         const previous = tab.layout
         const open = paneCount(get().tabs) + agentPanesOpening
@@ -434,7 +424,6 @@ export const useInboxTerminal = create<Store>((set, get) => {
           return
         }
         commit(layoutTitled(settled, added.terminalId, request.title) ?? settled, true, tab.id)
-        get().markStarted()
         const waiting = request.approval && request.command !== null
         set({
           agentArrivals: get().agentArrivals + 1,
@@ -472,7 +461,7 @@ export const useInboxTerminal = create<Store>((set, get) => {
     },
 
     openSandbox: (sandboxId) => {
-      const side: TerminalSplitSide = useInboxFloatingTerminal.getState().placement !== 'sidebar' ? 'right' : 'bottom'
+      const side: TerminalSplitSide = terminalIsWide() ? 'right' : 'bottom'
       const previous = get().layout
       const source = previous.panes.find((pane) => pane.terminalId === focused) ?? previous.panes.at(-1)
       const next = source && hasRoom() ? splitInboxPane(activeTab(), source.terminalId, side, (panes) => {

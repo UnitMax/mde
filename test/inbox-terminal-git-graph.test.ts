@@ -2,9 +2,9 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hideFloatingTerminalOver, InboxTerminalGitGraph } from '../src/renderer/components/inbox/InboxTerminalGitGraph'
+import { InboxTerminalGitGraph } from '../src/renderer/components/inbox/InboxTerminalGitGraph'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
-import { useInboxFloatingTerminal } from '../src/renderer/store/inbox-floating-terminal'
+import { useTerminalPlace } from '../src/renderer/store/terminal-place'
 import { useInboxTerminal } from '../src/renderer/store/inbox-terminal'
 import { useSessionGitGraph } from '../src/renderer/store/session-git-graph'
 import type { GitTerminalInfoResponse, InboxGitGraph } from '../src/shared/types'
@@ -21,16 +21,11 @@ const info: GitTerminalInfoResponse = {
 }
 let root: Root
 let container: HTMLDivElement
-let main: HTMLElement
-let floatingWindow: HTMLElement
 const layout = useInboxTerminal.getState().layout
 
-const box = (left: number, top: number, width: number, height: number): DOMRect =>
-  ({ left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) }) as DOMRect
 const view = (): HTMLElement | null => container.querySelector('[data-testid="git-graph-view"]')
 const render = (filePath?: string): Promise<void> => act(async () => {
-  const area = { current: main }
-  root.render(createElement(InboxTerminalGitGraph, { area, filePath }))
+  root.render(createElement(InboxTerminalGitGraph, { filePath }))
 })
 
 beforeEach(() => {
@@ -41,15 +36,9 @@ beforeEach(() => {
   useSessionGitGraph.setState({ terminalId: null })
   useInboxChanges.setState({ graphThreadId: null, selectedPath: null, graphReturn: null })
   useInboxTerminal.setState({ tabs: [{ id: 'one', layout: { ...layout, panes: [{ ...layout.panes[0]!, terminalId: pane }] } }] })
-  useInboxFloatingTerminal.setState({ placement: 'floating', floating: true, visible: true, rect: null, maximized: false })
-  // The conversation area, and the floating window over it.
-  main = document.createElement('main')
-  main.getBoundingClientRect = () => box(300, 40, 900, 700)
-  floatingWindow = document.createElement('section')
-  floatingWindow.dataset.testid = 'floating-terminal'
-  floatingWindow.getBoundingClientRect = () => box(700, 300, 500, 400)
+  useTerminalPlace.setState({ placement: 'drop-down', dropped: true, full: false })
   container = document.createElement('div')
-  document.body.append(main, floatingWindow, container)
+  document.body.append(container)
   root = createRoot(container)
 })
 afterEach(async () => {
@@ -60,7 +49,7 @@ afterEach(async () => {
 
 describe('the Git chip of an Inbox terminal pane', () => {
   it('opens the pane checkout’s graph over the conversation, and the chip closes it again', async () => {
-    useInboxFloatingTerminal.setState({ placement: 'sidebar', floating: false, visible: false })
+    useTerminalPlace.setState({ placement: 'sidebar', dropped: false })
     await render()
     expect(view()).toBeNull()
     await act(async () => useSessionGitGraph.getState().toggle(pane))
@@ -70,30 +59,23 @@ describe('the Git chip of an Inbox terminal pane', () => {
     expect(view()).toBeNull()
   })
 
-  it('hides a floating terminal lying over the conversation, so the graph is seen', async () => {
+  it('puts away a terminal dropped down over the conversation, so the graph is seen', async () => {
     await render()
     await act(async () => useSessionGitGraph.getState().toggle(pane))
     expect(view()).not.toBeNull()
-    expect(useInboxFloatingTerminal.getState()).toMatchObject({ floating: true, visible: false })
-  })
-
-  it('leaves a floating terminal parked clear of the conversation where it is', async () => {
-    floatingWindow.getBoundingClientRect = () => box(0, 300, 300, 400)
-    await render()
-    await act(async () => useSessionGitGraph.getState().toggle(pane))
-    expect(useInboxFloatingTerminal.getState().visible).toBe(true)
+    expect(useTerminalPlace.getState()).toMatchObject({ placement: 'drop-down', dropped: false })
   })
 
   it('brings a thread’s graph, a diff or a file from the tree into view the same way', async () => {
     await render()
     await act(async () => useInboxChanges.getState().openGraph('thread-1'))
-    expect(useInboxFloatingTerminal.getState().visible).toBe(false)
-    await act(async () => useInboxFloatingTerminal.getState().show())
+    expect(useTerminalPlace.getState().dropped).toBe(false)
+    await act(async () => useTerminalPlace.getState().show())
     await act(async () => useInboxChanges.setState({ graphThreadId: null, selectedPath: { threadId: 'thread-1', path: 'a.ts' } }))
-    expect(useInboxFloatingTerminal.getState().visible).toBe(false)
-    await act(async () => useInboxFloatingTerminal.getState().show())
+    expect(useTerminalPlace.getState().dropped).toBe(false)
+    await act(async () => useTerminalPlace.getState().show())
     await render('README.md')
-    expect(useInboxFloatingTerminal.getState().visible).toBe(false)
+    expect(useTerminalPlace.getState().dropped).toBe(false)
   })
 
   it('keeps one graph over the conversation: the one opened last', async () => {
@@ -120,18 +102,5 @@ describe('the Git chip of an Inbox terminal pane', () => {
     await act(async () => root.unmount())
     expect(useSessionGitGraph.getState().terminalId).toBeNull()
     root = createRoot(container)
-  })
-})
-
-describe('hiding the floating terminal for what opens beneath it', () => {
-  it('does nothing while the terminal is docked or already hidden', () => {
-    useInboxFloatingTerminal.setState({ placement: 'sidebar', floating: false, visible: false })
-    hideFloatingTerminalOver(main)
-    expect(useInboxFloatingTerminal.getState()).toMatchObject({ floating: false, visible: false })
-    useInboxFloatingTerminal.setState({ placement: 'floating', floating: true, visible: true })
-    floatingWindow.getBoundingClientRect = () => box(1200, 40, 200, 200)
-    // Touching the area's edge is not lying over it.
-    hideFloatingTerminalOver(main)
-    expect(useInboxFloatingTerminal.getState().visible).toBe(true)
   })
 })

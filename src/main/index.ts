@@ -11,7 +11,7 @@ import { TaskbarAttention } from './taskbar-attention'
 import { DesktopToasts } from './desktop-toasts'
 import { registerToastWindowIpc, toastPageUrl, toastWindowFactory } from './toast-window'
 import { ShortcutKeys } from './shortcut-keys'
-import { FloatingTerminalKey } from './floating-terminal-key'
+import { TerminalKey } from './terminal-key'
 import { ComposerKey } from './composer-key'
 import { WorkspaceViewKey } from './workspace-view-key'
 import { FileViewerKey } from './file-viewer-key'
@@ -148,7 +148,7 @@ const titleBar = new TitleBarController({
 /** Whether F11 belongs to the Inbox's terminal; the renderer says so while the Inbox is open. */
 /** The keys a person set, for the ones caught here; the classes below ask it what a press stands for. */
 const shortcutKeys = new ShortcutKeys()
-const floatingTerminalKey = new FloatingTerminalKey(shortcutKeys)
+const terminalKey = new TerminalKey(shortcutKeys)
 const composerKey = new ComposerKey(shortcutKeys)
 /** Whether F6, F7 and F8 open the title bar's sections; the renderer says so when it is ready. */
 const workspaceViewKey = new WorkspaceViewKey(shortcutKeys)
@@ -191,9 +191,13 @@ const ptyManager = new PtyManager({
  * which work whichever page has the keyboard: the window's, or a page of the MDE browser. True when the key was taken.
  */
 function windowKey(input: Electron.Input): boolean {
-  const floatingTerminalAction = floatingTerminalKey.action(input)
-  if (floatingTerminalAction) {
-    if (floatingTerminalAction === 'toggle') mainWindow?.webContents.send(IpcEvents.floatingTerminalToggle)
+  const terminalKeyAction = terminalKey.action(input)
+  if (terminalKeyAction) {
+    if (terminalKeyAction === 'toggle') {
+      // From a page of the MDE browser, the keyboard has to come back to the window before the terminal can have it.
+      mainWindow?.webContents.focus()
+      mainWindow?.webContents.send(IpcEvents.terminalKeyToggle)
+    }
     return true
   }
   const composerAction = composerKey.action(input)
@@ -271,8 +275,8 @@ function createWindow(): void {
     })
   )
   mainWindow.webContents.on('will-navigate', (event) => event.preventDefault())
-  // A reloaded page has no floating terminal until it says so again.
-  mainWindow.webContents.on('did-start-loading', () => floatingTerminalKey.setActive(false))
+  // A reloaded page is not ready for the terminal's key until it says so again.
+  mainWindow.webContents.on('did-start-loading', () => terminalKey.setActive(false))
   mainWindow.webContents.on('did-start-loading', () => composerKey.setActive(false))
   mainWindow.webContents.on('did-start-loading', () => workspaceViewKey.setActive(false))
   // Nor is it recording a shortcut.
@@ -553,7 +557,7 @@ if (bridgeLaunch) {
       titleBar,
       { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
       taskbarAttention,
-      floatingTerminalKey,
+      terminalKey,
       wslResources,
       fileViewerKey,
       browser,

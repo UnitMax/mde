@@ -18,7 +18,7 @@ import { writeTextAtomic } from '../store/atomic-json'
 /**
  * Inbox terminal panes that agents open through the MDE MCP (`open_terminal`). The window decides where the pane
  * goes and answers with its terminal ID; main starts that pane's shell itself, in the background, in the
- * directory it checked, so the shell runs even while no view shows it (the floating terminal hidden with F11).
+ * directory it checked, so the shell runs even while no view shows it (the terminal hidden with F11).
  * A command is typed into the shell by main from its own copy, never from the window; whether it runs at once
  * or waits for the person's approval is the person's setting.
  */

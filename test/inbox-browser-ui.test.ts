@@ -330,7 +330,6 @@ describe('Inbox Browser tab', () => {
     expect(api.setBounds).toHaveBeenLastCalledWith(null)
     expect(byTestId('inbox-browser-viewport')!.querySelector('img')).toBeNull()
     // A menu goes by itself, so the panel says nothing about it.
-    expect(byTestId('inbox-browser-covered')).toBeNull()
 
     await act(async () => {
       cover.remove()
@@ -374,18 +373,18 @@ describe('Inbox Browser tab', () => {
     document.body.style.pointerEvents = ''
   })
 
-  it('says the page is hidden while the floating terminal covers it, and how to show it', async () => {
+  it('hides the page while the drop-down terminal covers it, and shows it again after', async () => {
     const rect = { x: 900, y: 80, left: 900, top: 80, right: 1260, bottom: 680, width: 360, height: 600, toJSON: () => ({}) }
     const original = HTMLElement.prototype.getBoundingClientRect
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.dataset.testid === 'inbox-browser-viewport' || this.dataset.testid === 'floating-terminal') return rect as DOMRect
+      if (this.dataset.testid === 'inbox-browser-viewport' || this.dataset.testid === 'terminal-overlay') return rect as DOMRect
       return original.call(this)
     })
     let viewport: HTMLElement | null = null
     vi.spyOn(document, 'elementFromPoint').mockImplementation(() => viewport)
     // The terminal is already over the panel when the page opens, so there is no picture of the page yet.
     const terminal = document.createElement('div')
-    terminal.dataset.testid = 'floating-terminal'
+    terminal.dataset.testid = 'terminal-overlay'
     document.body.append(terminal)
     useInboxChanges.setState({ tab: 'browser' })
     useInboxBrowser.setState({ state: state([tab()]) })
@@ -393,7 +392,6 @@ describe('Inbox Browser tab', () => {
     viewport = byTestId('inbox-browser-viewport')
     await act(async () => new Promise((resolve) => setTimeout(resolve, 50)))
     expect(api.setBounds).not.toHaveBeenCalledWith(expect.objectContaining({ width: 360 }))
-    expect(byTestId('inbox-browser-covered')!.textContent).toMatch(/hidden while the floating terminal covers it.*F11/)
 
     // Moved away, the page shows; moved back, it is hidden again.
     await act(async () => {
@@ -401,14 +399,12 @@ describe('Inbox Browser tab', () => {
       await new Promise((resolve) => setTimeout(resolve, 50))
     })
     expect(api.setBounds).toHaveBeenLastCalledWith({ x: 900, y: 80, width: 360, height: 600 })
-    expect(byTestId('inbox-browser-covered')).toBeNull()
     await act(async () => {
       document.body.append(terminal)
       await new Promise((resolve) => setTimeout(resolve, 400))
     })
     expect(api.setBounds).toHaveBeenLastCalledWith(null)
     expect(byTestId('inbox-browser-viewport')!.querySelector('img')).toBeNull()
-    expect(byTestId('inbox-browser-covered')!.textContent).toMatch(/hidden while the floating terminal covers it.*F11/)
     terminal.remove()
   })
 

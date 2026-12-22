@@ -282,9 +282,9 @@ const api: RendererApi = {
     setOpen: (open) => ipcRenderer.invoke(IpcChannels.fileViewerOpen, { open }),
     onClose: (listener) => subscribe<void>(IpcEvents.fileViewerClose, () => listener())
   },
-  floatingTerminal: {
-    setActive: (active) => ipcRenderer.invoke(IpcChannels.floatingTerminalActive, { active }),
-    onToggle: (listener) => subscribe<void>(IpcEvents.floatingTerminalToggle, () => listener())
+  terminalKey: {
+    setActive: (active) => ipcRenderer.invoke(IpcChannels.terminalKeyActive, { active }),
+    onToggle: (listener) => subscribe<void>(IpcEvents.terminalKeyToggle, () => listener())
   },
   shortcuts: {
     set: (overrides) => ipcRenderer.invoke(IpcChannels.shortcutsSet, { overrides }),

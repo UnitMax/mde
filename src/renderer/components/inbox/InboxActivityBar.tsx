@@ -1,8 +1,9 @@
 import { Fragment, useMemo } from 'react'
-import { AppWindow, FileDiff, Folder, Globe, Image as ImageIcon, PanelBottom, PanelRightClose, PanelRightOpen, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { FileDiff, Folder, Globe, Image as ImageIcon, PanelBottom, PanelRightClose, PanelRightOpen, PanelTop, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
-import { useHiddenTerminalNews } from './TerminalTile'
-import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
+import { useHiddenTerminalNews } from './terminal-news'
+import { toggleTerminal } from './TerminalOverlay'
+import { useTerminalPlace, useTerminalShown } from '@/store/terminal-place'
 import { toggleInboxSidebar, useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
 import { useInboxChat } from '@/store/inbox-chat'
 import type { InboxPinnableView } from '@/store/inbox-view'
@@ -70,17 +71,15 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   }
 
   // Out of the sidebar, the terminal keeps its icon here: marked with where it is, it shows and hides it there.
-  const away = useInboxFloatingTerminal((s) => (s.placement === 'sidebar' ? null : s.placement))
-  const awayShown = useInboxFloatingTerminal((s) => s.placement !== 'sidebar' && s.visible)
-  const news = useHiddenTerminalNews()
-  const terminalNews = news.unseen || news.waiting > 0
+  const away = useTerminalPlace((s) => (s.placement === 'sidebar' ? null : s.placement))
+  const awayShown = useTerminalShown() && away !== null
+  const terminalNews = useHiddenTerminalNews()
   // The views the keyboard moves between: a terminal that is elsewhere is no view of the sidebar.
   const views = away ? tabs.filter((item) => item !== 'terminal') : tabs
 
   const choose = (next: SidebarTab, pointer: boolean): void => {
     if (next === 'terminal' && away) {
-      if (!awayShown) focusInboxTerminalWhenShown()
-      useInboxFloatingTerminal.getState().toggle()
+      toggleTerminal()
       return
     }
     const workspace = useWorkspace.getState()
@@ -126,11 +125,11 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
           const shown = !collapsed && item === tab
           const count = counts[item] ?? 0
           const elsewhere = item === 'terminal' && away !== null
-          const where = away === 'bottom' ? 'the bottom panel' : 'a floating window'
+          const where = away === 'bottom' ? 'the bottom panel' : 'the drop-down'
           const name = elsewhere
-            ? `Terminal, in ${where}, ${awayShown ? 'shown' : 'hidden'}${terminalNews ? ', with news from an agent' : ''}`
+            ? `Terminal, in ${where}, ${awayShown ? 'shown' : 'hidden'}${terminalNews ? `, ${terminalNews}` : ''}`
             : spoken(item, count)
-          const Where = away === 'bottom' ? PanelBottom : AppWindow
+          const Where = away === 'bottom' ? PanelBottom : PanelTop
           return (
             <Fragment key={item}>
             {first && <span role="separator" aria-hidden className="my-1 h-px w-5 bg-line" />}

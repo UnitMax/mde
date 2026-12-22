@@ -5,7 +5,7 @@ import {
   INBOX_CONVERSATION_MIN_HEIGHT,
 } from '@/lib/inbox-settings'
 import { cn } from '@/lib/utils'
-import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
+import { useTerminalPlace } from '@/store/terminal-place'
 import { InboxTerminal } from './InboxTerminal'
 import { TerminalHeader } from './TerminalHeader'
 
@@ -17,12 +17,12 @@ const KEY_STEP_LARGE = 64
  * list and the right-hand sidebar keep their full height. Its top edge drags it taller or shorter, never under
  * INBOX_BOTTOM_TERMINAL_MIN_HEIGHT and never so tall that the conversation above gets under
  * INBOX_CONVERSATION_MIN_HEIGHT; the height is kept between runs. F11 shows and hides it. It is the same terminal
- * as the sidebar's and the floating one (one set of shells), so only one of them is ever on screen.
+ * as the sidebar's and the drop-down's (one set of shells), so only one of them is ever on screen.
  * Mounted by the Inbox view below the conversation; draws nothing unless the terminal was moved to the bottom.
  */
 export function BottomTerminal(): JSX.Element | null {
-  const shown = useInboxFloatingTerminal((state) => state.placement === 'bottom' && state.visible)
-  // Shown with F11 or the hidden reminder, it takes the keyboard; there when the Inbox opens, it leaves it where it is.
+  const shown = useTerminalPlace((state) => state.placement === 'bottom' && !state.bottomHidden && !state.full)
+  // Shown with F11 or the title bar's button, it takes the keyboard; there when the Inbox opens, it leaves it where it is.
   const wasShown = useRef(shown)
   const opened = shown && !wasShown.current
   useEffect(() => { wasShown.current = shown })
@@ -31,8 +31,8 @@ export function BottomTerminal(): JSX.Element | null {
 }
 
 function BottomTerminalPanel({ focusOnMount }: { focusOnMount: boolean }): JSX.Element {
-  const height = useInboxFloatingTerminal((state) => state.bottomHeight)
-  const setHeight = useInboxFloatingTerminal((state) => state.setBottomHeight)
+  const height = useTerminalPlace((state) => state.bottomHeight)
+  const setHeight = useTerminalPlace((state) => state.setBottomHeight)
   const panel = useRef<HTMLElement>(null)
   const drag = useRef<{ pointerId: number; startY: number; startHeight: number } | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -76,7 +76,7 @@ function BottomTerminalPanel({ focusOnMount }: { focusOnMount: boolean }): JSX.E
     drag.current = null
     setDragging(false)
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
-    setHeight(useInboxFloatingTerminal.getState().bottomHeight)
+    setHeight(useTerminalPlace.getState().bottomHeight)
   }
   const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     const step = event.shiftKey ? KEY_STEP_LARGE : KEY_STEP

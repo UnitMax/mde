@@ -315,7 +315,7 @@ export const IpcChannels = {
   desktopToastsState: 'desktop-toasts:state',
   /** The toasts to show on the desktop now, all of them; an empty list takes them away. */
   desktopToastsUpdate: 'desktop-toasts:update',
-  floatingTerminalActive: 'floating-terminal:active',
+  terminalKeyActive: 'terminal-key:active',
   /** The Inbox is on screen (or no longer is), so F9 should put the keyboard in its message box. */
   inboxComposerKeyActive: 'inbox-composer-key:active',
   /** The renderer is ready, so F6, F7 and F8 should open its sections. */
@@ -364,7 +364,7 @@ export const IpcEvents = {
   sandboxChanged: 'sandbox:changed',
   /** The automations changed: one was saved, removed, paused, or ran. Carries all of them. */
   automationsChanged: 'automations:changed',
-  floatingTerminalToggle: 'floating-terminal:toggle',
+  terminalKeyToggle: 'terminal-key:toggle',
   /** The window became the one in use, or stopped being it (another window, minimized). Carries which. */
   windowFocusChanged: 'window:focus-changed',
   /** A toast on the desktop was clicked: go where it leads. Carries its id. */
@@ -980,10 +980,10 @@ export interface RendererApi {
     /** Ctrl+W (Cmd+W) was pressed while one is open: close it. */
     onClose(listener: () => void): () => void
   }
-  floatingTerminal: {
-    /** Says whether the Inbox has a floating terminal, so the main process hands it F11 instead of keeping it. */
+  terminalKey: {
+    /** Says that the window is ready for the terminal's key, so the main process hands it over (F11 is otherwise full screen). */
     setActive(active: boolean): Promise<void>
-    /** F11 was pressed while there is one: show it, or hide it. */
+    /** The key was pressed: show the terminal, or hide it. */
     onToggle(listener: () => void): () => void
   }
   shortcuts: {

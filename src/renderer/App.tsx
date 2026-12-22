@@ -6,7 +6,9 @@ import { FileTreePanel } from '@/components/FileTreePanel'
 import { FileViewer } from '@/components/FileViewer'
 import { cn } from '@/lib/utils'
 import { BottomTerminal } from '@/components/inbox/BottomTerminal'
-import { FloatingTerminal } from '@/components/inbox/FloatingTerminal'
+import { TerminalOverlay } from '@/components/inbox/TerminalOverlay'
+import { TerminalTitleButton } from '@/components/inbox/TerminalTitleButton'
+import { useTerminalPlace } from '@/store/terminal-place'
 import { InboxChangeViewer, InboxSidebar } from '@/components/inbox/InboxChanges'
 import { GitGraphView } from '@/components/inbox/GitGraphView'
 import { InboxTerminalGitGraph } from '@/components/inbox/InboxTerminalGitGraph'
@@ -704,6 +706,7 @@ export function App(): JSX.Element {
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
       // From the message box, F9 goes over to the terminal while one is on screen; from anywhere else, to the box.
       if (document.activeElement?.closest('[data-testid="chat-input"]') && useInboxTerminal.getState().focusShown()) return
+      useTerminalPlace.getState().uncover()
       // A file beside the conversation leaves the box in view, so it stays open.
       const files = useWorkspace.getState()
       if (inboxRootId && files.openFiles[inboxRootId] !== undefined && !files.besideFiles[inboxRootId]) files.closeFile(inboxRootId)
@@ -788,7 +791,6 @@ export function App(): JSX.Element {
   useEffect(() => {
     if (!filePickerAvailable) setFilePickerOpen(false)
   }, [filePickerAvailable])
-  /** The conversation area, which a floating terminal over it gives up when something opens there. */
   const mainRef = useRef<HTMLElement>(null)
   // The Inbox in a narrow window (see store/inbox-room.ts): the row's width less its fixed icon columns decides
   // whether the right sidebar's panel fits and how narrow the conversation may get.
@@ -818,8 +820,6 @@ export function App(): JSX.Element {
     columns.observe(row, { childList: true })
     return () => { resize.disconnect(); columns.disconnect() }
   }, [activeWorkspaceView, threadListHidden])
-  /** The Inbox's conversation area: the `<main>` column above the terminal's bottom panel, which overlays cover. */
-  const inboxAreaRef = useRef<HTMLDivElement>(null)
 
   const closeOpenFile = (sessionId: string, rootId = sessionId): void => {
     closeFileAction(rootId)
@@ -860,7 +860,13 @@ export function App(): JSX.Element {
         title="MDE"
         navigation={<WorkspaceNavigation />}
       >
-        {resourceMeter && isWindows && <WslResourceMeter />}
+        {ready && <TerminalTitleButton />}
+        {resourceMeter && isWindows && (
+          <>
+            <span aria-hidden className="mx-1.5 h-4 w-px bg-line" />
+            <WslResourceMeter />
+          </>
+        )}
       </TitleBar>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar
@@ -878,7 +884,7 @@ export function App(): JSX.Element {
           {!ready ? null : activeWorkspaceView === 'inbox' ? (
             <>
               {/* What opens over the conversation covers only it, not the terminal's bottom panel below. */}
-              <div ref={inboxAreaRef} className="relative min-h-0 flex-1">
+              <div className="relative min-h-0 flex-1">
                 {/* A file opened beside the conversation takes a column at its right; the conversation stays mounted
                     in the same place either way. */}
                 <div className="flex h-full min-h-0">
@@ -889,19 +895,22 @@ export function App(): JSX.Element {
                 </div>
                 {selectedInboxThreadId && <InboxChangeViewer threadId={selectedInboxThreadId} />}
                 {selectedInboxThreadId && <GitGraphView threadId={selectedInboxThreadId} />}
-                <InboxTerminalGitGraph area={inboxAreaRef} filePath={inboxOpenFilePath} />
+                <InboxTerminalGitGraph filePath={inboxOpenFilePath} />
                 {inboxFileViewer && !inboxFileViewer.beside && inboxFileViewer.viewer}
               </div>
               <BottomTerminal />
             </>
           ) : activeWorkspaceView === 'todo' ? (
-            <TodoProjectView
-              project={selectedTodoProject}
-              tasks={selectedTodoTasks}
-              onNewTask={openNewTodoTask}
-              onEditTask={openTodoTask}
-              onOpenSettings={() => setTodoProjectSettingsOpen(true)}
-            />
+            <>
+              <TodoProjectView
+                project={selectedTodoProject}
+                tasks={selectedTodoTasks}
+                onNewTask={openNewTodoTask}
+                onEditTask={openTodoTask}
+                onOpenSettings={() => setTodoProjectSettingsOpen(true)}
+              />
+              <InboxTerminalGitGraph backLabel="To Do" />
+            </>
           ) : selected && activeTab && layoutForSession ? (
             <>
               <TerminalView
@@ -954,8 +963,8 @@ export function App(): JSX.Element {
             ? (folder) => openTerminalInFolder(selected.id, activeTab.id, activeTerminalId, folder)
             : undefined} />}
         {ready && inboxRoot && <InboxSidebar session={inboxRoot} threadId={selectedInboxThreadId ?? undefined} />}
-        {/* Over everything below the title bar: both sidebars and the conversation. */}
-        {ready && activeWorkspaceView === 'inbox' && <FloatingTerminal />}
+        {/* Over everything below the title bar, in every view. */}
+        {ready && <TerminalOverlay />}
 
         <SettingsDialog terminalIds={layoutForSession?.panes.map((pane) => pane.terminalId) ?? []} />
         <OpenCodeConfigDialog />

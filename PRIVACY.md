@@ -98,8 +98,6 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   each thread's Git changes (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-previews`): whether the Inbox's thread list shows the start of each
   thread's last reply under its title (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-terminal-tile`): whether the Inbox shows the terminal tile in the
-  conversation's corner (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-compact-chat`): whether Inbox conversations use the Compact
   layout rather than Every step (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-turn-changes`): whether compact mode shows the files each turn
@@ -130,9 +128,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   background is shown and which one is chosen, whether the Inbox's unread and working threads are animated,
   and whether terminals are struck by lightning when a command is entered (a small JSON object of four
   booleans and a background name). Nothing is recorded about the commands themselves. Nothing leaves the device; the animations are drawn locally.
-- The renderer's local storage (`mde.inbox-floating-terminal`): whether the Inbox terminal is in the sidebar,
-  in the panel below the conversation or floating over it, where its window was left (four pixel numbers), whether
-  it is maximized, the bottom panel's height and whether the panel was hidden. No terminal content.
+- The renderer's local storage (`mde.inbox-terminal-place`): whether the Inbox terminal is in the sidebar, in the
+  bottom panel or drops down, how tall the bottom panel is and whether it was hidden.
 - The renderer's local storage (`mde.inbox-terminal-distro`): the WSL distribution chosen for the
   Inbox sidebar terminal. No entry means the Windows default distribution.
 - The renderer's local storage (`mde.alert-settings`): the Notifications choices: whether and how loudly

@@ -1,13 +1,13 @@
 import { ShortcutKeys, type ShortcutInput } from './shortcut-keys'
 
-export type FloatingTerminalAction = 'toggle' | 'ignore'
+export type TerminalKeyAction = 'toggle' | 'ignore'
 
 /**
- * What a key press means for the Inbox's terminal. Its key (F11 unless changed) shows and hides it, wherever it is,
- * while the renderer says there is one: elsewhere F11 keeps its usual job of putting the window in full screen. A held
+ * What a key press means for the terminal. Its key (F11 unless changed) shows and hides it, in every view, once the
+ * renderer says it is ready: until then F11 keeps its usual job of putting the window in full screen. A held
  * key is swallowed ('ignore') so its repeats neither flicker the terminal nor reach the shell.
  */
-export class FloatingTerminalKey {
+export class TerminalKey {
   private active = false
 
   constructor(private readonly keys: ShortcutKeys = new ShortcutKeys()) {}
@@ -16,7 +16,7 @@ export class FloatingTerminalKey {
     this.active = active
   }
 
-  action(input: ShortcutInput & { isAutoRepeat?: boolean }): FloatingTerminalAction | null {
+  action(input: ShortcutInput & { isAutoRepeat?: boolean }): TerminalKeyAction | null {
     if (!this.active || !this.keys.find(input, ['toggle-terminal'])) return null
     return input.isAutoRepeat ? 'ignore' : 'toggle'
   }

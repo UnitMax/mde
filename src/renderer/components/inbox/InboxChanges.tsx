@@ -9,7 +9,7 @@ import { ChangeCounts, ChangeDiffBody, DiffPanel, FileList, Kbd, panelButton, St
 import { TerminalHeader } from './TerminalHeader'
 import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
 import { focusInboxTerminalWhenShown, InboxTerminal } from './InboxTerminal'
-import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
+import { terminalIsWide, useTerminalPlace } from '@/store/terminal-place'
 import { useInboxTerminal } from '@/store/inbox-terminal'
 import type { FilesListRequest } from '@shared/ipc'
 import { InboxSidebarFrame } from './InboxSidebarFrame'
@@ -508,12 +508,11 @@ export function ChangesPeekBody({ threadId, onClose }: { threadId: string; onClo
 }
 
 /**
- * Brings the Inbox terminal into view. Floating or at the bottom, it shows; otherwise the sidebar shows its Terminal
- * tab.
+ * Brings the terminal into view where it is.
  */
 export function showInboxTerminal(focus: boolean): void {
   if (focus) focusInboxTerminalWhenShown()
-  useInboxFloatingTerminal.getState().show()
+  useTerminalPlace.getState().show()
 }
 
 /** The Changes view pinned in the sidebar, for the thread that is open: the same as the peek's. */
@@ -554,28 +553,29 @@ function DeletedWorktreeAside({ branch, tab }: { branch?: string; tab: 'files' |
 /**
  * The Terminal view: the Inbox's one terminal. It is the same whichever thread is open, so it is not tied to
  * one, and it is shown with the new-thread page as well. Its title row is the terminal's own header, the same as in
- * the bottom panel and the floating window. Only while the terminal is in the sidebar: elsewhere, the activity bar's
+ * the bottom panel and the drop-down. Only while the terminal is in the sidebar: elsewhere, the activity bar's
  * Terminal icon shows and hides it where it is.
  */
 function TerminalAside(): JSX.Element {
+  // Filling the window, the terminal is drawn there.
+  const full = useTerminalPlace((s) => s.full)
   return (
     <SidebarPanel
       tab="terminal"
       testId="inbox-terminal-panel"
       header={<TerminalHeader className={SIDEBAR_TITLE_ROW} />}
     >
-      <InboxTerminal />
+      {!full && <InboxTerminal />}
     </SidebarPanel>
   )
 }
 
 /**
  * "Open in Terminal" from the Files tree: a new pane of the Inbox terminal, starting in that folder, and the
- * terminal brought into view. Floating or at the bottom, the pane goes beside the last one; in the narrow sidebar, below it.
+ * terminal brought into view. Where the terminal is wide, the pane goes beside the last one; in the narrow sidebar, below it.
  */
 async function openInInboxTerminal(folder: FilesListRequest, where: DirectoryContext): Promise<void> {
-  const wide = useInboxFloatingTerminal.getState().placement !== 'sidebar'
-  await useInboxTerminal.getState().openInFolder(folder, where, wide ? 'right' : 'bottom')
+  await useInboxTerminal.getState().openInFolder(folder, where, terminalIsWide() ? 'right' : 'bottom')
   showInboxTerminal(false)
 }
 
@@ -597,7 +597,7 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
   const tabs = tabsFor(threadId, pinned, browserEnabled)
   // Changes and Tools belong to a thread and are offered only pinned, and the terminal only while it is in the
   // sidebar. Otherwise Files shows in their place.
-  const away = useInboxFloatingTerminal((s) => s.placement !== 'sidebar')
+  const away = useTerminalPlace((s) => s.placement !== 'sidebar')
   const tab = tabs.includes(stored) && !(stored === 'terminal' && away) ? stored : 'files'
   // A thread whose worktree was deleted has no folder: nothing to list, and nothing to ask Git about.
   const gone = thread?.worktreeRemovedAt !== undefined

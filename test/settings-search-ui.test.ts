@@ -130,15 +130,6 @@ describe('Settings', () => {
     expect(q('[data-testid="browser-enabled"]')).toBeNull()
     await type('osc52')
     expect(q('[data-testid="terminal-osc52-policy"]')).not.toBeNull()
-    // The Inbox's terminal tile, by its name and by a word only its keywords have.
-    await type('terminal tile')
-    const tile = q('[data-testid="settings-terminal-tile"]')!
-    expect(tile.getAttribute('aria-checked')).toBe('true')
-    await act(async () => tile.click())
-    expect(useInboxView.getState().terminalTile).toBe(false)
-    await type('switcher')
-    expect(q('[data-testid="settings-terminal-tile"]')).not.toBeNull()
-    await act(async () => useInboxView.getState().setTerminalTile(true))
   })
 
   it('finds the desktop toasts switch on Windows only, by words only its keywords have', async () => {

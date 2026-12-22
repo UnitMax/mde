@@ -179,7 +179,7 @@ import type { InboxAutomations } from './inbox/automations'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from '@shared/automations'
 import type { TaskbarAttention } from './taskbar-attention'
 import type { ShortcutKeys } from './shortcut-keys'
-import type { FloatingTerminalKey } from './floating-terminal-key'
+import type { TerminalKey } from './terminal-key'
 import type { ComposerKey } from './composer-key'
 import type { WorkspaceViewKey } from './workspace-view-key'
 import type { FileViewerKey } from './file-viewer-key'
@@ -449,7 +449,7 @@ export function registerIpcHandlers(
     sandboxes?: { manager: SandboxManager }
   },
   taskbar?: TaskbarAttention,
-  floatingTerminalKey?: FloatingTerminalKey,
+  terminalKey?: TerminalKey,
   wslResources?: WslResourceMonitor,
   fileViewerKey?: FileViewerKey,
   browser?: MdeBrowser,
@@ -951,7 +951,7 @@ export function registerIpcHandlers(
     focused: desktopToasts?.focused() ?? true,
   }))
   handle<DesktopToastsUpdate, void>(IpcChannels.desktopToastsUpdate, (req) => desktopToasts?.update(req.toasts))
-  handle<{ active: boolean }, void>(IpcChannels.floatingTerminalActive, ({ active }) => floatingTerminalKey?.setActive(active))
+  handle<{ active: boolean }, void>(IpcChannels.terminalKeyActive, ({ active }) => terminalKey?.setActive(active))
   handle<{ overrides: ShortcutOverrides }, void>(IpcChannels.shortcutsSet, ({ overrides }) => shortcutKeys?.setOverrides(overrides))
   handle<{ active: boolean }, void>(IpcChannels.shortcutsRecording, ({ active }) => shortcutKeys?.setRecording(active))
   handle<{ open: boolean }, void>(IpcChannels.fileViewerOpen, ({ open }) => fileViewerKey?.setOpen(open))

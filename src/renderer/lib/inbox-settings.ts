@@ -1,12 +1,10 @@
 import { isTerminalLayoutTree } from '@shared/terminal-layouts'
 import type { TerminalLayoutNode } from '@shared/types'
-import { isFloatingRect, type FloatingRect } from './floating-window'
 
 export const INBOX_SIDEBAR_CHANGES_STORAGE_KEY = 'mde.inbox-sidebar-changes'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
 export const INBOX_PREVIEWS_STORAGE_KEY = 'mde.inbox-previews'
-export const INBOX_TERMINAL_TILE_STORAGE_KEY = 'mde.inbox-terminal-tile'
 export const INBOX_COMPACT_CHAT_STORAGE_KEY = 'mde.inbox-compact-chat'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
 export const INBOX_PINNED_VIEWS_STORAGE_KEY = 'mde.inbox-pinned-views'
@@ -27,7 +25,7 @@ export const INBOX_THREAD_LIST_WIDTH_STORAGE_KEY = 'mde.inbox-thread-list-width'
 export const INBOX_BESIDE_FILE_SHARE_STORAGE_KEY = 'mde.inbox-beside-file-share'
 export const INBOX_TERMINAL_LAYOUT_STORAGE_KEY = 'mde.inbox-terminal-layout'
 export const INBOX_TERMINAL_DISTRO_STORAGE_KEY = 'mde.inbox-terminal-distro'
-export const INBOX_FLOATING_TERMINAL_STORAGE_KEY = 'mde.inbox-floating-terminal'
+export const INBOX_TERMINAL_PLACE_STORAGE_KEY = 'mde.inbox-terminal-place'
 
 /** No saved choice follows the Windows default distribution. */
 export function getInboxTerminalDistro(): string | null {
@@ -103,15 +101,6 @@ export function getInboxPreviews(): boolean {
 
 export function saveInboxPreviews(on: boolean): void {
   writeSwitch(INBOX_PREVIEWS_STORAGE_KEY, on)
-}
-
-/** The terminal tile in the conversation's bottom-left corner, which shows and hides the terminal. On by default. */
-export function getInboxTerminalTile(): boolean {
-  return readSwitchOnByDefault(INBOX_TERMINAL_TILE_STORAGE_KEY)
-}
-
-export function saveInboxTerminalTile(on: boolean): void {
-  writeSwitch(INBOX_TERMINAL_TILE_STORAGE_KEY, on)
 }
 
 /**
@@ -420,70 +409,53 @@ export function saveInboxTerminalTabs(value: StoredTerminalTabs): void {
 }
 
 /**
- * Where the Inbox's terminal is: a tab of the right-hand sidebar, a panel along the bottom of the conversation, or a
- * window floating over everything under the title bar.
+ * Where the terminal is in the Inbox: a view of the right-hand sidebar, a panel along the bottom of the conversation, or
+ * dropping down over the window.
  */
-export type InboxTerminalPlacement = 'sidebar' | 'bottom' | 'floating'
+export type InboxTerminalPlacement = 'sidebar' | 'bottom' | 'drop-down'
 
 /** The bottom panel's height: never less than this, and never so tall the conversation above gets under its minimum. */
 export const INBOX_BOTTOM_TERMINAL_MIN_HEIGHT = 120
 export const INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT = 300
 export const INBOX_CONVERSATION_MIN_HEIGHT = 200
 
-/** Where the Inbox's terminal is, where its floating window was left, and how tall its bottom panel is. */
-export interface StoredFloatingTerminal {
+/** Where the terminal is, and how the bottom panel was left. */
+export interface StoredTerminalPlace {
   placement: InboxTerminalPlacement
-  /** Null until the window has been moved or resized: it then opens in its default place. */
-  rect: FloatingRect | null
-  maximized: boolean
   bottomHeight: number
-  /** The bottom panel was hidden (F11 or its Hide button) when last left, so it starts hidden. */
+  /** The bottom panel was put away when last left, so it starts hidden. */
   bottomHidden: boolean
 }
 
-export const DEFAULT_FLOATING_TERMINAL: StoredFloatingTerminal = {
+export const DEFAULT_TERMINAL_PLACE: StoredTerminalPlace = {
   placement: 'sidebar',
-  rect: null,
-  maximized: false,
   bottomHeight: INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT,
   bottomHidden: false,
 }
 
-const PLACEMENTS: readonly InboxTerminalPlacement[] = ['sidebar', 'bottom', 'floating']
+const PLACEMENTS: readonly InboxTerminalPlacement[] = ['sidebar', 'bottom', 'drop-down']
 
-export function parseStoredFloatingTerminal(raw: string | null): StoredFloatingTerminal {
-  if (!raw) return DEFAULT_FLOATING_TERMINAL
+export function getTerminalPlace(): StoredTerminalPlace {
   try {
-    const value: unknown = JSON.parse(raw)
-    if (!value || typeof value !== 'object') return DEFAULT_FLOATING_TERMINAL
-    const { placement, floating, rect, maximized, bottomHeight, bottomHidden } = value as Record<string, unknown>
+    const value: unknown = JSON.parse(localStorage.getItem(INBOX_TERMINAL_PLACE_STORAGE_KEY) ?? 'null')
+    if (!value || typeof value !== 'object') return DEFAULT_TERMINAL_PLACE
+    const { placement, bottomHeight, bottomHidden } = value as Record<string, unknown>
     return {
-      // Before the bottom panel there was only `floating: true`.
-      placement: PLACEMENTS.find((item) => item === placement) ?? (floating === true ? 'floating' : 'sidebar'),
-      rect: isFloatingRect(rect) ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null,
-      maximized: maximized === true,
+      placement: PLACEMENTS.find((item) => item === placement) ?? 'sidebar',
       bottomHeight: typeof bottomHeight === 'number' && Number.isFinite(bottomHeight)
         ? Math.max(INBOX_BOTTOM_TERMINAL_MIN_HEIGHT, Math.round(bottomHeight))
         : INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT,
       bottomHidden: bottomHidden === true,
     }
   } catch {
-    return DEFAULT_FLOATING_TERMINAL
+    return DEFAULT_TERMINAL_PLACE
   }
 }
 
-export function getInboxFloatingTerminal(): StoredFloatingTerminal {
+export function saveTerminalPlace(value: StoredTerminalPlace): void {
   try {
-    return parseStoredFloatingTerminal(localStorage.getItem(INBOX_FLOATING_TERMINAL_STORAGE_KEY))
+    localStorage.setItem(INBOX_TERMINAL_PLACE_STORAGE_KEY, JSON.stringify(value))
   } catch {
-    return DEFAULT_FLOATING_TERMINAL
-  }
-}
-
-export function saveInboxFloatingTerminal(value: StoredFloatingTerminal): void {
-  try {
-    localStorage.setItem(INBOX_FLOATING_TERMINAL_STORAGE_KEY, JSON.stringify(value))
-  } catch {
-    // A restricted storage environment keeps the window where it is for this session only.
+    // A restricted storage environment keeps the place for this session only.
   }
 }

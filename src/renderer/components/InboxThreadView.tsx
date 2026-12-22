@@ -4,7 +4,6 @@ import { InboxLockedNotice } from '@/components/InboxPanel'
 import { useInboxLock } from '@/lib/inbox-root'
 import { ChatThreadView } from '@/components/inbox/ChatThreadView'
 import { THREAD_HEADER_SPACE, ThreadHeader } from '@/components/inbox/ThreadHeader'
-import { TerminalTile } from '@/components/inbox/TerminalTile'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { NewThreadView } from '@/components/inbox/NewThreadView'
 import { SubagentView } from '@/components/inbox/SubagentView'
@@ -101,7 +100,6 @@ export function InboxThreadView(): JSX.Element {
       >
         <ThreadHeader thread={thread} />
         <ThreadArea><ChatThreadView key={thread.id} thread={thread} /></ThreadArea>
-        <TerminalTile />
       </div>
       <InboxAutomationsDialog />
     </div>

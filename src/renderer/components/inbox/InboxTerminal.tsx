@@ -3,9 +3,11 @@ import { inboxTerminalSession } from '@shared/inbox-terminal'
 import { TerminalView } from '@/components/TerminalView'
 import { AgentCommandBar } from '@/components/inbox/AgentCommandBar'
 import { TerminalSelectionActionsContext, type TerminalSelectionActions } from '@/components/terminal-selection-actions'
+import { inboxLocked } from '@/lib/inbox'
 import { sendTextToNewThread, sendTextToThread } from '@/lib/inbox-thread-input'
 import { focusTerminalWhenReady } from '@/terminal/focus'
 import { useInboxTerminal } from '@/store/inbox-terminal'
+import { useTerminalInInbox, useTerminalPlace } from '@/store/terminal-place'
 import { useWorkspace } from '@/store/workspace'
 
 const agentCommandBar = (terminalId: string): JSX.Element => <AgentCommandBar terminalId={terminalId} />
@@ -22,8 +24,8 @@ export function focusInboxTerminalWhenShown(): void {
 }
 
 /**
- * The Inbox's terminal: the project view's terminal layout, once, in the sidebar or, when it is broken out
- * of it, floating over the conversation (`focusOnMount` takes the keyboard as the floating window opens). It shows the
+ * The Inbox's terminal: the project view's terminal layout, once, in the sidebar, below the
+ * conversation or over the window (`focusOnMount` takes the keyboard as it opens there). It shows the
  * open tab (the tabs are in `TerminalHeader`) and does not depend on the open thread; its shells start in the home directory and keep running while
  * the sidebar shows something else.
  */
@@ -43,28 +45,33 @@ export function InboxTerminal({ focusOnMount = false }: { focusOnMount?: boolean
   const configureDistro = useInboxTerminal((state) => state.configureDistro)
   const session = platform?.isWindows ? configuredSession : inboxTerminalSession(platform?.platform ?? '', [])
   const firstTerminalId = layout.panes[0]?.terminalId
-  // The right-click menu can send the selected text to the thread that is open in the Inbox.
+  // The right-click menu can send the selected text to the thread that is open in the Inbox, or to a new one.
+  const inInbox = useTerminalInInbox()
+  const inboxUsable = useWorkspace((state) => !inboxLocked(state.platform, state.wslAvailable))
   const openThreadId = useWorkspace((state) => state.inboxThreads.some((thread) => thread.id === state.selectedInboxThreadId) ? state.selectedInboxThreadId : null)
-  const selectionActions = useMemo<TerminalSelectionActions>(() => ({
-    canSend: openThreadId !== null,
-    send: (text) => { if (openThreadId) sendTextToThread(openThreadId, text) },
+  const threadId = inInbox ? openThreadId : null
+  const selectionActions = useMemo<TerminalSelectionActions | null>(() => inboxUsable ? {
+    canSend: threadId !== null,
+    send: (text) => {
+      if (!threadId) return
+      sendTextToThread(threadId, text)
+      useTerminalPlace.getState().uncover()
+    },
     sendNew: (text) => {
       // Handed over first, so the page that opens takes it; a page that is open already takes it as it is.
       sendTextToNewThread(text)
-      if (useWorkspace.getState().selectedInboxThreadId !== null) useWorkspace.getState().selectInboxThread(null)
+      const workspace = useWorkspace.getState()
+      if (workspace.selectedInboxThreadId !== null) workspace.selectInboxThread(null)
+      if (workspace.activeWorkspaceView !== 'inbox') workspace.setWorkspaceView('inbox')
+      useTerminalPlace.getState().uncover()
     },
-  }), [openThreadId])
+  } : null, [threadId, inboxUsable])
 
   useEffect(() => {
     if (platform?.isWindows && useInboxTerminal.getState().session === undefined) {
       void configureDistro(useInboxTerminal.getState().distro)
     }
   }, [platform?.isWindows, configureDistro])
-
-  // Drawn with somewhere to run, its shells start: from now on the corner tile offers to show and hide them.
-  useEffect(() => {
-    if (session && !configuring) useInboxTerminal.getState().markStarted()
-  }, [session, configuring])
 
   // A terminal opened by the person taking it out, or bringing it back, takes the keyboard once it is there.
   const focusMount = useRef(focusOnMount)

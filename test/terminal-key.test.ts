@@ -1,17 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { FloatingTerminalKey } from '../src/main/floating-terminal-key'
+import { TerminalKey } from '../src/main/terminal-key'
 import { ShortcutKeys } from '../src/main/shortcut-keys'
 
 const key = { type: 'keyDown', key: 'F11', code: 'F11', control: false, meta: false, alt: false, shift: false, isAutoRepeat: false }
 
 /** The answer to a press while the renderer says the key is wanted, or not. */
-function answer(input: Parameters<FloatingTerminalKey['action']>[0], active: boolean): ReturnType<FloatingTerminalKey['action']> {
-  const keys = new FloatingTerminalKey(new ShortcutKeys('win32'))
+function answer(input: Parameters<TerminalKey['action']>[0], active: boolean): ReturnType<TerminalKey['action']> {
+  const keys = new TerminalKey(new ShortcutKeys('win32'))
   keys.setActive(active)
   return keys.action(input)
 }
 
-describe('FloatingTerminalKey presses', () => {
+describe('TerminalKey presses', () => {
   it('toggles on a fresh F11 press while the terminal floats', () => {
     expect(answer(key, true)).toBe('toggle')
     expect(answer({ ...key, key: 'Unidentified' }, true)).toBe('toggle')
@@ -38,9 +38,9 @@ describe('FloatingTerminalKey presses', () => {
   })
 })
 
-describe('FloatingTerminalKey', () => {
+describe('TerminalKey', () => {
   it('follows what the renderer last said', () => {
-    const floating = new FloatingTerminalKey(new ShortcutKeys('win32'))
+    const floating = new TerminalKey(new ShortcutKeys('win32'))
     expect(floating.action(key)).toBeNull()
     floating.setActive(true)
     expect(floating.action(key)).toBe('toggle')

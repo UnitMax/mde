@@ -198,7 +198,7 @@ const validPayloads = {
   [IpcChannels.attentionBeep]: undefined,
   [IpcChannels.desktopToastsState]: undefined,
   [IpcChannels.desktopToastsUpdate]: { toasts: [{ id: 'toast-3', tone: 'accent', icon: 'approval', label: 'Command waits for approval', title: 'npm test\n  --watch', detail: 'Dev server', duration: 10_000, openable: true }, { id: 'toast-4', tone: 'ok', icon: 'done', label: 'Done', title: 'Fix the build', duration: 6000, leaving: true, openable: false }] },
-  [IpcChannels.floatingTerminalActive]: { active: true },
+  [IpcChannels.terminalKeyActive]: { active: true },
   [IpcChannels.inboxComposerKeyActive]: { active: true },
   [IpcChannels.workspaceViewKeyActive]: { active: true },
   [IpcChannels.fileViewerOpen]: { open: true },
@@ -652,8 +652,8 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.attentionUpdate, { indicator: null, flash: null })
     rejects(IpcChannels.attentionUpdate, { flash: 'brief' })
     rejects(IpcChannels.attentionBeep, {})
-    rejects(IpcChannels.floatingTerminalActive, { active: 'yes' })
-    rejects(IpcChannels.floatingTerminalActive, {})
+    rejects(IpcChannels.terminalKeyActive, { active: 'yes' })
+    rejects(IpcChannels.terminalKeyActive, {})
     rejects(IpcChannels.inboxComposerKeyActive, { active: 1 })
     rejects(IpcChannels.workspaceViewKeyActive, { active: 'yes' })
     rejects(IpcChannels.shortcutsRecording, { active: 1 })

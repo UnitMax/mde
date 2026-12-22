@@ -535,7 +535,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.attentionBeep]: noPayload,
   [IpcChannels.desktopToastsState]: noPayload,
   [IpcChannels.desktopToastsUpdate]: object({ toasts: array(desktopToast, DESKTOP_TOAST_LIST_LIMIT) }),
-  [IpcChannels.floatingTerminalActive]: object({ active: boolean }),
+  [IpcChannels.terminalKeyActive]: object({ active: boolean }),
   [IpcChannels.inboxComposerKeyActive]: object({ active: boolean }),
   [IpcChannels.workspaceViewKeyActive]: object({ active: boolean }),
   [IpcChannels.fileViewerOpen]: object({ open: boolean }),

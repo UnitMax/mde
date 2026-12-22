@@ -33,13 +33,9 @@ import { useShortcutLabel } from '@/store/shortcuts'
 const ICON = 'h-3.5 w-3.5'
 
 /** Layers the app draws over everything that are not children of `<body>` besides the app itself. */
-const LAYERS = '.mde-toasts > *, [data-testid="floating-terminal"], [data-browser-history]'
+const LAYERS = '.mde-toasts > *, [data-testid="terminal-overlay"], [data-testid="terminal-backdrop"], [data-browser-history]'
 /** How many pages of the history the address field offers at once. */
 const HISTORY_SHOWN = 8
-const FLOATING_TERMINAL = '[data-testid="floating-terminal"]'
-
-/** What covers the panel: the floating terminal, which stays until moved, or anything else, which goes by itself. */
-type Cover = 'floating-terminal' | 'other'
 
 function intersects(a: DOMRect, b: DOMRect): boolean {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom && a.width > 0 && a.height > 0
@@ -47,19 +43,16 @@ function intersects(a: DOMRect, b: DOMRect): boolean {
 
 /**
  * Whether anything of the app's is drawn over the panel: a menu, dialog, popover or toast (portalled into
- * `<body>`), the floating terminal, or an overlay inside the app such as the file viewer. The page is a native view
+ * `<body>`), the drop-down terminal, or an overlay inside the app such as the file viewer. The page is a native view
  * above the whole window, so it would hide them.
  */
-function coveredPanel(panel: HTMLElement, rect: DOMRect): Cover | null {
-  for (const terminal of Array.from(document.querySelectorAll<HTMLElement>(FLOATING_TERMINAL))) {
-    if (intersects(terminal.getBoundingClientRect(), rect)) return 'floating-terminal'
-  }
+function coveredPanel(panel: HTMLElement, rect: DOMRect): boolean {
   for (const child of Array.from(document.body.children)) {
     if (!(child instanceof HTMLElement) || child.contains(panel) || child.tagName === 'SCRIPT' || child.tagName === 'STYLE') continue
-    if (intersects(child.getBoundingClientRect(), rect)) return 'other'
+    if (intersects(child.getBoundingClientRect(), rect)) return true
   }
   for (const layer of Array.from(document.querySelectorAll<HTMLElement>(LAYERS))) {
-    if (intersects(layer.getBoundingClientRect(), rect)) return 'other'
+    if (intersects(layer.getBoundingClientRect(), rect)) return true
   }
   // What is on top at points across the panel: anything there but the panel itself covers it.
   const columns = 6
@@ -72,21 +65,19 @@ function coveredPanel(panel: HTMLElement, rect: DOMRect): Cover | null {
       // A modal menu turns off pointer events for the whole body, so the hit test then passes through the app to the
       // page's background wherever the menu is not. The background is never over the panel; the menu itself was
       // measured above.
-      if (hit && hit !== document.documentElement && hit !== document.body && !panel.contains(hit)) return 'other'
+      if (hit && hit !== document.documentElement && hit !== document.body && !panel.contains(hit)) return true
     }
   }
-  return null
+  return false
 }
 
 /**
  * Where the page is drawn. The page itself is a native view the main process lays over this box. While anything of
  * the app's is over the box the page steps aside and the box stays empty: no picture stands in, since one goes stale
- * and a resize under it would stretch it. The floating terminal stays until moved, so the box says why then.
+ * and a resize under it would stretch it.
  */
 function BrowserViewport({ tabId }: { tabId: string }): JSX.Element {
-  const terminalKey = useShortcutLabel('toggle-terminal').text
   const ref = useRef<HTMLDivElement>(null)
-  const [cover, setCover] = useState<Cover | null>(null)
   useLayoutEffect(() => {
     const panel = ref.current
     if (!panel) return
@@ -99,11 +90,10 @@ function BrowserViewport({ tabId }: { tabId: string }): JSX.Element {
       const rect = panel.getBoundingClientRect()
       const onScreen = rect.width >= 2 && rect.height >= 2 && document.visibilityState === 'visible' &&
         (typeof panel.checkVisibility !== 'function' || panel.checkVisibility({ visibilityProperty: true }))
-      const covered = onScreen ? coveredPanel(panel, rect) : null
-      const key = !onScreen ? 'off' : covered ? `covered:${covered}` : [rect.left, rect.top, rect.width, rect.height].join(',')
+      const covered = onScreen ? coveredPanel(panel, rect) : false
+      const key = !onScreen ? 'off' : covered ? 'covered' : [rect.left, rect.top, rect.width, rect.height].join(',')
       if (key === last) return
       last = key
-      setCover(covered)
       void window.api.browser.setBounds(
         onScreen && !covered ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null,
       )
@@ -134,16 +124,7 @@ function BrowserViewport({ tabId }: { tabId: string }): JSX.Element {
     }
   }, [tabId])
   return (
-    <div ref={ref} data-testid="inbox-browser-viewport" className="relative min-h-0 flex-1 overflow-hidden bg-bg">
-      {cover === 'floating-terminal' && (
-        <div data-testid="inbox-browser-covered" className="pointer-events-none absolute inset-0 flex items-center justify-center px-4">
-          <p className="max-w-xs rounded-md border border-line bg-panel px-3 py-2 text-center text-[12px] text-fg-muted shadow-sm">
-            The page is hidden while the floating terminal covers it. Move the terminal off the panel, or{' '}
-            {terminalKey ? `press ${terminalKey} to hide it` : 'hide it'}.
-          </p>
-        </div>
-      )}
-    </div>
+    <div ref={ref} data-testid="inbox-browser-viewport" className="relative min-h-0 flex-1 overflow-hidden bg-bg" />
   )
 }
 

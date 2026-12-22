@@ -93,6 +93,7 @@ import { TerminalStrike } from '@/components/TerminalStrike'
 import { isShortcut } from '@/store/shortcuts'
 import { formatChord } from '@shared/shortcuts'
 import { sessionTabs } from '@/terminal/tabs'
+import { useTerminalPlace } from '@/store/terminal-place'
 
 const FALLBACK_SIZE: PtySize = { cols: 80, rows: 24 }
 const noop = (): void => {}
@@ -1265,7 +1266,9 @@ export function TerminalView({
     const { targetTerminalId } = drag
     const grid = gridRef.current
     if (referenceable && !targetTerminalId && !pointInside(grid, event)) {
-      dropTerminalReference({ terminalId: drag.sourceTerminalId, title: paneTitle(drag.sourceTerminalId), clientX: event.clientX, clientY: event.clientY })
+      const dropped = dropTerminalReference({ terminalId: drag.sourceTerminalId, title: paneTitle(drag.sourceTerminalId), clientX: event.clientX, clientY: event.clientY })
+      // The message box it went into may lie under the terminal.
+      if (dropped) useTerminalPlace.getState().uncover()
     } else {
       endTerminalReferenceDrag()
     }
