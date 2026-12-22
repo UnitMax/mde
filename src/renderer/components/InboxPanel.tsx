@@ -43,6 +43,7 @@ import {
 import {
   ContextMenu,
   ContextMenuContent,
+  ContextMenuHint,
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuSub,
@@ -241,7 +242,7 @@ function InboxThreadRow({
   }
   const rename = useThreadRename(thread)
   const { saving: savingName, error: nameError, renaming } = rename
-  const pinLabel = thread.pinned ? 'Unpin thread' : 'Pin thread'
+  const pinLabel = thread.pinned ? 'Unpin' : 'Pin'
   const PinIcon = thread.pinned ? PinOff : Pin
   const parkLabel = thread.archived ? 'Move to Inbox' : 'Park'
   const ParkIcon = thread.archived ? Inbox : Car
@@ -421,23 +422,12 @@ function InboxThreadRow({
           </div>
         </ContextMenuTrigger>
         <ContextMenuContent onCloseAutoFocus={(event) => event.preventDefault()}>
-          {!multiSelected && <>
-          <ContextMenuItem disabled={savingName} onSelect={rename.start}>
-            <PenLine aria-hidden="true" className="h-3.5 w-3.5" />
-            Rename thread
-          </ContextMenuItem>
-          <ContextMenuItem disabled={!thread.customTitle || savingName} onSelect={() => void rename.save(null)}>
-            <X aria-hidden="true" className="h-3.5 w-3.5" />
-            Clear custom name
-          </ContextMenuItem>
-          <ContextMenuSeparator />
-          </>}
           <ContextMenuItem disabled={multiSelected && bulkPending} onSelect={() => multiSelected ? onBulk('pin', !thread.pinned) : void setPinned(thread.id, !thread.pinned)}>
-            <PinIcon aria-hidden="true" className="h-3.5 w-3.5" />
+            <PinIcon aria-hidden="true" />
             {pinLabel}
           </ContextMenuItem>
           <ContextMenuItem disabled={multiSelected && bulkPending} onSelect={() => multiSelected ? onBulk('read', unread) : void setRead(thread.id, unread)}>
-            {unread ? <MailOpen className="h-3.5 w-3.5" /> : <Mail className="h-3.5 w-3.5" />}
+            {unread ? <MailOpen /> : <Mail />}
             {unread ? 'Mark as read' : 'Mark as unread'}
           </ContextMenuItem>
           {snoozed ? (
@@ -446,15 +436,14 @@ function InboxThreadRow({
               disabled={multiSelected && bulkPending}
               onSelect={() => snooze(null)}
             >
-              <AlarmClockOff aria-hidden="true" className="h-3.5 w-3.5" />
+              <AlarmClockOff aria-hidden="true" />
               Unsnooze
             </ContextMenuItem>
           ) : (
             <ContextMenuSub>
               <ContextMenuSubTrigger data-testid={`inbox-thread-snooze-${thread.id}`} disabled={multiSelected && bulkPending}>
-                <AlarmClock aria-hidden="true" className="h-3.5 w-3.5" />
-                <span className="flex-1">Snooze</span>
-                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-fg-subtle" />
+                <AlarmClock aria-hidden="true" />
+                Snooze
               </ContextMenuSubTrigger>
               <ContextMenuSubContent>
                 {inboxSnoozeOptions(now).map((option) => (
@@ -464,26 +453,37 @@ function InboxThreadRow({
                     // Worked out again on the click, so "1 hour" is an hour from then, however long the menu was open.
                     onSelect={() => snooze(inboxSnoozeOptions().find((choice) => choice.id === option.id)!.until)}
                   >
-                    <span className="flex-1">{option.label}</span>
-                    <span className="pl-4 text-[11px] text-fg-subtle">{option.detail}</span>
+                    {option.label}
+                    <ContextMenuHint>{option.detail}</ContextMenuHint>
                   </ContextMenuItem>
                 ))}
               </ContextMenuSubContent>
             </ContextMenuSub>
           )}
           <ContextMenuItem disabled={multiSelected && bulkPending} onSelect={() => multiSelected ? onBulk('park', !thread.archived) : void setArchived(thread.id, !thread.archived)}>
-            <ParkIcon aria-hidden="true" className="h-3.5 w-3.5" />
+            <ParkIcon aria-hidden="true" />
             {parkLabel}
           </ContextMenuItem>
           {!multiSelected && <>
+          <ContextMenuSeparator />
+          <ContextMenuItem disabled={savingName} onSelect={rename.start}>
+            <PenLine aria-hidden="true" />
+            Rename
+          </ContextMenuItem>
+          {thread.customTitle && (
+            <ContextMenuItem disabled={savingName} onSelect={() => void rename.save(null)}>
+              <X aria-hidden="true" />
+              Clear custom name
+            </ContextMenuItem>
+          )}
           <ContextMenuItem disabled={forking} onSelect={onFork}>
-            <GitFork className="h-3.5 w-3.5" />
-            Fork thread
+            <GitFork />
+            Fork
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem destructive onSelect={() => setConfirmingRemove(true)}>
-            <Trash2 className="h-3.5 w-3.5" />
-            Delete from Inbox
+            <Trash2 />
+            Delete…
           </ContextMenuItem>
           </>}
         </ContextMenuContent>

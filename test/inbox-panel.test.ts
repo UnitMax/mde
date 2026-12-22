@@ -176,7 +176,7 @@ describe('Inbox chat message history', () => {
 
 describe('Inbox', () => {
   it.each([
-    ['Pin thread', 'setPinned', { pinned: true }],
+    ['Pin', 'setPinned', { pinned: true }],
     ['Mark as unread', 'setRead', { read: false }],
     ['Park', 'setArchived', { archived: true }],
   ] as const)('applies %s to selected threads without opening them', async (label, method, values) => {
@@ -191,7 +191,7 @@ describe('Inbox', () => {
     expect(panel.querySelectorAll('[aria-label$=", selected"]')).toHaveLength(2)
     expect(second.getAttribute('aria-label')).toBe('Second, selected')
     await openThreadMenu(second)
-    expect(Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())).toEqual(['Pin thread', 'Mark as unread', 'Snooze', 'Park'])
+    expect(Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())).toEqual(['Pin', 'Mark as unread', 'Snooze', 'Park'])
     await chooseThreadAction(label)
     expect(window.api.inbox[method]).toHaveBeenCalledTimes(2)
     expect(window.api.inbox[method]).toHaveBeenCalledWith({ id: 'ses_one', ...values })
@@ -209,7 +209,7 @@ describe('Inbox', () => {
     const second = panel.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-ses_two"]')!
     await act(async () => second.dispatchEvent(new MouseEvent('click', { bubbles: true, metaKey: true })))
     await openThreadMenu(second)
-    await chooseThreadAction('Pin thread')
+    await chooseThreadAction('Pin')
     expect(panel.querySelectorAll('[aria-label$=", selected"]')).toHaveLength(1)
     expect(panel.querySelector('[role="alert"]')?.textContent).toContain('Could not update 1 thread')
     await act(async () => second.click())
@@ -227,10 +227,10 @@ describe('Inbox', () => {
     const third = panel.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-ses_three"]')!
     await act(async () => second.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
     await openThreadMenu(third)
-    expect(document.body.textContent).toContain('Rename thread')
+    expect(document.body.textContent).toContain('Rename')
     await act(async () => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     await openThreadMenu(second)
-    await chooseThreadAction('Unpin thread')
+    await chooseThreadAction('Unpin')
     expect(window.api.inbox.setPinned).toHaveBeenCalledTimes(2)
     expect(window.api.inbox.setPinned).toHaveBeenCalledWith({ id: 'ses_one', pinned: false })
     expect(window.api.inbox.setPinned).toHaveBeenCalledWith({ id: 'ses_two', pinned: false })
@@ -509,7 +509,7 @@ describe('Inbox thread fork', () => {
     const panel = await render(createElement(InboxPanel))
     await openMenu(panel)
     const labels = Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())
-    expect(labels).toEqual(['Rename thread', 'Clear custom name', 'Pin thread', 'Mark as read', 'Snooze', 'Park', 'Fork thread', 'Delete from Inbox'])
+    expect(labels).toEqual(['Pin', 'Mark as read', 'Snooze', 'Park', 'Rename', 'Fork', 'Delete…'])
     expect(fork).not.toHaveBeenCalled()
   })
 
@@ -523,8 +523,9 @@ describe('Inbox thread fork', () => {
     window.api.inbox.setCustomTitle = setCustomTitle
     const panel = await render(createElement(InboxPanel))
     await openMenu(panel)
-    expect(menuItem('Clear custom name')?.getAttribute('data-disabled')).not.toBeNull()
-    await choose('Rename thread')
+    // Nothing to clear yet, so it is not offered.
+    expect(menuItem('Clear custom name')).toBeUndefined()
+    await choose('Rename')
     const input = document.body.querySelector<HTMLInputElement>('input[id="inbox-thread-name-ses_one"]')!
     expect(input.value).toBe('Fix login')
     await act(async () => {
@@ -548,7 +549,7 @@ describe('Inbox thread fork', () => {
     useWorkspace.setState({ inboxThreads: [thread(), thread({ id: 'ses_two', title: 'Other', lastActivityAt: Date.now() - 9 * 60_000 })], selectedInboxThreadId: 'ses_two' })
     const panel = await render(createElement(InboxPanel))
     await openMenu(panel)
-    await choose('Fork thread')
+    await choose('Fork')
     // Only the thread is named: the service decides where a whole-conversation fork is cut.
     expect(fork).toHaveBeenCalledTimes(1)
     expect(fork).toHaveBeenCalledWith({ threadId: 'ses_one' })
@@ -575,7 +576,7 @@ describe('Inbox thread fork', () => {
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
     const panel = await render(createElement(InboxPanel))
     await openMenu(panel)
-    await choose('Fork thread')
+    await choose('Fork')
     expect(draft).toHaveBeenCalledTimes(1)
     expect(draft).toHaveBeenCalledWith({ key: 'thread:ses_fork', action: 'prepend', text: 'Run the whole suite' })
     // The box that shows the draft is told to read it again, with the caret after the added text.
@@ -589,7 +590,7 @@ describe('Inbox thread fork', () => {
     useWorkspace.setState({ inboxThreads: [thread()] })
     const panel = await render(createElement(InboxPanel))
     await openMenu(panel)
-    await choose('Fork thread')
+    await choose('Fork')
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_fork')
     expect(useInboxChat.getState().threads.ses_fork?.notice)
       .toBe('The thread was forked, but the message could not be put in its box: The text is too long to add to this draft.')
@@ -603,13 +604,13 @@ describe('Inbox thread fork', () => {
     useWorkspace.setState({ inboxThreads: [thread(), thread({ id: 'ses_two', title: 'Other', lastActivityAt: Date.now() - 9 * 60_000 })] })
     const panel = await render(createElement(InboxPanel))
     await openMenu(panel)
-    await choose('Fork thread')
+    await choose('Fork')
     expect(panel.querySelector('[data-testid="inbox-fork-status"]')?.textContent).toContain('Forking thread…')
     expect(useWorkspace.getState().selectedInboxThreadId).toBeNull()
     // Any thread's menu waits, so the same click cannot make two forks.
     await openMenu(panel, 'ses_two')
-    expect(menuItem('Fork thread')?.hasAttribute('data-disabled')).toBe(true)
-    await choose('Fork thread')
+    expect(menuItem('Fork')?.hasAttribute('data-disabled')).toBe(true)
+    await choose('Fork')
     expect(fork).toHaveBeenCalledTimes(1)
     await act(async () => finish({ thread: thread({ id: 'ses_fork', title: 'Fix login (fork #1)', status: 'idle', forkedFrom: 'ses_one' }) }))
     expect(panel.querySelector('[data-testid="inbox-fork-status"]')).toBeNull()
@@ -621,7 +622,7 @@ describe('Inbox thread fork', () => {
     useWorkspace.setState({ inboxThreads: [thread()], selectedInboxThreadId: 'ses_one' })
     const panel = await render(createElement(InboxPanel))
     await openMenu(panel)
-    await choose('Fork thread')
+    await choose('Fork')
     expect(alertText(panel)).toBe('This OpenCode service does not support forking. Update OpenCode and try again.')
     expect(panel.querySelector('[data-testid="inbox-fork-status"]')).toBeNull()
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
@@ -629,12 +630,12 @@ describe('Inbox thread fork', () => {
 
     // Trying again clears the old message first, and a dismissed one is gone.
     await openMenu(panel)
-    await choose('Fork thread')
+    await choose('Fork')
     expect(alertText(panel)).toBeUndefined()
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_fork')
     fork.mockRejectedValueOnce(new Error('Service unavailable'))
     await openMenu(panel, 'ses_one')
-    await choose('Fork thread')
+    await choose('Fork')
     expect(alertText(panel)).toBe('Service unavailable')
     await act(async () => (panel.querySelector('[data-testid="inbox-fork-error"] button') as HTMLButtonElement).click())
     expect(alertText(panel)).toBeUndefined()
@@ -693,7 +694,7 @@ describe('Inbox thread deletion and worktrees', () => {
   const openDialog = async (panel: HTMLElement, id = 'ses_one'): Promise<void> => {
     const row = panel.querySelector(`[data-testid="inbox-thread-${id}"]`)!.parentElement!
     await act(async () => { row.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20, button: 2 })) })
-    const item = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((entry) => entry.textContent?.trim() === 'Delete from Inbox')!
+    const item = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitem"]')).find((entry) => entry.textContent?.trim() === 'Delete…')!
     await act(async () => item.click())
   }
   const confirm = async (): Promise<void> => {

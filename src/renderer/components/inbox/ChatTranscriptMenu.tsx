@@ -23,8 +23,6 @@ interface Snapshot extends MenuTarget {
 
 const NOTHING: Snapshot = { selection: '', code: null, link: null, messageId: null, markdown: null }
 
-const ICON = 'h-3.5 w-3.5'
-
 function MenuItems({
   snapshot,
   messages,
@@ -48,14 +46,14 @@ function MenuItems({
       ...(selection
         ? [
             <ContextMenuItem key="copy" data-testid="chat-menu-copy" onSelect={() => onCopy(selection)}>
-              <Copy aria-hidden className={ICON} />
+              <Copy aria-hidden />
               Copy
             </ContextMenuItem>,
             // Only text with something in it to quote: a selection of blank space has no quote.
             ...(quoteBlock(selection) !== null
               ? [
                   <ContextMenuItem key="quote" data-testid="chat-menu-quote" onSelect={() => onQuote(selection)}>
-                    <Quote aria-hidden className={ICON} />
+                    <Quote aria-hidden />
                     Quote
                   </ContextMenuItem>,
                 ]
@@ -65,7 +63,7 @@ function MenuItems({
       ...(code
         ? [
             <ContextMenuItem key="code" data-testid="chat-menu-copy-code" onSelect={() => onCopy(code)}>
-              <Code aria-hidden className={ICON} />
+              <Code aria-hidden />
               Copy code
             </ContextMenuItem>,
           ]
@@ -73,7 +71,7 @@ function MenuItems({
       ...(link
         ? [
             <ContextMenuItem key="link" data-testid="chat-menu-copy-link" onSelect={() => onCopy(link.external ?? link.href)}>
-              <Link aria-hidden className={ICON} />
+              <Link aria-hidden />
               Copy link address
             </ContextMenuItem>,
             ...(link.external
@@ -82,14 +80,25 @@ function MenuItems({
           ]
         : []),
     ],
-    markdown
-      ? [
-          <ContextMenuItem key="message" data-testid="chat-menu-copy-message" onSelect={() => onCopy(markdown)}>
-            <FileText aria-hidden className={ICON} />
-            Copy message as Markdown
-          </ContextMenuItem>,
-        ]
-      : [],
+    [
+      ...(markdown
+        ? [
+            <ContextMenuItem key="message" data-testid="chat-menu-copy-message" onSelect={() => onCopy(markdown)}>
+              <FileText aria-hidden />
+              Copy message as Markdown
+            </ContextMenuItem>,
+          ]
+        : []),
+      <ContextMenuItem
+        key="conversation"
+        data-testid="chat-menu-copy-conversation"
+        disabled={!conversation}
+        onSelect={() => onCopy(conversation)}
+      >
+        <MessagesSquare aria-hidden />
+        {complete ? 'Copy conversation as Markdown' : 'Copy loaded messages as Markdown'}
+      </ContextMenuItem>,
+    ],
     [
       <ContextMenuItem
         key="select-all"
@@ -100,17 +109,8 @@ function MenuItems({
           if (transcript) window.getSelection()?.selectAllChildren(transcript)
         }}
       >
-        <TextSelect aria-hidden className={ICON} />
+        <TextSelect aria-hidden />
         Select all
-      </ContextMenuItem>,
-      <ContextMenuItem
-        key="conversation"
-        data-testid="chat-menu-copy-conversation"
-        disabled={!conversation}
-        onSelect={() => onCopy(conversation)}
-      >
-        <MessagesSquare aria-hidden className={ICON} />
-        {complete ? 'Copy conversation as Markdown' : 'Copy loaded messages as Markdown'}
       </ContextMenuItem>,
     ],
   ].filter((section) => section.length > 0)

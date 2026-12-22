@@ -226,6 +226,13 @@
     border-color: var(--color-line-strong);
   }
 
+  /* A right-click menu opens in the middle of things rather than from a button, so it stands a little further off. */
+  :root:not([data-mode='dark']) .soft-menu.context-menu {
+    box-shadow:
+      0 2px 4px -1px color-mix(in srgb, var(--color-shade) 6%, transparent),
+      0 14px 32px -10px color-mix(in srgb, var(--color-shade) 18%, transparent);
+  }
+
   /* A peek from the thread header's counts lies over the conversation, so it stands further off it than a card. */
   .soft-card.header-peek {
     box-shadow:

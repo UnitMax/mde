@@ -62,17 +62,25 @@ export function inboxSnoozeOptions(now = Date.now()): InboxSnoozeOption[] {
     { id: 'hours', label: '5 hours', until: now + 5 * 60 * 60 * 1000 },
     { id: 'morning', label: 'Tomorrow morning', until: morning },
   ]
-  return options.map((option) => ({ ...option, detail: inboxSnoozeTime(option.until, now) }))
+  // Tomorrow morning says the day in its label, so beside it stands only the time.
+  return options.map((option) => ({
+    ...option,
+    detail: option.id === 'morning' ? clockTime(new Date(option.until)) : inboxSnoozeTime(option.until, now),
+  }))
+}
+
+function clockTime(date: Date): string {
+  return date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
 }
 
 function sameDay(a: Date, b: Date): boolean {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 }
 
-/** When a snoozed thread comes back, short: "14:30", "Tomorrow 08:00", or "Fri 08:00" further out. */
+/** When a snoozed thread comes back, short: "2:30 PM", "Tomorrow 8:00 AM", or "Fri 8:00 AM" further out. */
 export function inboxSnoozeTime(until: number, now = Date.now()): string {
   const date = new Date(until)
-  const time = date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+  const time = clockTime(date)
   const today = new Date(now)
   if (sameDay(date, today)) return time
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)

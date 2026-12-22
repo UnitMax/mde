@@ -124,7 +124,7 @@ describe('the right-click menu of a conversation', () => {
   it('copies a reply as the Markdown it was written in, not as flattened text', async () => {
     const view = await render()
     await rightClick(view.querySelector('[data-chat-message="msg_2"] p')!)
-    expect(labels()).toEqual(['Copy message as Markdown', 'Select all', 'Copy conversation as Markdown'])
+    expect(labels()).toEqual(['Copy message as Markdown', 'Copy conversation as Markdown', 'Select all'])
     await choose('Copy message as Markdown')
     // The reasoning and the tool call are not part of the answer; the fence and the links are.
     expect(writeText).toHaveBeenCalledExactlyOnceWith(reply)
@@ -141,7 +141,7 @@ describe('the right-click menu of a conversation', () => {
     const view = await render()
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     await rightClick(view.querySelector('a[href="https://example.com/docs"]')!)
-    expect(labels()).toEqual(['Copy link address', 'Open in system browser', 'Copy message as Markdown', 'Select all', 'Copy conversation as Markdown'])
+    expect(labels()).toEqual(['Copy link address', 'Open in system browser', 'Copy message as Markdown', 'Copy conversation as Markdown', 'Select all'])
     await choose('Open in system browser')
     expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/docs', '_blank', 'noopener,noreferrer')
 
@@ -203,7 +203,7 @@ describe('the right-click menu of a conversation', () => {
   it('offers only the whole-conversation items on empty space', async () => {
     const view = await render()
     await rightClick(view.querySelector('[data-testid="chat-transcript"]')!)
-    expect(labels()).toEqual(['Select all', 'Copy conversation as Markdown'])
+    expect(labels()).toEqual(['Copy conversation as Markdown', 'Select all'])
   })
 
   it('copies the conversation, one heading for each side', async () => {
@@ -226,7 +226,7 @@ describe('the right-click menu of a conversation', () => {
     page = { messages: conversation, older: 'cursor', running: false }
     const view = await render()
     await rightClick(view.querySelector('[data-testid="chat-transcript"]')!)
-    expect(labels()).toEqual(['Select all', 'Copy loaded messages as Markdown'])
+    expect(labels()).toEqual(['Copy loaded messages as Markdown', 'Select all'])
   })
 
   it('has nothing to copy or select in an empty conversation', async () => {
@@ -234,7 +234,7 @@ describe('the right-click menu of a conversation', () => {
     const view = await render()
     await vi.waitFor(() => expect(view.textContent).toContain('No messages yet.'))
     await rightClick(view.querySelector('[data-testid="chat-transcript"]')!)
-    expect(labels()).toEqual(['Select all', 'Copy conversation as Markdown'])
+    expect(labels()).toEqual(['Copy conversation as Markdown', 'Select all'])
     expect(items().every((entry) => entry.hasAttribute('data-disabled'))).toBe(true)
   })
 

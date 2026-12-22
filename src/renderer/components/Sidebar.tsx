@@ -7,7 +7,6 @@ import {
   type MouseEvent as ReactMouseEvent
 } from 'react'
 import {
-  ChevronRight,
   Check,
   Copy,
   GripVertical,
@@ -268,25 +267,23 @@ function SessionRow({
             <ContextMenuItem
               onSelect={startRename}
             >
-              <Pencil className="h-3.5 w-3.5" />
+              <Pencil />
               Rename
             </ContextMenuItem>
             <ContextMenuItem onSelect={() => void duplicateSession(session.id)}>
-              <Copy className="h-3.5 w-3.5" />
-              Duplicate session
+              <Copy />
+              Duplicate
             </ContextMenuItem>
-            <ContextMenuSeparator />
             <ContextMenuSub>
               <ContextMenuSubTrigger>
-                {/* The same 14px box as the icons of the items above, so the labels line up. */}
-                <span aria-hidden="true" className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                {/* The same 15px box as the icons of the items above, so the labels line up. */}
+                <span aria-hidden="true" className="flex w-[15px] shrink-0 items-center justify-center">
                   <span
                     className="h-3 w-3 rounded-full border border-fg/20"
                     style={{ backgroundColor: sessionColorHex(sessionColor) }}
                   />
                 </span>
-                <span className="flex-1">Session color</span>
-                <ChevronRight className="h-3.5 w-3.5 text-fg-subtle" />
+                Color
               </ContextMenuSubTrigger>
               <ContextMenuSubContent>
                 {SESSION_COLORS.map((option) => (
@@ -300,15 +297,15 @@ function SessionRow({
                       style={{ backgroundColor: option.hex }}
                     />
                     <span className="flex-1">{option.label}</span>
-                    {sessionColor === option.id && <Check className="h-3.5 w-3.5" />}
+                    {sessionColor === option.id && <Check />}
                   </ContextMenuItem>
                 ))}
               </ContextMenuSubContent>
             </ContextMenuSub>
             <ContextMenuSeparator />
             <ContextMenuItem destructive onSelect={() => setConfirmingRemove(true)}>
-              <Trash2 className="h-3.5 w-3.5" />
-              Remove session
+              <Trash2 />
+              Remove…
             </ContextMenuItem>
           </ContextMenuContent>
         </ContextMenu>
@@ -527,13 +524,13 @@ function TodoProjectRow({
               setRenaming(true)
             }}
           >
-            <Pencil className="h-3.5 w-3.5" />
-            Rename project
+            <Pencil />
+            Rename
           </ContextMenuItem>
           <ContextMenuSeparator />
           <ContextMenuItem destructive onSelect={() => setConfirmingRemove(true)}>
-            <Trash2 className="h-3.5 w-3.5" />
-            Remove project
+            <Trash2 />
+            Remove…
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
@@ -684,9 +681,8 @@ export function Sidebar({
                     <ContextMenuContent onCloseAutoFocus={(event) => event.preventDefault()}>
                       <ContextMenuSub>
                         <ContextMenuSubTrigger>
-                          <Smile className="h-3.5 w-3.5" />
-                          <span className="flex-1">Change icon</span>
-                          <ChevronRight className="h-3.5 w-3.5 text-fg-subtle" />
+                          <Smile />
+                          Change icon
                         </ContextMenuSubTrigger>
                         <ContextMenuSubContent>
                           {SESSION_ICONS.map((option) => (
@@ -702,14 +698,14 @@ export function Sidebar({
                                 {option.emoji}
                               </span>
                               <span className="flex-1">{option.label}</span>
-                              {session.icon === option.id && <Check className="h-3.5 w-3.5" />}
+                              {session.icon === option.id && <Check />}
                             </ContextMenuItem>
                           ))}
                           <ContextMenuSeparator />
                           <ContextMenuItem onSelect={() => void setSessionIcon(session.id, null)}>
-                            <RotateCcw className="h-3.5 w-3.5" />
+                            <RotateCcw />
                             <span className="flex-1">Use initials</span>
-                            {!session.icon && <Check className="h-3.5 w-3.5" />}
+                            {!session.icon && <Check />}
                           </ContextMenuItem>
                         </ContextMenuSubContent>
                       </ContextMenuSub>

@@ -53,7 +53,6 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import {
   inboxFolderLabel,
   inboxSnoozeOptions,
-  inboxSnoozeTime,
   inboxThreadFolder,
   inboxThreadHome,
   isInboxThreadSnoozed,
@@ -435,12 +434,12 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
         </ContextMenuTrigger>
         <ContextMenuContent>
           <ContextMenuItem data-testid="thread-title-regenerate" disabled={pendingTitle} onSelect={() => void regenerateTitle(thread.id)}>
-            <RefreshCw className="h-3.5 w-3.5" />
+            <RefreshCw />
             Regenerate title
           </ContextMenuItem>
           <ContextMenuItem data-testid="thread-title-rename" onSelect={() => setInspecting({ rename: true })}>
-            <PenLine className="h-3.5 w-3.5" />
-            Rename thread
+            <PenLine />
+            Rename
           </ContextMenuItem>
         </ContextMenuContent>
       </ContextMenu>
@@ -947,7 +946,7 @@ function ThreadInspector({
                         }}
                       >
                         <span className="flex-1">{option.label}</span>
-                        <span className="pl-4 text-[11px] text-fg-subtle">{inboxSnoozeTime(option.until)}</span>
+                        <span className="pl-4 text-[11px] text-fg-subtle">{option.detail}</span>
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>

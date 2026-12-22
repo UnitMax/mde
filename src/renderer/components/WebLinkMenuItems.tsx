@@ -10,12 +10,12 @@ export function WebLinkMenuItems({ url, testIdPrefix }: { url: string; testIdPre
     <>
       {enabled && mdeBrowserAvailable() && (
         <ContextMenuItem data-testid={`${testIdPrefix}-open-mde`} onSelect={() => openInMdeBrowser(url)}>
-          <AppWindow aria-hidden className="h-3.5 w-3.5" />
+          <AppWindow aria-hidden />
           Open in MDE browser
         </ContextMenuItem>
       )}
       <ContextMenuItem data-testid={`${testIdPrefix}-open-system`} onSelect={() => openInSystemBrowser(url)}>
-        <ExternalLink aria-hidden className="h-3.5 w-3.5" />
+        <ExternalLink aria-hidden />
         Open in system browser
       </ContextMenuItem>
     </>

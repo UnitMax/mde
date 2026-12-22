@@ -483,12 +483,12 @@ describe('Inbox thread header', () => {
     await render()
     await rightClickTitle()
     const items = Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent)
-    expect(items).toEqual(['Regenerate title', 'Rename thread'])
+    expect(items).toEqual(['Regenerate title', 'Rename'])
     await act(async () => menuItem('Regenerate title')!.click())
     expect(regenerateTitle).toHaveBeenCalledExactlyOnceWith('ses_one')
 
     await rightClickTitle()
-    await act(async () => menuItem('Rename thread')!.click())
+    await act(async () => menuItem('Rename')!.click())
     expect(nameInput()?.value).toBe('Fix login')
   })
 

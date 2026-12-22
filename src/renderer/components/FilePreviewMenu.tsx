@@ -65,11 +65,11 @@ export function FilePreviewMenu({
             </>
           )}
           <ContextMenuItem disabled={!selection} onSelect={copy}>
-            <Copy aria-hidden className="h-3.5 w-3.5" />
+            <Copy aria-hidden />
             Copy
           </ContextMenuItem>
           <ContextMenuItem disabled={empty} onSelect={onSelectAll}>
-            <TextSelect aria-hidden className="h-3.5 w-3.5" />
+            <TextSelect aria-hidden />
             Select all
           </ContextMenuItem>
         </ContextMenuContent>

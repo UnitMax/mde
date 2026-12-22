@@ -228,6 +228,9 @@ describe('snoozed threads in the sidebar', () => {
     const now = new Date(2026, 10, 12, 21, 30).getTime()
     const options = inboxSnoozeOptions(now)
     expect(options.map((option) => option.id)).toEqual(['hour', 'hours', 'morning'])
+    // Its label says tomorrow, so its time does not; five hours from now is past midnight and says it.
+    expect(options[2]!.detail).toBe(new Date(2026, 10, 13, 8, 0).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))
+    expect(options[1]!.detail).toMatch(/^Tomorrow /)
     expect(options[0]!.until).toBe(now + HOUR)
     expect(options[1]!.until).toBe(now + 5 * HOUR)
     expect(options[2]!.until).toBe(new Date(2026, 10, 13, 8, 0).getTime())
@@ -239,7 +242,7 @@ describe('snoozed threads in the sidebar', () => {
 
   it('names the wake time by how far off it is', () => {
     const now = new Date(2026, 10, 12, 9, 0).getTime()
-    const time = (date: Date) => date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+    const time = (date: Date) => date.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
     const later = new Date(2026, 10, 12, 14, 0)
     expect(inboxSnoozeTime(later.getTime(), now)).toBe(time(later))
     const tomorrow = new Date(2026, 10, 13, 8, 0)

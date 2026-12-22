@@ -472,11 +472,11 @@ function FileTree({
             {openBeside && menuTarget.file !== undefined && (
               <>
                 <ContextMenuItem onSelect={() => openFile(rootId!, menuTarget.file!, false)} data-testid="file-tree-open">
-                  <File aria-hidden className="h-3.5 w-3.5" />
+                  <File aria-hidden />
                   Open
                 </ContextMenuItem>
                 <ContextMenuItem onSelect={() => openBeside(menuTarget.file!)} data-testid="file-tree-open-beside">
-                  <Columns2 aria-hidden className="h-3.5 w-3.5" />
+                  <Columns2 aria-hidden />
                   Open beside the chat
                 </ContextMenuItem>
                 {!inSandbox && <ContextMenuSeparator />}
@@ -484,13 +484,13 @@ function FileTree({
             )}
             {!inSandbox && (
               <ContextMenuItem onSelect={revealMenuTarget}>
-                <FolderOpen aria-hidden className="h-3.5 w-3.5" />
+                <FolderOpen aria-hidden />
                 {menuTarget.containing ? 'Open containing folder in File Explorer' : 'Open folder in File Explorer'}
               </ContextMenuItem>
             )}
             {openInTerminal && !inSandbox && (
               <ContextMenuItem onSelect={openMenuTargetInTerminal}>
-                <SquareTerminal aria-hidden className="h-3.5 w-3.5" />
+                <SquareTerminal aria-hidden />
                 {menuTarget.containing ? 'Open containing folder in Terminal' : 'Open in Terminal'}
               </ContextMenuItem>
             )}

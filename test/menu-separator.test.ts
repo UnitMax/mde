@@ -11,7 +11,11 @@ describe('menu separators', () => {
     expect(MENU_SEPARATOR_CLASS).not.toMatch(/\bmy-/)
   })
 
-  it('are used by both menus, whose items are a whole 32px (20px line plus 12px padding) rather than 30.85px', () => {
+  it('stand between right-click rows of 28px, also a multiple of 4px', () => {
+    expect(read('components/ui/context-menu.tsx')).toMatch(/ROW_CLASS = cn\(\s*'flex h-7 /)
+  })
+
+  it('are used by both menus, whose items are a whole number of pixels: 32px in a dropdown (20px line plus 12px padding)', () => {
     for (const file of ['components/ui/context-menu.tsx', 'components/ui/dropdown-menu.tsx']) {
       const source = read(file)
       expect(source).toContain('MENU_SEPARATOR_CLASS')

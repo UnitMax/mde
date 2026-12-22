@@ -666,7 +666,7 @@ time is worked out on the click. A snoozed thread carries `snoozedUntil` in `inb
 `inbox:set-snoozed`, whose validator takes only a whole number of milliseconds or null; the recorder refuses a time
 not in the future or more than a year away). It leaves the list (Working included), the Parked filter, the unread
 counts and the taskbar badge, and sits in a **Snoozed** section at the foot of the sidebar, the first to come back
-first, with its wake time in place of its age ("14:30", "Tomorrow 08:00"). The section is there only while something
+first, with its wake time in place of its age ("2:30 PM", "Tomorrow 8:00 AM"). The section is there only while something
 in the project is snoozed, starts folded up (`mde.inbox-snoozed-open`, folded by default) and, like Working, ignores the
 status filter but not the search; a snoozed thread is in it even when pinned or working. On a snoozed thread the menu
 offers **Unsnooze**, which brings it back as it was. Parking a snoozed thread ends the snooze; snoozing a parked one
@@ -1415,8 +1415,8 @@ against the first parent, capped at 64 KiB like an uncommitted file's. **Fetch**
 
 ### Inbox chat
 
-Right-click a thread and choose **Rename thread** to set a custom Inbox name, or
-**Clear custom name** to restore its current OpenCode title. The optional `customTitle`
+Right-click a thread and choose **Rename** to set a custom Inbox name, or
+**Clear custom name** (there only while it has one) to restore its current OpenCode title. The optional `customTitle`
 is saved in `inbox.json` through `inbox:set-custom-title`. It overrides the title in the
 Inbox list and header; search matches both names. OpenCode title updates
 continue independently, including title regeneration. Setting or clearing the custom
@@ -2571,6 +2571,15 @@ Menus look like the message box: dropdown menus, right-click menus and select li
 `context-menu.tsx`, `select.tsx`) wear `.soft-menu` in `index.css`, a hairline border and a soft lift a little
 above `.soft-card`'s (on a dark ground a faint top edge and a deep, diffuse shadow), not a dark halo.
 
+Right-click menus share one design, all of it in `context-menu.tsx`; a menu gives only its icons, labels and order.
+Rows are 28px with a 15px, thin, faint icon that darkens with its row (`ROW_CLASS` styles an icon placed directly in the
+row, so callers set no size or color), dividers are inset to the row's content, and a submenu opens level with its row
+(`ContextMenuSubTrigger` draws the arrow). `ContextMenuHint` is the faint text at a row's end: a fixed key in the
+terminal's menu, or a snooze time. A `destructive` row is neutral until it is pointed at, then red. Everyday actions come
+first, then changes to the thing itself, and deleting last. Labels are short, since the menu already belongs to what was
+clicked; `…` marks an action that asks first. What can never apply to the thing clicked is left out rather than
+disabled; what only needs something else first, such as Copy without a selection, stays and is disabled.
+
 **Time worked.** A finished turn opens with a line saying how long the agent worked on it (`TurnDuration`,
 `ChatTurnTime.tsx`), such as `Worked for 1m 30s`, right under the message that began it, as Codex places it.
 The line is plain muted text over a hairline that sets the answer apart (in Compact it also opens the
@@ -2679,7 +2688,7 @@ conversation and try another way, fork it instead (below).
 
 **Forking a thread.** A fork is a new Inbox thread that starts with a copy of another's
 conversation and goes on from there; the original is not stopped, reverted or otherwise changed.
-It is offered in three places. The sidebar's right-click menu has **Fork thread**, which forks the
+It is offered in three places. The sidebar's right-click menu has **Fork**, which forks the
 whole conversation, and so does typing `/fork` in the thread's message box. Each of your own messages
 has a fork button beside the revert button, which forks from just before that message and puts its text
 in the new thread's box, so you can say it differently without losing the original; there is no

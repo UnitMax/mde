@@ -629,7 +629,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             })
           }}
         >
-          <Scissors aria-hidden className="h-3.5 w-3.5" />
+          <Scissors aria-hidden />
           Cut
         </ContextMenuItem>
         <ContextMenuItem
@@ -640,7 +640,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             if (text) void copyToClipboard(text)
           }}
         >
-          <Copy aria-hidden className="h-3.5 w-3.5" />
+          <Copy aria-hidden />
           Copy
         </ContextMenuItem>
         <ContextMenuItem
@@ -650,7 +650,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             pasteAfterClose.current = true
           }}
         >
-          <ClipboardPaste aria-hidden className="h-3.5 w-3.5" />
+          <ClipboardPaste aria-hidden />
           Paste
         </ContextMenuItem>
         <ContextMenuSeparator />
@@ -661,7 +661,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
             if (view) selectAll(view)
           }}
         >
-          <TextSelect aria-hidden className="h-3.5 w-3.5" />
+          <TextSelect aria-hidden />
           Select all
         </ContextMenuItem>
       </ContextMenuContent>

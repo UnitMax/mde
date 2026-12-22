@@ -102,7 +102,7 @@ describe('the right-click menu of a Sessions terminal', () => {
     screen.selection = 'Error: boom\n    at fn (a.js:1)'
     await render(sessionsTerminal())
     await rightClick()
-    expect(labels()).toEqual(['Copy', 'Paste'])
+    expect(labels()).toEqual(['Copy⌘C', 'Paste⌘V'])
     await choose('terminal-menu-copy')
     expect(writeText).toHaveBeenCalledExactlyOnceWith('Error: boom\n    at fn (a.js:1)')
     expect(paste).not.toHaveBeenCalled()
@@ -145,7 +145,7 @@ describe('the right-click menu of a Sessions terminal', () => {
     expect(items()).toHaveLength(0)
     expect(refused.defaultPrevented).toBe(true)
     await rightClick({ shiftKey: true })
-    expect(labels()).toEqual(['Copy', 'Paste'])
+    expect(labels()).toEqual(['Copy⌘C', 'Paste⌘V'])
   })
 })
 
@@ -163,7 +163,7 @@ describe('the right-click menu of the Inbox terminal', () => {
     await render(createElement(InboxTerminal))
     screen.focus.mockClear()
     await rightClick()
-    expect(labels()).toEqual(['Copy', 'Paste', 'Send to current thread', 'Send to new thread'])
+    expect(labels()).toEqual(['Copy⌘C', 'Paste⌘V', 'Send to current thread', 'Send to new thread'])
     await choose('terminal-menu-send')
     await vi.waitFor(() => expect(input).toHaveBeenCalledExactlyOnceWith('Error: boom'))
     // Copy was not asked for, and the thread takes the keyboard rather than the terminal.

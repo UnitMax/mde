@@ -26,7 +26,7 @@ import {
   AlertDialogFooter,
   AlertDialogTitle
 } from '@/components/ui/alert-dialog'
-import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { ContextMenu, ContextMenuContent, ContextMenuHint, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { useTerminalSelectionActions } from '@/components/terminal-selection-actions'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
@@ -92,6 +92,7 @@ import { TerminalPaneHeader } from '@/components/TerminalPaneHeader'
 import { TerminalPaneOverlay } from '@/components/TerminalPaneOverlay'
 import { TerminalStrike } from '@/components/TerminalStrike'
 import { isShortcut } from '@/store/shortcuts'
+import { formatChord } from '@shared/shortcuts'
 
 const FALLBACK_SIZE: PtySize = { cols: 80, rows: 24 }
 const noop = (): void => {}
@@ -174,6 +175,8 @@ export function TerminalSurface({
   const [launchAttempt, setLaunchAttempt] = useState(0)
   const setStatus = useWorkspace((state) => state.setStatus)
   const platform = useWorkspace((state) => state.platform)
+  const hostPlatform = platform?.platform ?? 'win32'
+  const mod = hostPlatform === 'darwin' ? 'Cmd' : 'Ctrl'
   const selectionActions = useTerminalSelectionActions()
   // The text that was selected when the right-click menu opened, and what the menu was asked to do with it. The
   // menu takes the keyboard while it is open, so the action runs once it has closed and given the focus back.
@@ -628,12 +631,14 @@ export function TerminalSurface({
           })
         }}
       >
-        <Copy className="h-3.5 w-3.5" />
+        <Copy />
         Copy
+        <ContextMenuHint>{formatChord(`${mod}+C`, hostPlatform)}</ContextMenuHint>
       </ContextMenuItem>
       <ContextMenuItem data-testid="terminal-menu-paste" onSelect={() => { menuAction.current = 'paste' }}>
-        <ClipboardPaste className="h-3.5 w-3.5" />
+        <ClipboardPaste />
         Paste
+        <ContextMenuHint>{formatChord(`${mod}+V`, hostPlatform)}</ContextMenuHint>
       </ContextMenuItem>
       {selectionActions && (
         <>
@@ -643,7 +648,7 @@ export function TerminalSurface({
             data-testid="terminal-menu-send"
             onSelect={() => { menuAction.current = 'send' }}
           >
-            <MessageSquareQuote className="h-3.5 w-3.5" />
+            <MessageSquareQuote />
             Send to current thread
           </ContextMenuItem>
           <ContextMenuItem
@@ -651,7 +656,7 @@ export function TerminalSurface({
             data-testid="terminal-menu-send-new"
             onSelect={() => { menuAction.current = 'send-new' }}
           >
-            <MessageSquarePlus className="h-3.5 w-3.5" />
+            <MessageSquarePlus />
             Send to new thread
           </ContextMenuItem>
         </>
