@@ -2451,7 +2451,8 @@ counts, and the diff open under it, hung from the rail, with its tinted lines as
 gutter, green and red tints taken from the theme's `ok` and `danger` colors, a mark on the words
 that changed within a line, and syntax colors from the same table as the file viewer
 (`lib/syntax-style.ts`). Each side of a hunk is colored as its own piece of code, so a comment or
-string spanning lines reads right; a language that is unknown or too big shows plain. The diff is
+string spanning lines reads right; a language that is unknown or too big shows plain. Code is parsed for its
+colors only when its row is open (the file a `read` step shows too): a conversation can hold dozens of closed steps. The diff is
 open by default and folds from its row; a diff over 40 lines starts at 28 with "Show N more
 lines". A whole file written at once is only lightly tinted. For a finished edit the diff is the
 one OpenCode reports in the tool's metadata (`filediff`, or `files` when it lists several), kept

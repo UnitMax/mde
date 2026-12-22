@@ -9,6 +9,7 @@ import { compactPlans } from '../src/renderer/lib/chat-tools'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { ToolCallView } from '../src/renderer/components/inbox/ChatTools'
 import type { ChatMessage, ChatPart } from '../src/shared/types'
+import { highlightHunks } from '../src/renderer/lib/diff-highlight'
 
 type ToolPart = Extract<ChatPart, { kind: 'tool' }>
 
@@ -186,6 +187,11 @@ describe('a command', () => {
   })
 })
 
+vi.mock('../src/renderer/lib/diff-highlight', async (original) => {
+  const actual = await original<typeof import('../src/renderer/lib/diff-highlight')>()
+  return { ...actual, highlightHunks: vi.fn(actual.highlightHunks) }
+})
+
 describe('reading a file', () => {
   const output = (lines: string[], from = 1): string => `Read file ${DIR}/src/a.ts, lines ${from}-${from + lines.length - 1}\n${lines.map((line, index) => `${from + index}: ${line}`).join('\n')}`
 
@@ -197,6 +203,15 @@ describe('reading a file', () => {
     const preview = q('[data-testid="chat-read"]', row)!
     expect(all('.file-diff-gutter', preview).map((gutter) => gutter.textContent)).toEqual(['1', '2', '3'])
     expect(all('.file-diff-code', preview).map((line) => line.textContent)).toEqual(['const a = 1', '', 'export {}'])
+  })
+
+  it('colors the file only once its row is opened', async () => {
+    vi.mocked(highlightHunks).mockClear()
+    const row = await call(tool('read', { path: `${DIR}/src/a.ts` }, { output: output(['const a = 1']) }))
+    expect(highlightHunks).not.toHaveBeenCalled()
+    await open(row)
+    expect(highlightHunks).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(q('.file-diff-code span[style]', row)?.textContent).toBe('const'))
   })
 
   it('says which lines a partial read covers', async () => {

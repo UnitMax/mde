@@ -289,12 +289,20 @@ function CodeRows({ lines, colors }: { lines: readonly ReadLine[]; colors: Style
   )
 }
 
+/**
+ * The lines of a file that was read, in color. A component of its own, so the file is parsed when its row is opened: a
+ * conversation can hold dozens of closed ones, and coloring them all held up opening it.
+ */
+function ReadRows({ path, all, shown }: { path: string; all: readonly ReadLine[]; shown: readonly ReadLine[] }): JSX.Element {
+  const hunks = useMemo<DiffHunk[]>(() => [{ lines: all.map((line) => ({ kind: 'context' as const, text: line.text })) }], [all])
+  const colors = useSyntaxColors(path, hunks)
+  return <CodeRows lines={shown} colors={colors?.[0]} />
+}
+
 function ReadCall({ part, directory }: ViewProps): JSX.Element {
   const path = toolPath(part)
   const input = toolInputOf(part)
   const view = useMemo(() => (part.output ? parseReadOutput(part.output) : null), [part.output])
-  const hunks = useMemo<DiffHunk[]>(() => (view ? [{ lines: view.lines.map((line) => ({ kind: 'context' as const, text: line.text })) }] : []), [view])
-  const colors = useSyntaxColors(path ?? '', hunks)
   const first = view?.lines[0]?.no
   const last = view?.lines[view.lines.length - 1]?.no
   const offset = inputNumber(input, 'offset')
@@ -325,7 +333,7 @@ function ReadCall({ part, directory }: ViewProps): JSX.Element {
                   />
                   <div className="bg-bg">
                     <Clamped items={view.lines} limit={READ_LINES} noun="line" flush>
-                      {(shown) => <CodeRows lines={shown} colors={colors?.[0]} />}
+                      {(shown) => <ReadRows path={path ?? ''} all={view.lines} shown={shown} />}
                     </Clamped>
                   </div>
                   {view.notes.length > 0 && <p className="border-t border-line px-2.5 py-1.5 text-[11.5px] text-fg-subtle">{view.notes.join(' ')}</p>}
