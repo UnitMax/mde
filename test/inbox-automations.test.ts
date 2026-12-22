@@ -70,7 +70,16 @@ describe('automation schedules', () => {
 describe('InboxAutomations', () => {
   let directory = ''
   beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'mde-automations-')) })
-  afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
+  /** Every store a test opened. */
+  const opened: InboxAutomations[] = []
+  afterEach(async () => {
+    // A save that is still being written would put its file into the folder while that is removed.
+    for (const automations of opened.splice(0)) {
+      automations.dispose()
+      await settle(automations)
+    }
+    await rm(directory, { recursive: true, force: true })
+  })
 
   const request = (patch: Partial<AutomationSaveRequest> = {}): AutomationSaveRequest => ({
     folderId: 'fld_app', text: 'Check the build', agent: 'build', model, schedule: { kind: 'interval', minutes: 60 }, ...patch,
@@ -110,6 +119,7 @@ describe('InboxAutomations', () => {
         },
         clearTimer: (timer) => { (timer as { cleared: boolean }).cleared = true },
       })
+      opened.push(automations)
       const pending = () => timers.filter((timer) => !timer.cleared)
       /** Lets the pending timer fire, and what it started finish. */
       const tick = async () => {
