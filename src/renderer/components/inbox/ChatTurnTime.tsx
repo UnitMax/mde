@@ -8,10 +8,11 @@ import { cn } from '@/lib/utils'
 import type { TurnStats } from '@/lib/chat'
 import { turnFolds, type RenderBlock, type TurnFolds } from '@/lib/chat-tools'
 
-function TurnDivider(): JSX.Element {
+/** The hairline that sets the answer apart: under the line that opens a turn, and over the one of its changes. */
+export function TurnDivider({ className = 'mt-2' }: { className?: string }): JSX.Element {
   // Keep the 1px layout slot. Chromium snaps a thin positive border to a whole device pixel,
   // while a filled 1px box can alternate between one and two pixels at 175% scaling.
-  return <div aria-hidden className="mt-2 h-px border-t-[0.25px] border-line" />
+  return <div aria-hidden className={cn('h-px border-t-[0.25px] border-line', className)} />
 }
 
 function Dot(): JSX.Element {

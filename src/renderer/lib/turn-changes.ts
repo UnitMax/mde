@@ -1,6 +1,6 @@
 import type { ChatMessage, ChatPart } from '@shared/types'
 import { displayPath } from '@/lib/chat'
-import { patchFileChanges, toolKind } from '@/lib/chat-tools'
+import { patchFileChanges, splitPath, toolKind } from '@/lib/chat-tools'
 import { toolFileChanges, type FileChange } from '@/lib/diff'
 
 type ToolPart = Extract<ChatPart, { kind: 'tool' }>
@@ -89,4 +89,33 @@ export function turnChanges(messages: readonly ChatMessage[], directory: string,
   }
   if (!running) close()
   return result
+}
+
+/** How many files the shut line names before it only counts the rest. */
+const NAMED_FILES = 2
+
+const TURN_VERBS: Record<FileChange['action'], string> = {
+  edit: 'Changed',
+  overwrite: 'Changed',
+  write: 'Wrote',
+  create: 'Created',
+  delete: 'Deleted',
+}
+
+/**
+ * The line of a turn's changes in words: what was done (one word when it was the same for every file, else
+ * "Changed"), the first files by name, and how many more there are. Files of one name are told apart by their folder.
+ */
+export function turnChangesSummary(files: readonly FileChange[]): { verb: string; names: string[]; more: number } {
+  const verbs = new Set(files.map((file) => TURN_VERBS[file.action]))
+  const named = files.slice(0, NAMED_FILES).map((file) => {
+    const { dir, base } = splitPath(file.path)
+    return { base, folder: splitPath(dir.replace(/[\\/]$/, '')).base }
+  })
+  const alike = named.length > 1 && named.every((file) => file.base === named[0]!.base)
+  return {
+    verb: verbs.size === 1 ? [...verbs][0]! : 'Changed',
+    names: named.map(({ base, folder }) => (alike && folder ? `${folder}/${base}` : base)),
+    more: files.length - named.length,
+  }
 }

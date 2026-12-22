@@ -726,7 +726,7 @@ describe('the changes after each turn', () => {
     await vi.waitFor(() => expect(q(PANEL)).not.toBeNull())
     // Under the turn's last message, after its answer.
     expect(q(`[data-testid="chat-message-a3"] + ${PANEL}`)).not.toBeNull()
-    expect(text(q('[data-testid="chat-turn-changes-toggle"]'))).toBe('Changed 3 files+4−2')
+    expect(text(q('[data-testid="chat-turn-changes-toggle"]'))).toBe('Changed a.ts, new.ts and 1 more+4−2')
     expect(q('[data-testid="chat-turn-changes-toggle"]')!.getAttribute('aria-expanded')).toBe('false')
     expect(q('[data-testid="chat-turn-change"]')).toBeNull()
   })
@@ -739,12 +739,53 @@ describe('the changes after each turn', () => {
     const rows = all('[data-testid="chat-turn-change"]')
     expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Edited a.ts', 'Created new.ts', 'Deleted old.ts'])
     expect(all('.file-diff-row')).toHaveLength(0)
+    // Open, the names are in the list, so the line only counts them.
+    expect(text(q('[data-testid="chat-turn-changes-toggle"]'))).toBe('Changed 3 files+4−2')
+    expect(rows.map((row) => text(row.querySelector('[data-testid="chat-turn-change-tag"]')))).toEqual(['', 'New', 'Deleted'])
 
     // The file edited twice shows both edits, one after the other.
     await click(rows[0]!.querySelector('button'))
     expect(text(rows[0]!.querySelector('[data-testid="chat-diff-stats"]'))).toBe('+2−2')
     expect(all('.file-diff-row')).toHaveLength(6)
     expect(all('.file-diff-gap')).toHaveLength(1)
+  })
+
+  it('names the file of a turn that changed only one, and opens straight onto its diff', async () => {
+    page = { messages: [prompt, step('a1', [write('src/new.ts', 'one\ntwo\n'), { kind: 'text', text: 'Done.' }])], older: null, running: false }
+    await render()
+    await vi.waitFor(() => expect(q(PANEL)).not.toBeNull())
+    const toggle = q('[data-testid="chat-turn-changes-toggle"]')!
+    expect(text(toggle)).toBe('Created new.ts+2')
+    expect(toggle.title).toBe('src/new.ts')
+    expect(q('[data-testid="chat-turn-change-open"]')).toBeNull()
+    await click(toggle)
+    expect(all('.file-diff-row')).toHaveLength(2)
+    expect(q('[data-testid="chat-turn-change"]')).toBeNull()
+    expect(q('[data-testid="chat-turn-change-open"]')).not.toBeNull()
+    await click(toggle)
+    expect(all('.file-diff-row')).toHaveLength(0)
+  })
+
+  it('opens a file in the viewer from its row, beside the conversation with the middle button, but not a deleted one', async () => {
+    const openFile = vi.fn()
+    const original = useWorkspace.getState().openFile
+    useWorkspace.setState({ openFile })
+    try {
+      page = { messages: changedTurn(), older: null, running: false }
+      await render()
+      await vi.waitFor(() => expect(q(PANEL)).not.toBeNull())
+      await click(q('[data-testid="chat-turn-changes-toggle"]'))
+      const buttons = all('[data-testid="chat-turn-change"]').map((row) => row.querySelector<HTMLElement>('[data-testid="chat-turn-change-open"]'))
+      expect(buttons.map(Boolean)).toEqual([true, true, false])
+      await click(buttons[1]!)
+      expect(openFile).toHaveBeenLastCalledWith('ses_one', 'new.ts', undefined)
+      await act(async () => { buttons[0]!.dispatchEvent(new MouseEvent('auxclick', { button: 1, bubbles: true })) })
+      expect(openFile).toHaveBeenLastCalledWith('ses_one', 'a.ts', true)
+      // The row itself stayed shut.
+      expect(all('.file-diff-row')).toHaveLength(0)
+    } finally {
+      useWorkspace.setState({ openFile: original })
+    }
   })
 
   it('leaves out turns that changed nothing and the turn still going', async () => {

@@ -14,7 +14,7 @@ type ToolPart = Extract<ChatPart, { kind: 'tool' }>
 export const DIFF_LONG_LINES = 40
 export const DIFF_SHORT_LINES = 28
 
-const VERBS: Record<FileChange['action'], { doing: string; done: string }> = {
+export const FILE_CHANGE_VERBS: Record<FileChange['action'], { doing: string; done: string }> = {
   edit: { doing: 'Editing', done: 'Edited' },
   create: { doing: 'Creating', done: 'Created' },
   overwrite: { doing: 'Overwriting', done: 'Overwrote' },
@@ -131,26 +131,24 @@ export function DiffBody({
  * under it, hung from the rail. The row shuts the diff, and a long diff starts cut short. In the Compact layout, and in
  * Every step unless the person chose otherwise, the diff starts shut, leaving the line; opening it is their choice.
  */
-export function FileDiffCard({
+function FileDiffCard({
   change,
   status,
   directory,
-  testId = 'chat-diff',
 }: {
   change: FileChange
   status: ToolPart['status']
   directory: string
-  testId?: string
 }): JSX.Element {
   const startOpen = useFileChangesOpen()
   const [chosen, setChosen] = useState<boolean | null>(null)
   const [expanded, setExpanded] = useState(false)
   const shown = displayPath(change.path, directory)
   const { dir, base } = splitPath(shown)
-  const verb = VERBS[change.action][status === 'completed' ? 'done' : 'doing']
+  const verb = FILE_CHANGE_VERBS[change.action][status === 'completed' ? 'done' : 'doing']
   return (
     <ActivityRow
-      testId={testId}
+      testId="chat-diff"
       attrs={{ 'data-path': change.path }}
       label={`${verb} ${shown}`}
       icon={ICONS[change.action]}

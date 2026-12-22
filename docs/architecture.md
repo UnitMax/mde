@@ -2429,12 +2429,16 @@ there is no panel of changes.
 with a panel of the files the turn changed (`ChatTurnChanges`, worked out by `turnChanges` in
 `lib/turn-changes.ts`; a switch under Compact in the layout menu, kept in `mde.inbox-turn-changes`, on by default).
 A turn starts with a message from the person or a goal, as for the turn's time, and the panel goes under
-its last assistant message, above that time. It counts the completed `edit`, `write` and patch calls; a
-call that failed changed nothing, and a file removed by a shell command is not seen. Shut, the panel is one
-line ("Changed 3 files", `+added −removed`); open, it lists a row per file, keyed by its path relative to
-the thread's folder, and a row opens onto the file's diff: every change the turn made to it, one after
+its last assistant message. It counts the completed `edit`, `write` and patch calls; a
+call that failed changed nothing, and a file removed by a shell command is not seen. Shut, it is one
+line under a hairline, the counterpart of the "Worked for" line that opens the turn: what was done, the first
+two files by name, how many more, and `+added −removed` (`turnChangesSummary`). A turn that changed one file
+opens straight onto its diff. Otherwise the line opens onto a row per file, keyed by its path relative to the
+thread's folder, and a row opens onto the file's diff: every change the turn made to it, one after
 the other, with the counts added up. A file is shown as deleted when its last change deleted it, created
-when its first created it, and edited otherwise. The turn still going is left out until it ends.
+when its first created it, and edited otherwise. A button on a row that is hovered or open, or on the line of
+the only file, shows the file itself in the viewer (beside the conversation with a middle-click); a deleted
+file and one outside the thread's folder have none. The turn still going is left out until it ends.
 
 **Shutting a long panel.** A panel opened under a row can be far longer than the window, so it can be shut
 from wherever it is being read. The line of an open run of steps (`ActivityGroup`) and of an open changes
@@ -2445,8 +2449,9 @@ clicked anywhere along it (a strip 12 px wide over the 1 px line, lit up under t
 `onCollapse`); a rail inside an open run of steps shuts only its own row. Shutting keeps the view in place
 (`useFoldAnchor`): from the line, the line stays where it was on screen; from the rail, the line lands
 centred on the pointer, so what came after the panel follows straight under it. It finds the conversation
-by its `data-chat-scroller` marker. The changes panel is not clipped (`overflow-hidden`), which would keep
-its line from staying at the top, and rounds its corners by hand.
+by its `data-chat-scroller` marker. In the changes panel an open file's row stays too, right under the
+panel's line, so a long diff is shut from its row. The panel is not clipped (`overflow-hidden`), which would
+keep both from staying at the top.
 
 **File changes.** The `edit` and `write` tools are drawn as diffs instead of raw JSON, one row per
 file (`ChatFileChange`), the same activity row as every other step with no box around it: the verb

@@ -775,7 +775,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
                   />
                   {took !== undefined && <TurnDuration ms={took.ms} tokensPerSecond={took.tokensPerSecond} {...folding.toggleFor(message.id)} />}
                   {running && message.id === turns.openStart && <WorkingFor since={busySince ?? turns.openSince} />}
-                  {changed && <ChatTurnChanges changes={changed} directory={thread.directory} />}
+                  {changed && <ChatTurnChanges changes={changed} />}
                 </Fragment>
               )
             })}

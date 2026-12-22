@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { partFileChanges, turnChanges } from '../src/renderer/lib/turn-changes'
+import { partFileChanges, turnChanges, turnChangesSummary } from '../src/renderer/lib/turn-changes'
 import type { ChatMessage, ChatPart } from '../src/shared/types'
 
 const MODEL = { id: 'free-1', providerId: 'opencode' }
@@ -66,5 +66,29 @@ describe('turnChanges', () => {
     const messages = [user('u1'), step('a1', [tool('read', { path: 'a.ts' })]), user('u2'), step('b1', [edit('a.ts')]), goal, step('c1', [edit('b.ts')])]
     expect([...turnChanges(messages, DIR).keys()]).toEqual(['b1', 'c1'])
     expect([...turnChanges(messages, DIR, true).keys()]).toEqual(['b1'])
+  })
+})
+
+describe('turnChangesSummary', () => {
+  const summary = (parts: ChatPart[]): string => {
+    const { verb, names, more } = turnChangesSummary(turnChanges([user('u1'), step('a1', parts)], DIR).get('a1')!.files)
+    return `${verb} ${names.join(' + ')} (${more})`
+  }
+
+  it('names the first two files and counts the rest', () => {
+    expect(summary([edit('src/a.ts')])).toBe('Changed a.ts (0)')
+    expect(summary([edit('src/a.ts'), edit('b.ts')])).toBe('Changed a.ts + b.ts (0)')
+    expect(summary([edit('src/a.ts'), edit('b.ts'), write('c.ts', 'x', false), edit('d.ts')])).toBe('Changed a.ts + b.ts (2)')
+  })
+
+  it('says what was done when it was the same for every file', () => {
+    expect(summary([write('a.ts', 'x', false), write('b.ts', 'x', false)])).toBe('Created a.ts + b.ts (0)')
+    expect(summary([patch('*** Delete File: a.ts')])).toBe('Deleted a.ts (0)')
+    expect(summary([write('a.ts', 'x', false), patch('*** Delete File: b.ts')])).toBe('Changed a.ts + b.ts (0)')
+  })
+
+  it('tells two files of one name apart by their folder', () => {
+    expect(summary([edit('src/one/index.ts'), edit('src/two/index.ts')])).toBe('Changed one/index.ts + two/index.ts (0)')
+    expect(summary([edit('index.ts'), edit('src/two/index.ts')])).toBe('Changed index.ts + two/index.ts (0)')
   })
 })
