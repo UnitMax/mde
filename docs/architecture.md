@@ -1864,6 +1864,15 @@ draws more by itself. A thread that stays open gathers every message of a long r
 left the store keeps only its newest 50 (`CHAT_KEPT_MESSAGES`) to show at once the next time, marked
 `cut`; the next read replaces them with the newest page and its cursor instead of adding to them.
 
+**Kept chats.** The two chats left last stay drawn but hidden (`KeptChats` in `InboxThreadView.tsx`, `KEPT_CHATS`), also
+while the new-thread page is open, because drawing the messages is most of the work of opening a chat. Going back to one
+shows it at once and then reads it again like any other. A hidden chat is as good as gone: `active` is false in
+`ChatThreadView`, which then draws only the messages and leaves out the message box, the timeline and the cards, and does
+not subscribe, poll, or listen to keys. An effect or element added there has to ask for `active` too. A chat that is
+opened again starts at its newest message, with the find bar shut and the agent and model it last used, whether it was
+kept or not; only steps and turns unfolded in a kept chat are still open. It costs a few MB for each. What looks for an
+element of the conversation in the whole document has to skip the hidden ones (`.hidden`).
+
 **Table selection.** Read-only Markdown previews, including Inbox replies and reasoning, omit ProseMirror’s
 table editing plugin so a drag starting in a header or body cell selects ordinary text across rows.
 The To Do description editor retains cell selection.

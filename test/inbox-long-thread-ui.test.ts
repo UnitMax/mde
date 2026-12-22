@@ -57,7 +57,8 @@ async function render(): Promise<HTMLElement> {
   await vi.waitFor(() => expect(container.textContent).not.toContain('Loading conversation'))
   return container
 }
-const drawn = (): string[] => Array.from(document.body.querySelectorAll<HTMLElement>('[data-chat-message]')).map((element) => element.dataset.chatMessage!)
+/** The open chat's messages; the one left before it stays drawn, hidden. */
+const drawn = (): string[] => Array.from(document.body.querySelectorAll<HTMLElement>('[data-chat-message]')).filter((element) => !element.closest('.hidden')).map((element) => element.dataset.chatMessage!)
 const earlier = (): HTMLButtonElement | null => document.body.querySelector<HTMLButtonElement>('[data-testid="chat-show-earlier"]')
 const state = () => useInboxChat.getState().threads.ses_long!
 
