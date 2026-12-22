@@ -122,7 +122,7 @@ export class WordSwap {
       if (element.dataset.moving === undefined) {
         style.setProperty('--in-time', '0ms')
         style.setProperty('--in-wait', '0ms')
-        style.setProperty('--in', `${width + SWEEP_EDGE}px`)
+        style.setProperty('--swap-in', `${width + SWEEP_EDGE}px`)
         element.dataset.moving = ''
       }
       const start = SWEEP_LEAD + Math.max(0, left) / SWEEP_SPEED
@@ -130,7 +130,7 @@ export class WordSwap {
       style.setProperty('--out-time', `${time}ms`)
       style.setProperty('--out-wait', `${start}ms`)
       wait(element)
-      style.setProperty('--out', `${width + SWEEP_EDGE}px`)
+      style.setProperty('--swap-out', `${width + SWEEP_EDGE}px`)
       this.later(start + time + 60, () => element.remove())
     }
     for (const { element } of arrivals) {
@@ -142,7 +142,7 @@ export class WordSwap {
       style.setProperty('--in-time', `${time}ms`)
       style.setProperty('--in-wait', `${start}ms`)
       wait(element)
-      style.setProperty('--in', `${place.width + SWEEP_EDGE}px`)
+      style.setProperty('--swap-in', `${place.width + SWEEP_EDGE}px`)
       this.later(start + time + 60, () => {
         // At rest it needs no mask, and may grow past the width it came in with.
         if (element.dataset.leaving === undefined) this.rest(element)

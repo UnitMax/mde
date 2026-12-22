@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -67,6 +69,16 @@ describe('WorkMark', () => {
     expect(getInboxWorkStyle()).toBe('dots')
     localStorage.setItem(INBOX_WORK_STYLE_STORAGE_KEY, 'spiral')
     expect(getInboxWorkStyle()).toBe('stroke')
+  })
+
+  it('names none of its variables like a registered one, whose type would make its animations invalid', async () => {
+    const css = readFileSync(resolve(__dirname, '../src/renderer/index.css'), 'utf8')
+    const registered = Array.from(css.matchAll(/@property (--[\w-]+)/g), ([, name]) => name!)
+    expect(registered.length).toBeGreaterThan(0)
+    await act(async () => root.render(createElement(WorkMark, { pattern: 'think' })))
+    const style = (mark().children[0] as HTMLElement).getAttribute('style')!
+    expect(style).toContain('--from-middle')
+    for (const name of registered) expect(style).not.toMatch(new RegExp(`${name}\\s*:`))
   })
 
   it('follows the chosen look at once', async () => {

@@ -1707,11 +1707,11 @@
   animation-name: mde-m-pen;
 }
 
-/* Thinking: a glow that starts in the middle of the letter and spreads to its feet. */
+/* Thinking: a glow that starts in the middle of the letter and runs to its feet, the middle dark again as it gets there. */
 .work-m .work-light[data-light='think'] > b {
-  --period: 2400ms;
-  --step: 120ms;
-  --at: var(--out);
+  --period: 2000ms;
+  --step: 150ms;
+  --at: var(--from-middle);
   animation-name: mde-m-glow;
   animation-timing-function: ease-in-out;
 }
@@ -1862,23 +1862,23 @@
 
 @keyframes mde-m-glow {
   0%,
-  70%,
+  56%,
   100% {
     opacity: 0;
   }
-  30% {
+  20% {
     opacity: 1;
   }
 }
 
 @keyframes mde-m-glow-head {
   0%,
-  52%,
+  40%,
   100% {
     opacity: 0;
   }
-  30% {
-    opacity: 0.45;
+  20% {
+    opacity: 0.7;
   }
 }
 
@@ -1906,15 +1906,15 @@
  * The words of a line of activity, each replaced on its own when it changes (SwapWords, lib/word-swap.ts). A word on its
  * way out stands over the line where it was. The moves are transitions, so one that is overtaken by the next goes on from
  * where it is. `data-transition` is the choice in Settings: a soft wave through the line (`sweep`), which wipes a word
- * from `--in` and to `--out`, both lengths along it; the word rolling up (`roll`); or melting into the next (`dissolve`).
+ * from `--swap-in` and to `--swap-out`, both lengths along it; the word rolling up (`roll`); or melting into the next (`dissolve`).
  */
-@property --in {
+@property --swap-in {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
 
-@property --out {
+@property --swap-out {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
@@ -1941,12 +1941,12 @@
 .swap-words[data-transition='sweep'] > .swap-word[data-moving] {
   --sweep-edge: 22px;
   mask:
-    linear-gradient(90deg, #000 calc(var(--in) - var(--sweep-edge)), transparent var(--in)),
-    linear-gradient(90deg, transparent calc(var(--out) - var(--sweep-edge)), #000 var(--out));
+    linear-gradient(90deg, #000 calc(var(--swap-in) - var(--sweep-edge)), transparent var(--swap-in)),
+    linear-gradient(90deg, transparent calc(var(--swap-out) - var(--sweep-edge)), #000 var(--swap-out));
   mask-composite: intersect;
   transition:
-    --in var(--in-time, 0ms) linear var(--in-wait, 0ms),
-    --out var(--out-time, 0ms) linear var(--out-wait, 0ms);
+    --swap-in var(--in-time, 0ms) linear var(--in-wait, 0ms),
+    --swap-out var(--out-time, 0ms) linear var(--out-wait, 0ms);
 }
 
 .swap-words[data-transition='roll'] > .swap-word[data-moving] {

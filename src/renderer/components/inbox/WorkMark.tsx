@@ -114,7 +114,7 @@ export function WorkMark({ pattern, from = null, look, transition, large = false
             '--c': place[0],
             '--r': place[1],
             '--i': index,
-            '--out': Math.abs(index - 6),
+            '--from-middle': Math.abs(index - 6),
             '--wait': `${pixelDelay(shownTransition, shownLook, place, index)}ms`,
           } as React.CSSProperties}
         >
