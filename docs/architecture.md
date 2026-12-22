@@ -3102,6 +3102,11 @@ are read or answered. Only the flash is for when MDE is not in use, and the focu
   Needs input, `normal` (green) for Done.
 - **Badge (Windows only):** an overlay icon with the number, 16 x 16. It is drawn in code as raw pixels
   (`taskbar-badge.ts`: a disc and a 3 x 5 pixel font), so no image or font ships.
+- **When the colour and badge are set (Windows only):** the threads can be loaded before the window is shown, and
+  Windows drops what is set before the taskbar button exists. So the main process remembers the indicator, sets
+  it when the window is shown, and again every second for five seconds, because the button comes a little later
+  and Electron does not say when. It is also set again whenever the window is focused, which brings it back
+  after a restart of Windows Explorer.
 - **Dock badge (macOS only):** the same count as the Dock icon's badge (`app.dock.setBadge`). The system draws
   it and it is always red, so the three colours are not shown there. Not checked on a real Mac.
 

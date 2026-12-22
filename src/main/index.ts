@@ -250,6 +250,7 @@ function createWindow(): void {
   })
 
   mainWindow.on('ready-to-show', () => mainWindow?.show())
+  mainWindow.on('show', () => taskbarAttention.windowShown())
   mainWindow.on('focus', () => taskbarAttention.windowFocused())
   // Leaving the window is one of the quiet moments at which unsent Inbox drafts are written to disk.
   mainWindow.on('blur', () => { void inboxDrafts?.save() })

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   CONTINUOUS_FLASH_MS,
   indicatorDescription,
+  REAPPLY_TIMES,
   TaskbarAttention,
   type AttentionWindow
 } from '../src/main/taskbar-attention'
@@ -112,6 +113,7 @@ describe('TaskbarAttention indicator', () => {
     ['done', 'normal']
   ] as const)('shows %s as a full %s progress bar with a badge', (tone, mode) => {
     const { window, controller } = setup()
+    controller.windowShown()
     controller.update({ indicator: { tone, count: 3 } })
     expect(window.setProgressBar).toHaveBeenCalledExactlyOnceWith(1, { mode })
     expect(window.setOverlayIcon).toHaveBeenCalledExactlyOnceWith(`${tone}:3`, indicatorDescription({ tone, count: 3 }))
@@ -119,6 +121,7 @@ describe('TaskbarAttention indicator', () => {
 
   it('only applies a change, and clears both when there is no indicator', () => {
     const { window, controller } = setup()
+    controller.windowShown()
     controller.update({ indicator: { tone: 'failed', count: 1 } })
     controller.update({ indicator: { tone: 'failed', count: 1 } })
     expect(window.setProgressBar).toHaveBeenCalledTimes(1)
@@ -129,6 +132,51 @@ describe('TaskbarAttention indicator', () => {
     expect(window.setOverlayIcon).toHaveBeenLastCalledWith(null, '')
     controller.update({ indicator: null })
     expect(window.setProgressBar).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps an indicator that comes before the window is shown, and sets it once there is a button', () => {
+    const { window, controller } = setup()
+    controller.update({ indicator: { tone: 'done', count: 6 } })
+    controller.windowFocused()
+    expect(window.setOverlayIcon).not.toHaveBeenCalled()
+    expect(window.setProgressBar).not.toHaveBeenCalled()
+    controller.windowShown()
+    expect(window.setOverlayIcon).toHaveBeenCalledExactlyOnceWith('done:6', '6 threads done')
+    expect(window.setProgressBar).toHaveBeenCalledExactlyOnceWith(1, { mode: 'normal' })
+  })
+
+  it('sets the latest indicator again for a while after the window is shown, then stops', () => {
+    const { window, controller, timers, tick } = setup()
+    controller.update({ indicator: { tone: 'done', count: 6 } })
+    controller.windowShown()
+    tick()
+    expect(window.setOverlayIcon).toHaveBeenCalledTimes(2)
+    controller.update({ indicator: { tone: 'done', count: 5 } })
+    tick()
+    expect(window.setOverlayIcon).toHaveBeenLastCalledWith('done:5', '5 threads done')
+    controller.update({ indicator: null })
+    window.setOverlayIcon.mockClear()
+    for (let index = 2; index < REAPPLY_TIMES; index += 1) tick()
+    expect(window.setOverlayIcon).not.toHaveBeenCalled()
+    expect(timers.size).toBe(0)
+  })
+
+  it('sets the indicator again when the window is focused, for a button made anew', () => {
+    const { window, controller } = setup()
+    controller.windowShown()
+    controller.update({ indicator: { tone: 'input', count: 1 } })
+    controller.windowFocused()
+    expect(window.setOverlayIcon).toHaveBeenCalledTimes(2)
+    controller.update({ indicator: null })
+    controller.windowFocused()
+    expect(window.setOverlayIcon).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops setting it again when the window goes away', () => {
+    const { controller, timers } = setup()
+    controller.windowShown()
+    controller.dispose()
+    expect(timers.size).toBe(0)
   })
 
   it('shows the count as the Dock badge on macOS, without the Windows colour and overlay', () => {

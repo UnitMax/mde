@@ -23,6 +23,13 @@ export interface TaskbarAttentionDependencies {
 /** `flashFrame(true)` makes Windows flash the button a few times; this is how often a continuous flash starts it again. */
 export const CONTINUOUS_FLASH_MS = 4000
 
+/**
+ * Windows makes the taskbar button some time after the window is shown, and drops a colour or badge set before that.
+ * Electron neither reports that moment nor the loss, so the indicator is set again this often, this many times.
+ */
+export const REAPPLY_MS = 1000
+export const REAPPLY_TIMES = 5
+
 /** The colour Windows gives the button's progress bar, which is shown full: red, yellow or green. */
 const PROGRESS_MODES: Record<AlertKind, 'error' | 'paused' | 'normal'> = {
   failed: 'error',
@@ -48,7 +55,10 @@ export function indicatorDescription(indicator: TaskbarIndicator): string {
  */
 export class TaskbarAttention {
   private timer: unknown = null
+  private indicator: TaskbarIndicator | null = null
   private indicatorKey = ''
+  private shown = false
+  private reapplyTimer: unknown = null
 
   constructor(private readonly dependencies: TaskbarAttentionDependencies) {}
 
@@ -59,16 +69,36 @@ export class TaskbarAttention {
     this.showIndicator(window, request.indicator)
   }
 
-  /** The window was used: Windows stops the flash itself, but a continuous one has a timer to stop as well. */
+  /** The window is on screen, so it has a taskbar button, or gets one in a moment. */
+  windowShown(): void {
+    if (this.dependencies.platform !== 'win32') return
+    this.shown = true
+    this.reapply()
+    this.stopReapplying()
+    let left = REAPPLY_TIMES
+    this.reapplyTimer = this.dependencies.setInterval(() => {
+      this.reapply()
+      left -= 1
+      if (left === 0) this.stopReapplying()
+    }, REAPPLY_MS)
+  }
+
+  /**
+   * The window was used: Windows stops the flash itself, but a continuous one has a timer to stop as well. The
+   * indicator is set again, because a restart of Windows Explorer makes a new button without it.
+   */
   windowFocused(): void {
     this.stopTimer()
     const window = this.window()
     if (window) window.flashFrame(false)
+    this.reapply()
   }
 
   /** The window is going away. */
   dispose(): void {
     this.stopTimer()
+    this.stopReapplying()
+    this.shown = false
   }
 
   private window(): AttentionWindow | null {
@@ -99,10 +129,22 @@ export class TaskbarAttention {
     const key = indicator ? `${indicator.tone}:${indicator.count}` : ''
     if (key === this.indicatorKey) return
     this.indicatorKey = key
+    this.indicator = indicator
     if (platform === 'darwin') {
       this.dependencies.setDockBadge?.(indicator ? String(indicator.count) : '')
       return
     }
+    // Without a button there is nothing to put it on; `windowShown` does.
+    if (this.shown) this.apply(window, indicator)
+  }
+
+  /** Sets the indicator again, for a button that may have come without it. No indicator needs no repeating. */
+  private reapply(): void {
+    const window = this.window()
+    if (window && this.shown && this.indicator) this.apply(window, this.indicator)
+  }
+
+  private apply(window: AttentionWindow, indicator: TaskbarIndicator | null): void {
     if (!indicator) {
       window.setProgressBar(-1)
       window.setOverlayIcon(null, '')
@@ -110,6 +152,12 @@ export class TaskbarAttention {
     }
     window.setProgressBar(1, { mode: PROGRESS_MODES[indicator.tone] })
     window.setOverlayIcon(this.dependencies.badge(indicator.tone, indicator.count), indicatorDescription(indicator))
+  }
+
+  private stopReapplying(): void {
+    if (this.reapplyTimer === null) return
+    this.dependencies.clearInterval(this.reapplyTimer)
+    this.reapplyTimer = null
   }
 
   private stopTimer(): void {
