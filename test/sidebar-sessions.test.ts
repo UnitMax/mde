@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,6 +58,18 @@ describe('Sessions sidebar', () => {
     expect(rows()[1]?.querySelector('[data-testid="session-environment"]')?.textContent).toBe('WSLUbuntu-24.04')
     act(() => rows()[1]!.click())
     expect(selectSession).toHaveBeenCalledWith(wsl.id)
+  })
+
+  it('hands a picked color to the theme instead of painting it, so a light theme can lighten it', () => {
+    useWorkspace.setState({ sessions: [{ ...native, color: 'blue' }, wsl] })
+    render()
+    const [colored, plain] = rows()
+    expect(colored!.classList.contains('session-tint')).toBe(true)
+    expect(colored!.style.getPropertyValue('--session-color')).toBe('#1e3f66')
+    expect(colored!.style.backgroundColor).toBe('')
+    expect(plain!.classList.contains('session-tint')).toBe(false)
+    const css = readFileSync('src/renderer/index.css', 'utf8')
+    expect(css).toMatch(/:root\[data-mode='light'\] \.session-tint \{\s*background-color: oklch\(from var\(--session-color\)/)
   })
 
   it('offers session creation with an empty workspace', () => {

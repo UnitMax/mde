@@ -57,6 +57,10 @@ Every renderer-to-main call is authenticated and validated centrally; see
 
 ## Terminal sessions
 
+A session can have one of ten colors (`src/shared/session-colors.ts`). They are dark ones that lie under a dark theme's
+light text as they are; a light theme keeps the hue and draws it as a pale tint (`.session-tint` in `index.css`), and
+the dots in the color menu as a stronger tone (`.session-swatch`).
+
 Sessions own the name, platform, distro and optional shell override. Each session persists an
 ordered set of terminal tabs. Every tab owns an
 independent layout built by splitting individual panes; new tabs start with one fresh terminal.

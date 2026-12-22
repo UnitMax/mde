@@ -4,6 +4,7 @@ import {
   useRef,
   useState,
   type DragEvent as ReactDragEvent,
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent
 } from 'react'
 import {
@@ -69,9 +70,9 @@ function customSessionColor(color: Session['color']): Session['color'] {
   return color && color !== DEFAULT_SESSION_COLOR ? color : undefined
 }
 
-function sessionBackgroundStyle(color: Session['color']): { backgroundColor: string } | undefined {
-  const customColor = customSessionColor(color)
-  return customColor ? { backgroundColor: sessionColorHex(customColor) } : undefined
+/** The color for `.session-tint` and `.session-swatch` in index.css, which draw it to suit a dark or a light theme. */
+function sessionColorStyle(color: Session['color']): CSSProperties {
+  return { '--session-color': sessionColorHex(color) } as CSSProperties
 }
 
 function sessionEnvironmentLabel(session: Session): string {
@@ -79,14 +80,16 @@ function sessionEnvironmentLabel(session: Session): string {
 }
 
 function SessionEnvironment({ session }: { session: Session }): JSX.Element {
+  // The faint grays are made for the plain panel; on a color, the text is mixed from the row's own text color.
+  const tinted = customSessionColor(session.color) !== undefined
   const Icon = session.kind === 'wsl' ? Terminal : Monitor
   return (
     <div
       data-testid="session-environment"
-      className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-tight text-fg-subtle"
+      className={cn('mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-tight', tinted ? 'text-fg/80' : 'text-fg-subtle')}
       title={sessionEnvironmentLabel(session)}
     >
-      <span className="inline-flex shrink-0 items-center gap-1 rounded border border-line-strong bg-bg/30 px-1 py-0.5 text-[10px] font-medium text-fg-muted">
+      <span className={cn('inline-flex shrink-0 items-center gap-1 rounded border bg-bg/30 px-1 py-0.5 text-[10px] font-medium', tinted ? 'border-fg/20 text-fg/80' : 'border-line-strong text-fg-muted')}>
         <Icon className="h-2.5 w-2.5" aria-hidden="true" />
         {session.kind === 'wsl' ? 'WSL' : 'Native'}
       </span>
@@ -156,7 +159,6 @@ function SessionRow({
 
   const sessionColor = session.color ?? DEFAULT_SESSION_COLOR
   const customColor = customSessionColor(session.color)
-  const backgroundStyle = sessionBackgroundStyle(session.color)
   return (
     <>
         <ContextMenu>
@@ -183,7 +185,7 @@ function SessionRow({
               className={cn(
                 'group relative flex w-full cursor-default items-center gap-2 rounded-md py-2 pl-4 pr-2 text-left',
                 customColor
-                  ? 'text-fg transition-[filter] hover:brightness-110'
+                  ? 'session-tint text-fg'
                   : selected
                     ? 'bg-active text-fg'
                     : 'text-fg-muted hover:bg-hover hover:text-fg',
@@ -191,7 +193,7 @@ function SessionRow({
                 dropPosition === 'before' && 'border-t-2 border-accent',
                 dropPosition === 'after' && 'border-b-2 border-accent'
               )}
-              style={backgroundStyle}
+              style={customColor && sessionColorStyle(customColor)}
             >
               <button
                 type="button"
@@ -279,8 +281,8 @@ function SessionRow({
                 {/* The same 15px box as the icons of the items above, so the labels line up. */}
                 <span aria-hidden="true" className="flex w-[15px] shrink-0 items-center justify-center">
                   <span
-                    className="h-3 w-3 rounded-full border border-fg/20"
-                    style={{ backgroundColor: sessionColorHex(sessionColor) }}
+                    className="session-swatch h-3 w-3 rounded-full border border-fg/20"
+                    style={sessionColorStyle(sessionColor)}
                   />
                 </span>
                 Color
@@ -293,8 +295,8 @@ function SessionRow({
                   >
                     <span
                       aria-hidden="true"
-                      className="h-3 w-3 shrink-0 rounded-full border border-fg/20"
-                      style={{ backgroundColor: option.hex }}
+                      className="session-swatch h-3 w-3 shrink-0 rounded-full border border-fg/20"
+                      style={sessionColorStyle(option.id)}
                     />
                     <span className="flex-1">{option.label}</span>
                     {sessionColor === option.id && <Check />}
@@ -666,12 +668,12 @@ export function Sidebar({
                         className={cn(
                           'flex h-7 w-7 items-center justify-center rounded text-[11px] font-medium uppercase',
                           customColor
-                            ? 'text-fg transition-[filter] hover:brightness-110'
+                            ? 'session-tint text-fg'
                             : session.id === selectedSessionId
                               ? 'bg-active text-fg'
                               : 'text-fg-muted hover:bg-hover hover:text-fg'
                         )}
-                        style={sessionBackgroundStyle(session.color)}
+                        style={customColor && sessionColorStyle(customColor)}
                       >
                         <span data-testid="collapsed-session-label">
                           {sessionIconOption(session.icon)?.emoji ?? session.name.slice(0, 2)}
