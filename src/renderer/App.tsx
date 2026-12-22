@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Terminal } from 'lucide-react'
 import { FileViewer } from '@/components/FileViewer'
-import { cn } from '@/lib/utils'
 import { BottomTerminal } from '@/components/inbox/BottomTerminal'
 import { TerminalOverlay } from '@/components/inbox/TerminalOverlay'
 import { TerminalTitleButton } from '@/components/inbox/TerminalTitleButton'
@@ -9,7 +8,6 @@ import { useTerminalPlace } from '@/store/terminal-place'
 import { InboxChangeViewer, InboxSidebar } from '@/components/inbox/InboxChanges'
 import { GitGraphView } from '@/components/inbox/GitGraphView'
 import { InboxTerminalGitGraph } from '@/components/inbox/InboxTerminalGitGraph'
-import { NewTodoProjectDialog } from '@/components/NewTodoProjectDialog'
 import { Sidebar } from '@/components/Sidebar'
 import { InboxThreadSwitcher } from '@/components/inbox/InboxThreadSwitcher'
 import { InboxFilePicker } from '@/components/inbox/InboxFilePicker'
@@ -17,16 +15,13 @@ import { inTerminal } from '@/lib/inbox-file-picker'
 import { TitleBar } from '@/components/TitleBar'
 import { WslResourceMeter } from '@/components/WslResourceMeter'
 import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
-import { WorkspaceNavigation } from '@/components/WorkspaceNavigation'
-import { TodoProjectView } from '@/components/TodoProjectView'
+import { showInbox, WorkspaceNavigation } from '@/components/WorkspaceNavigation'
+import { TodoOverlay, toggleTodo } from '@/components/TodoOverlay'
 import { InboxThreadView } from '@/components/InboxThreadView'
 import { BesideFilePane } from '@/components/inbox/BesideFilePane'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { FancyBackground } from '@/components/FancyBackground'
 import { OpenCodeConfigDialog } from '@/components/inbox/OpenCodeConfigDialog'
-import { TodoSearch } from '@/components/TodoSearch'
-import { TodoProjectSettingsDialog } from '@/components/TodoProjectSettingsDialog'
-import { TodoTaskDialog } from '@/components/TodoTaskDialog'
 import { InboxSearchDialog } from '@/components/inbox/InboxSearchDialog'
 import { isShortcut, sendShortcuts } from '@/store/shortcuts'
 import { startAlerts } from '@/lib/alert-controller'
@@ -39,39 +34,28 @@ import { useInboxBrowser } from '@/store/inbox-browser'
 import { useWorkspace } from '@/store/workspace'
 import { useInboxView } from '@/store/inbox-view'
 import { useFancyBackgroundOn } from '@/store/fancy-mode'
-import type { TodoTask } from '@shared/types'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxLock, useInboxRoot } from '@/lib/inbox-root'
 import { useInboxTerminal } from '@/store/inbox-terminal'
 import { toggleInboxSidebar, useInboxChanges } from '@/store/inbox-changes'
 import { useTerminalGitGraph } from '@/store/terminal-git-graph'
-import { focusInboxComposerWhenReady, requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
+import { requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
 import { conversationMinWidth, panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
 
 export function App(): JSX.Element {
   const init = useWorkspace((state) => state.init)
   const ready = useWorkspace((state) => state.ready)
-  const todoProjects = useWorkspace((state) => state.todoProjects)
-  const todoTasks = useWorkspace((state) => state.todoTasks)
   const fancyBackground = useFancyBackgroundOn()
   const openFiles = useWorkspace((state) => state.openFiles)
   const openFileAction = useWorkspace((state) => state.openFile)
   const opencodeConfigOpen = useWorkspace((state) => state.opencodeConfigDialog.open)
   const closeFileAction = useWorkspace((state) => state.closeFile)
-  const selectedTodoProjectId = useWorkspace((state) => state.selectedTodoProjectId)
-  const activeWorkspaceView = useWorkspace((state) => state.activeWorkspaceView)
   const isWindows = useWorkspace((state) => state.platform?.isWindows === true)
   const [resourceMeter, setResourceMeter] = useState(() => getTerminalSettings().wslResourceMeter)
   useEffect(() => subscribeTerminalSettings(() => setResourceMeter(getTerminalSettings().wslResourceMeter)), [])
-  const [newTodoProjectOpen, setNewTodoProjectOpen] = useState(false)
-  const [todoProjectSettingsOpen, setTodoProjectSettingsOpen] = useState(false)
-  const [todoTaskDialogOpen, setTodoTaskDialogOpen] = useState(false)
-  const [todoTaskDialogTaskId, setTodoTaskDialogTaskId] = useState<string | null>(null)
-  const [todoTaskDialogColumnId, setTodoTaskDialogColumnId] = useState<string | null>(null)
   const [threadSwitcherOpen, setThreadSwitcherOpen] = useState(false)
   const [filePickerOpen, setFilePickerOpen] = useState(false)
   const [inboxSearchOpen, setInboxSearchOpen] = useState(false)
-  const [todoSearchOpen, setTodoSearchOpen] = useState(false)
   useEffect(() => useInboxChat.getState().init(), [])
   // The main process keeps the thread list's previews only while their line is on; it is told at start and on each
   // change, wherever the app is, so a turn that ends meanwhile still updates its thread's (and off deletes them).
@@ -88,20 +72,17 @@ export function App(): JSX.Element {
     void init()
   }, [init])
 
-  // Ctrl+O switches between threads.
+  // Ctrl+O switches between threads. Like the Inbox's other keys, not while To Do lies over it.
   useEffect(() => {
-    if (activeWorkspaceView !== 'inbox') return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         !isShortcut(event, 'switcher') ||
         threadSwitcherOpen ||
         filePickerOpen ||
         inboxSearchOpen ||
-        todoSearchOpen ||
-        newTodoProjectOpen ||
-        todoProjectSettingsOpen ||
-        todoTaskDialogOpen ||
-        opencodeConfigOpen
+        opencodeConfigOpen ||
+        useWorkspace.getState().todoPlace !== 'hidden' ||
+        document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
         return
       }
@@ -113,26 +94,16 @@ export function App(): JSX.Element {
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [
-    activeWorkspaceView,
-    filePickerOpen,
-    inboxSearchOpen,
-    threadSwitcherOpen,
-    newTodoProjectOpen,
-    opencodeConfigOpen,
-    todoProjectSettingsOpen,
-    todoSearchOpen,
-    todoTaskDialogOpen
-  ])
+  }, [filePickerOpen, inboxSearchOpen, threadSwitcherOpen, opencodeConfigOpen])
 
   // Ctrl+Shift+F searches the text of every Inbox thread.
   useEffect(() => {
-    if (activeWorkspaceView !== 'inbox') return
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         !isShortcut(event, 'search-threads') ||
         inboxSearchOpen ||
         opencodeConfigOpen ||
+        useWorkspace.getState().todoPlace !== 'hidden' ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
         return
@@ -145,91 +116,7 @@ export function App(): JSX.Element {
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [activeWorkspaceView, inboxSearchOpen, opencodeConfigOpen])
-
-  const todoSearchAvailable = activeWorkspaceView === 'todo' && selectedTodoProjectId !== null
-  useEffect(() => {
-    if (!todoSearchAvailable) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        !isShortcut(event, 'find') ||
-        todoSearchOpen ||
-        newTodoProjectOpen ||
-        todoProjectSettingsOpen ||
-        todoTaskDialogOpen ||
-        opencodeConfigOpen
-      ) {
-        return
-      }
-
-      event.preventDefault()
-      event.stopPropagation()
-      setTodoSearchOpen(true)
-    }
-
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [
-    newTodoProjectOpen,
-    opencodeConfigOpen,
-    todoProjectSettingsOpen,
-    todoSearchAvailable,
-    todoSearchOpen,
-    todoTaskDialogOpen
-  ])
-
-  // Ctrl+N in a To Do project opens the new-task dialog for the first column, like its + button.
-  const openNewTodoTaskRef = useRef<() => void>(() => {})
-  useEffect(() => {
-    if (!todoSearchAvailable) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        !isShortcut(event, 'new-task') ||
-        event.repeat ||
-        document.querySelector('[role="dialog"], [role="alertdialog"]')
-      ) {
-        return
-      }
-
-      event.preventDefault()
-      event.stopPropagation()
-      openNewTodoTaskRef.current()
-    }
-
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [todoSearchAvailable])
-
-  const selectedTodoProject =
-    todoProjects.find((project) => project.id === selectedTodoProjectId) ?? null
-  const selectedTodoTasks = selectedTodoProject
-    ? todoTasks.filter((task) => task.todoProjectId === selectedTodoProject.id)
-    : []
-  const selectedTodoTask =
-    todoTasks.find((task) => task.id === todoTaskDialogTaskId) ?? null
-
-  const openNewTodoTask = (columnId?: string): void => {
-    if (!selectedTodoProject) return
-    const defaultColumnId = columnId ?? selectedTodoProject.columns[0]?.id
-    if (!defaultColumnId) return
-    setTodoTaskDialogTaskId(null)
-    setTodoTaskDialogColumnId(defaultColumnId)
-    setTodoTaskDialogOpen(true)
-  }
-  openNewTodoTaskRef.current = () => openNewTodoTask()
-
-  const openTodoTask = (task: TodoTask): void => {
-    setTodoTaskDialogTaskId(task.id)
-    setTodoTaskDialogColumnId(task.columnId)
-    setTodoTaskDialogOpen(true)
-  }
-
-  useEffect(() => {
-    setTodoSearchOpen(false)
-    setTodoTaskDialogOpen(false)
-    setTodoTaskDialogTaskId(null)
-    setTodoTaskDialogColumnId(null)
-  }, [selectedTodoProjectId])
+  }, [inboxSearchOpen, opencodeConfigOpen])
 
   // The Inbox shows the files of the open thread's folder, or of the folder the new thread starts in.
   // The MDE browser's allowed hosts decide where a clicked link opens, so they are read up front.
@@ -272,7 +159,7 @@ export function App(): JSX.Element {
   // the main process catches the key. Pressed in the box, it goes to the terminal instead, while one is on screen. What lies over the conversation (a file, a diff, a Git graph) is closed so the
   // box can be seen; an open dialog keeps the keyboard.
   const inboxRootId = inboxRoot?.id ?? null
-  const composerKeyActive = ready && activeWorkspaceView === 'inbox' && !inboxLock
+  const composerKeyActive = ready && !inboxLock
   useEffect(() => {
     if (!composerKeyActive) return
     const api = window.api.inboxComposerKey
@@ -294,7 +181,7 @@ export function App(): JSX.Element {
     })
     // F10 shows or hides the right-hand sidebar, like the button at the bottom of the activity bar.
     const stopSidebar = api.onSidebarToggle(() => {
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]') || useWorkspace.getState().todoPlace !== 'hidden') return
       if (inboxRootId) toggleInboxSidebar()
     })
     return () => {
@@ -303,27 +190,20 @@ export function App(): JSX.Element {
       void api.setActive(false)
     }
   }, [composerKeyActive, inboxRootId])
-  // F7 and F8 open To Do and the Inbox, like the title bar's buttons, from anywhere in the window: the main process
-  // catches them so a terminal or a browser page never sees them. The view that had the keyboard is gone, so in the
-  // Inbox it goes to the message box. An open dialog keeps the keyboard and the view.
+  // F7 drops To Do down or puts it away, and F8 goes back to the Inbox, like the title bar's buttons, from anywhere in
+  // the window: the main process catches them so a terminal or a browser page never sees them. An open dialog keeps
+  // the keyboard.
   useEffect(() => {
     if (!ready) return
     const api = window.api.workspaceViewKey
     void api.setActive(true)
-    let stopFocus: (() => void) | undefined
     const stop = api.onSelect((view) => {
-      if (view !== 'todo' && view !== 'inbox') return
       if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
-      stopFocus?.()
-      stopFocus = undefined
-      const workspace = useWorkspace.getState()
-      if (workspace.activeWorkspaceView === view) return
-      workspace.setWorkspaceView(view)
-      if (view === 'inbox') stopFocus = focusInboxComposerWhenReady()
+      if (view === 'todo') toggleTodo()
+      else if (view === 'inbox') showInbox()
     })
     return () => {
       stop()
-      stopFocus?.()
       void api.setActive(false)
     }
   }, [ready])
@@ -334,6 +214,7 @@ export function App(): JSX.Element {
         !isShortcut(event, 'go-to-file') ||
         // In a terminal Ctrl+P is the shell's: the previous command.
         inTerminal(document.activeElement) ||
+        useWorkspace.getState().todoPlace !== 'hidden' ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
         return
@@ -358,7 +239,7 @@ export function App(): JSX.Element {
   useLayoutEffect(() => {
     const main = mainRef.current
     const row = main?.parentElement
-    if (activeWorkspaceView !== 'inbox' || !main || !row) return
+    if (!main || !row) return
     const measure = (): void => {
       let fixed = 0
       for (const child of Array.from(row.children)) {
@@ -376,7 +257,7 @@ export function App(): JSX.Element {
     const columns = new MutationObserver(measure)
     columns.observe(row, { childList: true })
     return () => { resize.disconnect(); columns.disconnect() }
-  }, [activeWorkspaceView, threadListHidden])
+  }, [threadListHidden])
 
   return (
     // Isolated, so the fancy background (a negative z-index) lands above this color and below every panel.
@@ -396,18 +277,15 @@ export function App(): JSX.Element {
         )}
       </TitleBar>
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        <Sidebar
-          onNewTodoProject={() => setNewTodoProjectOpen(true)}
-          onNewTodoTask={() => openNewTodoTask()}
-        />
+        <Sidebar />
 
         <main
           ref={mainRef}
-          className={cn('relative h-full min-w-0 flex-1', activeWorkspaceView === 'inbox' && 'flex flex-col')}
+          className="relative flex h-full min-w-0 flex-1 flex-col"
           // The Inbox's sidebars shrink before the conversation gets narrower than this.
-          style={activeWorkspaceView === 'inbox' ? { minWidth: conversationMinWidth(inboxRoom, inboxPanelShown) } : undefined}
+          style={{ minWidth: conversationMinWidth(inboxRoom, inboxPanelShown) }}
         >
-          {!ready ? null : activeWorkspaceView === 'inbox' ? (
+          {ready && (
             <>
               {/* What opens over the conversation covers only it, not the terminal's bottom panel below. */}
               <div className="relative min-h-0 flex-1">
@@ -426,56 +304,17 @@ export function App(): JSX.Element {
               </div>
               <BottomTerminal />
             </>
-          ) : (
-            <>
-              <TodoProjectView
-                project={selectedTodoProject}
-                tasks={selectedTodoTasks}
-                onNewTask={openNewTodoTask}
-                onEditTask={openTodoTask}
-                onOpenSettings={() => setTodoProjectSettingsOpen(true)}
-              />
-              <InboxTerminalGitGraph backLabel="To Do" />
-            </>
           )}
         </main>
 
         {ready && inboxRoot && <InboxSidebar session={inboxRoot} threadId={selectedInboxThreadId ?? undefined} />}
-        {/* Over everything below the title bar, in every view. */}
+        {/* Over everything below the title bar, one at a time. */}
         {ready && <TerminalOverlay />}
+        {ready && <TodoOverlay />}
 
         <SettingsDialog />
         <OpenCodeConfigDialog />
 
-        <NewTodoProjectDialog
-          open={newTodoProjectOpen}
-          onOpenChange={setNewTodoProjectOpen}
-        />
-        {selectedTodoProject && (
-          <>
-            <TodoProjectSettingsDialog
-              project={selectedTodoProject}
-              open={todoProjectSettingsOpen}
-              onOpenChange={setTodoProjectSettingsOpen}
-            />
-            <TodoTaskDialog
-              project={selectedTodoProject}
-              task={selectedTodoTask}
-              defaultColumnId={
-                todoTaskDialogColumnId ?? selectedTodoProject.columns[0]?.id ?? 'todo'
-              }
-              open={todoTaskDialogOpen}
-              onOpenChange={setTodoTaskDialogOpen}
-            />
-            <TodoSearch
-              open={todoSearchOpen && activeWorkspaceView === 'todo'}
-              onOpenChange={setTodoSearchOpen}
-              project={selectedTodoProject}
-              tasks={selectedTodoTasks}
-              onSelectTask={openTodoTask}
-            />
-          </>
-        )}
         <InboxThreadSwitcher open={threadSwitcherOpen} onOpenChange={setThreadSwitcherOpen} />
         {inboxRoot && inboxFilePlace && (
           <InboxFilePicker

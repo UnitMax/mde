@@ -12,11 +12,10 @@ import type {
   PtyStatus,
 } from '@shared/types'
 import { isInboxThreadUnread } from '@/lib/inbox'
-import { getWorkspaceNavigation, saveWorkspaceNavigation, type WorkspaceView } from '@/lib/workspace-navigation'
+import { getWorkspaceNavigation, saveWorkspaceNavigation } from '@/lib/workspace-navigation'
 
 let eventBridgeReady = false
 
-export type { WorkspaceView } from '@/lib/workspace-navigation'
 
 export type SettingsSection =
   | 'appearance'
@@ -55,11 +54,15 @@ function withBeside(besideFiles: Record<string, true>, rootId: string, beside: b
   return next
 }
 
+/** Where To Do is: out of sight, dropped down over the window, or filling it below the title bar. */
+export type TodoPlace = 'hidden' | 'drop-down' | 'full'
+
 interface WorkspaceState {
   todoProjects: TodoProject[]
   todoTasks: TodoTask[]
   selectedTodoProjectId: string | null
-  activeWorkspaceView: WorkspaceView
+  /** Not kept between runs: it covers the Inbox, so it never comes back by itself. */
+  todoPlace: TodoPlace
   statuses: Record<string, PtyStatus>
   terminalDirectories: Record<string, string>
   exits: Record<string, PtyExitInfo>
@@ -85,7 +88,7 @@ interface WorkspaceState {
   ready: boolean
 
   init: () => Promise<void>
-  setWorkspaceView: (view: WorkspaceView) => void
+  setTodoPlace: (place: TodoPlace) => void
   selectTodoProject: (id: string) => void
   toggleFileTree: () => void
   /**
@@ -143,7 +146,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   todoProjects: [],
   todoTasks: [],
   selectedTodoProjectId: null,
-  activeWorkspaceView: 'inbox',
+  todoPlace: 'hidden',
   statuses: {},
   terminalDirectories: {},
   exits: {},
@@ -203,7 +206,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       inboxThreads: currentInboxThreads,
       wslAvailable,
       selectedTodoProjectId: todoProjects[0]?.id ?? null,
-      activeWorkspaceView: navigation.view,
       selectedInboxThreadId: currentInboxThreads.some((thread) => thread.id === navigation.selectedInboxThreadId)
         ? navigation.selectedInboxThreadId
         : null,
@@ -213,26 +215,12 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (wslAvailable) void get().refreshDistros()
   },
 
-  setWorkspaceView: (view) => {
-    set((state) => ({
-      activeWorkspaceView: view,
-      ...(view === 'todo' && !state.todoProjects.some(
-        (project) => project.id === state.selectedTodoProjectId
-      )
-        ? { selectedTodoProjectId: state.todoProjects[0]?.id ?? null }
-        : {})
-    }))
-    if (view === 'inbox') {
-      const { inboxThreads, selectedInboxThreadId } = get()
-      const thread = inboxThreads.find((item) => item.id === selectedInboxThreadId)
-      if (thread && thread.lastActivityAt > thread.readAt) void get().setInboxThreadRead(thread.id, true)
-    }
-  },
+  setTodoPlace: (place) => { if (get().todoPlace !== place) set({ todoPlace: place }) },
 
   selectTodoProject: (id) =>
     set((state) =>
       state.todoProjects.some((project) => project.id === id)
-        ? { selectedTodoProjectId: id, activeWorkspaceView: 'todo' }
+        ? { selectedTodoProjectId: id }
         : {}
     ),
 
@@ -287,8 +275,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     const project = await window.api.todoProjects.create(input)
     set((state) => ({
       todoProjects: [...state.todoProjects, project],
-      selectedTodoProjectId: project.id,
-      activeWorkspaceView: 'todo'
+      selectedTodoProjectId: project.id
     }))
     return project
   },
@@ -399,7 +386,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   }),
 
   selectInboxThread: (id) => {
-    set({ selectedInboxThreadId: id, ...(id ? { activeWorkspaceView: 'inbox' as const } : {}) })
+    set({ selectedInboxThreadId: id, ...(id ? { todoPlace: 'hidden' as const } : {}) })
     const thread = id ? get().inboxThreads.find((item) => item.id === id) : undefined
     if (thread && thread.lastActivityAt > thread.readAt) void get().setInboxThreadRead(thread.id, true)
   },
@@ -410,8 +397,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   markOpenInboxThreadSeen: () => {
-    const { activeWorkspaceView, selectedInboxThreadId, inboxThreads } = get()
-    if (activeWorkspaceView !== 'inbox' || !selectedInboxThreadId) return
+    const { todoPlace, selectedInboxThreadId, inboxThreads } = get()
+    if (todoPlace !== 'hidden' || !selectedInboxThreadId) return
     const thread = inboxThreads.find((item) => item.id === selectedInboxThreadId)
     if (thread && isInboxThreadUnread(thread)) void get().setInboxThreadRead(thread.id, true)
   },
@@ -459,7 +446,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (
       previous &&
       thread.lastActivityAt > previous.lastActivityAt &&
-      state.activeWorkspaceView === 'inbox' &&
+      state.todoPlace === 'hidden' &&
       state.selectedInboxThreadId === thread.id &&
       isInboxThreadUnread(thread) &&
       typeof document !== 'undefined' &&
@@ -478,9 +465,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 useWorkspace.subscribe((state, previous) => {
   if (state.ready && (
     !previous.ready ||
-    state.activeWorkspaceView !== previous.activeWorkspaceView ||
     state.selectedInboxThreadId !== previous.selectedInboxThreadId
   )) {
-    saveWorkspaceNavigation({ view: state.activeWorkspaceView, selectedInboxThreadId: state.selectedInboxThreadId })
+    saveWorkspaceNavigation({ selectedInboxThreadId: state.selectedInboxThreadId })
   }
 })

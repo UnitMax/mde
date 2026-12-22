@@ -225,7 +225,6 @@ describe('the Inbox panel narrowed to a project', () => {
       inboxThreads: threads,
       selectedInboxThreadId: null,
       inboxCues: {},
-      activeWorkspaceView: 'inbox',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
     useInboxView.setState({ draftsCollapsed: false, projectFilter: null })

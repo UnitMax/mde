@@ -154,7 +154,6 @@ describe('Inbox project manager', () => {
         thread('ses_d', { folderId: 'fld_tree', directory: worktree.root, worktree }),
       ],
       selectedInboxThreadId: null,
-      activeWorkspaceView: 'inbox',
     })
     useInboxChat.setState({ folders: [docs, tree, app], composer: { folderId: 'fld_app' }, foldersLoaded: true })
     container = document.createElement('div')
@@ -459,7 +458,6 @@ describe('Inbox sidebar with projects', () => {
       ],
       selectedInboxThreadId: null,
       inboxCues: {},
-      activeWorkspaceView: 'inbox',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
     useInboxView.setState({ draftsCollapsed: false, projectFilter: null })
@@ -579,7 +577,6 @@ describe('Inbox worktree manager', () => {
         thread('ses_old', { title: 'Old one', directory: orphanRoot, worktree: { ...worktree, root: orphanRoot }, worktreeRemovedAt: 5, archived: true }),
       ],
       selectedInboxThreadId: null,
-      activeWorkspaceView: 'inbox',
     })
     useInboxChat.setState({ folders: [app, tree], composer: {}, foldersLoaded: true })
     container = document.createElement('div')

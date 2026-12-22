@@ -140,7 +140,7 @@ describe('Inbox Drafts section', () => {
       inboxThreads: [thread()],
       selectedInboxThreadId: 'ses_one',
       inboxCues: {},
-      activeWorkspaceView: 'inbox',
+      todoPlace: 'hidden',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
     useInboxChat.setState({ folders: [app, docs], composer: { folderId: 'fld_app' }, foldersLoaded: true })
@@ -381,9 +381,9 @@ describe('Inbox Drafts section', () => {
     document.body.append(dialog)
     expect((await press()).defaultPrevented).toBe(false)
     dialog.remove()
-    act(() => useWorkspace.setState({ activeWorkspaceView: 'todo' }))
+    act(() => useWorkspace.setState({ todoPlace: 'drop-down' }))
     expect((await press()).defaultPrevented).toBe(false)
-    act(() => useWorkspace.setState({ activeWorkspaceView: 'inbox' }))
+    act(() => useWorkspace.setState({ todoPlace: 'hidden' }))
     expect((await press()).defaultPrevented).toBe(true)
     expect(useWorkspace.getState().selectedInboxThreadId).toBeNull()
     expect((await press()).defaultPrevented).toBe(true)

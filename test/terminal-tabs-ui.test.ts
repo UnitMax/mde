@@ -32,10 +32,10 @@ const thread = (over: Partial<InboxThread> = {}): InboxThread => ({
 })
 const folder: InboxFolder = { id: 'fld_1', name: 'app', directory: '/home/me/app', target: { kind: 'native' }, createdAt: 1, lastUsedAt: 1 }
 
-async function setUp(tabs: InboxTerminalTab[], view: { thread?: InboxThread; view?: 'inbox' | 'todo' } = {}): Promise<void> {
+async function setUp(tabs: InboxTerminalTab[], view: { thread?: InboxThread; locked?: boolean } = {}): Promise<void> {
   useInboxTerminal.setState({ tabs, activeTabId: tabs[0]!.id, layout: tabs[0]!.layout, agentCommands: {} })
   useWorkspace.setState({
-    platform: { platform: 'darwin', isWindows: false }, activeWorkspaceView: view.view ?? 'inbox', terminalDirectories: {},
+    platform: { platform: view.locked ? 'linux' : 'darwin', isWindows: false }, terminalDirectories: {},
     inboxThreads: view.thread ? [view.thread] : [], selectedInboxThreadId: view.thread?.id ?? null,
   })
   useInboxChat.setState({ folders: [folder], composer: { folderId: 'fld_1' } })
@@ -91,7 +91,7 @@ describe('the Inbox terminal\'s tabs', () => {
   it.each([
     ['a sandbox', { thread: thread({ target: { kind: 'sandbox', sandbox: 'sbx000000000000' } as never }) }],
     ['a deleted worktree', { thread: thread({ worktreeRemovedAt: 5 }) }],
-    ['To Do', { view: 'todo' as const }],
+    ['an Inbox that cannot be used', { locked: true }],
   ])('has only the plus where there is no folder to start in: %s', async (_name, view) => {
     await setUp([tab('one')], view)
     expect(q('terminal-new-tab-menu')).toBeNull()

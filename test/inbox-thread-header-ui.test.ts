@@ -97,7 +97,6 @@ beforeEach(() => {
     inboxThreads: [thread()],
     selectedInboxThreadId: 'ses_one',
     inboxCues: {},
-    activeWorkspaceView: 'inbox',
     fileTreeCollapsed: false,
   })
   useInboxHistory.setState({ back: [], forward: [] })

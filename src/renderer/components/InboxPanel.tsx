@@ -717,7 +717,7 @@ export function InboxPanel(): JSX.Element {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        lock || useWorkspace.getState().activeWorkspaceView !== 'inbox' || event.defaultPrevented ||
+        lock || useWorkspace.getState().todoPlace !== 'hidden' || event.defaultPrevented ||
         event.repeat || !isShortcut(event, 'new-thread') || document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) return
       event.preventDefault()

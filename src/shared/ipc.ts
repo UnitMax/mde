@@ -129,7 +129,7 @@ import type {
   TerminalReferenceCreateRequest
 } from './terminal-references'
 
-/** The title bar's sections: the Inbox and To Do. */
+/** The title bar's sections: the Inbox, and To Do, which drops down over it. */
 export type WorkspaceViewName = 'todo' | 'inbox'
 
 export interface WorkspaceData {
@@ -935,9 +935,9 @@ export interface RendererApi {
     onSidebarToggle(listener: () => void): () => void
   }
   workspaceViewKey: {
-    /** Says whether the renderer is ready, so the main process hands F6, F7 and F8 to it instead of letting them through. */
+    /** Says whether the renderer is ready, so the main process hands F7 and F8 to it instead of letting them through. */
     setActive(active: boolean): Promise<void>
-    /** F6, F7 or F8 was pressed while it is: open that section. */
+    /** F7 or F8 was pressed while it is: show or hide To Do, or go back to the Inbox. */
     onSelect(listener: (view: WorkspaceViewName) => void): () => void
   }
   /** The MDE browser in the Inbox sidebar; see `src/shared/browser.ts`. */

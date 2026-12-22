@@ -24,10 +24,8 @@ function ThreadArea({ page = false, children }: { page?: boolean; children: Reac
  */
 function useInboxHistoryKeys(): void {
   useEffect(() => {
-    const inInbox = (): boolean => {
-      const { activeWorkspaceView } = useWorkspace.getState()
-      return activeWorkspaceView === 'inbox'
-    }
+    // Not while To Do lies over the conversation.
+    const inInbox = (): boolean => useWorkspace.getState().todoPlace === 'hidden'
     const onKeyDown = (event: KeyboardEvent): void => {
       const direction = isShortcut(event, 'back') ? 'back' : isShortcut(event, 'forward') ? 'forward' : null
       if (!direction || event.defaultPrevented || !inInbox()) return

@@ -83,7 +83,6 @@ beforeEach(() => {
     inboxThreads: [thread()],
     selectedInboxThreadId: 'ses_one',
     inboxCues: {},
-    activeWorkspaceView: 'inbox',
     fileTreeCollapsed: false,
     openFiles: {},
     settingsDialog: { open: false, section: 'appearance' },

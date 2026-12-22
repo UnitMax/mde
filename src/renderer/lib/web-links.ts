@@ -19,12 +19,11 @@ export function openInSystemBrowser(href: string): void {
 }
 
 /**
- * Brings the MDE browser into view: the Inbox, its sidebar open on the Browser tab. The page is a native view laid
+ * Brings the MDE browser into view: To Do put away, the Inbox's sidebar open on the Browser tab. The page is a native view laid
  * over that tab.
  */
 export function showInboxBrowser(): void {
-  const workspace = useWorkspace.getState()
-  if (workspace.activeWorkspaceView !== 'inbox') workspace.setWorkspaceView('inbox')
+  useWorkspace.getState().setTodoPlace('hidden')
   if (useWorkspace.getState().fileTreeCollapsed) useWorkspace.getState().toggleFileTree()
   useInboxChanges.getState().setTab('browser')
 }

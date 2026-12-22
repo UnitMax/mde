@@ -71,7 +71,6 @@ beforeEach(() => {
     inboxThreads: [],
     selectedInboxThreadId: null,
     inboxCues: {},
-    activeWorkspaceView: 'inbox',
     settingsDialog: { open: false, section: 'appearance' }
   })
   useFancyMode.setState({ settings: DEFAULT_FANCY_SETTINGS })

@@ -74,7 +74,6 @@ describe('Inbox thread list in groups', () => {
       inboxThreads: threads,
       selectedInboxThreadId: null,
       inboxCues: {},
-      activeWorkspaceView: 'inbox',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
     useInboxView.setState({ previews: false, draftsCollapsed: false, snoozedOpen: false, projectFilter: null })
@@ -238,7 +237,6 @@ describe('Inbox preview line', () => {
       inboxThreads: [thread({ id: 'ses_said', preview: 'Added left-pad and committed it.' }), thread({ id: 'ses_new', lastActivityAt: Date.now() - 120_000 })],
       selectedInboxThreadId: null,
       inboxCues: {},
-      activeWorkspaceView: 'inbox',
     })
     useInboxChanges.setState({ entries: {}, sidebarChanges: false })
     useInboxView.setState({ previews: false, projectFilter: null })

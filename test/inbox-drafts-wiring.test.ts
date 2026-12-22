@@ -153,7 +153,6 @@ beforeEach(() => {
     platform: { platform: 'darwin', isWindows: false },
     inboxThreads: [existing],
     selectedInboxThreadId: null,
-    activeWorkspaceView: 'inbox',
     inboxCues: {},
   })
   useInboxChat.setState({

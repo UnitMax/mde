@@ -3,7 +3,7 @@ import { SIDEBAR_FOOTER_BUTTON } from '@/components/inbox/InboxSidebarTools'
 import { cn } from '@/lib/utils'
 import { useWorkspace } from '@/store/workspace'
 
-/** Opens MDE's settings; it sits at the right end of the left sidebar's foot in every view. */
+/** Opens MDE's settings; it sits at the right end of the left sidebar's foot. */
 export function SettingsButton({ className }: { className?: string }): JSX.Element {
   const openSettings = useWorkspace((state) => state.openSettings)
   return (

@@ -53,7 +53,6 @@ describe('Inbox snooze', () => {
       ],
       selectedInboxThreadId: null,
       inboxCues: {},
-      activeWorkspaceView: 'inbox',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
     useInboxView.setState({ snoozedOpen: getInboxSnoozedOpen() })

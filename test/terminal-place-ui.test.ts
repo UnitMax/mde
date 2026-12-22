@@ -69,7 +69,7 @@ beforeEach(async () => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...COLUMN, x: 0, y: 0, top: 0, left: 0, right: COLUMN.width, bottom: COLUMN.height, toJSON: () => ({}) })
   useTerminalPlace.setState({ placement: 'sidebar', bottomHidden: false, dropped: false, full: false, bottomHeight: INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT })
   useInboxChanges.setState({ tab: 'terminal' })
-  useWorkspace.setState({ fileTreeCollapsed: false, platform: { platform: 'darwin', isWindows: false }, activeWorkspaceView: 'inbox' })
+  useWorkspace.setState({ fileTreeCollapsed: false, platform: { platform: 'darwin', isWindows: false }, todoPlace: 'hidden' })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -226,11 +226,8 @@ describe('the drop-down terminal', () => {
     expect(fresh.getState()).toMatchObject({ placement: 'drop-down', dropped: false, full: false })
   })
 
-  it.each([
-    ['To Do', { activeWorkspaceView: 'todo' as const }],
-    ['an Inbox that cannot be used', { platform: { platform: 'linux' as const, isWindows: false } }],
-  ])('drops down in %s wherever the Inbox has it, and leaves that place alone', async (_name, view) => {
-    await act(async () => useWorkspace.setState({ ...view, fileTreeCollapsed: false }))
+  it('drops down wherever it was put when the Inbox cannot be used, and leaves that place alone', async () => {
+    await act(async () => useWorkspace.setState({ platform: { platform: 'linux', isWindows: false }, fileTreeCollapsed: false }))
     await f11()
     expect(query('terminal-overlay')).not.toBeNull()
     // There is nowhere else to put it there.
@@ -252,10 +249,23 @@ describe('the drop-down terminal', () => {
     expect(query('terminal-overlay')!.querySelector('[data-testid="inbox-terminal-stub"]')).toBe(shell)
   })
 
-  it('goes when another view is opened', async () => {
+  it('gives way to To Do, and To Do to it', async () => {
     await press('sidebar-header', 'terminal-place-drop-down')
-    await act(async () => useWorkspace.getState().setWorkspaceView('todo'))
+    await act(async () => useWorkspace.getState().setTodoPlace('drop-down'))
     expect(query('terminal-overlay')).toBeNull()
+    await f11()
+    expect(query('terminal-overlay')).not.toBeNull()
+    expect(useWorkspace.getState().todoPlace).toBe('hidden')
+  })
+
+  it('comes into view from under To Do instead of being hidden with the key', async () => {
+    await press('sidebar-header', 'terminal-place-bottom')
+    await act(async () => useWorkspace.getState().setTodoPlace('full'))
+    await f11()
+    expect(useWorkspace.getState().todoPlace).toBe('hidden')
+    expect(query('bottom-terminal')).not.toBeNull()
+    await f11()
+    expect(query('bottom-terminal')).toBeNull()
   })
 
   it('leaves the key alone while a dialog is open', async () => {

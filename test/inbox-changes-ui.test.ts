@@ -61,7 +61,7 @@ beforeEach(() => {
   })
   changes.mockReset().mockResolvedValue(value)
   changeDiff.mockReset().mockResolvedValue(diff)
-  useWorkspace.setState({ inboxThreads: [thread], selectedInboxThreadId: thread.id, inboxCues: {}, activeWorkspaceView: 'inbox', fileTreeCollapsed: false, openFiles: {} })
+  useWorkspace.setState({ inboxThreads: [thread], selectedInboxThreadId: thread.id, inboxCues: {}, fileTreeCollapsed: false, openFiles: {} })
   useInboxRoom.getState().measure(Infinity, true)
   useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files' })
   useInboxView.setState({ pinned: ['changes', 'tools'], peek: null })
@@ -647,7 +647,7 @@ it('shows the terminal for a new thread too: it belongs to no thread', async () 
 
 it('keeps the Terminal icon while the terminal is elsewhere: marked with where, it shows and hides it there', async () => {
   const place = useTerminalPlace
-  useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false }, activeWorkspaceView: 'inbox' })
+  useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false } })
   place.setState({ placement: 'sidebar', bottomHidden: false, dropped: false, full: false })
   await sidebar()
   await act(async () => tab('terminal')!.click())

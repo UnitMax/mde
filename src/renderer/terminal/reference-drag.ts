@@ -45,8 +45,8 @@ let ghost: HTMLElement | null = null
 export function terminalDropTargetAt(clientX: number, clientY: number): HTMLElement | null {
   let element = document.elementFromPoint(clientX, clientY)
   // The veil beside a dropped-down terminal lies over the message box; the pane is dropped through it.
-  if (element?.matches('[data-terminal-backdrop]')) {
-    element = document.elementsFromPoint(clientX, clientY).find((item) => !item.matches('[data-terminal-backdrop]')) ?? null
+  if (element?.matches('[data-window-backdrop]')) {
+    element = document.elementsFromPoint(clientX, clientY).find((item) => !item.matches('[data-window-backdrop]')) ?? null
   }
   return element?.closest<HTMLElement>(`[${TERMINAL_DROP_ATTRIBUTE}]`) ?? null
 }

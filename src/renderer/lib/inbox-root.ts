@@ -12,21 +12,20 @@ export function useInboxLock(): boolean {
 }
 
 /**
- * The folder the Inbox is about: the open thread's, or the one a new thread would start in. Null outside the Inbox and
- * when there is no project.
+ * The folder the Inbox is about: the open thread's, or the one a new thread would start in. Null where the Inbox
+ * cannot be used and when there is no project.
  */
 export function useInboxRoot(): DirectoryContext | null {
-  const view = useWorkspace((state) => state.activeWorkspaceView)
   const threads = useWorkspace((state) => state.inboxThreads)
   const selectedId = useWorkspace((state) => state.selectedInboxThreadId)
   const folders = useInboxChat((state) => state.folders)
   const folderId = useInboxChat((state) => state.composer.folderId)
   const lock = useInboxLock()
   return useMemo(() => {
-    if (view !== 'inbox' || lock) return null
+    if (lock) return null
     const thread = threads.find((item) => item.id === selectedId)
     if (thread) return inboxFileRoot(thread)
     const folder = folders.find((item) => item.id === folderId) ?? folders[0]
     return folder ? inboxFileRoot(folder) : null
-  }, [view, lock, threads, selectedId, folders, folderId])
+  }, [lock, threads, selectedId, folders, folderId])
 }

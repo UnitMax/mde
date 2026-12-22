@@ -94,7 +94,6 @@ beforeEach(() => {
     wslAvailable: false,
     inboxThreads: [thread()],
     selectedInboxThreadId: 'ses_one',
-    activeWorkspaceView: 'inbox',
   })
   container = document.createElement('div')
   document.body.append(container)

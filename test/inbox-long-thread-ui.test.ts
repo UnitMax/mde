@@ -74,7 +74,6 @@ beforeEach(() => {
     wslAvailable: true,
     inboxThreads: [thread('ses_long'), thread('ses_other')],
     selectedInboxThreadId: 'ses_long',
-    activeWorkspaceView: 'inbox',
   })
   useInboxChat.setState({ folders: [folder], composer: { folderId: 'fld_app' }, foldersLoaded: true, options: {}, threads: {}, recent: [], titleRegenerations: {} })
 })

@@ -74,7 +74,7 @@ beforeEach(() => {
   commitDiff.mockClear()
   changeDiff.mockClear()
   try { localStorage.clear() } catch { /* not needed */ }
-  useWorkspace.setState({ inboxThreads: [thread], selectedInboxThreadId: thread.id, activeWorkspaceView: 'inbox', fileTreeCollapsed: false, openFiles: {} })
+  useWorkspace.setState({ inboxThreads: [thread], selectedInboxThreadId: thread.id, fileTreeCollapsed: false, openFiles: {} })
   useInboxChanges.setState({ entries: {}, selectedPath: null, graphThreadId: null, graphReturn: null, tab: 'changes' })
   useInboxView.setState({ pinned: ['changes'] })
   container = document.createElement('div')

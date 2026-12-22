@@ -769,14 +769,14 @@ export function GitGraphView({ threadId }: { threadId: string }): JSX.Element | 
   useEffect(() => {
     if (open && treeFile !== undefined) useInboxChanges.getState().closeGraph()
   }, [open, treeFile])
-  // Leaving the thread, or the Inbox, closes the graph.
+  // Leaving the thread closes the graph.
   useEffect(() => () => {
     if (useInboxChanges.getState().graphThreadId === threadId) useInboxChanges.getState().closeGraph()
   }, [threadId])
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!isShortcut(event, 'git-graph') || event.defaultPrevented) return
-      if (useWorkspace.getState().activeWorkspaceView !== 'inbox') return
+      if (useWorkspace.getState().todoPlace !== 'hidden') return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('.xterm, [role="dialog"], [role="menu"]')) return
       event.preventDefault()

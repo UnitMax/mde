@@ -54,8 +54,8 @@ const WHOLE_INBOX: readonly ShortcutPlace[] = [...INBOX_AND_TERMINAL, 'browser']
 export const MAX_SHORTCUT_KEYS = 3
 
 export const SHORTCUT_GROUPS: ReadonlyArray<{ id: ShortcutGroupId; label: string; where: string }> = [
-  { id: 'everywhere', label: 'Everywhere', where: 'In every view' },
-  { id: 'inbox', label: 'Inbox', where: 'While the Inbox is open' },
+  { id: 'everywhere', label: 'Everywhere', where: 'In the Inbox, a terminal and To Do' },
+  { id: 'inbox', label: 'Inbox', where: 'While To Do is not open' },
   { id: 'message', label: 'Message box', where: 'While you write a message' },
   { id: 'terminal', label: 'Terminal', where: 'While a terminal has the keyboard' },
   { id: 'browser', label: 'Browser', where: 'While a page has the keyboard' },
@@ -73,8 +73,8 @@ function command(id: ShortcutId, group: ShortcutGroupId, title: string, places: 
 }
 
 export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
-  command('view-todo', 'everywhere', 'Open To Do', EVERY_PLACE, ['F7'], { main: true, keywords: 'view section title bar' }),
-  command('view-inbox', 'everywhere', 'Open Inbox', EVERY_PLACE, ['F8'], { main: true, keywords: 'view section title bar' }),
+  command('view-todo', 'everywhere', 'Show or hide To Do', EVERY_PLACE, ['F7'], { main: true, detail: 'Dropped down over the Inbox', keywords: 'open view section title bar tasks board drop-down' }),
+  command('view-inbox', 'everywhere', 'Back to the Inbox', EVERY_PLACE, ['F8'], { main: true, detail: 'Puts away To Do or a terminal lying over it', keywords: 'open view section title bar' }),
   command('toggle-terminal', 'everywhere', 'Show or hide the terminal', EVERY_PLACE, ['F11'], { main: true, detail: 'In the sidebar, the bottom panel or dropped down', keywords: 'drop-down shell' }),
 
   command('find', 'everywhere', 'Find', [...IN_INBOX, 'todo'], ['Mod+F'], { detail: 'In the open thread, file, Git graph or To Do project', keywords: 'search' }),

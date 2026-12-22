@@ -12,22 +12,22 @@ describe('workspace navigation preference', () => {
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('defaults to the Inbox until navigation is saved', () => {
-    expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: null })
-    saveWorkspaceNavigation({ view: 'todo', selectedInboxThreadId: 'ses_one' })
-    expect(getWorkspaceNavigation()).toEqual({ view: 'todo', selectedInboxThreadId: 'ses_one' })
+  it('defaults to the new-thread page until navigation is saved', () => {
+    expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: null })
+    saveWorkspaceNavigation({ selectedInboxThreadId: 'ses_one' })
+    expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: 'ses_one' })
   })
 
   it.each(['{broken', 'null', '[]', '42', '"inbox"', '{"view":"unknown","selectedInboxThreadId":123}'])(
     'ignores missing or malformed fields in %s', (value) => {
       storage.set(WORKSPACE_NAVIGATION_STORAGE_KEY, value)
-      expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: null })
+      expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: null })
     },
   )
 
-  it.each(['../ses_one', 'ses_', '', 'ses_'.concat('a'.repeat(201))])('drops an invalid thread ID (%s) while keeping the tab', (selectedInboxThreadId) => {
-    storage.set(WORKSPACE_NAVIGATION_STORAGE_KEY, JSON.stringify({ view: 'inbox', selectedInboxThreadId }))
-    expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: null })
+  it.each(['../ses_one', 'ses_', '', 'ses_'.concat('a'.repeat(201))])('drops an invalid thread ID (%s) ', (selectedInboxThreadId) => {
+    storage.set(WORKSPACE_NAVIGATION_STORAGE_KEY, JSON.stringify({ selectedInboxThreadId }))
+    expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: null })
   })
 
   it('tolerates unavailable storage', () => {
@@ -35,7 +35,7 @@ describe('workspace navigation preference', () => {
       getItem: () => { throw new Error('unavailable') },
       setItem: () => { throw new Error('unavailable') },
     })
-    expect(getWorkspaceNavigation()).toEqual({ view: 'inbox', selectedInboxThreadId: null })
-    expect(() => saveWorkspaceNavigation({ view: 'todo', selectedInboxThreadId: null })).not.toThrow()
+    expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: null })
+    expect(() => saveWorkspaceNavigation({ selectedInboxThreadId: null })).not.toThrow()
   })
 })

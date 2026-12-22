@@ -89,9 +89,9 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
 - The renderer's local storage (`mde.markdown-preview-width`): whether the Markdown preview is a
   centered column or fills the page (the word `centered` or `full`).
 - The renderer's local storage (`mde.shortcuts`): the keyboard shortcuts you changed.
-- The renderer's local storage (`mde.workspace-navigation`): the last active tab (Inbox or
-  To Do) and the selected Inbox thread's session ID, or `null` for the new-thread page. MDE
-  restores this view on startup and opens the saved thread only if it is still in the Inbox.
+- The renderer's local storage (`mde.workspace-navigation`): the selected Inbox thread's
+  session ID, or `null` for the new-thread page. MDE opens the saved thread on startup only if it is
+  still in the Inbox.
 - The renderer's local storage (`mde.inbox-sidebar-changes`): whether the Inbox's thread list shows
   each thread's Git changes (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-previews`): whether the Inbox's thread list shows the start of each

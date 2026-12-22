@@ -50,7 +50,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('api', api)
   create.mockClear()
-  useWorkspace.setState({ platform: { platform: 'linux', isWindows: false }, inboxThreads: [], selectedInboxThreadId: null, activeWorkspaceView: 'inbox' })
+  useWorkspace.setState({ platform: { platform: 'linux', isWindows: false }, inboxThreads: [], selectedInboxThreadId: null })
   useInboxChat.setState({ folders: [folder], composer: { folderId: 'fld_app' }, foldersLoaded: true, options: {}, threads: {}, recent: [] })
   useInboxDrafts.setState({ page: { id: 'drf_page' } } as never)
 })

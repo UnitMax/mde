@@ -33,7 +33,7 @@ import { useShortcutLabel } from '@/store/shortcuts'
 const ICON = 'h-3.5 w-3.5'
 
 /** Layers the app draws over everything that are not children of `<body>` besides the app itself. */
-const LAYERS = '.mde-toasts > *, [data-testid="terminal-overlay"], [data-testid="terminal-backdrop"], [data-browser-history]'
+const LAYERS = '.mde-toasts > *, [data-window-overlay], [data-browser-history]'
 /** How many pages of the history the address field offers at once. */
 const HISTORY_SHOWN = 8
 
@@ -43,7 +43,7 @@ function intersects(a: DOMRect, b: DOMRect): boolean {
 
 /**
  * Whether anything of the app's is drawn over the panel: a menu, dialog, popover or toast (portalled into
- * `<body>`), the drop-down terminal, or an overlay inside the app such as the file viewer. The page is a native view
+ * `<body>`), the drop-down terminal or To Do, or an overlay inside the app such as the file viewer. The page is a native view
  * above the whole window, so it would hide them.
  */
 function coveredPanel(panel: HTMLElement, rect: DOMRect): boolean {

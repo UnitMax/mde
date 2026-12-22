@@ -1,27 +1,23 @@
-export type WorkspaceView = 'todo' | 'inbox'
-
 export interface WorkspaceNavigation {
-  view: WorkspaceView
   selectedInboxThreadId: string | null
 }
 
 export const WORKSPACE_NAVIGATION_STORAGE_KEY = 'mde.workspace-navigation'
 
-/** A missing or unreadable preference opens the Inbox, as on a fresh install. */
+/** A missing or unreadable preference opens the new-thread page, as on a fresh install. */
 export function getWorkspaceNavigation(): WorkspaceNavigation {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(WORKSPACE_NAVIGATION_STORAGE_KEY) ?? 'null')
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       const record = value as Record<string, unknown>
       return {
-        view: record.view === 'todo' ? 'todo' : 'inbox',
         selectedInboxThreadId: typeof record.selectedInboxThreadId === 'string' && /^ses_[A-Za-z0-9_-]{1,200}$/.test(record.selectedInboxThreadId)
           ? record.selectedInboxThreadId
           : null,
       }
     }
   } catch { /* Storage can be unavailable or contain an invalid value. */ }
-  return { view: 'inbox', selectedInboxThreadId: null }
+  return { selectedInboxThreadId: null }
 }
 
 /** Save on navigation, so closing the window needs no final asynchronous write. */

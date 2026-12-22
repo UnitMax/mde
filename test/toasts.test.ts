@@ -25,7 +25,7 @@ beforeEach(() => {
   localStorage.clear()
   resetAlertSettingsCache()
   useToasts.setState({ toasts: [] })
-  useWorkspace.setState({ ready: true, inboxThreads: [], selectedInboxThreadId: null, activeWorkspaceView: 'todo' })
+  useWorkspace.setState({ ready: true, inboxThreads: [], selectedInboxThreadId: null, todoPlace: 'drop-down' })
   useInboxChat.setState({ folders: [{ id: 'fld_app', name: 'app' } as never] })
   vi.stubGlobal('api', { inbox: { setRead: vi.fn(async () => null) } })
 })
@@ -101,7 +101,7 @@ describe('which thread changes are news', () => {
   it('opens the thread from its toast', () => {
     useWorkspace.setState({ inboxThreads: [thread({ status: 'completed', lastActivityAt: 5, readAt: 1 })] })
     backgroundThreadToast(thread()).onOpen!()
-    expect(useWorkspace.getState()).toMatchObject({ selectedInboxThreadId: 'ses_one', activeWorkspaceView: 'inbox' })
+    expect(useWorkspace.getState()).toMatchObject({ selectedInboxThreadId: 'ses_one', todoPlace: 'hidden' })
   })
 })
 
@@ -167,13 +167,13 @@ describe('the toast controller', () => {
   })
 
   it('still tells of the thread that is open', () => {
-    useWorkspace.setState({ inboxThreads: [thread()], selectedInboxThreadId: 'ses_one', activeWorkspaceView: 'inbox' })
+    useWorkspace.setState({ inboxThreads: [thread()], selectedInboxThreadId: 'ses_one', todoPlace: 'hidden' })
     useWorkspace.setState({ inboxThreads: [thread({ status: 'completed' })] })
     expect(useToasts.getState().toasts.map((toast) => toast.label)).toEqual(['Done'])
   })
 
   it('announces a failed open thread once, without repeating the toast when it is refreshed', () => {
-    useWorkspace.setState({ inboxThreads: [thread()], selectedInboxThreadId: 'ses_one', activeWorkspaceView: 'inbox' })
+    useWorkspace.setState({ inboxThreads: [thread()], selectedInboxThreadId: 'ses_one', todoPlace: 'hidden' })
     useWorkspace.setState({ inboxThreads: [thread({ status: 'error' })] })
     const id = useToasts.getState().toasts[0]?.id
     expect(useToasts.getState().toasts).toEqual([expect.objectContaining({ id, label: 'Failed', tone: 'danger' })])

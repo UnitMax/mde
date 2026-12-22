@@ -93,10 +93,9 @@ describe('TitleBar', () => {
     expect(insetOf()).toBe('78px')
   })
 
-  it('places clickable workspace navigation beside the title', () => {
+  it('shows and hides To Do from its button, and goes back to the Inbox from the other', () => {
     const original = useWorkspace.getState()
-    const select = vi.fn()
-    useWorkspace.setState({ activeWorkspaceView: 'todo', inboxThreads: [], setWorkspaceView: select })
+    useWorkspace.setState({ todoPlace: 'hidden', inboxThreads: [] })
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
@@ -104,15 +103,21 @@ describe('TitleBar', () => {
     containers.push(container)
     act(() => root.render(createElement(TitleBar, { title: 'mde', navigation: createElement(WorkspaceNavigation) })))
     const nav = container.querySelector<HTMLElement>('header nav')!
+    const button = (label: string): HTMLButtonElement => nav.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!
     expect(nav.className).toContain('app-no-drag')
-    expect(nav.querySelector('[aria-label="To Do"]')?.getAttribute('aria-pressed')).toBe('true')
-    // Each section shows the key that opens it.
+    // Each button shows its key.
     expect(Array.from(nav.querySelectorAll('[data-testid="workspace-section-key"]'), (key) => key.textContent)).toEqual(['F8', 'F7'])
-    expect(nav.querySelector('[aria-label="To Do"]')?.getAttribute('aria-keyshortcuts')).toBe('F7')
-    act(() => (nav.querySelector('[aria-label="Inbox"]') as HTMLButtonElement).click())
-    expect(select).toHaveBeenCalledWith('inbox')
-    act(() => useWorkspace.setState({ activeWorkspaceView: 'inbox' }))
-    expect(nav.querySelector('[aria-label="Inbox"]')?.getAttribute('aria-pressed')).toBe('true')
+    expect(button('To Do').getAttribute('aria-keyshortcuts')).toBe('F7')
+    expect(button('Inbox').getAttribute('aria-pressed')).toBe('true')
+    act(() => button('To Do').click())
+    expect(useWorkspace.getState().todoPlace).toBe('drop-down')
+    expect(button('To Do').getAttribute('aria-pressed')).toBe('true')
+    expect(button('Inbox').getAttribute('aria-pressed')).toBe('false')
+    act(() => button('To Do').click())
+    expect(useWorkspace.getState().todoPlace).toBe('hidden')
+    act(() => useWorkspace.setState({ todoPlace: 'full' }))
+    act(() => button('Inbox').click())
+    expect(useWorkspace.getState().todoPlace).toBe('hidden')
     act(() => useWorkspace.setState(original))
   })
 })

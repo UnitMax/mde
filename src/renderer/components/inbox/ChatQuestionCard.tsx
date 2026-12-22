@@ -108,6 +108,8 @@ export function QuestionCard({
       const key = questionShortcut(event, mac)
       const element = card.current
       if (key === null || event.defaultPrevented || !element || element.closest('.hidden, [hidden]')) return
+      // To Do over the conversation hides the card.
+      if (useWorkspace.getState().todoPlace !== 'hidden') return
       // A terminal, dialog or menu keeps its keys (a terminal's Ctrl+Enter is a newline).
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('.xterm, [role="dialog"], [role="menu"], [role="listbox"]')) return

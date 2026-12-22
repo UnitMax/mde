@@ -49,7 +49,7 @@ describe('the thread switcher', () => {
   const roots: Root[] = []
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    useWorkspace.setState({ inboxThreads: threads, selectedInboxThreadId: 'ses_a', activeWorkspaceView: 'inbox' })
+    useWorkspace.setState({ inboxThreads: threads, selectedInboxThreadId: 'ses_a' })
     useInboxChat.setState({ folders })
   })
   afterEach(async () => {

@@ -95,7 +95,7 @@ beforeEach(() => {
   useWorkspace.setState({
     inboxThreads: [],
     selectedInboxThreadId: null,
-    activeWorkspaceView: 'todo',
+    todoPlace: 'drop-down',
     fileTreeCollapsed: true,
     platform: { platform: 'win32', isWindows: true },
     wslAvailable: true,
@@ -126,7 +126,7 @@ describe('Where a clicked web link opens', () => {
     await act(async () => openWebLink('http://localhost:3000/'))
     expect(api.open).toHaveBeenCalledWith('http://localhost:3000/')
     expect(windowOpen).not.toHaveBeenCalled()
-    expect(useWorkspace.getState().activeWorkspaceView).toBe('inbox')
+    expect(useWorkspace.getState().todoPlace).toBe('hidden')
     expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
     expect(useInboxChanges.getState().tab).toBe('browser')
     await act(async () => openWebLink('https://staging.test/x'))
@@ -247,7 +247,7 @@ describe('Settings → Browser', () => {
 
 describe('Inbox Browser tab', () => {
   const sidebar = async (): Promise<void> => {
-    useWorkspace.setState({ activeWorkspaceView: 'inbox', fileTreeCollapsed: false })
+    useWorkspace.setState({ todoPlace: 'hidden', fileTreeCollapsed: false })
     await render(createElement(InboxSidebar, { session }))
   }
 

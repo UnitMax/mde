@@ -15,7 +15,7 @@ export function startAlerts(): () => void {
     focused: () => document.hasFocus(),
     viewing: (threadId) => {
       const state = useWorkspace.getState()
-      return state.activeWorkspaceView === 'inbox' && state.selectedInboxThreadId === threadId
+      return state.todoPlace === 'hidden' && state.selectedInboxThreadId === threadId
     },
     now: () => Date.now(),
     play: playAlertChoice,

@@ -86,7 +86,6 @@ beforeEach(() => {
     inboxThreads: [],
     selectedInboxThreadId: null,
     inboxCues: {},
-    activeWorkspaceView: 'inbox',
     settingsDialog: { open: false, section: 'appearance' }
   })
 })
@@ -555,7 +554,6 @@ describe('Inbox thread fork', () => {
     expect(fork).toHaveBeenCalledWith({ threadId: 'ses_one' })
     expect(draft).not.toHaveBeenCalled()
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_fork')
-    expect(useWorkspace.getState().activeWorkspaceView).toBe('inbox')
     const row = panel.querySelector('[data-testid="inbox-thread-ses_fork"]')
     expect(row?.textContent).toContain('Fix login (fork #1)')
     expect(row?.getAttribute('aria-current')).toBe('true')

@@ -265,7 +265,7 @@ describe('the Inbox terminal store', () => {
     const store = await load()
     const { useInboxChanges } = await import('../src/renderer/store/inbox-changes')
     const { useWorkspace } = await import('../src/renderer/store/workspace')
-    useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false }, activeWorkspaceView: 'inbox' })
+    useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false }, todoPlace: 'hidden' })
     store.getState().openSandbox('sbx0123456789ab')
     const panes = store.getState().layout.panes
     expect(panes).toHaveLength(2)
@@ -390,7 +390,7 @@ describe('the Inbox terminal store', () => {
       const { useToasts } = await import('../src/renderer/store/toasts')
       const { useWorkspace } = await import('../src/renderer/store/workspace')
       const { useInboxChanges } = await import('../src/renderer/store/inbox-changes')
-      useWorkspace.setState({ activeWorkspaceView: 'inbox', fileTreeCollapsed: true })
+      useWorkspace.setState({ todoPlace: 'hidden', fileTreeCollapsed: true })
 
       await store.getState().openForAgent(request)
       await store.getState().openForAgent({ ...request, requestId: 'req-2', title: 'Watcher', command: null, approval: false, from: null })
@@ -402,16 +402,16 @@ describe('the Inbox terminal store', () => {
 
       focus.mockClear()
       waiting!.onOpen!()
-      expect(useWorkspace.getState()).toMatchObject({ activeWorkspaceView: 'inbox', fileTreeCollapsed: false })
+      expect(useWorkspace.getState()).toMatchObject({ todoPlace: 'hidden', fileTreeCollapsed: false })
       expect(useInboxChanges.getState().tab).toBe('terminal')
       expect(focus).toHaveBeenCalledWith(ID(2))
 
-      // From To Do, the terminal drops down there instead of leaving it.
+      // To Do lying over it is put away, and the terminal is where it was.
       const { useTerminalPlace } = await import('../src/renderer/store/terminal-place')
-      useWorkspace.setState({ activeWorkspaceView: 'todo' })
+      useWorkspace.setState({ todoPlace: 'drop-down' })
       waiting!.onOpen!()
-      expect(useWorkspace.getState().activeWorkspaceView).toBe('todo')
-      expect(useTerminalPlace.getState().dropped).toBe(true)
+      expect(useWorkspace.getState().todoPlace).toBe('hidden')
+      expect(useTerminalPlace.getState().dropped).toBe(false)
     })
 
     it('shows no toast when they are turned off', async () => {

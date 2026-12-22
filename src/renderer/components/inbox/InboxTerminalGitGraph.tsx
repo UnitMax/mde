@@ -7,11 +7,11 @@ import { useTerminalPlace } from '@/store/terminal-place'
 
 /**
  * The Git graph of an Inbox terminal pane's checkout, opened from the Git chip in the pane's header and laid over the
- * conversation like the thread's own graph (over the board in To Do). Only one of the two, or a
- * diff under review, is open at a time. Whatever opens over the conversation is brought into view: a terminal
- * dropped down over it is put away. `filePath` is the file open from the tree, which closes the graph.
+ * conversation like the thread's own graph. Only one of the two, or a diff under review,
+ * is open at a time. Whatever opens over the conversation is brought into view: a terminal or To Do dropped down over
+ * it is put away. `filePath` is the file open from the tree, which closes the graph.
  */
-export function InboxTerminalGitGraph({ filePath, backLabel = 'Conversation' }: { filePath?: string; backLabel?: string }): JSX.Element {
+export function InboxTerminalGitGraph({ filePath }: { filePath?: string }): JSX.Element {
   const tabs = useInboxTerminal((s) => s.tabs)
   const terminalIds = useMemo(() => tabs.flatMap((tab) => tab.layout.panes.map((pane) => pane.terminalId)), [tabs])
   const ids = useRef(terminalIds)
@@ -48,5 +48,5 @@ export function InboxTerminalGitGraph({ filePath, backLabel = 'Conversation' }: 
     if (covers) useTerminalPlace.getState().uncover()
   }, [covers])
 
-  return <TerminalGitGraph terminalIds={terminalIds} filePath={filePath} backLabel={backLabel} />
+  return <TerminalGitGraph terminalIds={terminalIds} filePath={filePath} backLabel="Conversation" />
 }

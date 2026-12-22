@@ -24,9 +24,9 @@ interface ThreadListResize {
  * The Inbox's thread list, on the left, is made wider or narrower by dragging its right edge. The width is kept
  * between runs, and the list never takes so much that the conversation beside it (the `<main>` next to it) gets
  * narrower than INBOX_CONVERSATION_MIN_WIDTH. Hidden (peeking over the conversation) it keeps its width but has no
- * handle. Off, the list keeps the plain width of the other views.
+ * handle.
  */
-export function useThreadListResize(active: boolean, resizable: boolean): ThreadListResize {
+export function useThreadListResize(resizable: boolean): ThreadListResize {
   const width = useInboxView((state) => state.threadListWidth)
   const setWidth = useInboxView((state) => state.setThreadListWidth)
   const [element, setElement] = useState<HTMLElement | null>(null)
@@ -43,7 +43,7 @@ export function useThreadListResize(active: boolean, resizable: boolean): Thread
   useLayoutEffect(() => {
     const row = element?.parentElement
     const main = row?.querySelector<HTMLElement>(':scope > main')
-    if (!active || !resizable || !element || !row || !main) return
+    if (!resizable || !element || !row || !main) return
     // The list and the conversation share what they have together; the conversation keeps its minimum of it.
     const measure = (): void => {
       setRoom(Math.floor(element.getBoundingClientRect().width + main.getBoundingClientRect().width - INBOX_CONVERSATION_MIN_WIDTH))
@@ -54,9 +54,8 @@ export function useThreadListResize(active: boolean, resizable: boolean): Thread
     observer.observe(row)
     observer.observe(main)
     return () => observer.disconnect()
-  }, [active, resizable, element])
+  }, [resizable, element])
 
-  if (!active) return { ref, style: {}, handle: null }
   const shownWidth = (): number => elementRef.current?.getBoundingClientRect().width || width
   return {
     ref,

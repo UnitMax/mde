@@ -1,4 +1,4 @@
-import { Fragment, useState, type DragEvent as ReactDragEvent } from 'react'
+import { Fragment, useState, type DragEvent as ReactDragEvent, type ReactNode } from 'react'
 import { Circle, ListTodo, Plus, Settings2 } from 'lucide-react'
 import type { TodoProject, TodoTask } from '@shared/types'
 import { todoTaskIdentifier } from '@shared/todo'
@@ -13,6 +13,8 @@ interface TodoProjectViewProps {
   onNewTask: (columnId: string) => void
   onEditTask: (task: TodoTask) => void
   onOpenSettings: () => void
+  /** At the end of the header, which is there without a project too. */
+  actions?: ReactNode
 }
 
 interface TodoTaskDropTarget {
@@ -31,7 +33,8 @@ export function TodoProjectView({
   tasks,
   onNewTask,
   onEditTask,
-  onOpenSettings
+  onOpenSettings,
+  actions
 }: TodoProjectViewProps): JSX.Element {
   const moveTodoTask = useWorkspace((state) => state.moveTodoTask)
   const searchShortcut = useShortcutLabel('find').text
@@ -41,13 +44,16 @@ export function TodoProjectView({
 
   if (!project) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-        <ListTodo className="h-6 w-6 text-fg-subtle" />
-        <div>
-          <p className="text-[13px] text-fg-muted">No To Do project selected</p>
-          <p className="mt-1 text-xs text-fg-subtle">
-            Create a To Do project from the sidebar to get started.
-          </p>
+      <div className="flex h-full min-h-0 flex-col">
+        <header className="flex h-12 shrink-0 items-center justify-end gap-1 px-3">{actions}</header>
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3 px-6 pb-12 text-center">
+          <ListTodo className="h-6 w-6 text-fg-subtle" />
+          <div>
+            <p className="text-[13px] text-fg-muted">No To Do project selected</p>
+            <p className="mt-1 text-xs text-fg-subtle">
+              Create a To Do project from the list on the left to get started.
+            </p>
+          </div>
         </div>
       </div>
     )
@@ -166,7 +172,7 @@ export function TodoProjectView({
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-5">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line pl-5 pr-3">
         <h1 className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{project.name}</h1>
         {searchShortcut && <span className="shrink-0 text-[11px] text-fg-subtle" data-testid="todo-search-hint">
           <kbd className="rounded border border-line-strong px-1.5 font-sans text-[10px] leading-4">
@@ -177,15 +183,19 @@ export function TodoProjectView({
         <span className="rounded border border-line-strong px-1.5 py-0.5 font-mono text-[10px] text-fg-subtle">
           {project.shorthand}
         </span>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          onClick={onOpenSettings}
-          title="Project settings"
-          aria-label="Project settings"
-        >
-          <Settings2 className="h-3.5 w-3.5" />
-        </Button>
+        <div className="flex shrink-0 items-center gap-1">
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="text-fg-subtle hover:text-fg"
+            onClick={onOpenSettings}
+            title="Project settings"
+            aria-label="Project settings"
+          >
+            <Settings2 className="h-3.5 w-3.5" />
+          </Button>
+          {actions}
+        </div>
       </header>
 
       <div className="min-h-0 flex-1 overflow-x-auto overflow-y-hidden p-4">

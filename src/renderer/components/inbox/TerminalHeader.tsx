@@ -1,9 +1,10 @@
 import type { HTMLAttributes } from 'react'
-import { Maximize2, Minimize2, Minus, PanelBottom, PanelRight, PanelTop, type LucideIcon } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { PanelBottom, PanelRight, PanelTop, type LucideIcon } from 'lucide-react'
+import { WindowOverlayButtons } from '@/components/WindowOverlay'
+import { useInboxLock } from '@/lib/inbox-root'
 import type { InboxTerminalPlacement } from '@/lib/inbox-settings'
 import { cn } from '@/lib/utils'
-import { useTerminalInInbox, useTerminalPlace } from '@/store/terminal-place'
+import { useTerminalPlace } from '@/store/terminal-place'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { TerminalTabs } from './TerminalTabs'
 import { useShortcutLabel } from '@/store/shortcuts'
@@ -29,12 +30,12 @@ export function TerminalHeader({ className, ...props }: HTMLAttributes<HTMLDivEl
   const terminalKey = useShortcutLabel('toggle-terminal')
   const placement = useTerminalPlace((state) => state.placement)
   const filled = useTerminalPlace((state) => state.full)
-  // Outside the Inbox it only drops down, so there is nothing to choose.
-  const inInbox = useTerminalInInbox()
+  // Where the Inbox cannot be used it only drops down, so there is nothing to choose.
+  const placeable = !useInboxLock()
   return (
     <div data-testid="terminal-header" className={cn('@container/terminal-header flex shrink-0 select-none items-center gap-1', className)} {...props}>
       <TerminalTabs />
-      {inInbox && <div role="radiogroup" aria-label="Where the terminal is" className="flex shrink-0 gap-px rounded-md bg-hover p-0.5 ring-1 ring-inset ring-line">
+      {placeable && <div role="radiogroup" aria-label="Where the terminal is" className="flex shrink-0 gap-px rounded-md bg-hover p-0.5 ring-1 ring-inset ring-line">
         {TERMINAL_PLACES.map(({ id, label, icon: Icon }) => {
           const on = id === placement
           return (
@@ -58,29 +59,15 @@ export function TerminalHeader({ className, ...props }: HTMLAttributes<HTMLDivEl
           )
         })}
       </div>}
-      {inInbox && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line @max-[20rem]/terminal-header:hidden" />}
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="shrink-0 text-fg-subtle hover:text-fg"
-        title={filled ? 'Restore size' : 'Fill the window'}
-        aria-label={filled ? 'Restore terminal size' : 'Fill the window with the terminal'}
-        data-testid="terminal-fill"
-        onClick={() => useTerminalPlace.getState().toggleFull()}
-      >
-        {filled ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-      </Button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        className="shrink-0 text-fg-subtle hover:text-fg"
-        title={`Hide${terminalKey.hint}`}
-        aria-label="Hide terminal"
-        data-testid="terminal-hide"
-        onClick={() => useTerminalPlace.getState().hide()}
-      >
-        <Minus className="h-3.5 w-3.5" />
-      </Button>
+      {placeable && <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-line @max-[20rem]/terminal-header:hidden" />}
+      <WindowOverlayButtons
+        id="terminal"
+        name="the terminal"
+        full={filled}
+        onToggleFull={() => useTerminalPlace.getState().toggleFull()}
+        onHide={() => useTerminalPlace.getState().hide()}
+        hideHint={terminalKey.hint}
+      />
     </div>
   )
 }

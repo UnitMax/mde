@@ -20,7 +20,7 @@ const sidebarShown = (): boolean => !query('sidebar')!.classList.contains('invis
 
 function render(): void {
   act(() => root.render(createElement(Fragment, null,
-    createElement(Sidebar, { onNewTodoProject: vi.fn(), onNewTodoTask: vi.fn() }),
+    createElement(Sidebar),
     createElement(ThreadListToggle))))
 }
 
@@ -28,7 +28,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   localStorage.clear()
   useInboxView.setState({ threadListHidden: false })
-  useWorkspace.setState({ activeWorkspaceView: 'inbox', inboxThreads: [] })
+  useWorkspace.setState({ inboxThreads: [] })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -66,15 +66,6 @@ describe('hiding the Inbox thread list', () => {
     act(() => toggle.click())
     expect(sidebarShown()).toBe(true)
     expect(localStorage.getItem(INBOX_THREAD_LIST_HIDDEN_STORAGE_KEY)).toBe('off')
-  })
-
-  it('only hides the sidebar in the Inbox', () => {
-    useInboxView.setState({ threadListHidden: true })
-    useWorkspace.setState({ activeWorkspaceView: 'todo' })
-    render()
-    expect(sidebarShown()).toBe(true)
-    act(() => useWorkspace.setState({ activeWorkspaceView: 'inbox' }))
-    expect(sidebarShown()).toBe(false)
   })
 
   describe('showing the hidden list from the left edge', () => {

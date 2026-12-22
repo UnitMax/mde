@@ -39,7 +39,6 @@ describe('Inbox display setting for Git changes', () => {
       inboxThreads: [thread],
       selectedInboxThreadId: null,
       inboxCues: {},
-      activeWorkspaceView: 'inbox',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
     container = document.createElement('div')

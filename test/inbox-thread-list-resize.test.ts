@@ -35,8 +35,8 @@ describe('the thread list width setting', () => {
   })
 })
 
-function List({ active, resizable }: { active: boolean; resizable: boolean }): JSX.Element {
-  const resize = useThreadListResize(active, resizable)
+function List({ resizable }: { resizable: boolean }): JSX.Element {
+  const resize = useThreadListResize(resizable)
   return createElement('aside', { ref: resize.ref, style: resize.style, 'data-testid': 'list' }, 'threads', resize.handle)
 }
 
@@ -56,9 +56,9 @@ describe('the resizable thread list', () => {
     })
   const key = (name: string, init: KeyboardEventInit = {}): Promise<void> =>
     act(async () => { handle()!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...init })) })
-  const render = (active: boolean, resizable: boolean): Promise<void> =>
+  const render = (resizable: boolean): Promise<void> =>
     act(async () => root.render(createElement(Fragment, null,
-      createElement(List, { active, resizable }),
+      createElement(List, { resizable }),
       createElement('main', null, 'conversation'))))
 
   beforeEach(async () => {
@@ -73,7 +73,7 @@ describe('the resizable thread list', () => {
     document.body.append(container)
     root = createRoot(container)
     ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
-    await render(true, true)
+    await render(true)
   })
   afterEach(async () => {
     await act(async () => root.unmount())
@@ -123,13 +123,10 @@ describe('the resizable thread list', () => {
     expect(localStorage.getItem(INBOX_THREAD_LIST_WIDTH_STORAGE_KEY)).toBe(String(INBOX_THREAD_LIST_DEFAULT_WIDTH))
   })
 
-  it('keeps its width but has no handle while hidden, and leaves the other views alone', async () => {
+  it('keeps its width but has no handle while hidden', async () => {
     await act(async () => useInboxView.getState().setThreadListWidth(320))
-    await render(true, false)
+    await render(false)
     expect(handle()).toBeNull()
     expect(list().style.width).toBe('320px')
-    await render(false, true)
-    expect(handle()).toBeNull()
-    expect(list().style.width).toBe('')
   })
 })

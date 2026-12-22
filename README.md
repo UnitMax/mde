@@ -4,7 +4,7 @@ Cross-platform desktop app for working with coding agents, with first-class WSL 
 
 The Inbox starts and continues OpenCode conversations as chats, through OpenCode's API, with the project's files,
 Git changes and Markdown and Mermaid preview beside them. A terminal with tabs and split panes is one key away, with
-Git changes in each pane's header, and To Do keeps boards of your own.
+Git changes in each pane's header, and To Do, which drops down over the window, keeps boards of your own.
 To run something again and again, pick a schedule from the **Run once** menu under the new-thread message box
 (every hour, every day at 9:00, weekdays, or your own): sending then saves an automation that starts a new
 thread each time, while MDE is open; a run missed while it was closed is made up once. The calendar-clock
@@ -34,7 +34,7 @@ click uses and lists the allowed hosts.
 
 The terminal has tabs, each with its own split panes. In the Inbox it can sit in the sidebar, in a panel below the
 conversation, or drop down over the window: the switch in its header moves it, and the title bar's Terminal button or F11
-shows and hides it, also in To Do.
+shows and hides it.
 
 On Windows, choose the Inbox sidebar terminal's WSL distribution from Settings → Terminal →
 Inbox sidebar terminal. Apply restarts its panes when the distribution changes; the choice is remembered.

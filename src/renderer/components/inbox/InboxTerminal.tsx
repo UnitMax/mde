@@ -3,11 +3,11 @@ import { inboxTerminalSession } from '@shared/inbox-terminal'
 import { TerminalView } from '@/components/TerminalView'
 import { AgentCommandBar } from '@/components/inbox/AgentCommandBar'
 import { TerminalSelectionActionsContext, type TerminalSelectionActions } from '@/components/terminal-selection-actions'
-import { inboxLocked } from '@/lib/inbox'
+import { useInboxLock } from '@/lib/inbox-root'
 import { sendTextToNewThread, sendTextToThread } from '@/lib/inbox-thread-input'
 import { focusTerminalWhenReady } from '@/terminal/focus'
 import { useInboxTerminal } from '@/store/inbox-terminal'
-import { useTerminalInInbox, useTerminalPlace } from '@/store/terminal-place'
+import { useTerminalPlace } from '@/store/terminal-place'
 import { useWorkspace } from '@/store/workspace'
 
 const agentCommandBar = (terminalId: string): JSX.Element => <AgentCommandBar terminalId={terminalId} />
@@ -46,10 +46,9 @@ export function InboxTerminal({ focusOnMount = false }: { focusOnMount?: boolean
   const session = platform?.isWindows ? configuredSession : inboxTerminalSession(platform?.platform ?? '', [])
   const firstTerminalId = layout.panes[0]?.terminalId
   // The right-click menu can send the selected text to the thread that is open in the Inbox, or to a new one.
-  const inInbox = useTerminalInInbox()
-  const inboxUsable = useWorkspace((state) => !inboxLocked(state.platform, state.wslAvailable))
+  const inboxUsable = !useInboxLock()
   const openThreadId = useWorkspace((state) => state.inboxThreads.some((thread) => thread.id === state.selectedInboxThreadId) ? state.selectedInboxThreadId : null)
-  const threadId = inInbox ? openThreadId : null
+  const threadId = inboxUsable ? openThreadId : null
   const selectionActions = useMemo<TerminalSelectionActions | null>(() => inboxUsable ? {
     canSend: threadId !== null,
     send: (text) => {
@@ -62,7 +61,6 @@ export function InboxTerminal({ focusOnMount = false }: { focusOnMount?: boolean
       sendTextToNewThread(text)
       const workspace = useWorkspace.getState()
       if (workspace.selectedInboxThreadId !== null) workspace.selectInboxThread(null)
-      if (workspace.activeWorkspaceView !== 'inbox') workspace.setWorkspaceView('inbox')
       useTerminalPlace.getState().uncover()
     },
   } : null, [threadId, inboxUsable])

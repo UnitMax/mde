@@ -150,7 +150,6 @@ describe('the right-click menu of a Sessions terminal', () => {
 
 describe('the right-click menu of the Inbox terminal', () => {
   const openThread = (id = 'ses_1'): void => useWorkspace.setState({
-    activeWorkspaceView: 'inbox',
     inboxThreads: [{ id, title: 'Fix login' } as never],
     selectedInboxThreadId: id,
   })

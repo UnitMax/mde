@@ -139,7 +139,6 @@ beforeEach(() => {
     wslAvailable: true,
     inboxThreads: [],
     selectedInboxThreadId: null,
-    activeWorkspaceView: 'inbox',
   })
   // A refresh that the last test asked for would otherwise fire in this one.
   cancelScheduledRefreshes()
