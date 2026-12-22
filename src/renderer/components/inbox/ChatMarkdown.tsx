@@ -1,9 +1,10 @@
 import { memo, useContext, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { EditorContent, useEditor } from '@tiptap/react'
+import { useEditor } from '@tiptap/react'
 import { TriangleAlert } from 'lucide-react'
 import { CHAT_TEXT_LIMIT } from '@shared/chat-limits'
 import { ChatCodeBlock } from '@/components/inbox/ChatCodeBlock'
+import { ChatEditorContent, prepareChatEditor } from '@/components/inbox/ChatEditorContent'
 import { ChatImage } from '@/components/inbox/ChatImageNode'
 import { ChatImagesContext, type ChatImagesValue } from '@/components/inbox/ChatImages'
 import { ImagePeekCard, PEEK_DELAY_MS } from '@/components/images/ImagePeek'
@@ -85,6 +86,8 @@ export const ChatMarkdown = memo(function ChatMarkdown({
         },
       },
       immediatelyRender: true,
+      // With ChatEditorContent below: draws the reply once instead of three times. Relies on Tiptap internals; see there.
+      onBeforeCreate: prepareChatEditor,
       shouldRerenderOnTransaction: false,
     },
     [],
@@ -211,7 +214,7 @@ export const ChatMarkdown = memo(function ChatMarkdown({
       // The files it names show their folders too (see `.chat-file-dir` in index.css).
       data-full-paths={fullPaths ? '' : undefined}
     >
-      <EditorContent editor={editor} />
+      <ChatEditorContent editor={editor} />
     </div>
     {truncated && <TruncatedNote variant={variant} />}
     {peek && createPortal(<ImagePeekCard image={peek.image} anchor={peek.anchor} />, document.body)}

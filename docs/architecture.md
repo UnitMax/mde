@@ -1868,6 +1868,11 @@ left the store keeps only its newest 50 (`CHAT_KEPT_MESSAGES`) to show at once t
 table editing plugin so a drag starting in a header or body cell selects ordinary text across rows.
 The To Do description editor retains cell selection.
 
+**One drawing per reply.** A chat reply is shown with `ChatEditorContent`, not Tiptap's `EditorContent`, which draws a
+reply's HTML once when the editor is made, again when it mounts and a third time when it unmounts. This **relies on
+Tiptap internals**: the note at the top of `components/inbox/ChatEditorContent.tsx` lists them and says how to go back,
+and `test/chat-editor-content-ui.test.ts` fails when one changes. Read both when upgrading Tiptap.
+
 **Long replies and reasoning.** Every Markdown editor gets its own `marked` parser
 (`markdownPreviewExtensions()` and `markdownExtensions()` in `lib/markdown-extensions.ts` build a fresh list
 each call). Tiptap otherwise adds each editor's tokenizers to the global `marked` and never takes them off, so
