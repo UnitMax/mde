@@ -9,6 +9,7 @@ import type {
   ChatModel,
   ChatPart,
   ChatPendingMessage,
+  ChatProviderError,
   ChatRevert,
   ChatSubagentReport,
   ChatTokens,
@@ -480,15 +481,19 @@ export function hideReverted(messages: ChatMessage[], revert: ChatRevert | null 
   return messages.filter((message) => message.id < revert.messageId)
 }
 
-/** Keep the boxed assistant error and omit a run-ending note only when it adds nothing to it. */
+/** Keep the assistant error and omit a run-ending note only when it adds nothing to it. */
 export function hideRepeatedRunFailures(messages: ChatMessage[]): ChatMessage[] {
-  let error: string | undefined
+  let step: Extract<ChatMessage, { kind: 'assistant' }> | undefined
   return messages.filter((message) => {
-    if (message.kind === 'assistant') error = message.error?.trim()
-    else if (message.kind === 'user' || message.goal) error = undefined
+    if (message.kind === 'assistant') step = message
+    else if (message.kind === 'user' || message.goal) step = undefined
     else if (message.runFailure) {
-      const repeated = message.tone !== 'info' && Boolean(error) && message.text.trim() === error && !message.detail?.trim()
-      error = undefined
+      const error = step?.error?.trim()
+      const known = step?.providerError
+      const sameDetails = Object.entries(message.providerError ?? {})
+        .every(([key, value]) => known?.[key as keyof ChatProviderError] === value)
+      const repeated = message.tone !== 'info' && Boolean(error) && message.text.trim() === error && !message.detail?.trim() && sameDetails
+      step = undefined
       return !repeated
     }
     return true

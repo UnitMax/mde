@@ -3150,6 +3150,18 @@ Notifications → Toasts turns them off (on by default). There is no history: a 
   error with no type; `errorTone` in `service/parse.ts`). Who said it ("OpenCode" or "MDE") sits quietly at the end,
   so two lines about one stop read as two voices; nothing is hidden for that. A long text shows two lines with Show
   more (then at most 20 rem, scrolling); the time and Copy show on hover; only a red one is `role="alert"`.
+
+  A provider's failure (an error type `provider.*`) opens like a row of activity, onto the provider, the model, the HTTP
+  status and OpenCode's error type. Each line is there only when it was reported: the upstream provider is OpenRouter's
+  `error.metadata.provider_name`, which many of its errors lack, and is never worked out from the model's name. The
+  provider is the name OpenCode lists it under (for an own endpoint, the one given in the settings), or its ID when it
+  is not listed. A run-ending note knows neither provider nor model, as OpenCode records none on it. The text is OpenCode's
+  message. Only when that repeats the provider's own message, and OpenRouter passed on what the service behind it said
+  (`error.metadata.raw`, JSON or plain words), is it the latter. Words that are not the text get a line of their own
+  ("Provider message", "OpenCode message"), so none are lost. The label at the end names who said the text, such as
+  "Nvidia via OpenRouter". `noticeError` in `service/parse.ts` reads all this in main, cuts each message at 4,000
+  characters with a "…" and takes credentials out, sparing long model names. The response itself and its headers
+  never reach the renderer. Copy includes the details.
 - **A chat started in the background** with Ctrl/Cmd+Enter (`createThread` in `store/inbox-chat.ts`).
 - **The MDE MCP:** a thread an agent started (a new thread with `spawnedBy`, created in the last two minutes, with the
   calling thread's title) and a terminal pane an agent opened (`openForAgent` in `store/inbox-terminal.ts`), which

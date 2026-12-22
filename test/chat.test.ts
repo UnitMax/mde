@@ -68,6 +68,7 @@ describe('repeated run failures', () => {
   it.each([
     { text: 'A different error' },
     { detail: 'Additional diagnostic information' },
+    { providerError: { type: 'provider.rate-limit', status: '429 Too Many Requests' } },
     { runFailure: undefined },
     { runFailure: undefined, compaction: { status: 'failed' as const, reason: 'manual' as const } },
   ])('preserves a note that adds information or is not a run failure: %j', (overrides) => {

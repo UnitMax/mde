@@ -1,3 +1,4 @@
+import { STATUS_CODES } from 'node:http'
 import { createHash } from 'node:crypto'
 import { CHAT_TEXT_LIMIT } from '@shared/chat-limits'
 import { GOAL_OBJECTIVE_LIMIT } from '@shared/goal'
@@ -25,6 +26,7 @@ import type {
   ChatPart,
   ChatPendingMessage,
   ChatNoticeTone,
+  ChatProviderError,
   ChatPermission,
   ChatSavedPermission,
   ChatRevert,
@@ -211,6 +213,11 @@ const MCP_LIMIT = 100
 export function redactMcpError(value: unknown): string | undefined {
   const text = line(value, 2000)
   if (!text) return undefined
+  return redactSecrets(text).slice(0, 300)
+}
+
+/** Takes credentials, long opaque tokens and the home directory out of a text. `keep` spares a long word that is none. */
+function redactSecrets(text: string, keep: (word: string) => boolean = () => false): string {
   return text
     .replace(/\b([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, '$1')
     .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#]*)[?#]\S*/gi, '$1')
@@ -218,8 +225,16 @@ export function redactMcpError(value: unknown): string | undefined {
     .replace(/\bBearer\s+\S+/gi, 'Bearer …')
     .replace(/(?:\/home|\/Users)\/[^/\s]+/g, '~')
     .replace(/\b[A-Za-z]:\\Users\\[^\\\s]+/gi, '~')
-    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '…')
-    .slice(0, 300)
+    .replace(/\b[A-Za-z0-9_-]{32,}\b/g, (word) => keep(word) ? word : '…')
+}
+
+/**
+ * Whether a long word is a name, as a model's is (`llama-v3p1-405b-instruct-long-context`), rather than a token: joined
+ * from words, versions and dates. A token has at least one part that is none of them.
+ */
+function isNameLike(word: string): boolean {
+  const parts = word.split(/[-_]+/)
+  return parts.length > 2 && parts.every((part) => /^(?:[A-Z]?[a-z]{0,20}\d{0,3}|[A-Z]{1,8}|\d{8}|[A-Za-z0-9]{1,5})$/.test(part))
 }
 
 /**
@@ -321,11 +336,86 @@ export function errorTone(value: unknown): ChatNoticeTone | undefined {
   return undefined
 }
 
+/** An error's own words are cut here, with a "…" to say so. */
+const ERROR_TEXT_LIMIT = 4000
+
+/** JSON in a provider's answer, which can hold more JSON as text; anything else stays what it is. */
+function unpackJson(value: unknown): unknown {
+  if (typeof value !== 'string' || value.length > 64 * 1024) return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return value
+  }
+}
+
+/** The error in an answer: `{ error }`, the error itself, or either in a list, as Google sends it. */
+function answeredError(value: unknown): unknown {
+  const answer = Array.isArray(value) ? value[0] : value
+  return record(answer)?.error ?? answer
+}
+
+/** What an error says: its message, or the words it is. A web page, or JSON that could not be read, says nothing. */
+function errorWords(value: unknown): string | undefined {
+  const error = record(value)
+  const words = error ? error.message ?? error.detail : value
+  if (typeof words !== 'string' || /^\s*[<{[]/.test(words)) return undefined
+  return cutText(words)
+}
+
+function cutText(value: unknown): string | undefined {
+  const { text, truncated } = body(value, ERROR_TEXT_LIMIT)
+  return text.trim() ? `${text.trim()}${truncated ? '…' : ''}` : undefined
+}
+
+/**
+ * What a notice about a failed response says. A provider failure also carries what is known about it, each part only
+ * when it was reported: nothing is worked out from a model's name. OpenCode's own words are what the notice says,
+ * unless they only repeat the provider's and the provider (OpenRouter, in `metadata.raw`) passed on what the service
+ * behind it said, which tells more. Words that are not the notice's text are kept beside it, so none are lost.
+ */
+function noticeError(value: unknown): { text?: string; providerError?: ChatProviderError } {
+  const error = record(value)
+  const type = short(error?.type)
+  if (!error || !type || !/^provider\.[a-z-]{1,48}$/.test(type)) return { text: errorText(value) }
+
+  const answered = answeredError(unpackJson(record(error.response)?.body))
+  const answer = record(answered)
+  const metadata = record(answer?.metadata)
+  const clean = (text: string | undefined): string | undefined => text && redactSecrets(text, isNameLike)
+  const opencode = clean(cutText(error.message))
+  // A body that is not JSON is never shown; a bare message inside one is.
+  const provider = clean(typeof record(error.response)?.body === 'string' && answered === record(error.response)?.body
+    ? undefined
+    : errorWords(answered))
+  const upstream = clean(errorWords(answeredError(unpackJson(metadata?.raw))))
+
+  const passedOn = !opencode || opencode === provider
+  const text = (passedOn ? upstream ?? provider : opencode) ?? type
+  const from = !passedOn || text === type ? undefined : upstream ? 'upstream' as const : 'provider' as const
+  const others = [...new Set([upstream, provider])].filter((words) => words && words !== text && words !== opencode)
+  const upstreamName = line(metadata?.provider_name, 80)
+  const code = error.status ?? answer?.code
+  const status = typeof code === 'number' && Number.isInteger(code) && code >= 400 && code <= 599
+    ? [code, STATUS_CODES[code]].filter(Boolean).join(' ')
+    : undefined
+  return {
+    text,
+    providerError: {
+      type,
+      ...(from && { from }),
+      ...(upstreamName && { upstream: redactSecrets(upstreamName, isNameLike) }),
+      ...(status && { status }),
+      ...(opencode && opencode !== text && { opencodeMessage: opencode }),
+      ...(others.length > 0 && { providerMessage: others.join('\n') }),
+    },
+  }
+}
+
 function errorText(value: unknown): string | undefined {
   const error = record(value)
   if (!error) return undefined
-  const message = body(error.message, 4000).text.trim()
-  return message || short(error.type) || 'Unknown error'
+  return cutText(error.message) || short(error.type) || 'Unknown error'
 }
 
 /**
@@ -670,7 +760,7 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
       const finished = record(message.time)?.completed
       const streamed = record(message.time)?.streamed
       const completed = typeof finished === 'number'
-      const error = errorText(message.error)
+      const { text: error, providerError } = noticeError(message.error)
       const tone = error ? errorTone(message.error) : undefined
       const tokens = parseTokens(message.tokens)
       return {
@@ -685,6 +775,7 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
         ...(typeof streamed === 'number' && Number.isFinite(streamed) && streamed >= 0 ? { streamedAt: streamed } : {}),
         ...(error ? { error } : {}),
         ...(tone ? { errorTone: tone } : {}),
+        ...(providerError && { providerError }),
         ...(tokens ? { tokens } : {}),
       }
     }
@@ -762,7 +853,8 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
     case 'idle':
       if (message.outcome === 'failed') {
         const tone = errorTone(message.error) === 'warn' ? 'warn' : 'error'
-        return { kind: 'note', id, time: at, tone, runFailure: true, text: errorText(message.error) ?? 'The run failed' }
+        const { text, providerError } = noticeError(message.error)
+        return { kind: 'note', id, time: at, tone, runFailure: true, text: text ?? 'The run failed', ...(providerError && { providerError }) }
       }
       if (message.outcome === 'interrupted') return { kind: 'note', id, time: at, tone: 'info', runStopped: true, text: 'Stopped' }
       return null

@@ -674,6 +674,45 @@ describe('run failure messages', () => {
 })
 
 describe('notices at the end of a turn', () => {
+  const providerFailure = (raw?: { name: string; message: string }) => {
+    const message = raw ? 'Provider returned error' : 'API key expired.'
+    const error = {
+      type: 'provider.internal', message, status: 503,
+      response: { body: JSON.stringify({ error: { message, ...(raw && { metadata: {
+        provider_name: raw.name, raw: JSON.stringify({ error: { message: raw.message } }),
+      } }) } }) },
+    }
+    return [
+      parseMessage({ id: 'a1', type: 'assistant', model: { providerID: 'openrouter', id: 'nvidia/m' }, content: [], time: { created: 1, completed: 2 }, error })!,
+      parseMessage({ id: 'n1', type: 'idle', outcome: 'failed', time: { created: 3 }, error })!,
+    ]
+  }
+
+  it('says what the upstream provider said once, and opens onto what is known about it', async () => {
+    page = { messages: [prompt, ...providerFailure({ name: 'Nvidia', message: 'Screening is unavailable' })], older: null, running: false }
+    await render()
+    await vi.waitFor(() => expect(text(q('[data-testid="chat-error-a1-text"]'))).toBe('Screening is unavailable'))
+    expect(q('[data-testid="chat-message-n1"]')).toBeNull()
+    expect(text(q('[data-testid="chat-error-a1-source"]'))).toMatch(/^Nvidia via openrouter$/i)
+    const facts = () => q('[data-testid="chat-error-a1-facts"]')
+    expect(facts()).toBeNull()
+    await act(async () => q('[data-testid="chat-error-a1-text"]')!.click())
+    expect(all('[data-testid="chat-error-a1-facts"] dt').map(text)).toEqual(['Provider', 'Upstream provider', 'Model', 'HTTP status', 'Error type', 'OpenCode message'])
+    expect(text(facts())).toContain('nvidia/m')
+    const chevron = q('[data-testid="chat-error-a1"] button[aria-expanded]')!
+    expect(chevron.getAttribute('aria-expanded')).toBe('true')
+    await act(async () => chevron.click())
+    expect(facts()).toBeNull()
+  })
+
+  it('names no upstream provider that was not reported', async () => {
+    page = { messages: [prompt, ...providerFailure()], older: null, running: false }
+    await render()
+    await vi.waitFor(() => expect(text(q('[data-testid="chat-error-a1-source"]'))).toMatch(/^openrouter$/i))
+    await act(async () => q('[data-testid="chat-error-a1-text"]')!.click())
+    expect(text(q('[data-testid="chat-error-a1-facts"]'))).not.toContain('Upstream')
+  })
+
   it('shows a stop as two quiet lines, OpenCode’s and MDE’s, neither of them an alert', async () => {
     const stopped = parseMessage({ id: 'n1', type: 'idle', outcome: 'interrupted', time: { created: 3 } })!
     page = {

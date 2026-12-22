@@ -275,6 +275,7 @@ export const ChatMessageView = memo(function ChatMessageView({
             tone={message.runStopped ? 'quiet' : message.tone === 'warn' ? 'warn' : 'error'}
             text={message.text}
             detail={message.detail}
+            providerError={message.providerError}
             source={message.runStopped ? 'MDE' : 'OpenCode'}
             time={message.time}
           />
@@ -375,6 +376,9 @@ function AssistantMessage({
             testId={`chat-error-${message.id}`}
             tone={message.errorTone ?? 'error'}
             text={message.error}
+            providerError={message.providerError}
+            provider={models?.find((model) => model.providerId === message.model.providerId)?.providerName ?? message.model.providerId}
+            model={message.model.id}
             source="OpenCode"
             time={message.completedAt ?? message.time}
           />

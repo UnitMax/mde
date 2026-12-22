@@ -567,6 +567,7 @@ export type ChatMessage =
       error?: string
       /** How serious `error` is; absent means a failure. */
       errorTone?: ChatNoticeTone
+      providerError?: ChatProviderError
       /** What the step used, once OpenCode has reported it. */
       tokens?: ChatTokens
     }
@@ -581,6 +582,7 @@ export type ChatMessage =
       detail?: string
       /** The run ended with a failure; may repeat the preceding assistant message's error. */
       runFailure?: boolean
+      providerError?: ChatProviderError
       /** The run was stopped (by the person, or by a rejected permission). */
       runStopped?: boolean
       compaction?: ChatCompaction
@@ -590,6 +592,25 @@ export type ChatMessage =
       /** A background subagent reporting back: its session and the state it reached. The answer is the detail. */
       subagentReport?: { sessionId: string; state: string }
     }
+
+/**
+ * What is known about a provider's failure, each part only when it was reported. Only what is shown: the provider's
+ * response and its headers stay in main.
+ */
+export interface ChatProviderError {
+  /** OpenCode's type, such as `provider.internal`. */
+  type: string
+  /** Whose words the notice's text is: the provider's, or those of the service behind it. Absent for OpenCode's own. */
+  from?: 'provider' | 'upstream'
+  /** The service behind the provider, where the provider named it (OpenRouter does for some errors). */
+  upstream?: string
+  /** Such as "503 Service Unavailable". */
+  status?: string
+  /** What OpenCode said, where the text is someone else's. */
+  opencodeMessage?: string
+  /** What the provider said, where the text is not that. */
+  providerMessage?: string
+}
 
 /**
  * How a notice at the end of a turn reads: `quiet` for what the person did (stopped the run, rejected a call), `warn`
