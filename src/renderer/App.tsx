@@ -25,8 +25,6 @@ import { WorkspaceNavigation } from '@/components/WorkspaceNavigation'
 import { TodoProjectView } from '@/components/TodoProjectView'
 import { InboxThreadView } from '@/components/InboxThreadView'
 import { BesideFilePane } from '@/components/inbox/BesideFilePane'
-import { useInboxLock } from '@/components/InboxPanel'
-import { inboxFileRoot } from '@/lib/inbox'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { FancyBackground } from '@/components/FancyBackground'
 import { OpenCodeConfigDialog } from '@/components/inbox/OpenCodeConfigDialog'
@@ -70,6 +68,7 @@ import type { PersistedTerminalLayout, Session, TodoTask } from '@shared/types'
 import type { FilesListRequest, TerminalDirectoryRequest } from '@shared/ipc'
 import { fileRootKey } from '@/lib/file-root'
 import { useInboxChat } from '@/store/inbox-chat'
+import { useInboxLock, useInboxRoot } from '@/lib/inbox-root'
 import { useInboxTerminal } from '@/store/inbox-terminal'
 import { toggleInboxSidebar, useInboxChanges } from '@/store/inbox-changes'
 import { useSessionGitGraph } from '@/store/session-git-graph'
@@ -661,15 +660,7 @@ export function App(): JSX.Element {
   const inboxLock = useInboxLock()
   const inboxThreads = useWorkspace((state) => state.inboxThreads)
   const selectedInboxThreadId = useWorkspace((state) => state.selectedInboxThreadId)
-  const inboxFolders = useInboxChat((state) => state.folders)
-  const inboxComposerFolderId = useInboxChat((state) => state.composer.folderId)
-  const inboxRoot = useMemo(() => {
-    if (activeWorkspaceView !== 'inbox' || inboxLock) return null
-    const thread = inboxThreads.find((item) => item.id === selectedInboxThreadId)
-    if (thread) return inboxFileRoot(thread)
-    const folder = inboxFolders.find((item) => item.id === inboxComposerFolderId) ?? inboxFolders[0]
-    return folder ? inboxFileRoot(folder) : null
-  }, [activeWorkspaceView, inboxLock, inboxThreads, selectedInboxThreadId, inboxFolders, inboxComposerFolderId])
+  const inboxRoot = useInboxRoot()
   const inboxOpenFilePath = inboxRoot ? openFiles[inboxRoot.id] : undefined
   const inboxFileBeside = useWorkspace((state) => inboxRoot ? Boolean(state.besideFiles[inboxRoot.id]) : false)
   const placeFileAction = useWorkspace((state) => state.placeFile)
@@ -721,7 +712,7 @@ export function App(): JSX.Element {
       if (changes.graphThreadId) changes.closeGraph()
       // The Sessions view has its own graphs; only one opened from an Inbox pane lies over the conversation.
       const graph = useSessionGitGraph.getState().terminalId
-      if (graph && useInboxTerminal.getState().layout.panes.some((pane) => pane.terminalId === graph)) useSessionGitGraph.getState().close()
+      if (graph && useInboxTerminal.getState().tabs.some((tab) => tab.layout.panes.some((pane) => pane.terminalId === graph))) useSessionGitGraph.getState().close()
       // After the covers are gone, so nothing hands the keyboard elsewhere as it closes.
       requestAnimationFrame(requestInboxComposerFocus)
     })

@@ -363,32 +363,57 @@ export function saveInboxBesideFileShare(share: number): void {
 }
 
 /** Only pane identities, split directions and divider ratios are kept between runs. */
-export interface StoredTerminalLayout {
+export interface StoredTerminalTab {
+  id: string
+  /** The name the person gave it; absent, the tab is named after its folder. */
+  name?: string
   tree: TerminalLayoutNode
 }
 
-export function parseStoredTerminalLayout(raw: string | null): StoredTerminalLayout | null {
+export interface StoredTerminalTabs {
+  tabs: StoredTerminalTab[]
+  activeTabId: string
+}
+
+/** More tabs than anyone keeps open; each has at least one shell. */
+export const INBOX_TERMINAL_TAB_LIMIT = 20
+export const INBOX_TERMINAL_TAB_NAME_LIMIT = 80
+
+function parseTab(value: unknown): StoredTerminalTab | null {
+  if (!value || typeof value !== 'object') return null
+  const { id, name, tree } = value as Record<string, unknown>
+  if (typeof id !== 'string' || !/^[A-Za-z0-9:_-]{1,100}$/.test(id) || !isTerminalLayoutTree(tree)) return null
+  const named = typeof name === 'string' ? name.trim().slice(0, INBOX_TERMINAL_TAB_NAME_LIMIT) : ''
+  return { id, ...(named ? { name: named } : {}), tree }
+}
+
+export function parseStoredTerminalTabs(raw: string | null): StoredTerminalTabs | null {
   if (!raw) return null
   try {
     const value: unknown = JSON.parse(raw)
-    if (!value || typeof value !== 'object' || !('tree' in value) || !isTerminalLayoutTree(value.tree)) return null
-    return { tree: value.tree }
+    if (!value || typeof value !== 'object') return null
+    const { tabs: stored, activeTabId } = value as Record<string, unknown>
+    if (!Array.isArray(stored) || stored.length === 0 || stored.length > INBOX_TERMINAL_TAB_LIMIT) return null
+    const tabs = stored.map(parseTab)
+    // Two tabs with one ID would share their shells.
+    if (!tabs.every((tab) => tab !== null) || new Set(tabs.map((tab) => tab.id)).size !== tabs.length) return null
+    return { tabs, activeTabId: tabs.find((tab) => tab.id === activeTabId)?.id ?? tabs[0]!.id }
   } catch {
     return null
   }
 }
 
-export function getInboxTerminalLayout(): StoredTerminalLayout | null {
+export function getInboxTerminalTabs(): StoredTerminalTabs | null {
   try {
-    return parseStoredTerminalLayout(localStorage.getItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY))
+    return parseStoredTerminalTabs(localStorage.getItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY))
   } catch {
     return null
   }
 }
 
-export function saveInboxTerminalLayout(value: StoredTerminalLayout): void {
+export function saveInboxTerminalTabs(value: StoredTerminalTabs): void {
   try {
-    localStorage.setItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY, JSON.stringify({ tree: value.tree }))
+    localStorage.setItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY, JSON.stringify(value))
   } catch {
     // A restricted storage environment keeps the layout for this session only.
   }

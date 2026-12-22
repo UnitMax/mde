@@ -1,6 +1,7 @@
 import { InboxAutomationsDialog } from '@/components/inbox/InboxAutomationsDialog'
 import { useEffect, type CSSProperties, type ReactNode } from 'react'
-import { InboxLockedNotice, useInboxLock } from '@/components/InboxPanel'
+import { InboxLockedNotice } from '@/components/InboxPanel'
+import { useInboxLock } from '@/lib/inbox-root'
 import { ChatThreadView } from '@/components/inbox/ChatThreadView'
 import { THREAD_HEADER_SPACE, ThreadHeader } from '@/components/inbox/ThreadHeader'
 import { TerminalTile } from '@/components/inbox/TerminalTile'

@@ -5,13 +5,14 @@ import type { FilesListRequest } from '@shared/ipc'
 import { MDE_MCP_TERMINAL_PANE_LIMIT, type AgentTerminalDecisionKind, type AgentTerminalOpenRequest } from '@shared/mde-mcp'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession } from '@shared/inbox-terminal'
 import { sandboxPaneId } from '@shared/sandbox-terminal'
-import { getInboxTerminalDistro, getInboxTerminalLayout, saveInboxTerminalDistro, saveInboxTerminalLayout } from '@/lib/inbox-settings'
+import { getInboxTerminalDistro, getInboxTerminalTabs, INBOX_TERMINAL_TAB_LIMIT, INBOX_TERMINAL_TAB_NAME_LIMIT, saveInboxTerminalDistro, saveInboxTerminalTabs } from '@/lib/inbox-settings'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notify, TOAST_URGENT_DURATION_MS } from '@/lib/toasts'
 import { useInboxFloatingTerminal } from '@/store/inbox-floating-terminal'
 import { useWorkspace } from '@/store/workspace'
 import { getTerminalSettings } from '@/terminal/terminal-settings'
 import { getTerminalPalette } from '@/theme/themes'
+import { MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
 import { disposeRuntimeTerminal } from '@/terminal/dispose'
 import { disposeSession, getSession } from '@/terminal/sessions'
 import { terminalBufferText } from '@/terminal/read-output'
@@ -30,10 +31,45 @@ import {
   type TerminalPaneState,
   type TerminalSplitSide,
 } from '@/terminal/layout'
-import { splitRuntimePane, createRuntimeLayout, defaultSessionTab, randomPaneId } from '@/terminal/tabs'
+import { splitRuntimePane, createRuntimeLayout, defaultSessionTab, randomPaneId, terminalIdForPane } from '@/terminal/tabs'
 
-/** The Inbox terminal is one tab of one session, so it has one tab and nothing to choose between. */
-export const INBOX_TERMINAL_TAB = defaultSessionTab(INBOX_TERMINAL_SESSION_ID)
+/** A tab of the Inbox terminal: panes of its own, on screen while the tab is the open one. */
+export interface InboxTerminalTab {
+  id: string
+  /** The name the person gave it; absent, the tab is named after its folder (`inboxTerminalTabName`). */
+  name?: string
+  layout: SessionTerminalLayout
+}
+
+/** The tab there is when nothing was saved. */
+export const FIRST_INBOX_TERMINAL_TAB_ID = defaultSessionTab(INBOX_TERMINAL_SESSION_ID).id
+
+/**
+ * What a tab is called: the name it was given, or else, as a pane is, its only pane's title or the folder its first
+ * pane is in.
+ */
+export function inboxTerminalTabName(tab: InboxTerminalTab, directories: Readonly<Record<string, string | null | undefined>>): string {
+  const first = tab.layout.panes[0]
+  const title = tab.layout.panes.length === 1 ? first?.title?.trim() : undefined
+  return tab.name || title || directoryLeafName(first ? directories[first.terminalId] : null) || 'Terminal'
+}
+
+function randomHex(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+function paneCount(tabs: readonly InboxTerminalTab[]): number {
+  return tabs.reduce((count, tab) => count + tab.layout.panes.length, 0)
+}
+
+const holdsPane = (terminalId: string) => (tab: InboxTerminalTab): boolean =>
+  tab.layout.panes.some((pane) => pane.terminalId === terminalId)
+
+/** A tab with one new pane, whose key no pane had before (see `randomPaneId`). */
+function freshTab(id: string): InboxTerminalTab {
+  const paneId = randomPaneId([])
+  return { id, layout: { tree: { type: 'pane', paneId }, panes: [{ terminalId: terminalIdForPane(INBOX_TERMINAL_SESSION_ID, id, paneId), paneId }] } }
+}
 
 const RESIZE_SAVE_DELAY_MS = 180
 
@@ -42,26 +78,40 @@ const RESIZE_SAVE_DELAY_MS = 180
  * would otherwise read the new one, which nobody gave it.
  */
 function splitInboxPane(
-  layout: SessionTerminalLayout,
+  { id, layout }: InboxTerminalTab,
   sourceTerminalId: string,
   side: TerminalSplitSide,
   newPaneId: (panes: readonly TerminalPaneState[]) => string = randomPaneId,
 ): SessionTerminalLayout | null {
-  return splitRuntimePane(INBOX_TERMINAL_SESSION_ID, INBOX_TERMINAL_TAB.id, layout, sourceTerminalId, side, newPaneId)
+  return splitRuntimePane(INBOX_TERMINAL_SESSION_ID, id, layout, sourceTerminalId, side, newPaneId)
 }
 
 /**
- * The arrangement the user last left, with its dividers where they were, or one new pane. That pane gets a new key
+ * The tabs the user last left, with their dividers where they were, or one with a new pane. That pane gets a new key
  * too, as the one of a lost arrangement may be named by a pane given to an agent.
  */
-function startingLayout(): SessionTerminalLayout {
-  const stored = getInboxTerminalLayout()
-  const tree = stored?.tree ?? { type: 'pane' as const, paneId: randomPaneId([]) }
+function startingTabs(): { tabs: InboxTerminalTab[]; activeTabId: string } {
+  const stored = getInboxTerminalTabs()
+  if (stored) {
+    return {
+      activeTabId: stored.activeTabId,
+      tabs: stored.tabs.map(({ id, name, tree }) => ({
+        id,
+        ...(name ? { name } : {}),
+        layout: createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, { id, name: '', layout: { tree, panes: terminalPaneIds(tree).map((paneId) => ({ id: paneId })) } }),
+      })),
+    }
+  }
+  const first = { tabs: [freshTab(FIRST_INBOX_TERMINAL_TAB_ID)], activeTabId: FIRST_INBOX_TERMINAL_TAB_ID }
   // Saved at once, so the pane keeps its key, and with it its refs and its folder, at the next start.
-  if (!stored) saveInboxTerminalLayout({ tree })
-  return createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, {
-    ...INBOX_TERMINAL_TAB,
-    layout: { tree, panes: terminalPaneIds(tree).map((id) => ({ id })) },
+  saveTabs(first.tabs, first.activeTabId)
+  return first
+}
+
+function saveTabs(tabs: readonly InboxTerminalTab[], activeTabId: string): void {
+  saveInboxTerminalTabs({
+    tabs: tabs.map(({ id, name, layout }) => ({ id, ...(name ? { name } : {}), tree: layout.tree })),
+    activeTabId,
   })
 }
 
@@ -71,8 +121,22 @@ interface Store {
   configuring: boolean
   error: string | null
   configureDistro: (distro: string | null) => Promise<boolean>
-  /** What the terminal looks like: its arrangement and panes. Their shells run in the main process. */
+  /** The terminal's tabs, in order; there is always at least one. The shells run in the main process. */
+  tabs: readonly InboxTerminalTab[]
+  activeTabId: string
+  /** The open tab's arrangement and panes: always the `layout` of the tab named by `activeTabId`. */
   layout: SessionTerminalLayout
+  /**
+   * Opens a new tab with one shell, in the home folder or, given one, in a thread's or project's folder, which must be
+   * where the terminal runs.
+   */
+  newTab: (folder?: { root: FilesListRequest; where: Pick<Session, 'kind' | 'distro'> }) => Promise<void>
+  /** Opens a tab and gives the pane last used in it the keyboard. */
+  selectTab: (tabId: string) => void
+  /** Ends a tab's shells. The last tab stays. */
+  closeTab: (tabId: string) => void
+  /** Names a tab, or, given nothing, lets it be named after its folder again. */
+  renameTab: (tabId: string, name: string) => void
   /**
    * Shells have been started in this run: the terminal has been on screen, or an agent opened a pane. Until then the
    * arrangement is only remembered, with nothing running in it.
@@ -80,8 +144,6 @@ interface Store {
   started: boolean
   markStarted: () => void
   splitPane: (terminalId: string, side: TerminalSplitSide) => void
-  /** A new pane beside the one last used: to its right where the terminal is wide, below it in the narrow sidebar. */
-  newPane: () => void
   /**
    * Adds a pane whose shell starts in a folder of the Files tree, beside the pane last used. The folder must be
    * where the terminal runs (the same WSL distro, or the host); a folder elsewhere is refused with a reason.
@@ -124,6 +186,8 @@ interface Store {
 }
 
 let focused: string | null = null
+/** The pane last used in each tab, which takes the keyboard when the tab is opened again. */
+const lastUsed = new Map<string, string>()
 let saveTimer: number | undefined
 
 /**
@@ -132,12 +196,45 @@ let saveTimer: number | undefined
  * remembered between runs, not the shells.
  */
 export const useInboxTerminal = create<Store>((set, get) => {
-  const commit = (next: SessionTerminalLayout, settle = true): void => {
-    set({ layout: next })
+  /** The one place the tabs change, so `layout` is always the open tab's. */
+  const write = (tabs: readonly InboxTerminalTab[], activeTabId = get().activeTabId, settle = true): void => {
+    const active = tabs.find((tab) => tab.id === activeTabId) ?? tabs[0]!
+    set({ tabs, activeTabId: active.id, layout: active.layout })
     window.clearTimeout(saveTimer)
-    const save = (): void => saveInboxTerminalLayout({ tree: next.tree })
+    const save = (): void => saveTabs(get().tabs, get().activeTabId)
     if (settle) save()
     else saveTimer = window.setTimeout(save, RESIZE_SAVE_DELAY_MS)
+  }
+
+  /** Changes one tab's arrangement: the open one's, unless another is named. */
+  const commit = (next: SessionTerminalLayout, settle = true, tabId = get().activeTabId): void =>
+    write(get().tabs.map((tab) => tab.id === tabId ? { ...tab, layout: next } : tab), undefined, settle)
+
+  const activeTab = (): InboxTerminalTab => get().tabs.find((tab) => tab.id === get().activeTabId)!
+
+  const hasRoom = (): boolean => paneCount(get().tabs) < MAX_TERMINAL_COUNT
+
+  /** The Inbox terminal's shells run in one place; a folder elsewhere cannot be opened there. */
+  const requireSamePlace = async (where: Pick<Session, 'kind' | 'distro'>): Promise<void> => {
+    const session = await readySession()
+    if (session.kind === where.kind && (session.kind !== 'wsl' || session.distro === where.distro)) return
+    const name = (place: Pick<Session, 'kind' | 'distro'>): string =>
+      place.kind === 'wsl' ? `in WSL (${place.distro ?? 'no distribution'})` : useWorkspace.getState().platform?.isWindows ? 'on Windows' : 'on this computer'
+    throw new Error(`This folder is ${name(where)}, but the Inbox terminal runs ${name(session)}.`)
+  }
+
+  /** Ends a pane's shell and everything that points at it. */
+  const endPane = (terminalId: string): void => {
+    disposeRuntimeTerminal(terminalId)
+    forgetReferences(terminalId)
+    dropAgentCommand(terminalId)
+  }
+
+  const focusTab = (tab: InboxTerminalTab): void => {
+    const target = tab.layout.panes.find((pane) => pane.terminalId === lastUsed.get(tab.id)) ?? tab.layout.panes[0]
+    if (!target) return
+    focused = target.terminalId
+    focusTerminalWhenReady(target.terminalId)
   }
 
   /** Hands the keyboard to the pane next to one that went. */
@@ -174,6 +271,8 @@ export const useInboxTerminal = create<Store>((set, get) => {
     return session
   }
 
+  const starting = startingTabs()
+
   return {
     distro: getInboxTerminalDistro(),
     session: undefined,
@@ -187,7 +286,7 @@ export const useInboxTerminal = create<Store>((set, get) => {
         const { session, changed } = await window.api.pty.configureInbox({ distro })
         if (changed) {
           const workspace = useWorkspace.getState()
-          for (const pane of get().layout.panes) {
+          for (const pane of get().tabs.flatMap((tab) => tab.layout.panes)) {
             disposeSession(pane.terminalId)
             workspace.clearExit(pane.terminalId)
             workspace.setStatus(pane.terminalId, 'none')
@@ -195,7 +294,7 @@ export const useInboxTerminal = create<Store>((set, get) => {
           }
           focused = null
           set({ agentCommands: {} })
-          set({ layout: { ...get().layout, panes: get().layout.panes.map(({ exited: _exited, ...pane }) => pane) } })
+          write(get().tabs.map((tab) => ({ ...tab, layout: { ...tab.layout, panes: tab.layout.panes.map(({ exited: _exited, ...pane }) => pane) } })))
         }
         saveInboxTerminalDistro(distro)
         set({ distro, session, configuring: false })
@@ -206,37 +305,25 @@ export const useInboxTerminal = create<Store>((set, get) => {
       }
     },
 
-    layout: startingLayout(),
+    ...starting,
+    layout: starting.tabs.find((tab) => tab.id === starting.activeTabId)!.layout,
     started: false,
     markStarted: () => { if (!get().started) set({ started: true }) },
 
     splitPane: (terminalId, side) => {
       const previous = get().layout
-      const next = splitInboxPane(previous, terminalId, side)
+      const next = hasRoom() ? splitInboxPane(activeTab(), terminalId, side) : null
       if (!next) return
       commit(next)
       const added = next.panes.find((pane) => !previous.panes.includes(pane))
       if (added) focusTerminalWhenReady(added.terminalId)
     },
 
-    newPane: () => {
-      const panes = get().layout.panes
-      const target = panes.find((pane) => pane.terminalId === focused) ?? panes[panes.length - 1]
-      if (!target) return
-      get().splitPane(target.terminalId, useInboxFloatingTerminal.getState().placement !== 'sidebar' ? 'right' : 'bottom')
-    },
-
     openInFolder: async (folder, where, side) => {
-      const platform = useWorkspace.getState().platform
-      const session = await readySession()
-      if (session.kind !== where.kind || (session.kind === 'wsl' && session.distro !== where.distro)) {
-        const name = (place: Pick<Session, 'kind' | 'distro'>): string =>
-          place.kind === 'wsl' ? `in WSL (${place.distro ?? 'no distribution'})` : platform?.isWindows ? 'on Windows' : 'on this computer'
-        throw new Error(`This folder is ${name(where)}, but the Inbox terminal runs ${name(session)}.`)
-      }
+      await requireSamePlace(where)
       const previous = get().layout
       const source = previous.panes.find((pane) => pane.terminalId === focused) ?? previous.panes.at(-1)
-      const next = source && splitInboxPane(previous, source.terminalId, side)
+      const next = source && hasRoom() ? splitInboxPane(activeTab(), source.terminalId, side) : null
       const added = next?.panes.find((pane) => !previous.panes.includes(pane))
       if (!next || !added) throw new Error('The terminal has no room for another pane.')
       await window.api.pty.startInFolder({ terminalId: added.terminalId, sessionId: INBOX_TERMINAL_SESSION_ID, folder })
@@ -247,6 +334,51 @@ export const useInboxTerminal = create<Store>((set, get) => {
       focusTerminalWhenReady(added.terminalId)
     },
 
+    newTab: async (folder) => {
+      const id = `tab-${randomHex()}`
+      const tab = freshTab(id)
+      const refuseWhenFull = (): void => {
+        if (get().tabs.length >= INBOX_TERMINAL_TAB_LIMIT || !hasRoom()) throw new Error('The terminal has no room for another tab. Close one first.')
+      }
+      refuseWhenFull()
+      if (folder) {
+        await requireSamePlace(folder.where)
+        await window.api.pty.startInFolder({ terminalId: tab.layout.panes[0]!.terminalId, sessionId: INBOX_TERMINAL_SESSION_ID, folder: folder.root })
+        // Other tabs may have been opened while main checked the folder.
+        refuseWhenFull()
+      }
+      write([...get().tabs, tab], id)
+      focusTab(tab)
+    },
+
+    selectTab: (tabId) => {
+      const tab = get().tabs.find((item) => item.id === tabId)
+      if (!tab) return
+      if (tabId !== get().activeTabId) write(get().tabs, tabId)
+      focusTab(tab)
+    },
+
+    closeTab: (tabId) => {
+      const tabs = get().tabs
+      const index = tabs.findIndex((tab) => tab.id === tabId)
+      if (index < 0 || tabs.length === 1) return
+      const rest = tabs.filter((tab) => tab.id !== tabId)
+      const open = tabId === get().activeTabId
+      for (const pane of tabs[index]!.layout.panes) endPane(pane.terminalId)
+      lastUsed.delete(tabId)
+      write(rest, open ? (tabs[index + 1] ?? tabs[index - 1])!.id : undefined)
+      if (open) focusTab(activeTab())
+    },
+
+    renameTab: (tabId, name) => {
+      const named = name.trim().slice(0, INBOX_TERMINAL_TAB_NAME_LIMIT)
+      write(get().tabs.map((tab) => {
+        if (tab.id !== tabId) return tab
+        const { name: _name, ...rest } = tab
+        return named ? { ...rest, name: named } : rest
+      }))
+    },
+
     agentCommands: {},
     agentArrivals: 0,
 
@@ -254,8 +386,11 @@ export const useInboxTerminal = create<Store>((set, get) => {
       const workspace = useWorkspace.getState()
       if (workspace.activeWorkspaceView !== 'inbox') workspace.setWorkspaceView('inbox')
       useInboxFloatingTerminal.getState().show()
-      if (terminalId && get().layout.panes.some((pane) => pane.terminalId === terminalId)) {
+      const tab = terminalId ? get().tabs.find(holdsPane(terminalId)) : undefined
+      if (terminalId && tab) {
+        if (tab.id !== get().activeTabId) write(get().tabs, tab.id)
         focused = terminalId
+        lastUsed.set(tab.id, terminalId)
         focusTerminalWhenReady(terminalId)
       }
     },
@@ -267,14 +402,16 @@ export const useInboxTerminal = create<Store>((set, get) => {
         // Floating or at the bottom, the pane goes beside the last one; in the narrow sidebar, below it. It is placed by the last
         // pane rather than the one in use, so it never lands in the middle of what the person is working in.
         const side: TerminalSplitSide = useInboxFloatingTerminal.getState().placement !== 'sidebar' ? 'right' : 'bottom'
-        const previous = get().layout
+        const tab = activeTab()
+        const previous = tab.layout
+        const open = paneCount(get().tabs) + agentPanesOpening
         // Panes other requests are still opening count too: each is checked before main starts its shell, and main
         // tells the agent it is open as soon as it has started.
-        if (previous.panes.length + agentPanesOpening >= MDE_MCP_TERMINAL_PANE_LIMIT) {
-          throw new Error(`The Inbox terminal already has ${previous.panes.length + agentPanesOpening} panes, which is as many as agents may open into. The person has to close one first.`)
+        if (open >= MDE_MCP_TERMINAL_PANE_LIMIT) {
+          throw new Error(`The Inbox terminal already has ${open} panes, which is as many as agents may open into. The person has to close one first.`)
         }
         const source = previous.panes.at(-1)
-        const next = source && splitInboxPane(previous, source.terminalId, side)
+        const next = source && splitInboxPane(tab, source.terminalId, side)
         const added = next?.panes.find((pane) => !previous.panes.includes(pane))
         if (!source || !next || !added) throw new Error('The Inbox terminal has no room for another pane. The person has to close one first.')
         agentPanesOpening += 1
@@ -290,13 +427,13 @@ export const useInboxTerminal = create<Store>((set, get) => {
         claimed = added.terminalId
         // The layout may have changed while main started the shell: split what is there now. If that names another
         // pane than the one main started, the shell is ended rather than shown in the wrong place.
-        const latest = get().layout
-        const settled = latest === previous ? next : splitInboxPane(latest, source.terminalId, side, () => added.paneId!)
-        if (!settled?.panes.some((pane) => pane.terminalId === added.terminalId && !latest.panes.includes(pane))) {
+        const latest = get().tabs.find((item) => item.id === tab.id)
+        const settled = latest?.layout === previous ? next : latest && splitInboxPane(latest, source.terminalId, side, () => added.paneId!)
+        if (!settled?.panes.some((pane) => pane.terminalId === added.terminalId && !latest?.layout.panes.includes(pane))) {
           disposeRuntimeTerminal(added.terminalId)
           return
         }
-        commit(layoutTitled(settled, added.terminalId, request.title) ?? settled)
+        commit(layoutTitled(settled, added.terminalId, request.title) ?? settled, true, tab.id)
         get().markStarted()
         const waiting = request.approval && request.command !== null
         set({
@@ -338,14 +475,13 @@ export const useInboxTerminal = create<Store>((set, get) => {
       const side: TerminalSplitSide = useInboxFloatingTerminal.getState().placement !== 'sidebar' ? 'right' : 'bottom'
       const previous = get().layout
       const source = previous.panes.find((pane) => pane.terminalId === focused) ?? previous.panes.at(-1)
-      const next = source && splitInboxPane(previous, source.terminalId, side, (panes) => {
+      const next = source && hasRoom() ? splitInboxPane(activeTab(), source.terminalId, side, (panes) => {
         const used = new Set(panes.map((pane) => pane.paneId))
         for (;;) {
-          const bytes = crypto.getRandomValues(new Uint8Array(6))
-          const paneId = sandboxPaneId(sandboxId, Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join(''))
+          const paneId = sandboxPaneId(sandboxId, randomHex())
           if (!used.has(paneId)) return paneId
         }
-      })
+      }) : null
       const added = next?.panes.find((pane) => !previous.panes.includes(pane))
       if (!next || !added) throw new Error('The terminal has no room for another pane. Close one first.')
       commit(next)
@@ -374,14 +510,16 @@ export const useInboxTerminal = create<Store>((set, get) => {
       const previous = get().layout
       const next = removeTerminalPane(previous, terminalId)
       if (!next) return
-      disposeRuntimeTerminal(terminalId)
-      forgetReferences(terminalId)
-      dropAgentCommand(terminalId)
+      endPane(terminalId)
       commit(next)
       focusAfterRemoval(previous, [terminalId], next)
     },
 
-    paneFocused: (terminalId) => { focused = terminalId },
+    paneFocused: (terminalId) => {
+      focused = terminalId
+      const tab = get().tabs.find(holdsPane(terminalId))
+      if (tab) lastUsed.set(tab.id, terminalId)
+    },
 
     focusShown: () => {
       // A pane's screen is on the page only while its terminal is mounted, and has boxes only while it is not hidden.
@@ -399,26 +537,30 @@ export const useInboxTerminal = create<Store>((set, get) => {
 
     paneExited: (info) => {
       if (info.sessionId !== INBOX_TERMINAL_SESSION_ID) return
-      const previous = get().layout
-      if (!previous.panes.some((pane) => pane.terminalId === info.terminalId)) return
+      const tab = get().tabs.find(holdsPane(info.terminalId))
+      if (!tab) return
+      const previous = tab.layout
       // A command can no longer run in a shell that has gone.
       if (info.terminalId in get().agentCommands) get().decideAgentCommand(info.terminalId, 'cancel')
-      // The last shell stays, showing that it ended, so there is something to restart.
+      // A tab goes with its last shell; the last tab's stays, showing that it ended, so there is something to restart.
       if (previous.panes.length === 1) {
+        if (get().tabs.length > 1) {
+          get().closeTab(tab.id)
+          return
+        }
         commit({ ...previous, panes: previous.panes.map((pane) => ({ ...pane, exited: true })) })
         return
       }
       const next = removeTerminalPane(previous, info.terminalId)
       if (!next) return
-      disposeRuntimeTerminal(info.terminalId)
-      forgetReferences(info.terminalId)
-      commit(next)
-      focusAfterRemoval(previous, [info.terminalId], next)
+      endPane(info.terminalId)
+      commit(next, true, tab.id)
+      if (tab.id === get().activeTabId) focusAfterRemoval(previous, [info.terminalId], next)
     },
 
     answerRead: (request) => {
       const reply = (answer: TerminalReadAnswer): void => { void window.api.terminalReferences.answer(answer).catch(() => undefined) }
-      const pane = get().layout.panes.find((item) => item.terminalId === request.terminalId)
+      const pane = get().tabs.flatMap((tab) => tab.layout.panes).find((item) => item.terminalId === request.terminalId)
       if (!pane) {
         reply({ requestId: request.requestId, error: 'That terminal was closed. The person can drag the terminal they mean into the chat again.' })
         return

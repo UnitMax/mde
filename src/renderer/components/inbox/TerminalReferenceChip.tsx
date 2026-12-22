@@ -11,7 +11,7 @@ export function TerminalReferenceChip({ reference, text }: { reference: Terminal
   const reveal = (): void => {
     void window.api.terminalReferences.resolve({ ref: reference.ref }).then(
       (found) => {
-        const open = found && useInboxTerminal.getState().layout.panes.some((pane) => pane.terminalId === found.terminalId)
+        const open = found && useInboxTerminal.getState().tabs.some((tab) => tab.layout.panes.some((pane) => pane.terminalId === found.terminalId))
         if (found && open) useInboxTerminal.getState().reveal(found.terminalId)
         else notifyActionError({ label: 'Terminal gone', title: reference.title, detail: 'That terminal pane was closed or its shell restarted since, so the agent can no longer read it. Drag the pane in again to share it.' })
       },

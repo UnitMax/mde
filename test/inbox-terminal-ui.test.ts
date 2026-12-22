@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TerminalView } from '../src/renderer/components/TerminalView'
 import { InboxTerminal } from '../src/renderer/components/inbox/InboxTerminal'
 import { INBOX_TERMINAL_SESSION_ID, inboxTerminalSession } from '../src/shared/inbox-terminal'
-import { INBOX_TERMINAL_TAB, useInboxTerminal } from '../src/renderer/store/inbox-terminal'
+import { FIRST_INBOX_TERMINAL_TAB_ID, useInboxTerminal } from '../src/renderer/store/inbox-terminal'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { createRuntimeLayout, defaultSessionTab, splitRuntimePane } from '../src/renderer/terminal/tabs'
 import { attachSession, detachSession } from '../src/renderer/terminal/sessions'
@@ -230,7 +230,10 @@ describe('TerminalView embedded in the Inbox sidebar', () => {
 })
 
 describe('InboxTerminal', () => {
-  beforeEach(() => useInboxTerminal.setState({ layout: createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, INBOX_TERMINAL_TAB), distro: null, session: undefined, configuring: false, error: null }))
+  beforeEach(() => {
+    const layout = createRuntimeLayout(INBOX_TERMINAL_SESSION_ID, defaultSessionTab(INBOX_TERMINAL_SESSION_ID))
+    useInboxTerminal.setState({ layout, tabs: [{ id: FIRST_INBOX_TERMINAL_TAB_ID, layout }], activeTabId: FIRST_INBOX_TERMINAL_TAB_ID, distro: null, session: undefined, configuring: false, error: null })
+  })
 
   it('uses the Inbox session and follows the split store', async () => {
     await render(createElement(InboxTerminal))

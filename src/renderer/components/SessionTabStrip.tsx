@@ -1,9 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, type WheelEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react'
 import { Plus, X } from 'lucide-react'
-import type { Session, SessionTab } from '@shared/types'
 import { scrollBehavior } from '@/lib/chat-timeline'
 import { cn } from '@/lib/utils'
-import { sessionTabs } from '@/terminal/tabs'
 import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
 
 /** Width of the fade where tabs run off the end of the strip; a tab brought into view clears it. */
@@ -22,18 +20,31 @@ function overflowMask({ start, end }: Overflow): string | undefined {
   return `linear-gradient(to right, ${from}, ${to})`
 }
 
+export interface StripTab {
+  id: string
+  name: string
+  /** Something in the tab waits for the person: a dot after its name while another tab is shown. */
+  waiting?: boolean
+}
+
 export interface SessionTabStripProps {
-  session: Session
-  activeTab: SessionTab
+  tabs: readonly StripTab[]
+  activeTabId: string
+  /** What the tabs are, for a screen reader. */
+  label: string
+  className?: string
+  /** Drawn after the + button. */
+  children?: ReactNode
   onSelect: (tabId: string) => void
   onAdd: () => void
-  onRenameStart: () => void
+  onRenameStart?: () => void
+  /** Called with a changed name, which is empty when the field was cleared. */
   onRename: (tabId: string, name: string) => void
   onClose: (tabId: string) => void
 }
 
 /**
- * The strip of a session's terminal tabs above its panes. A tab is a quiet pill; the one being shown
+ * The strip of terminal tabs above their panes. A tab is a quiet pill; the one being shown
  * is lifted off the bar. Closing a tab is
  * offered only while the pointer or focus is on it (and always on the tab being shown), in a slot the
  * tab keeps for it, so that no tab changes width as the pointer crosses the strip. When there are more
@@ -41,8 +52,11 @@ export interface SessionTabStripProps {
  * view.
  */
 export function SessionTabStrip({
-  session,
-  activeTab,
+  tabs,
+  activeTabId,
+  label,
+  className,
+  children,
   onSelect,
   onAdd,
   onRenameStart,
@@ -50,7 +64,6 @@ export function SessionTabStrip({
   onClose
 }: SessionTabStripProps): JSX.Element {
   const renameKey = useShortcutLabel('rename').text
-  const tabs = sessionTabs(session)
   const closable = tabs.length > 1
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null)
   const [draftName, setDraftName] = useState('')
@@ -107,10 +120,10 @@ export function SessionTabStrip({
         ? right - list.clientWidth
         : list.scrollLeft
     if (Math.abs(target - list.scrollLeft) >= 1) list.scrollTo({ left: target, behavior: scrollBehavior() })
-  }, [activeTab.id, tabs.length])
+  }, [activeTabId, tabs.length])
 
-  const beginRename = (tab: SessionTab): void => {
-    onRenameStart()
+  const beginRename = (tab: StripTab): void => {
+    onRenameStart?.()
     setRenamingTabId(tab.id)
     setDraftName(tab.name)
   }
@@ -118,7 +131,7 @@ export function SessionTabStrip({
   const commitRename = (): void => {
     if (!renamingTabId) return
     const name = draftName.trim()
-    if (name) onRename(renamingTabId, name)
+    if (name !== tabs.find((tab) => tab.id === renamingTabId)?.name) onRename(renamingTabId, name)
     setRenamingTabId(null)
   }
 
@@ -132,18 +145,18 @@ export function SessionTabStrip({
   const mask = overflowMask(overflow)
 
   return (
-    <div className="fancy-glass flex h-9 shrink-0 items-center gap-1 border-b border-line bg-panel px-2" data-testid="session-tab-strip">
+    <div className={cn('flex min-w-0 items-center gap-1', className)} data-testid="session-tab-strip">
       <div
         ref={listRef}
         role="tablist"
-        aria-label={`${session.name} terminal tabs`}
+        aria-label={label}
         onWheel={onWheel}
         data-overflow={overflow.start && overflow.end ? 'both' : overflow.start ? 'start' : overflow.end ? 'end' : 'none'}
         className="relative flex min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
       >
         {tabs.map((tab) => {
-          const selected = tab.id === activeTab.id
+          const selected = tab.id === activeTabId
           const renaming = tab.id === renamingTabId
           return (
             <div
@@ -201,6 +214,7 @@ export function SessionTabStrip({
                   title={`${tab.name} · Double-click${renameKey && ` or press ${renameKey}`} to rename`}
                 >
                   {tab.name}
+                  {tab.waiting && !selected && <span role="img" aria-label="Waits for you" data-testid="session-tab-waiting" className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle" />}
                 </button>
               )}
               {closable && (
@@ -236,6 +250,7 @@ export function SessionTabStrip({
       >
         <Plus aria-hidden className="h-3.5 w-3.5" />
       </button>
+      {children}
     </div>
   )
 }

@@ -438,7 +438,7 @@ it('accepts slow poll results instead of discarding them each time a timer fires
 })
 
 const tab = (name: 'browser' | 'files' | 'changes' | 'tools' | 'terminal'): HTMLButtonElement | null => container.querySelector(`[data-testid="inbox-sidebar-tab-${name}"]`)
-const tabNames = (scope: ParentNode = container): string[] => Array.from(scope.querySelectorAll<HTMLElement>('[role="tab"]')).map((item) => item.dataset.tab ?? '')
+const tabNames = (scope: ParentNode = container): string[] => Array.from(scope.querySelectorAll<HTMLElement>('[role="tab"][data-tab]')).map((item) => item.dataset.tab ?? '')
 const changesPanel = (): HTMLElement | null => container.querySelector('[data-testid="inbox-changes-panel"]')
 const sidebar = (): Promise<void> => render(createElement(InboxSidebar, { session, threadId: thread.id }), viewerFor(thread.id))
 
@@ -520,8 +520,8 @@ it('counts the changed files on the tab without opening it, and reads Git for ju
 
 it('moves between the views with the arrow keys, Home and End', async () => {
   await sidebar()
-  const key = (name: string): Promise<void> => act(async () => { container.querySelector('[role="tablist"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) })
-  expect(container.querySelector('[role="tablist"]')?.getAttribute('aria-orientation')).toBe('vertical')
+  const key = (name: string): Promise<void> => act(async () => { container.querySelector('[data-testid="inbox-activity-bar"] [role="tablist"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })) })
+  expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="tablist"]')?.getAttribute('aria-orientation')).toBe('vertical')
   await key('ArrowDown')
   expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
   expect(document.activeElement).toBe(tab('terminal'))

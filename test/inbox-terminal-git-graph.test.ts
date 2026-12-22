@@ -40,7 +40,7 @@ beforeEach(() => {
   })
   useSessionGitGraph.setState({ terminalId: null })
   useInboxChanges.setState({ graphThreadId: null, selectedPath: null, graphReturn: null })
-  useInboxTerminal.setState({ layout: { ...layout, panes: [{ ...layout.panes[0]!, terminalId: pane }] } })
+  useInboxTerminal.setState({ tabs: [{ id: 'one', layout: { ...layout, panes: [{ ...layout.panes[0]!, terminalId: pane }] } }] })
   useInboxFloatingTerminal.setState({ placement: 'floating', floating: true, visible: true, rect: null, maximized: false })
   // The conversation area, and the floating window over it.
   main = document.createElement('main')
@@ -111,10 +111,10 @@ describe('the Git chip of an Inbox terminal pane', () => {
     useSessionGitGraph.setState({ terminalId: pane })
     await render()
     expect(view()).not.toBeNull()
-    await act(async () => useInboxTerminal.setState({ layout: { ...layout, panes: [{ ...layout.panes[0]!, terminalId: 'inbox-terminal:tab:t1:pane:p2' }] } }))
+    await act(async () => useInboxTerminal.setState({ tabs: [{ id: 'one', layout: { ...layout, panes: [{ ...layout.panes[0]!, terminalId: 'inbox-terminal:tab:t1:pane:p2' }] } }] }))
     expect(useSessionGitGraph.getState().terminalId).toBeNull()
 
-    useInboxTerminal.setState({ layout: { ...layout, panes: [{ ...layout.panes[0]!, terminalId: pane }] } })
+    useInboxTerminal.setState({ tabs: [{ id: 'one', layout: { ...layout, panes: [{ ...layout.panes[0]!, terminalId: pane }] } }] })
     useSessionGitGraph.setState({ terminalId: pane })
     await render()
     await act(async () => root.unmount())

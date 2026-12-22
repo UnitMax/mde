@@ -562,7 +562,7 @@ function TerminalAside(): JSX.Element {
     <SidebarPanel
       tab="terminal"
       testId="inbox-terminal-panel"
-      header={<TerminalHeader inSidebar className={SIDEBAR_TITLE_ROW} />}
+      header={<TerminalHeader className={SIDEBAR_TITLE_ROW} />}
     >
       <InboxTerminal />
     </SidebarPanel>

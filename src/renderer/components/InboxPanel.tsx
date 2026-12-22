@@ -61,7 +61,6 @@ import {
   inboxThreadHome,
   inboxThreadsInProject,
   inboxWorktreeShared,
-  inboxLocked,
   inboxThreadWorking,
   inboxCueActive,
   inboxStatusChip,
@@ -79,6 +78,7 @@ import {
 } from '@/lib/inbox'
 import { draftProject, draftsInProject, visibleDrafts } from '@/lib/inbox-drafts'
 import { ipcErrorMessage } from '@/lib/ipc-error'
+import { useInboxLock } from '@/lib/inbox-root'
 import { cn } from '@/lib/utils'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
@@ -95,13 +95,6 @@ export function useInboxClock(): number {
     return () => window.clearInterval(timer)
   }, [])
   return now
-}
-
-/** True where the Inbox cannot be used. */
-export function useInboxLock(): boolean {
-  const platform = useWorkspace((state) => state.platform)
-  const wslAvailable = useWorkspace((state) => state.wslAvailable)
-  return inboxLocked(platform, wslAvailable)
 }
 
 /** `elapsed` adds how long a working thread has been going, counting up. */

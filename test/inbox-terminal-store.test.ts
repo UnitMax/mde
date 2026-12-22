@@ -20,6 +20,8 @@ vi.mock('../src/renderer/terminal/tabs', async (original) => ({
 
 const ID = (pane: number): string => `inbox-terminal:tab:inbox-terminal:tab:default:pane:pane-${pane}`
 const stored = (): unknown => JSON.parse(localStorage.getItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY) ?? 'null')
+/** What is saved for one tab with this arrangement. */
+const saved = (tree: unknown): object => ({ tabs: [{ id: 'inbox-terminal:tab:default', tree }], activeTabId: 'inbox-terminal:tab:default' })
 const exit = (terminalId: string, sessionId = 'inbox-terminal'): PtyExitInfo => ({ terminalId, sessionId, exitCode: 0 }) as PtyExitInfo
 
 const forget = vi.fn(async (_req: { terminalIds: string[] }) => {})
@@ -103,7 +105,7 @@ describe('the Inbox terminal store', () => {
   it('saves a new pane\'s key at once, so the pane has the same ID at the next start', async () => {
     const first = await load()
     const terminalId = first.getState().layout.panes[0]!.terminalId
-    expect(stored()).toEqual({ tree: first.getState().layout.tree })
+    expect(stored()).toEqual(saved(first.getState().layout.tree))
     // A key made at the next start would be another one.
     lastPane = 41
     vi.resetModules()
@@ -117,7 +119,7 @@ describe('the Inbox terminal store', () => {
     store.getState().splitPane(ID(1), 'top')
     expect(store.getState().layout.panes.map((pane) => pane.terminalId)).toEqual([ID(2), ID(1)])
     expect(focus).toHaveBeenCalledWith(ID(2))
-    expect(stored()).toEqual({ tree: store.getState().layout.tree })
+    expect(stored()).toEqual(saved(store.getState().layout.tree))
     expect(JSON.stringify(stored())).not.toContain('private title')
     expect(JSON.stringify(stored())).not.toContain(ID(1))
   })
@@ -130,21 +132,21 @@ describe('the Inbox terminal store', () => {
     store.getState().resize(tree.id, 0.3)
     store.getState().resize(tree.id, 0.35)
     expect(store.getState().layout.tree).toMatchObject({ ratio: 0.35 })
-    expect(stored()).toMatchObject({ tree: { ratio: 0.5 } })
+    expect(stored()).toMatchObject(saved({ ratio: 0.5 }))
     await vi.advanceTimersByTimeAsync(200)
-    expect(stored()).toMatchObject({ tree: { ratio: 0.35 } })
+    expect(stored()).toMatchObject(saved({ ratio: 0.35 }))
   })
 
   it('restores the saved arrangement with fresh shells and stable pane IDs', async () => {
     const tree = { type: 'split', id: 'split', axis: 'row', ratio: 0.3, first: { type: 'pane', paneId: 'pane-2' }, second: { type: 'pane', paneId: 'pane-1' } }
-    localStorage.setItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY, JSON.stringify({ tree }))
+    localStorage.setItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY, JSON.stringify(saved(tree)))
     const store = await load()
     expect(store.getState().layout.tree).toEqual(tree)
     expect(store.getState().layout.panes.map((pane) => pane.terminalId)).toEqual([ID(2), ID(1)])
     expect(store.getState().layout.panes.every((pane) => !pane.exited)).toBe(true)
   })
 
-  it.each(['{', 'null', JSON.stringify({ layout: 'columns', sizes: {} }), JSON.stringify({ tree: { type: 'pane' } })])('starts with one terminal for an invalid or old layout: %s', async (raw) => {
+  it.each(['{', 'null', JSON.stringify({ layout: 'columns', sizes: {} }), JSON.stringify({ tree: { type: 'pane', paneId: 'old' } })])('starts with one terminal for an invalid or old layout: %s', async (raw) => {
     localStorage.setItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY, raw)
     const store = await load()
     expect(store.getState().layout.tree).toEqual({ type: 'pane', paneId: 'pane-1' })
@@ -498,6 +500,124 @@ describe('the Inbox terminal store', () => {
       expect(store.getState().agentCommands).toEqual({})
       expect(decide).toHaveBeenCalledWith({ terminalId: ID(3), decision: 'cancel' })
     })
+  })
+})
+
+describe('the tabs of the Inbox terminal', () => {
+  const panesOf = (store: Awaited<ReturnType<typeof load>>) => store.getState().tabs.map((tab) => tab.layout.panes.map((pane) => pane.paneId))
+  const mac = async () => {
+    const store = await load()
+    const { useWorkspace } = await import('../src/renderer/store/workspace')
+    useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false }, terminalDirectories: {} })
+    return store
+  }
+
+  it('opens a tab with a shell of its own at home, shows it, and keeps both at the next start', async () => {
+    const store = await mac()
+    await store.getState().newTab()
+    const { tabs, activeTabId, layout } = store.getState()
+    expect(panesOf(store)).toEqual([['pane-1'], ['pane-2']])
+    expect(activeTabId).toBe(tabs[1]!.id)
+    expect(layout).toBe(tabs[1]!.layout)
+    expect(layout.panes[0]!.terminalId).toBe(`inbox-terminal:tab:${activeTabId}:pane:pane-2`)
+    expect(focus).toHaveBeenLastCalledWith(layout.panes[0]!.terminalId)
+    store.getState().renameTab(activeTabId, '  Server ')
+
+    vi.resetModules()
+    const { useInboxTerminal: restarted } = await import('../src/renderer/store/inbox-terminal')
+    expect(restarted.getState().tabs.map(({ id, name }) => ({ id, name }))).toEqual([{ id: tabs[0]!.id, name: undefined }, { id: activeTabId, name: 'Server' }])
+    expect(restarted.getState().layout.panes).toEqual([{ terminalId: layout.panes[0]!.terminalId, paneId: 'pane-2' }])
+  })
+
+  it('starts a tab in the open thread\'s folder, and opens none when main refuses it', async () => {
+    const startInFolder = vi.fn(async (_req: { terminalId: string }) => {})
+    stubApi({ pty: { startInFolder } })
+    const store = await mac()
+    const folder = { root: { sessionId: 'ses_1', path: '' }, where: { kind: 'native' as const, distro: undefined } }
+    await store.getState().newTab(folder)
+    expect(startInFolder).toHaveBeenCalledWith({ terminalId: store.getState().layout.panes[0]!.terminalId, sessionId: 'inbox-terminal', folder: folder.root })
+    startInFolder.mockRejectedValueOnce(new Error('Folder not found.'))
+    await expect(store.getState().newTab(folder)).rejects.toThrow('Folder not found.')
+    await expect(store.getState().newTab({ ...folder, where: { kind: 'wsl', distro: 'Debian' } })).rejects.toThrow('in WSL (Debian)')
+    expect(store.getState().tabs).toHaveLength(2)
+  })
+
+  it('splits only the open tab, and gives a tab opened again its last used pane', async () => {
+    const store = await mac()
+    store.getState().splitPane(ID(1), 'right')
+    store.getState().paneFocused(ID(2))
+    const first = store.getState().activeTabId
+    await store.getState().newTab()
+    store.getState().splitPane(store.getState().layout.panes[0]!.terminalId, 'right')
+    expect(panesOf(store)).toEqual([['pane-1', 'pane-2'], ['pane-3', 'pane-4']])
+    store.getState().selectTab(first)
+    expect(focus).toHaveBeenLastCalledWith(ID(2))
+    expect(store.getState().layout.panes.map((pane) => pane.paneId)).toEqual(['pane-1', 'pane-2'])
+  })
+
+  it('ends every shell of a closed tab and opens its neighbour, but keeps the last tab', async () => {
+    const store = await mac()
+    await store.getState().newTab()
+    const second = store.getState().activeTabId
+    store.getState().splitPane(store.getState().layout.panes[0]!.terminalId, 'right')
+    const ids = store.getState().layout.panes.map((pane) => pane.terminalId)
+    store.getState().closeTab(second)
+    expect(dispose.mock.calls.map(([id]) => id)).toEqual(ids)
+    expect(forget.mock.calls.map(([req]) => req.terminalIds[0])).toEqual(ids)
+    expect(panesOf(store)).toEqual([['pane-1']])
+    expect(focus).toHaveBeenLastCalledWith(ID(1))
+    store.getState().closeTab(store.getState().activeTabId)
+    expect(store.getState().tabs).toHaveLength(1)
+  })
+
+  it('closes a tab with its last shell, without leaving the open one', async () => {
+    const store = await mac()
+    await store.getState().newTab()
+    const open = store.getState().activeTabId
+    focus.mockClear()
+    store.getState().paneExited(exit(ID(1)))
+    expect(store.getState()).toMatchObject({ activeTabId: open })
+    expect(panesOf(store)).toEqual([['pane-2']])
+    expect(focus).not.toHaveBeenCalled()
+  })
+
+  it('names a tab after its folder or its only pane until it is given a name', async () => {
+    const store = await mac()
+    const { inboxTerminalTabName } = await import('../src/renderer/store/inbox-terminal')
+    const name = (directories = {}) => inboxTerminalTabName(store.getState().tabs[0]!, directories)
+    expect(name()).toBe('Terminal')
+    expect(name({ [ID(1)]: '/home/me/app' })).toBe('app')
+    store.getState().titlePane(ID(1), 'dev server')
+    expect(name({ [ID(1)]: '/home/me/app' })).toBe('dev server')
+    store.getState().splitPane(ID(1), 'right')
+    expect(name({ [ID(1)]: '/home/me/app' })).toBe('app')
+    store.getState().renameTab(store.getState().activeTabId, 'Work')
+    expect(name({ [ID(1)]: '/home/me/app' })).toBe('Work')
+    store.getState().renameTab(store.getState().activeTabId, '')
+    expect(name({ [ID(1)]: '/home/me/app' })).toBe('app')
+  })
+
+  it('stops at twenty tabs', async () => {
+    const store = await mac()
+    for (let index = 1; index < 20; index += 1) await store.getState().newTab()
+    await expect(store.getState().newTab()).rejects.toThrow('Close one first')
+    expect(store.getState().tabs).toHaveLength(20)
+  })
+
+  it('puts an agent\'s pane in the tab it was asked for, even if another was opened meanwhile, and reveals it there', async () => {
+    let release: () => void = () => {}
+    stubApi({ agentTerminals: { claim: vi.fn(() => new Promise<void>((resolve) => { release = resolve })), refuse: vi.fn(async () => {}) } })
+    const store = await mac()
+    const first = store.getState().activeTabId
+    const opening = store.getState().openForAgent({ requestId: 'req', title: 'Dev', command: 'npm run dev', approval: true, from: null })
+    await vi.advanceTimersByTimeAsync(0)
+    await store.getState().newTab()
+    release()
+    await opening
+    expect(panesOf(store)).toEqual([['pane-1', 'pane-2'], ['pane-3']])
+    expect(store.getState().activeTabId).not.toBe(first)
+    store.getState().reveal(ID(2))
+    expect(store.getState().activeTabId).toBe(first)
   })
 })
 

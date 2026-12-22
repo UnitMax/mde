@@ -5,7 +5,7 @@ import { AgentCommandBar } from '@/components/inbox/AgentCommandBar'
 import { TerminalSelectionActionsContext, type TerminalSelectionActions } from '@/components/terminal-selection-actions'
 import { sendTextToNewThread, sendTextToThread } from '@/lib/inbox-thread-input'
 import { focusTerminalWhenReady } from '@/terminal/focus'
-import { INBOX_TERMINAL_TAB, useInboxTerminal } from '@/store/inbox-terminal'
+import { useInboxTerminal } from '@/store/inbox-terminal'
 import { useWorkspace } from '@/store/workspace'
 
 const agentCommandBar = (terminalId: string): JSX.Element => <AgentCommandBar terminalId={terminalId} />
@@ -23,12 +23,13 @@ export function focusInboxTerminalWhenShown(): void {
 
 /**
  * The Inbox's terminal: the project view's terminal layout, once, in the sidebar or, when it is broken out
- * of it, floating over the conversation (`focusOnMount` takes the keyboard as the floating window opens). It has no tabs of its own
- * and does not depend on the open thread; its shells start in the home directory and keep running while
+ * of it, floating over the conversation (`focusOnMount` takes the keyboard as the floating window opens). It shows the
+ * open tab (the tabs are in `TerminalHeader`) and does not depend on the open thread; its shells start in the home directory and keep running while
  * the sidebar shows something else.
  */
 export function InboxTerminal({ focusOnMount = false }: { focusOnMount?: boolean }): JSX.Element {
   const layout = useInboxTerminal((state) => state.layout)
+  const activeTabId = useInboxTerminal((state) => state.activeTabId)
   const splitPane = useInboxTerminal((state) => state.splitPane)
   const resize = useInboxTerminal((state) => state.resize)
   const reorder = useInboxTerminal((state) => state.reorder)
@@ -87,7 +88,7 @@ export function InboxTerminal({ focusOnMount = false }: { focusOnMount?: boolean
     <TerminalSelectionActionsContext.Provider value={selectionActions}>
     <TerminalView
       session={session}
-      activeTab={INBOX_TERMINAL_TAB}
+      activeTab={{ id: activeTabId }}
       terminalLayout={layout}
       embedded
       onSplitPane={splitPane}

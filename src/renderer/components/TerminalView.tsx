@@ -13,8 +13,7 @@ import { ClipboardPaste, Copy, FolderOpen, MessageSquarePlus, MessageSquareQuote
 import type { FileTreeDropEntry } from '@shared/ipc'
 import type {
   PtySize,
-  Session,
-  SessionTab
+  Session
 } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import {
@@ -93,6 +92,7 @@ import { TerminalPaneOverlay } from '@/components/TerminalPaneOverlay'
 import { TerminalStrike } from '@/components/TerminalStrike'
 import { isShortcut } from '@/store/shortcuts'
 import { formatChord } from '@shared/shortcuts'
+import { sessionTabs } from '@/terminal/tabs'
 
 const FALLBACK_SIZE: PtySize = { cols: 80, rows: 24 }
 const noop = (): void => {}
@@ -107,10 +107,10 @@ function textInputHasFocus(): boolean {
 
 interface TerminalViewProps {
   session: Session
-  activeTab: SessionTab
+  activeTab: { id: string }
   terminalLayout: SessionTerminalLayout
   /**
-   * Drawn inside another view, as the Inbox does in its sidebar: one tab with no strip, and keyboard
+   * Drawn inside another view, as the Inbox does in its sidebar: without the tab strip, which is in that view's header, and with keyboard
    * shortcuts that act only while the keyboard is in this view. The tab callbacks are not needed then.
    */
   embedded?: boolean
@@ -1542,12 +1542,14 @@ export function TerminalView({
     <div ref={rootRef} className="relative z-0 isolate flex h-full min-w-0 flex-col bg-bg">
       {!embedded && (
         <SessionTabStrip
-          session={selectedSession}
-          activeTab={activeTab}
+          tabs={sessionTabs(selectedSession)}
+          activeTabId={activeTab.id}
+          label={`${selectedSession.name} terminal tabs`}
+          className="fancy-glass h-9 shrink-0 border-b border-line bg-panel px-2"
           onSelect={onSelectTab}
           onAdd={onAddTab}
           onRenameStart={onTabRenameStart}
-          onRename={onRenameTab}
+          onRename={(tabId, name) => { if (name) onRenameTab(tabId, name) }}
           onClose={onCloseTab}
         />
       )}

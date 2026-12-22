@@ -11,7 +11,7 @@ import {
   INBOX_SIDEBAR_MAX_WIDTH,
   INBOX_SIDEBAR_MIN_WIDTH,
   INBOX_SIDEBAR_WIDTH_STORAGE_KEY,
-  parseStoredTerminalLayout,
+  parseStoredTerminalTabs,
 } from '../src/renderer/lib/inbox-settings'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 
@@ -36,17 +36,28 @@ describe('the sidebar width setting', () => {
   })
 })
 
-describe('the stored terminal layout', () => {
+describe('the stored terminal tabs', () => {
   it('accepts a nested tree with its divider ratios', () => {
     const tree = { type: 'split', id: 'split', axis: 'row', ratio: 0.3, first: { type: 'pane', paneId: 'a' }, second: { type: 'pane', paneId: 'b' } }
-    expect(parseStoredTerminalLayout(JSON.stringify({ tree }))).toEqual({ tree })
-    expect(parseStoredTerminalLayout(JSON.stringify({ tree: { ...tree, ratio: 0 } }))).toBeNull()
-    expect(parseStoredTerminalLayout(JSON.stringify({ tree: { ...tree, second: tree.first } }))).toBeNull()
+    const stored = (value: unknown) => parseStoredTerminalTabs(JSON.stringify({ tabs: [{ id: 'one', tree: value }], activeTabId: 'one' }))
+    expect(stored(tree)).toEqual({ tabs: [{ id: 'one', tree }], activeTabId: 'one' })
+    expect(stored({ ...tree, ratio: 0 })).toBeNull()
+    expect(stored({ ...tree, second: tree.first })).toBeNull()
   })
 
-  it('rejects malformed values and old preset layouts', () => {
-    for (const raw of [null, 'null', '[]', '{', JSON.stringify({ layout: 'columns', sizes: {} })]) {
-      expect(parseStoredTerminalLayout(raw)).toBeNull()
+  it('keeps names, opens the first tab when the open one is gone, and refuses two tabs with one ID', () => {
+    const tree = { type: 'pane', paneId: 'a' }
+    const parse = (value: unknown) => parseStoredTerminalTabs(JSON.stringify(value))
+    expect(parse({ tabs: [{ id: 'one', name: ' Server ', tree }, { id: 'two', name: 3, tree }], activeTabId: 'gone' }))
+      .toEqual({ tabs: [{ id: 'one', name: 'Server', tree }, { id: 'two', tree }], activeTabId: 'one' })
+    expect(parse({ tabs: [{ id: 'one', tree }, { id: 'one', tree }], activeTabId: 'one' })).toBeNull()
+    expect(parse({ tabs: [], activeTabId: 'one' })).toBeNull()
+    expect(parse({ tabs: Array.from({ length: 21 }, (_, index) => ({ id: `t${index}`, tree })), activeTabId: 't0' })).toBeNull()
+  })
+
+  it('rejects malformed values and the layout of before there were tabs', () => {
+    for (const raw of [null, 'null', '[]', '{', JSON.stringify({ tree: { type: 'pane', paneId: 'a' } })]) {
+      expect(parseStoredTerminalTabs(raw)).toBeNull()
     }
   })
 })

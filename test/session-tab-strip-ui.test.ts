@@ -3,22 +3,14 @@ import { act, createElement, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SessionTabStrip } from '../src/renderer/components/SessionTabStrip'
-import type { Session, SessionTab } from '../src/shared/types'
 
 type StripProps = ComponentProps<typeof SessionTabStrip>
 
-const tab = (id: string, name = id): SessionTab => ({
-  id,
-  name,
-  layout: { tree: { type: 'pane', paneId: 'pane-1' }, panes: [{ id: 'pane-1' }] },
-}) as SessionTab
-
 function props(names: string[], activeIndex = 0, overrides: Partial<StripProps> = {}): StripProps {
-  const tabs = names.map((name, index) => tab(`t${index}`, name))
-  const session: Session = { id: 'ses-1', name: 'Project', kind: 'native', createdAt: '', tabs, activeTabId: tabs[activeIndex]!.id }
   return {
-    session,
-    activeTab: tabs[activeIndex]!,
+    tabs: names.map((name, index) => ({ id: `t${index}`, name })),
+    activeTabId: `t${activeIndex}`,
+    label: 'Terminal tabs',
     onSelect: vi.fn(),
     onAdd: vi.fn(),
     onRenameStart: vi.fn(),
@@ -84,9 +76,9 @@ afterEach(() => {
 
 describe('SessionTabStrip', () => {
   describe('tabs', () => {
-    it('lists the session\'s tabs and marks the one being shown', async () => {
+    it('lists the tabs and marks the one being shown', async () => {
       await render(props(['Server', 'Logs', 'Tests'], 1))
-      expect(list().getAttribute('aria-label')).toBe('Project terminal tabs')
+      expect(list().getAttribute('aria-label')).toBe('Terminal tabs')
       expect(tabs().map((item) => item.textContent)).toEqual(['Server', 'Logs', 'Tests'])
       expect(tabs().map((item) => item.getAttribute('aria-selected'))).toEqual(['false', 'true', 'false'])
       // One tab stop for the strip: the shown tab.
@@ -94,10 +86,9 @@ describe('SessionTabStrip', () => {
       expect(tabs().map((item) => item.parentElement!.getAttribute('data-selected'))).toEqual(['false', 'true', 'false'])
     })
 
-    it('shows a session without saved tabs as its one default tab', async () => {
-      const next = props(['x'])
-      await render({ ...next, session: { ...next.session, tabs: undefined } })
-      expect(tabs().map((item) => item.textContent)).toEqual(['Tab 1'])
+    it('marks a tab in which something waits, but not the one being shown', async () => {
+      await render(props([], 0, { tabs: [{ id: 't0', name: 'Server', waiting: true }, { id: 't1', name: 'Logs', waiting: true }] }))
+      expect(tabs().map((item) => item.querySelector('[data-testid="session-tab-waiting"]') !== null)).toEqual([false, true])
     })
 
     it('selects a tab by clicking it, and adds one with the plus', async () => {
@@ -128,7 +119,7 @@ describe('SessionTabStrip', () => {
       expect(next.onSelect).not.toHaveBeenCalled()
     })
 
-    it('has no close button on the only tab: a session keeps one tab', async () => {
+    it('has no close button on the only tab', async () => {
       await render(props(['Server']))
       expect(container.querySelector('[aria-label^="Close"]')).toBeNull()
       expect(tabs()).toHaveLength(1)
@@ -178,7 +169,7 @@ describe('SessionTabStrip', () => {
       expect(next.onRenameStart).toHaveBeenCalledTimes(1)
     })
 
-    it('drops the change on Escape and keeps the name when it is cleared', async () => {
+    it('drops the change on Escape or an unchanged name, and reports a cleared one', async () => {
       const next = props(['Server', 'Logs'], 0)
       await render(next)
       await startRename(0)
@@ -188,9 +179,13 @@ describe('SessionTabStrip', () => {
       expect(next.onRename).not.toHaveBeenCalled()
 
       await startRename(0)
-      await typeInto(renameInput()!, '   ')
       await key(renameInput()!, 'Enter')
       expect(next.onRename).not.toHaveBeenCalled()
+
+      await startRename(0)
+      await typeInto(renameInput()!, '   ')
+      await key(renameInput()!, 'Enter')
+      expect(next.onRename).toHaveBeenCalledWith('t0', '')
     })
 
     it('does not let the keys typed in the input reach the rest of the app', async () => {

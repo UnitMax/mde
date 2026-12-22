@@ -29,8 +29,8 @@ export function hideFloatingTerminalOver(area: Element | null): void {
  * terminal lying over it is hidden. `filePath` is the file open from the tree, which closes the graph.
  */
 export function InboxTerminalGitGraph({ area, filePath }: { area: RefObject<HTMLElement | null>; filePath?: string }): JSX.Element {
-  const panes = useInboxTerminal((s) => s.layout.panes)
-  const terminalIds = useMemo(() => panes.map((pane) => pane.terminalId), [panes])
+  const tabs = useInboxTerminal((s) => s.tabs)
+  const terminalIds = useMemo(() => tabs.flatMap((tab) => tab.layout.panes.map((pane) => pane.terminalId)), [tabs])
   const ids = useRef(terminalIds)
   ids.current = terminalIds
   const terminalGraph = useSessionGitGraph((s) => (s.terminalId !== null && terminalIds.includes(s.terminalId) ? s.terminalId : null))
