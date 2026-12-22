@@ -4,6 +4,7 @@ import { Check } from 'lucide-react'
 import { quietCloseFocus } from '@/lib/input-modality'
 import { cn } from '@/lib/utils'
 import { MENU_SEPARATOR_CLASS } from './menu-separator'
+import { MENU_SHIELDED_CLASS, MenuShield, useContentRef } from './menu-shield'
 import {
   MENU_CHECK_CLASS,
   MENU_CHECKED_ROW_CLASS,
@@ -17,25 +18,41 @@ import {
   MENU_TALL_ROW_CLASS,
 } from './menu-style'
 
-export const DropdownMenu = DropdownMenuPrimitive.Root
+/** Whether the menu keeps the rest of the window from being used while it is open. */
+const ModalContext = React.createContext(true)
+
+export function DropdownMenu({ modal = true, ...props }: React.ComponentProps<typeof DropdownMenuPrimitive.Root>): JSX.Element {
+  return (
+    <ModalContext.Provider value={modal}>
+      <DropdownMenuPrimitive.Root modal={modal} {...props} />
+    </ModalContext.Provider>
+  )
+}
 export const DropdownMenuTrigger = DropdownMenuPrimitive.Trigger
 
 export const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
-  <DropdownMenuPrimitive.Portal>
-    <DropdownMenuPrimitive.Content
-      ref={ref}
-      sideOffset={sideOffset}
-      // A menu closed with the mouse must not leave the focus ring on its button (see quietCloseFocus); a menu can still say otherwise.
-      onCloseAutoFocus={quietCloseFocus}
-      collisionPadding={MENU_EDGE}
-      className={cn(MENU_SURFACE_CLASS, MENU_PADDING_CLASS, 'min-w-[11rem]', className)}
-      {...props}
-    />
-  </DropdownMenuPrimitive.Portal>
-))
+>(({ className, sideOffset = 4, children, ...props }, ref) => {
+  const modal = React.useContext(ModalContext)
+  const [content, setContent] = useContentRef(ref)
+  return (
+    <DropdownMenuPrimitive.Portal>
+      <DropdownMenuPrimitive.Content
+        ref={setContent}
+        sideOffset={sideOffset}
+        // A menu closed with the mouse must not leave the focus ring on its button (see quietCloseFocus); a menu can still say otherwise.
+        onCloseAutoFocus={quietCloseFocus}
+        collisionPadding={MENU_EDGE}
+        className={cn(MENU_SURFACE_CLASS, MENU_PADDING_CLASS, 'min-w-[11rem]', modal && MENU_SHIELDED_CLASS, className)}
+        {...props}
+      >
+        {modal && <MenuShield content={content} />}
+        {children}
+      </DropdownMenuPrimitive.Content>
+    </DropdownMenuPrimitive.Portal>
+  )
+})
 DropdownMenuContent.displayName = DropdownMenuPrimitive.Content.displayName
 
 /** `tall` is for a row with a second line; `destructive` turns red when it is pointed at. */

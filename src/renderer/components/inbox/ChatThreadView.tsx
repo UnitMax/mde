@@ -1,7 +1,7 @@
 import { CallRequestsContext, ReviewAnswersContext, type CallRequest } from '@/components/inbox/ChatReview'
 import { ChatImagesProvider, useChatImages } from '@/components/inbox/ChatImages'
 import { registerChatReveal, type ChatImageScope } from '@/lib/chat-images'
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AlertTriangle, FoldVertical, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { ChatMessage, ChatPermission, InboxThread, OpenCodeModelRef } from '@shared/types'
 import { ChatAside } from '@/components/inbox/ChatAside'
@@ -89,8 +89,21 @@ function lastAssistant(messages: ChatThreadState['messages'] | undefined): { age
 
 type UserMessage = Extract<ChatMessage, { kind: 'user' }>
 
-/** The conversation of one thread with its composer. */
-export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element {
+/**
+ * How far a conversation may be drawn back and still be kept as it is once it is left (see `active`). One that was
+ * scrolled up a long way, or gathered a long run, goes back to its end first, so a hidden chat never holds much.
+ */
+const KEPT_DRAWN_MESSAGES = DRAWN_MESSAGES * 2
+
+/**
+ * The conversation of one thread with its composer.
+ *
+ * `active` is false for a chat that was left a moment ago and is kept drawn, but hidden, so that going back to it is
+ * instant (`KeptChats`). It is to be as good as gone: only its messages stay. Whatever listens to the window, the keyboard or
+ * OpenCode, runs on a timer, or draws anything but the messages belongs to the active chat alone, so a new effect or
+ * element here has to ask for `active` too; and what a chat forgets when it is left is put back in `leave` below.
+ */
+export const ChatThreadView = memo(function ChatThreadView({ thread, active = true }: { thread: InboxThread; active?: boolean }): JSX.Element {
   const openThread = useInboxChat((state) => state.openThread)
   const setPermissionMode = useInboxChat((state) => state.setPermissionMode)
   const sandboxReviewer = useSandboxReviewerProblem(thread.target.kind === 'sandbox')
@@ -124,7 +137,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   const loadAsides = useInboxAside((store) => store.load)
   const openAsides = useInboxAside((store) => store.open)
   const stepAside = useInboxAside((store) => store.step)
-  useEffect(() => { void loadAsides(thread.id) }, [loadAsides, thread.id])
+  useEffect(() => { if (active) void loadAsides(thread.id) }, [active, loadAsides, thread.id])
   const askAside = useInboxAside((store) => store.ask)
   const dismissAside = useInboxAside((store) => store.dismiss)
   // The files the replies name open in the viewer over the conversation. A deleted worktree has none to open.
@@ -149,10 +162,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   const findRequest = useInboxFind((store) => store.request)
   const clearFindRequest = useInboxFind((store) => store.clear)
   useEffect(() => {
-    if (!findRequest || findRequest.threadId !== thread.id) return
+    if (!active || !findRequest || findRequest.threadId !== thread.id) return
     clearFindRequest()
     setFind((current) => ({ query: findRequest.query, signal: (current?.signal ?? 0) + 1, ...(findRequest.messageId ? { target: findRequest.messageId } : {}) }))
-  }, [findRequest, clearFindRequest, thread.id])
+  }, [active, findRequest, clearFindRequest, thread.id])
   // Text selected in the conversation goes into the message box as a quote, from the button by the selection, the
   // right-click menu or the Q key. The message it was selected in is kept with it: the card says where it came
   // from, and the conversation marks the place.
@@ -174,11 +187,12 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   }, [])
   const quote = useCallback((text: string) => composer.current?.quote(text, selectionSource(text)), [selectionSource])
   // Text sent from the Inbox terminal's right-click menu arrives the same way.
-  useEffect(() => registerThreadInput(thread.id, (text) => composer.current?.quote(text, { label: 'Terminal' })), [thread.id])
+  useEffect(() => (active ? registerThreadInput(thread.id, (text) => composer.current?.quote(text, { label: 'Terminal' })) : undefined), [active, thread.id])
   // The quotes in the message box, whose places the conversation marks.
   const [draftQuotes, setDraftQuotes] = useState<readonly DraftQuote[]>([])
   // Q with text selected in the conversation quotes it, as the button by the selection does.
   useEffect(() => {
+    if (!active) return undefined
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!isShortcut(event, 'quote') || event.defaultPrevented || useWorkspace.getState().todoPlace !== 'hidden') return
       const target = event.target instanceof Element ? event.target : null
@@ -194,7 +208,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [quote])
+  }, [active, quote])
   const stickRef = useRef(true)
   // Where the end was when the view was last at it: how far down the view was, and how tall the conversation. A
   // conversation taller than that, with the view no higher, has grown since and was not scrolled away from.
@@ -217,6 +231,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   const parked = useRef<{ top: number; stick: boolean } | null>(null)
   // Whether the view is scrolled up from the newest message, which is when the way back is offered.
   const [away, setAway] = useState(false)
+  const wasActive = useRef(active)
   const [agent, setAgent] = useState<string | null>(null)
   const [model, setModel] = useState<OpenCodeModelRef | null>(null)
   const [codeFamily, setCodeFamily] = useState(() => getTerminalSettings().codeFamily)
@@ -261,10 +276,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
 
   useEffect(() => subscribeTerminalSettings(() => setCodeFamily(getTerminalSettings().codeFamily)), [])
 
-  useEffect(() => openThread(thread.id), [openThread, thread.id])
+  useEffect(() => (active ? openThread(thread.id) : undefined), [active, openThread, thread.id])
   useEffect(() => {
-    void loadOptions({ threadId: thread.id })
-  }, [loadOptions, thread.id])
+    if (active) void loadOptions({ threadId: thread.id })
+  }, [active, loadOptions, thread.id])
 
   // A staged revert hides the end of the conversation. The hidden messages stay loaded, so a redo shows them at once.
   const revert = state?.revert ?? null
@@ -280,7 +295,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     [state, shown, latest, thread.model],
   )
   // OpenCode's running jobs, for the bar above the message box and to tell when a background subagent ended unheard.
-  const background = useBackgroundTasks(thread.id)
+  const background = useBackgroundTasks(active ? thread.id : null)
   const missingSince = useRef(new Map<string, number>())
   useEffect(() => missingSince.current.clear(), [thread.id])
   const waitingKey = useMemo(() => waitingSubagents(reported).join(' '), [reported])
@@ -303,7 +318,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     ? message.parts.flatMap((part) => (part.kind === 'tool' ? [part.id] : []))
     : [])), [messages])
   // The Subagents list and counts, outside the conversation, say "No answer" for the same subagents.
-  useEffect(() => useSubagentUnreported.getState().set(thread.id, unreported), [thread.id, unreported])
+  useEffect(() => { if (active) useSubagentUnreported.getState().set(thread.id, unreported) }, [active, thread.id, unreported])
 
   // A revert can reach back past the newest pages. Load back to the first message it leaves in view,
   // which also makes the count of hidden messages complete. A failed page stops the loading.
@@ -315,11 +330,11 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // The composer starts with what the thread last used, so a follow-up does not switch anything by accident.
   const ready = options?.status === 'ready' ? options.value : null
   useEffect(() => {
-    if (!ready) return
+    if (!ready || !active) return
     const fallback = initialChoice(ready, composerChoice(remembered, thread.target.kind === 'sandbox'))
     setAgent((current) => current ?? latest?.agent ?? fallback.agent)
     setModel((current) => current ?? latest?.model ?? thread.model ?? fallback.model)
-  }, [ready, latest, remembered, thread.model, thread.target.kind])
+  }, [active, ready, latest, remembered, thread.model, thread.target.kind])
 
   // The window is the chosen model's, so picking another model shows right away whether the thread still fits.
   const context = useMemo(
@@ -377,6 +392,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
 
   // Ctrl+F (Cmd+F on a Mac) searches this conversation, from the message box or anywhere else in the thread's pane.
   useEffect(() => {
+    if (!active) return undefined
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!isShortcut(event, 'find') || event.defaultPrevented || useWorkspace.getState().todoPlace !== 'hidden') return
       const target = event.target instanceof Element ? event.target : null
@@ -392,7 +408,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     }
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [])
+  }, [active])
   const closeFind = useCallback(() => {
     setFind(null)
     requestAnimationFrame(() => composerSlot.current?.querySelector<HTMLElement>('[data-testid="chat-input"] .cm-content')?.focus())
@@ -437,7 +453,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     reveal: (messageId: string) => jumpRef.current(messageId),
   }), [removed, thread.directory, thread.id])
   const chatImages = useChatImages(messages, imageScope)
-  useEffect(() => registerChatReveal(thread.id, (messageId) => jumpRef.current(messageId)), [thread.id])
+  useEffect(() => (active ? registerChatReveal(thread.id, (messageId) => jumpRef.current(messageId)) : undefined), [active, thread.id])
   // A quote's card asked for where it came from: the conversation scrolls to it, and it flashes. A quote of the
   // message box looks in the message it was taken from (drawn first when it is not), else the newest place it is
   // found; a quote of a sent message looks back from that message.
@@ -487,7 +503,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     }
     if (first > 0 && element.scrollHeight < element.clientHeight * 2) showEarlier()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawnFirstId])
+  }, [drawnFirstId, active])
   const scrollToBottom = useCallback(() => {
     const scroller = scrollRef.current
     if (!scroller) return
@@ -672,10 +688,10 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
   // empty, so a quick follow-up costs nothing. The guess shows as ghost text in the box (see ChatComposer).
   const suggestionsOn = useInboxView((view) => view.nextSuggestion)
   const suggestionFor = useMemo(
-    () => (suggestionsOn && !removed && !state?.loading && !state?.error
+    () => (active && suggestionsOn && !removed && !state?.loading && !state?.error
       ? suggestionTurn(shown, { running, asking, held: pending?.length ?? 0, reverting: revert !== null })
       : null),
-    [suggestionsOn, removed, state?.loading, state?.error, shown, running, asking, pending?.length, revert],
+    [active, suggestionsOn, removed, state?.loading, state?.error, shown, running, asking, pending?.length, revert],
   )
   const suggestionEntry = useInboxSuggestion((store) => store.threads[thread.id])
   const requestSuggestion = useInboxSuggestion((store) => store.request)
@@ -690,6 +706,35 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     return () => window.clearTimeout(timer)
   }, [suggestionFor, requestSuggestion, thread.id])
   const suggestion = shownSuggestion(suggestionEntry, suggestionFor)
+
+  // Going back to a kept chat opens it like any other: at its newest message, with nothing left open around it and the
+  // agent and model it last used. Only what was opened inside its messages stays open.
+  const leave = (): void => {
+    setFind(null)
+    setRevertTarget(null)
+    setFork({ pending: false, error: null })
+    setCopyError(null)
+    setCompactError(null)
+    setDraftQuotes([])
+    setAgent(null)
+    setModel(null)
+    setAway(false)
+    stopFlash.current()
+    keepPlace.current = null
+    jumpAfterDraw.current = null
+    missingSince.current.clear()
+    if (messages.length - first > KEPT_DRAWN_MESSAGES) setDrawnFrom(null)
+  }
+  useLayoutEffect(() => {
+    if (wasActive.current === active) return
+    wasActive.current = active
+    // The observers above keep the place of a chat that is only covered (by a subagent); this one was left.
+    parked.current = null
+    stickRef.current = true
+    if (active) follow()
+    else leave()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
 
   const previousMessage = useCallback(async (beforeId?: string): Promise<{ id: string; text: string } | null> => {
     for (;;) {
@@ -781,7 +826,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
             })}
           </FileChangesOpenContext.Provider>
           {/* Held for the agent: where the conversation will put them once it takes them up. */}
-          {pending?.map((held) => (
+          {active && pending?.map((held) => (
             <ChatPendingView
               key={held.id}
               pending={held}
@@ -795,17 +840,17 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           {running && (turns.openStart === null || !drawn.some((message) => message.id === turns.openStart)) && (
             <WorkingFor since={busySince ?? turns.openSince} />
           )}
-          {requests?.permissions.filter((permission) => !onItsLine(permission)).map((permission) => (
+          {active && requests?.permissions.filter((permission) => !onItsLine(permission)).map((permission) => (
             <PermissionCard
               key={permission.id}
               permission={permission}
               onReply={(decision, revision) => replyPermission(thread.id, permission.id, decision, revision)}
             />
           ))}
-          {requests?.forms.map((form) => (
+          {active && requests?.forms.map((form) => (
             <QuestionCard key={form.id} form={form} onReply={(answer) => replyForm(thread.id, form.id, answer)} />
           ))}
-          {thread.sandbox && <SandboxQuestions key={`sandbox:${thread.id}`} thread={thread} />}
+          {active && thread.sandbox && <SandboxQuestions key={`sandbox:${thread.id}`} thread={thread} />}
           {thread.sendError && <p role="alert" className="text-xs text-danger">{thread.sendError}</p>}
           {state?.notice && <p role="alert" className="text-xs text-danger" data-testid="chat-notice">{state.notice}</p>}
           {fork.pending && (
@@ -836,9 +881,11 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
         </div>
       </div>
       </ChatTranscriptMenu>
-      <ChatTimeline entries={prompts} scrollRef={scrollRef} onJump={jumpToPrompt} />
-      <ChatQuoteMarks transcriptRef={scrollRef} contentRef={contentRef} quotes={draftQuotes} redraw={messages} />
-      <ChatQuoteButton transcriptRef={scrollRef} onQuote={quote} />
+      {active && <>
+        <ChatTimeline entries={prompts} scrollRef={scrollRef} onJump={jumpToPrompt} />
+        <ChatQuoteMarks transcriptRef={scrollRef} contentRef={contentRef} quotes={draftQuotes} redraw={messages} />
+        <ChatQuoteButton transcriptRef={scrollRef} onQuote={quote} />
+      </>}
       {away && <ChatScrollToBottom onClick={scrollToBottom} />}
       {find && (
         <ChatFindBar
@@ -853,6 +900,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
         />
       )}
       </div>
+      {active && <>
       {/* The box reaches 16px past the transcript's column on each side, so the text typed in it starts where the replies' text does. It takes no
           gutter for the prompt timeline, which sits beside the conversation only: the box keeps one size whether a thread has the rail or not. */}
       <div ref={composerSlot} className="mx-auto w-full max-w-3xl shrink-0 px-2 pb-4 pt-2">
@@ -939,6 +987,7 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
           setRevertTarget(null)
         }}
       />
+      </>}
     </div>
     </QuoteRevealContext.Provider>
     </SubagentOpenContext.Provider>
@@ -949,4 +998,4 @@ export function ChatThreadView({ thread }: { thread: InboxThread }): JSX.Element
     </ChatFileSourceContext.Provider>
     </ChatImagesProvider>
   )
-}
+})

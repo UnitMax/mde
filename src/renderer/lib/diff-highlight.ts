@@ -44,8 +44,13 @@ export async function highlightHunks(path: string, hunks: readonly DiffHunk[]): 
     const parser = await loadCodeParser(language.load)
     if (!parser) return null
     return hunks.map((hunk) => {
-      const before = highlightLines(hunk.lines.filter((line) => line.kind !== 'add').map((line) => line.text).join('\n'), parser)
-      const after = highlightLines(hunk.lines.filter((line) => line.kind !== 'del').map((line) => line.text).join('\n'), parser)
+      // The old side gives the deleted lines their colors and the new side all the others, so a side that gives none
+      // (the old one of code that was only read) is not parsed.
+      const side = (leftOut: 'add' | 'del', needed: boolean): StyledSpan[][] => (needed
+        ? highlightLines(hunk.lines.filter((line) => line.kind !== leftOut).map((line) => line.text).join('\n'), parser)
+        : [])
+      const before = side('add', hunk.lines.some((line) => line.kind === 'del'))
+      const after = side('del', hunk.lines.some((line) => line.kind !== 'del'))
       let oldAt = 0
       let newAt = 0
       return hunk.lines.map((line) => {

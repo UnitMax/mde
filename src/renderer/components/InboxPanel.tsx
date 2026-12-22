@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import {
   AlarmClock,
   AlarmClockOff,
@@ -81,7 +81,7 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useInboxLock } from '@/lib/inbox-root'
 import { cn } from '@/lib/utils'
 import { useInboxChat } from '@/store/inbox-chat'
-import { useInboxChanges, inboxChangesKey } from '@/store/inbox-changes'
+import { useInboxChanges, threadChangesKey } from '@/store/inbox-changes'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useInboxView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
@@ -193,7 +193,31 @@ export function InboxLockedNotice({ compact = false }: { compact?: boolean }): J
 
 type BulkAction = 'pin' | 'read' | 'park'
 
-function InboxThreadRow({
+/** The Snooze menu's times. A component of its own, so they are worked out only while a menu that shows them is open. */
+function SnoozeMenuItems({ now, onSnooze }: { now: number; onSnooze: (until: number) => void }): JSX.Element {
+  return (
+    <>
+      {inboxSnoozeOptions(now).map((option) => (
+        <ContextMenuItem
+          key={option.id}
+          data-testid={`inbox-snooze-${option.id}`}
+          // Worked out again on the click, so "1 hour" is an hour from then, however long the menu was open.
+          onSelect={() => onSnooze(inboxSnoozeOptions().find((choice) => choice.id === option.id)!.until)}
+        >
+          {option.label}
+          <ContextMenuHint>{option.detail}</ContextMenuHint>
+        </ContextMenuItem>
+      ))}
+    </>
+  )
+}
+
+/**
+ * One row of the list. Memoized: the list can hold hundreds of rows, and drawing them all again for every change in the
+ * window (another thread opened, a sidebar resized) is what made those slow. So its props must keep their identity
+ * while nothing about them changed, the handlers included.
+ */
+const InboxThreadRow = memo(function InboxThreadRow({
   thread,
   selected,
   multiSelected,
@@ -221,8 +245,8 @@ function InboxThreadRow({
   showProject: boolean
   /** The row has a second line with the start of the thread's last reply. */
   preview: boolean
-  onSelect: (event: MouseEvent<HTMLButtonElement>) => void
-  onFork: () => void
+  onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>) => void
+  onFork: (thread: InboxThread) => void
 }): JSX.Element {
   const setRead = useWorkspace((state) => state.setInboxThreadRead)
   const setArchived = useWorkspace((state) => state.setInboxThreadArchived)
@@ -253,7 +277,7 @@ function InboxThreadRow({
   // The project's own name and icon; once it has been removed from the Inbox, the folder's name and the plain folder.
   const project = useInboxChat((state) => inboxThreadFolder(thread, state.folders))
   const showChanges = useInboxChanges((state) => state.sidebarChanges)
-  const checkout = useInboxChanges((state) => state.entries[inboxChangesKey(thread.id)]?.value)
+  const checkout = useInboxChanges((state) => state.entries[threadChangesKey(thread)]?.value)
   const branch = checkout?.available ? checkout.branch : thread.branch
   const cueAt = useWorkspace((state) => state.inboxCues[thread.id])
   // A sandbox thread's conversation is in its container: while that is not running there is no reply to show.
@@ -298,7 +322,7 @@ function InboxThreadRow({
             data-unread={unread || undefined}
             aria-current={selected || undefined}
             aria-label={multiSelected ? `${title}, selected` : undefined}
-            onClick={onSelect}
+            onClick={(event) => onSelect(thread, event)}
             className={cn('flex w-full min-w-0 flex-col justify-center rounded pl-4 pr-2 text-left', preview ? 'gap-px py-1.5' : 'h-[30px]')}
           >
             <span
@@ -439,17 +463,7 @@ function InboxThreadRow({
                 Snooze
               </ContextMenuSubTrigger>
               <ContextMenuSubContent>
-                {inboxSnoozeOptions(now).map((option) => (
-                  <ContextMenuItem
-                    key={option.id}
-                    data-testid={`inbox-snooze-${option.id}`}
-                    // Worked out again on the click, so "1 hour" is an hour from then, however long the menu was open.
-                    onSelect={() => snooze(inboxSnoozeOptions().find((choice) => choice.id === option.id)!.until)}
-                  >
-                    {option.label}
-                    <ContextMenuHint>{option.detail}</ContextMenuHint>
-                  </ContextMenuItem>
-                ))}
+                <SnoozeMenuItems now={now} onSnooze={snooze} />
               </ContextMenuSubContent>
             </ContextMenuSub>
           )}
@@ -469,7 +483,7 @@ function InboxThreadRow({
               Clear custom name
             </ContextMenuItem>
           )}
-          <ContextMenuItem disabled={forking} onSelect={onFork}>
+          <ContextMenuItem disabled={forking} onSelect={() => onFork(thread)}>
             <GitFork />
             Fork
           </ContextMenuItem>
@@ -549,7 +563,7 @@ function InboxThreadRow({
       </AlertDialog>
     </>
   )
-}
+})
 
 /** `project` is the name of the project the Inbox is narrowed to, if it is. */
 function emptyMessage(filter: InboxFilter, query: string, project?: string): string {
@@ -650,8 +664,8 @@ function InboxThreadSection({
                   forking={forking}
                   showProject={showProject}
                   preview={preview}
-                  onSelect={(event) => onSelect(thread, event)}
-                  onFork={() => onFork(thread)}
+                  onSelect={onSelect}
+                  onFork={onFork}
                 />
               ))}
             </div>
@@ -682,8 +696,11 @@ function InboxSnoozedSection({ searching, ...rows }: ThreadSectionRows & { searc
   )
 }
 
-/** The Inbox tab of the sidebar: pinned threads first, then most recent activity. */
-export function InboxPanel(): JSX.Element {
+/**
+ * The Inbox tab of the sidebar: pinned threads first, then most recent activity. Memoized, so what changes around it
+ * (the sidebar's width, say) does not draw it again.
+ */
+export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   const threads = useWorkspace((state) => state.inboxThreads)
   useEffect(() => useInboxChanges.getState().prune(threads.map((thread) => thread.id)), [threads])
   const selectedId = useWorkspace((state) => state.selectedInboxThreadId)
@@ -800,18 +817,24 @@ export function InboxPanel(): JSX.Element {
     )
   }
 
+  // The rows are memoized, so the handlers they get stay the same ones; what they do is always the latest.
+  const actions = useRef({ runBulk, updateSelected, selectRow, startFork })
+  actions.current = { runBulk, updateSelected, selectRow, startFork }
+  const rowHandlers = useMemo(() => ({
+    onBulk: (action: BulkAction, value: boolean) => void actions.current.runBulk(action, value),
+    onBulkSnooze: (until: number | null) => void actions.current.updateSelected((thread) => useWorkspace.getState().setInboxThreadSnoozed(thread.id, until)),
+    onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>) => actions.current.selectRow(thread, event),
+    onFork: (thread: InboxThread) => actions.current.startFork(thread),
+  }), [])
   const sectionRows = {
     selectedId,
     selectedIds,
     bulkPending,
-    onBulk: (action: BulkAction, value: boolean) => void runBulk(action, value),
-    onBulkSnooze: (until: number | null) => void updateSelected((thread) => useWorkspace.getState().setInboxThreadSnoozed(thread.id, until)),
+    ...rowHandlers,
     now,
     forking: fork.pending,
     showProject,
     preview: previews,
-    onSelect: selectRow,
-    onFork: startFork,
   }
 
   if (lock) return <InboxLockedNotice compact />
@@ -896,8 +919,8 @@ export function InboxPanel(): JSX.Element {
                     forking={fork.pending}
                     showProject={showProject}
                     preview={previews}
-                    onSelect={(event) => selectRow(thread, event)}
-                    onFork={() => startFork(thread)}
+                    onSelect={sectionRows.onSelect}
+                    onFork={sectionRows.onFork}
                   />
                 ))}
               </div>
@@ -919,4 +942,4 @@ export function InboxPanel(): JSX.Element {
       {anySnoozed && <InboxSnoozedSection threads={snoozed} searching={query.trim() !== ''} {...sectionRows} />}
     </div>
   )
-}
+})

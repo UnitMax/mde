@@ -125,4 +125,17 @@ describe('the pictures of a conversation', () => {
     // folder), but no web address.
     expect(countThreadImages(messages)).toBe(5)
   })
+
+  it('formats no times for a conversation without pictures', () => {
+    const format = vi.spyOn(Intl.DateTimeFormat.prototype as { readonly format: unknown }, 'format', 'get')
+    const clock = vi.spyOn(Date.prototype, 'toLocaleTimeString')
+    threadImages([
+      { kind: 'user', id: 'msg_1', time: 1, text: 'Hi' },
+      { kind: 'assistant', id: 'msg_2', time: 2, agent: 'build', model: { id: 'm', providerId: 'p' }, completed: true, parts: [{ kind: 'text', text: 'Hello' }] },
+    ], { threadId: 'ses_one', directory: DIR })
+    expect(format).not.toHaveBeenCalled()
+    expect(clock).not.toHaveBeenCalled()
+    format.mockRestore()
+    clock.mockRestore()
+  })
 })

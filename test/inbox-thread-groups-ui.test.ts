@@ -219,6 +219,36 @@ describe('Inbox thread list in groups', () => {
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_pin')
     expect(q('inbox-thread-ses_pin')?.getAttribute('aria-current')).toBe('true')
   })
+
+  it('draws only the rows something changed for, and works out snooze times only for an open menu', async () => {
+    const clock = vi.spyOn(Date.prototype, 'toLocaleTimeString')
+    const drawn = vi.spyOn(Date.prototype, 'toLocaleString')
+    try {
+      await render()
+      const rows = drawn.mock.calls.length
+      expect(rows).toBeGreaterThan(3)
+      // No menu is open, so no row has asked for the time of "Tomorrow morning".
+      expect(clock).not.toHaveBeenCalled()
+
+      // A row asks once for the date in its tooltip each time it is drawn.
+      drawn.mockClear()
+      await act(async () => useWorkspace.setState({ selectedInboxThreadId: 'ses_done' }))
+      expect(drawn).toHaveBeenCalledTimes(1)
+      expect(q('inbox-thread-ses_done')!.getAttribute('aria-current')).toBe('true')
+
+      drawn.mockClear()
+      await act(async () => useWorkspace.getState().upsertInboxThread({ ...threads[4]!, title: 'Finished job, renamed' }))
+      expect(drawn).toHaveBeenCalledTimes(1)
+      expect(q('inbox-thread-title-ses_done')!.textContent).toBe('Finished job, renamed')
+
+      drawn.mockClear()
+      await render()
+      expect(drawn).not.toHaveBeenCalled()
+    } finally {
+      clock.mockRestore()
+      drawn.mockRestore()
+    }
+  })
 })
 
 describe('Inbox preview line', () => {

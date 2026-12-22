@@ -110,6 +110,17 @@
     user-select: none;
   }
 
+  /*
+   * An open menu or dialog (Radix) puts these two on <body>, and every element of the page inherits them: Chromium then
+   * worked out the styles of the whole page again before showing it. Held at the values they have anyway, nothing
+   * changes. The pointer is kept from what is behind by a dialog's own backdrop and by a menu's shield
+   * (components/ui/menu-shield.ts). There is no scrollbar on <body> to make up for.
+   */
+  body {
+    pointer-events: auto !important;
+    --removed-body-scroll-bar-size: 0px !important;
+  }
+
   input,
   textarea {
     user-select: text;

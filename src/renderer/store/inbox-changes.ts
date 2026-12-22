@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { panelSqueezedOut, useInboxRoom } from './inbox-room'
-import type { InboxChangesResponse } from '@shared/types'
+import type { InboxChangesResponse, InboxThread } from '@shared/types'
 import { useWorkspace } from './workspace'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { getInboxSidebarChanges, saveInboxSidebarChanges } from '@/lib/inbox-settings'
@@ -83,10 +83,15 @@ const revisions = new Map<string, number>()
 const pending = new Map<string, { details: boolean; promise: Promise<void> }>()
 const detailsRecent: string[] = []
 
+/** Names the checkout a thread runs in, which its changes are kept under; threads in the same one share them. */
+export function threadChangesKey(thread: InboxThread): string {
+  return JSON.stringify([thread.target.kind, thread.target.kind === 'wsl' ? thread.target.distro : '', thread.worktree?.root ?? thread.directory])
+}
+
+/** `threadChangesKey` for where only the ID is at hand: it looks through all threads, so not for each row of a list. */
 export function inboxChangesKey(threadId: string): string {
   const thread = useWorkspace.getState().inboxThreads.find((item) => item.id === threadId)
-  if (!thread) return `deleted:${threadId}`
-  return JSON.stringify([thread.target.kind, thread.target.kind === 'wsl' ? thread.target.distro : '', thread.worktree?.root ?? thread.directory])
+  return thread ? threadChangesKey(thread) : `deleted:${threadId}`
 }
 
 export const useInboxChanges = create<Store>((set, get) => ({
@@ -225,9 +230,13 @@ export const useInboxChanges = create<Store>((set, get) => ({
     }
   },
   prune: (ids) => {
-    const keep = new Set(ids.map(inboxChangesKey))
+    const kept = new Set(ids)
+    const keep = new Set(useWorkspace.getState().inboxThreads.filter((thread) => kept.has(thread.id)).map(threadChangesKey))
+    const gone = Object.keys(get().entries).filter((id) => !keep.has(id))
+    // Nothing to drop is the usual case, and every row of the list listens to this store.
+    if (gone.length === 0) return
     const entries = { ...get().entries }
-    for (const id of Object.keys(entries)) if (!keep.has(id)) {
+    for (const id of gone) {
       delete entries[id]
       revisions.set(id, (revisions.get(id) ?? 0) + 1)
     }

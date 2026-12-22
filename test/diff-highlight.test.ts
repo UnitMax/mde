@@ -34,6 +34,15 @@ describe('syntax colors for a diff', () => {
     expect(shell[0]![1]!.length).toBeGreaterThan(1)
   })
 
+  it('colors code without a change, code that was only added and code that was only deleted', async () => {
+    for (const kind of ['context', 'add', 'del'] as const) {
+      const lines = (await highlightHunks('src/a.ts', [{ lines: [{ kind, text: 'const a = 1' }, { kind, text: '/* b' }, { kind, text: 'c */' }] }]))!
+      expect(lines[0]!.map(text)).toEqual(['const a = 1', '/* b', 'c */'])
+      expect(colorOf(lines[0]![0]!, 'const')).toBe('var(--color-syntax-keyword)')
+      expect(lines[0]![2]!.every((span) => span.style?.color === 'var(--color-fg-subtle)')).toBe(true)
+    }
+  })
+
   it('leaves unknown languages and huge diffs plain', async () => {
     const hunks = diffLines('a', 'b')
     expect(await highlightHunks('notes.unknownext', hunks)).toBeNull()

@@ -52,6 +52,7 @@ import type { McpListener } from './mcp/listener'
 import { checkedInboxFolderPlace } from './ipc'
 import { toWsl } from './wsl/paths'
 import { BROWSER_FILE, BROWSER_PARTITION, MdeBrowser } from './browser'
+import { rememberPreviews } from './image-previews'
 import { mayPreviewImage } from './image-size'
 
 let mainWindow: BrowserWindow | null = null
@@ -404,7 +405,7 @@ if (bridgeLaunch) {
       onDirectory: (target, directory) => bridgeStandby?.use(target, directory)
     })
     previewClient = serviceClient
-    const previewAttachment = (bytes: Buffer): string | undefined => {
+    const previewAttachment = rememberPreviews((bytes) => {
       // Decoding takes memory for every pixel, so the size the header gives is checked first.
       if (!mayPreviewImage(bytes)) return undefined
       const image = nativeImage.createFromBuffer(bytes)
@@ -417,7 +418,7 @@ if (bridgeLaunch) {
       if (png.length <= 180_000) return png
       const jpeg = `data:image/jpeg;base64,${small.toJPEG(82).toString('base64')}`
       return jpeg.length <= 180_000 ? jpeg : undefined
-    }
+    })
     inboxDrafts = new InboxDraftStore(join(app.getPath('userData'), 'inbox-drafts'), previewAttachment, (key) => {
       // A thread's draft goes with the thread. A new thread's draft belongs to no one place: its folder may
       // have been removed since, and it then opens in whichever folder the page shows.

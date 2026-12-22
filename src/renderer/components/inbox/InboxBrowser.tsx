@@ -24,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { MENU_SHIELD_SELECTOR } from '@/components/ui/menu-shield'
 import { cn } from '@/lib/utils'
 import { openInSystemBrowser } from '@/lib/web-links'
 import { useInboxBrowser } from '@/store/inbox-browser'
@@ -48,7 +49,8 @@ function intersects(a: DOMRect, b: DOMRect): boolean {
  */
 function coveredPanel(panel: HTMLElement, rect: DOMRect): boolean {
   for (const child of Array.from(document.body.children)) {
-    if (!(child instanceof HTMLElement) || child.contains(panel) || child.tagName === 'SCRIPT' || child.tagName === 'STYLE') continue
+    if (!(child instanceof HTMLElement) || child.contains(panel) || child.tagName === 'SCRIPT' || child.tagName === 'STYLE' ||
+      child.matches(MENU_SHIELD_SELECTOR)) continue
     if (intersects(child.getBoundingClientRect(), rect)) return true
   }
   for (const layer of Array.from(document.querySelectorAll<HTMLElement>(LAYERS))) {
@@ -62,10 +64,9 @@ function coveredPanel(panel: HTMLElement, rect: DOMRect): boolean {
       const x = rect.left + ((column + 0.5) * rect.width) / columns
       const y = rect.top + ((row + 0.5) * rect.height) / rows
       const hit = document.elementFromPoint(x, y)
-      // A modal menu turns off pointer events for the whole body, so the hit test then passes through the app to the
-      // page's background wherever the menu is not. The background is never over the panel; the menu itself was
-      // measured above.
-      if (hit && hit !== document.documentElement && hit !== document.body && !panel.contains(hit)) return true
+      // An open menu has a clear shield over the whole window (components/ui/menu-shield.ts), which is hit wherever the
+      // menu is not. Neither that nor the page's background is over the panel; the menu itself was measured above.
+      if (hit && hit !== document.documentElement && hit !== document.body && !hit.matches(MENU_SHIELD_SELECTOR) && !panel.contains(hit)) return true
     }
   }
   return false

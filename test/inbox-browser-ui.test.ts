@@ -342,18 +342,20 @@ describe('Inbox Browser tab', () => {
     expect(api.setBounds).toHaveBeenLastCalledWith(null)
   })
 
-  it('keeps the page on screen while a modal menu elsewhere turns off pointer events for the whole window', async () => {
+  it('keeps the page on screen while a menu elsewhere has its clear shield over the whole window', async () => {
     const rect = { x: 900, y: 80, left: 900, top: 80, right: 1260, bottom: 680, width: 360, height: 600, toJSON: () => ({}) }
     const away = { x: 100, y: 500, left: 100, top: 500, right: 400, bottom: 700, width: 300, height: 200, toJSON: () => ({}) }
     const original = HTMLElement.prototype.getBoundingClientRect
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.dataset.testid === 'inbox-browser-viewport') return rect as DOMRect
+      if (this.dataset.testid === 'inbox-browser-viewport' || this.dataset.menuShield === '') return rect as DOMRect
       if (this.dataset.testid === 'menu') return away as DOMRect
       return original.call(this)
     })
     let viewport: HTMLElement | null = null
-    // With pointer events off on <body>, the hit test finds the page's background instead of the panel.
-    vi.spyOn(document, 'elementFromPoint').mockImplementation(() => (document.body.style.pointerEvents === 'none' ? document.documentElement : viewport))
+    // The shield lies over everything, so the hit test finds it instead of the panel.
+    const shield = document.createElement('div')
+    shield.dataset.menuShield = ''
+    vi.spyOn(document, 'elementFromPoint').mockImplementation(() => (shield.isConnected ? shield : viewport))
     useInboxChanges.setState({ tab: 'browser' })
     useInboxBrowser.setState({ state: state([tab()]) })
     await sidebar()
@@ -363,14 +365,13 @@ describe('Inbox Browser tab', () => {
     const menu = document.createElement('div')
     menu.dataset.testid = 'menu'
     await act(async () => {
-      document.body.append(menu)
-      document.body.style.pointerEvents = 'none'
+      document.body.append(shield, menu)
       await new Promise((resolve) => setTimeout(resolve, 450))
     })
     expect(api.setBounds).toHaveBeenLastCalledWith({ x: 900, y: 80, width: 360, height: 600 })
     expect(api.setBounds).not.toHaveBeenCalledWith(null)
     menu.remove()
-    document.body.style.pointerEvents = ''
+    shield.remove()
   })
 
   it('hides the page while the drop-down terminal covers it, and shows it again after', async () => {

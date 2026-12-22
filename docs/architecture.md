@@ -556,6 +556,11 @@ no tint on the row, so that what needs you stands out more than what is merely n
 (`.soft-card`, the message box's hairline and soft lift); every row has a clear border of the same width, so opening
 one moves nothing.
 
+Rows and panel are memoized: the list can hold hundreds of rows, and drawing them all again on every change in the window
+made opening a thread, F10 and dragging a sidebar slow. A row therefore gets handlers that keep their identity
+(`rowHandlers`), and what only its menu needs (the Snooze times, whose dates are slow to format) belongs in a component
+the menu draws once it is open.
+
 **Preview line.** A switch in the toolbar's menu and in Settings → Inbox (`mde.inbox-previews`, off by default;
 `store/inbox-view.ts`) adds a second line to every row with the start of the thread's last reply, which tells apart
 threads with the same title (agents name many "Greeting"). The main process keeps it in `inbox.json` as the thread's
@@ -1859,9 +1864,23 @@ draws more by itself. A thread that stays open gathers every message of a long r
 left the store keeps only its newest 50 (`CHAT_KEPT_MESSAGES`) to show at once the next time, marked
 `cut`; the next read replaces them with the newest page and its cursor instead of adding to them.
 
+**Kept chats.** The two chats left last stay drawn but hidden (`KeptChats` in `InboxThreadView.tsx`, `KEPT_CHATS`), also
+while the new-thread page is open, because drawing the messages is most of the work of opening a chat. Going back to one
+shows it at once and then reads it again like any other. A hidden chat is as good as gone: `active` is false in
+`ChatThreadView`, which then draws only the messages and leaves out the message box, the timeline and the cards, and does
+not subscribe, poll, or listen to keys. An effect or element added there has to ask for `active` too. A chat that is
+opened again starts at its newest message, with the find bar shut and the agent and model it last used, whether it was
+kept or not; only steps and turns unfolded in a kept chat are still open. It costs a few MB for each. What looks for an
+element of the conversation in the whole document has to skip the hidden ones (`.hidden`).
+
 **Table selection.** Read-only Markdown previews, including Inbox replies and reasoning, omit ProseMirror’s
 table editing plugin so a drag starting in a header or body cell selects ordinary text across rows.
 The To Do description editor retains cell selection.
+
+**One drawing per reply.** A chat reply is shown with `ChatEditorContent`, not Tiptap's `EditorContent`, which draws a
+reply's HTML once when the editor is made, again when it mounts and a third time when it unmounts. This **relies on
+Tiptap internals**: the note at the top of `components/inbox/ChatEditorContent.tsx` lists them and says how to go back,
+and `test/chat-editor-content-ui.test.ts` fails when one changes. Read both when upgrading Tiptap.
 
 **Long replies and reasoning.** Every Markdown editor gets its own `marked` parser
 (`markdownPreviewExtensions()` and `markdownExtensions()` in `lib/markdown-extensions.ts` build a fresh list
@@ -2446,7 +2465,8 @@ counts, and the diff open under it, hung from the rail, with its tinted lines as
 gutter, green and red tints taken from the theme's `ok` and `danger` colors, a mark on the words
 that changed within a line, and syntax colors from the same table as the file viewer
 (`lib/syntax-style.ts`). Each side of a hunk is colored as its own piece of code, so a comment or
-string spanning lines reads right; a language that is unknown or too big shows plain. The diff is
+string spanning lines reads right; a language that is unknown or too big shows plain. Code is parsed for its
+colors only when its row is open (the file a `read` step shows too): a conversation can hold dozens of closed steps. The diff is
 open by default and folds from its row; a diff over 40 lines starts at 28 with "Show N more
 lines". A whole file written at once is only lightly tinted. For a finished edit the diff is the
 one OpenCode reports in the tool's metadata (`filediff`, or `files` when it lists several), kept
@@ -2560,6 +2580,13 @@ the click put it when the mouse closed or chose from the menu, and hands it back
 the last input was a key (`lib/input-modality.ts`, which watches the window's key and pointer presses). A
 menu that sets its own `onCloseAutoFocus` (the model menu returning to the message box, the terminal's
 tab menus) is not affected.
+
+What is behind an open menu or select list does not take the pointer: a click outside only closes it. Radix does this
+with `pointer-events: none` on `<body>`, which every element inherits, so opening any menu or dialog made Chromium
+restyle the whole page (about 25 ms with 100 threads, twice for a menu). `index.css` therefore holds that property, and
+the scroll lock's scrollbar variable, still on `<body>`; a dialog's backdrop covers the page anyway, and a menu or list
+gets a clear element right behind it (`MenuShield` in `components/ui/menu-shield.ts`). A new kind of modal popup needs
+one or the other. The MDE browser's check for what lies over its page leaves the shield out.
 
 Menus look like the message box: dropdown menus, right-click menus and select lists (`components/ui/dropdown-menu.tsx`,
 `context-menu.tsx`, `select.tsx`) wear `.soft-menu` in `index.css`, a hairline border and a soft lift a little
@@ -3528,7 +3555,9 @@ full-window image viewer. Nothing is fetched from the web for it, and no instruc
   still says `[file <name>]`.
 - **Previews and full pictures.** Previews are made in the main process (`previewAttachment` in `main/index.ts`): at most
   320 pixels a side, PNG, or JPEG when a busy PNG would pass 180,000 characters, only of a picture whose header gives a
-  size within 50 million pixels. The full picture is read only when it is opened: `chat.image` reads one message again
+  size within 50 million pixels. They are remembered in memory by the picture's bytes (`main/image-previews.ts`, at most
+  16 million characters), because an open conversation is read again for every step of the agent and decoding its
+  pictures each time held up the main process. The full picture is read only when it is opened: `chat.image` reads one message again
   with `session.message.get` and takes the picture at its place (a sent file's place among the message's files, which
   its attachment ID ends with, or a tool picture's place in its output), or a draft's saved copy; `files.image` reads a
   picture of the folder. Both answer raw bytes, checked by `checkImage` (`main/image-size.ts`): the kind from the bytes

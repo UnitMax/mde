@@ -2,6 +2,7 @@ import * as React from 'react'
 import * as SelectPrimitive from '@radix-ui/react-select'
 import { Check, ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { MENU_SHIELDED_CLASS, MenuShield, useContentRef } from './menu-shield'
 import {
   MENU_CHECK_CLASS,
   MENU_CHECKED_ROW_CLASS,
@@ -55,25 +56,30 @@ SelectTrigger.displayName = SelectPrimitive.Trigger.displayName
 export const SelectContent = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
->(({ className, children, position = 'popper', ...props }, ref) => (
-  <SelectPrimitive.Portal>
-    <SelectPrimitive.Content
-      ref={ref}
-      position={position}
-      collisionPadding={MENU_EDGE}
-      className={cn(
-        MENU_SURFACE_CLASS,
-        'max-h-72 min-w-[8rem]',
-        // As wide as its field, or wider when a choice needs it.
-        position === 'popper' && 'min-w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-content-available-width)] translate-y-1',
-        className
-      )}
-      {...props}
-    >
-      <SelectPrimitive.Viewport className={MENU_PADDING_CLASS}>{children}</SelectPrimitive.Viewport>
-    </SelectPrimitive.Content>
-  </SelectPrimitive.Portal>
-))
+>(({ className, children, position = 'popper', ...props }, ref) => {
+  const [content, setContent] = useContentRef(ref)
+  return (
+    <SelectPrimitive.Portal>
+      <SelectPrimitive.Content
+        ref={setContent}
+        position={position}
+        collisionPadding={MENU_EDGE}
+        className={cn(
+          MENU_SURFACE_CLASS,
+          MENU_SHIELDED_CLASS,
+          'max-h-72 min-w-[8rem]',
+          // As wide as its field, or wider when a choice needs it.
+          position === 'popper' && 'min-w-[var(--radix-select-trigger-width)] max-w-[var(--radix-select-content-available-width)] translate-y-1',
+          className
+        )}
+        {...props}
+      >
+        <MenuShield content={content} />
+        <SelectPrimitive.Viewport className={MENU_PADDING_CLASS}>{children}</SelectPrimitive.Viewport>
+      </SelectPrimitive.Content>
+    </SelectPrimitive.Portal>
+  )
+})
 SelectContent.displayName = SelectPrimitive.Content.displayName
 
 export const SelectItem = React.forwardRef<

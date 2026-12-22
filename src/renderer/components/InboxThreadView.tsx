@@ -1,5 +1,6 @@
 import { InboxAutomationsDialog } from '@/components/inbox/InboxAutomationsDialog'
-import { useEffect, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react'
+import type { InboxThread } from '@shared/types'
 import { InboxLockedNotice } from '@/components/InboxPanel'
 import { useInboxLock } from '@/lib/inbox-root'
 import { ChatThreadView } from '@/components/inbox/ChatThreadView'
@@ -14,8 +15,34 @@ import { useWorkspace } from '@/store/workspace'
 import { isShortcut } from '@/store/shortcuts'
 
 /** The area under the thread's header, which the conversation (or the new-thread page) fills. */
-function ThreadArea({ page = false, children }: { page?: boolean; children: ReactNode }): JSX.Element {
-  return <div className={cn('flex min-h-0 flex-1 flex-col', page && 'h-full')}>{children}</div>
+function ThreadArea({ page = false, hidden = false, children }: { page?: boolean; hidden?: boolean; children: ReactNode }): JSX.Element {
+  return <div className={cn('flex min-h-0 flex-1 flex-col', page && 'h-full', hidden && 'hidden')}>{children}</div>
+}
+
+/** How many chats stay drawn, hidden, after they were left, besides the open one. */
+export const KEPT_CHATS = 2
+
+/**
+ * The open chat, and the ones left last, which stay drawn but hidden: drawing a chat's messages is most of the work of
+ * opening it, so going back to one of these shows it at once. A hidden chat does nothing (`active` in ChatThreadView)
+ * and gets the thread as it was when it was left, so that news about it does not draw it again out of sight. With no
+ * thread open (the new-thread page) all of them are hidden.
+ */
+function KeptChats({ threads, open }: { threads: readonly InboxThread[]; open: InboxThread | null }): JSX.Element {
+  /** The chats that are drawn, the last one opened first. */
+  const kept = useRef<InboxThread[]>([])
+  kept.current = [...(open ? [open] : []), ...kept.current.filter((chat) => chat.id !== open?.id && threads.some((thread) => thread.id === chat.id))]
+    .slice(0, KEPT_CHATS + 1)
+  return (
+    <>
+      {/* In one fixed order, so that opening another chat moves none of them in the page. */}
+      {[...kept.current].sort((a, b) => (a.id < b.id ? -1 : 1)).map((chat) => (
+        <ThreadArea key={chat.id} hidden={chat.id !== open?.id}>
+          <ChatThreadView thread={chat} active={chat.id === open?.id} />
+        </ThreadArea>
+      ))}
+    </>
+  )
 }
 
 /**
@@ -75,34 +102,33 @@ export function InboxThreadView(): JSX.Element {
     </div>
   )
   if (lock) return <div className="flex h-full flex-col">{corner}<div className="min-h-0 flex-1 pb-(--window-row)"><InboxLockedNotice /></div></div>
-  if (!thread) {
-    return (
-      <div className="flex h-full flex-col">
-        {corner}
-        <ThreadArea page><NewThreadView /></ThreadArea>
-        <InboxAutomationsDialog />
-      </div>
-    )
-  }
-
+  const covered = Boolean(trail && trail.length > 0)
+  // One tree with and without an open thread, so that the chats kept drawn (KeptChats) outlive a visit to the new-thread page.
   return (
     // Something new in the open thread stays unread until the person acts in it: a click anywhere in the thread,
     // or a key (typing a reply). Capture, so an editor that stops the event still counts.
-    <div className="flex h-full min-h-0 flex-col" onPointerDownCapture={markSeen} onKeyDownCapture={markSeen}>
+    <div className="flex h-full min-h-0 flex-col" onPointerDownCapture={thread ? markSeen : undefined} onKeyDownCapture={thread ? markSeen : undefined}>
+      {!thread && (
+        <div key="page" className="flex h-full flex-col">
+          {corner}
+          <ThreadArea page><NewThreadView /></ThreadArea>
+        </div>
+      )}
       {/* A subagent opened from the thread is read in its place. The thread stays drawn underneath, hidden, so going
           back finds it as it was left, with its message box and scroll place. */}
-      {trail && trail.length > 0 && (
-        <ThreadArea><SubagentView key={trail[trail.length - 1]!.sessionId} thread={thread} trail={trail} /></ThreadArea>
+      {thread && trail && covered && (
+        <ThreadArea key="subagent"><SubagentView key={trail[trail.length - 1]!.sessionId} thread={thread} trail={trail} /></ThreadArea>
       )}
       {/* The header floats over the top of the conversation, which starts below it and scrolls on beneath it. Its
           peeks open above what floats over the conversation, such as the find bar; isolated, so what opens over the
           whole area (a diff, the Git graph) still covers the header. */}
       <div
-        className={cn('@container/conversation relative isolate flex min-h-0 flex-1 flex-col', trail && trail.length > 0 && 'hidden')}
+        key="thread"
+        className={cn('@container/conversation relative isolate flex min-h-0 flex-1 flex-col', (!thread || covered) && 'hidden')}
         style={{ '--thread-header-space': THREAD_HEADER_SPACE } as CSSProperties}
       >
-        <ThreadHeader thread={thread} />
-        <ThreadArea><ChatThreadView key={thread.id} thread={thread} /></ThreadArea>
+        {thread && <ThreadHeader thread={thread} />}
+        <KeptChats threads={threads} open={thread} />
       </div>
       <InboxAutomationsDialog />
     </div>
