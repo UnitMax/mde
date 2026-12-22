@@ -829,7 +829,7 @@ Generated from `package-lock.json` by `npm run licenses`. 268 shipped package en
 | `detect-node-es` | `1.1.0` | no | MIT | https://registry.npmjs.org/detect-node-es/-/detect-node-es-1.1.0.tgz |
 | `dompurify` | `3.5.1` | yes | (MPL-2.0 OR Apache-2.0) | https://registry.npmjs.org/dompurify/-/dompurify-3.5.1.tgz |
 | `elkjs` | `0.9.3` | no | EPL-2.0 | https://registry.npmjs.org/elkjs/-/elkjs-0.9.3.tgz |
-| `es-toolkit` | `1.52.0` | no | MIT | https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.52.0.tgz |
+| `es-toolkit` | `1.54.0` | no | MIT | https://registry.npmjs.org/es-toolkit/-/es-toolkit-1.54.0.tgz |
 | `fast-equals` | `5.4.1` | no | MIT | https://registry.npmjs.org/fast-equals/-/fast-equals-5.4.1.tgz |
 | `get-nonce` | `1.0.1` | no | MIT | https://registry.npmjs.org/get-nonce/-/get-nonce-1.0.1.tgz |
 | `hachure-fill` | `0.5.2` | no | MIT | https://registry.npmjs.org/hachure-fill/-/hachure-fill-0.5.2.tgz |
@@ -3776,7 +3776,7 @@ version(s), and exceptions or additional permissions here}.”
 
 ### Notice text 56
 
-Packages: `es-toolkit@1.52.0`
+Packages: `es-toolkit@1.54.0`
 
 Files:
 
@@ -3808,7 +3808,7 @@ SOFTWARE.
 
 ### Notice text 57
 
-Packages: `es-toolkit@1.52.0`
+Packages: `es-toolkit@1.54.0`
 
 Files:
 
