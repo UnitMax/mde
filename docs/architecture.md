@@ -3541,7 +3541,9 @@ full-window image viewer. Nothing is fetched from the web for it, and no instruc
   still says `[file <name>]`.
 - **Previews and full pictures.** Previews are made in the main process (`previewAttachment` in `main/index.ts`): at most
   320 pixels a side, PNG, or JPEG when a busy PNG would pass 180,000 characters, only of a picture whose header gives a
-  size within 50 million pixels. The full picture is read only when it is opened: `chat.image` reads one message again
+  size within 50 million pixels. They are remembered in memory by the picture's bytes (`main/image-previews.ts`, at most
+  16 million characters), because an open conversation is read again for every step of the agent and decoding its
+  pictures each time held up the main process. The full picture is read only when it is opened: `chat.image` reads one message again
   with `session.message.get` and takes the picture at its place (a sent file's place among the message's files, which
   its attachment ID ends with, or a tool picture's place in its output), or a draft's saved copy; `files.image` reads a
   picture of the folder. Both answer raw bytes, checked by `checkImage` (`main/image-size.ts`): the kind from the bytes
