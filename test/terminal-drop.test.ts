@@ -1,5 +1,6 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import { promises as realFs } from 'node:fs'
 import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +11,13 @@ const wslMock = vi.hoisted(() => ({
   runWslCommand: vi.fn(),
   toWsl: vi.fn()
 }))
+
+const fsMock = vi.hoisted(() => ({ stat: vi.fn() }))
+
+vi.mock('node:fs/promises', async (original) => {
+  const actual = await original<typeof import('node:fs/promises')>()
+  return { ...actual, stat: fsMock.stat }
+})
 
 vi.mock('../src/main/wsl/distros', async () => {
   const actual = await vi.importActual<typeof import('../src/main/wsl/distros')>(
@@ -59,13 +67,39 @@ function droppedFile(nativePath?: string, name = 'image.png'): DropPtyFile {
   return { name, ...(nativePath ? { nativePath } : {}) }
 }
 
-/** A native terminal takes this computer's own paths. Windows has none: its terminals run in WSL, and those drops have tests of their own. */
-const nativeTerminalIt = it.skipIf(process.platform === 'win32')
+/**
+ * The terminals there are: a shell in WSL on Windows, which takes Windows paths translated, and a native one on Linux and
+ * macOS. Both are tested on every system, with the paths and answers of the one they are about.
+ */
+const TERMINALS = [
+  {
+    where: 'WSL on Windows',
+    platform: 'win32',
+    target: { kind: 'wsl', distro: 'Ubuntu-24.04', path: '/home/me' },
+    dropped: (name: string) => `C:\\Users\\Me\\${name}`,
+    pasted: (name: string) => `/mnt/c/Users/Me/${name}`,
+  },
+  {
+    where: 'a native terminal',
+    platform: 'linux',
+    target: { kind: 'native', path: '/home/me' },
+    dropped: (name: string) => `/home/me/${name}`,
+    pasted: (name: string) => `/home/me/${name}`,
+  },
+] as const
+
+/** Every dropped file exists, wherever the terminal looks for it. */
+function dropsExist(): void {
+  fsMock.stat.mockResolvedValue({})
+  wslMock.toWsl.mockImplementation(async (_distro: string, path: string) => path.replace('C:', '/mnt/c').replaceAll('\\', '/'))
+  wslMock.runWslCommand.mockResolvedValue({ stdout: '', stderr: '', code: 0 })
+}
 
 describe('terminal file drops', () => {
   beforeEach(() => {
     wslMock.runWslCommand.mockReset()
     wslMock.toWsl.mockReset()
+    fsMock.stat.mockReset().mockImplementation(realFs.stat)
   })
 
   it('formats POSIX paths with safe single-quote escaping', () => {
@@ -243,56 +277,37 @@ describe('terminal file drops', () => {
     }
   })
 
-  nativeTerminalIt('does not paste a live command when a spoofed pane claims to be a TUI', async () => {
+  it.each(TERMINALS)('does not paste a live command when a spoofed pane claims to be a TUI: $where', async ({ platform, target, dropped, pasted }) => {
     // Terminal output can enter the alternate screen and never leave it, so a
     // real shell prompt can be drawing in a pane mde classifies as a TUI. A
     // dropped filename from a cloned repository must stay inert there.
-    const directory = await mkdtemp(join(tmpdir(), 'mde-drop-'))
-    const hostile = join(directory, 'a$(touch sentinel).png')
-    const plain = join(directory, 'plain.png')
-    await writeFile(hostile, '')
-    await writeFile(plain, '')
-
-    try {
-      await expect(
-        resolveTerminalDrop(
-          session({ path: directory }),
-          process.platform,
-          [droppedFile(plain, 'plain.png'), droppedFile(hostile, 'a$(touch sentinel).png')],
-          'tui'
-        )
-      ).resolves.toEqual({
-        insertions: [`${plain} `, `'${hostile}' `],
-        acceptedCount: 2,
-        rejections: [],
-        quotedForSafety: 1
-      })
-    } finally {
-      await rm(directory, { recursive: true, force: true })
-    }
+    dropsExist()
+    const hostile = 'a$(touch sentinel).png'
+    await expect(
+      resolveTerminalDrop(
+        session(target),
+        platform,
+        [droppedFile(dropped('plain.png'), 'plain.png'), droppedFile(dropped(hostile), hostile)],
+        'tui'
+      )
+    ).resolves.toEqual({
+      insertions: [`${pasted('plain.png')} `, `'${pasted(hostile)}' `],
+      acceptedCount: 2,
+      rejections: [],
+      quotedForSafety: 1
+    })
   })
 
-  nativeTerminalIt('leaves an ordinary agent-TUI drop unquoted', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'mde-drop-'))
-    const plain = join(directory, 'My Screenshot.png')
-    await writeFile(plain, '')
-
-    try {
-      await expect(
-        resolveTerminalDrop(
-          session({ path: directory }),
-          process.platform,
-          [droppedFile(plain, 'My Screenshot.png')],
-          'tui'
-        )
-      ).resolves.toEqual({
-        insertions: [`${plain} `],
-        acceptedCount: 1,
-        rejections: []
-      })
-    } finally {
-      await rm(directory, { recursive: true, force: true })
-    }
+  it.each(TERMINALS)('leaves an ordinary agent-TUI drop unquoted: $where', async ({ platform, target, dropped, pasted }) => {
+    dropsExist()
+    const name = 'My Screenshot.png'
+    await expect(
+      resolveTerminalDrop(session(target), platform, [droppedFile(dropped(name), name)], 'tui')
+    ).resolves.toEqual({
+      insertions: [`${pasted(name)} `],
+      acceptedCount: 1,
+      rejections: []
+    })
   })
 
   it('translates an accessible Windows drop into the active WSL distro', async () => {
