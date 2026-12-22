@@ -3,6 +3,7 @@ import * as ContextMenuPrimitive from '@radix-ui/react-context-menu'
 import { ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MENU_SEPARATOR_CLASS } from './menu-separator'
+import { MENU_SHIELDED_CLASS, MenuShield, useContentRef } from './menu-shield'
 import {
   MENU_DESTRUCTIVE_CLASS,
   MENU_EDGE,
@@ -56,16 +57,22 @@ ContextMenuSubContent.displayName = ContextMenuPrimitive.SubContent.displayName
 export const ContextMenuContent = React.forwardRef<
   React.ElementRef<typeof ContextMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof ContextMenuPrimitive.Content>
->(({ className, ...props }, ref) => (
-  <ContextMenuPrimitive.Portal>
-    <ContextMenuPrimitive.Content
-      ref={ref}
-      collisionPadding={MENU_EDGE}
-      className={cn(CONTENT_CLASS, className)}
-      {...props}
-    />
-  </ContextMenuPrimitive.Portal>
-))
+>(({ className, children, ...props }, ref) => {
+  const [content, setContent] = useContentRef(ref)
+  return (
+    <ContextMenuPrimitive.Portal>
+      <ContextMenuPrimitive.Content
+        ref={setContent}
+        collisionPadding={MENU_EDGE}
+        className={cn(CONTENT_CLASS, MENU_SHIELDED_CLASS, className)}
+        {...props}
+      >
+        <MenuShield content={content} />
+        {children}
+      </ContextMenuPrimitive.Content>
+    </ContextMenuPrimitive.Portal>
+  )
+})
 ContextMenuContent.displayName = ContextMenuPrimitive.Content.displayName
 
 /** `destructive` is quiet like any other row until it is pointed at, then red. */

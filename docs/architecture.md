@@ -2566,6 +2566,13 @@ the last input was a key (`lib/input-modality.ts`, which watches the window's ke
 menu that sets its own `onCloseAutoFocus` (the model menu returning to the message box, the terminal's
 tab menus) is not affected.
 
+What is behind an open menu or select list does not take the pointer: a click outside only closes it. Radix does this
+with `pointer-events: none` on `<body>`, which every element inherits, so opening any menu or dialog made Chromium
+restyle the whole page (about 25 ms with 100 threads, twice for a menu). `index.css` therefore holds that property, and
+the scroll lock's scrollbar variable, still on `<body>`; a dialog's backdrop covers the page anyway, and a menu or list
+gets a clear element right behind it (`MenuShield` in `components/ui/menu-shield.ts`). A new kind of modal popup needs
+one or the other. The MDE browser's check for what lies over its page leaves the shield out.
+
 Menus look like the message box: dropdown menus, right-click menus and select lists (`components/ui/dropdown-menu.tsx`,
 `context-menu.tsx`, `select.tsx`) wear `.soft-menu` in `index.css`, a hairline border and a soft lift a little
 above `.soft-card`'s (on a dark ground a faint top edge and a deep, diffuse shadow), not a dark halo.
