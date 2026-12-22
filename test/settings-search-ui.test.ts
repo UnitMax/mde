@@ -137,6 +137,21 @@ describe('Settings', () => {
     useInboxView.setState({ workStyle: 'stroke' })
   })
 
+  it('finds the step transition by its name and by words only its keywords have, and changes it', async () => {
+    await show()
+    for (const query of ['step transition', 'smooth', 'fade']) {
+      await type(query)
+      expect(q('[data-testid="settings-inbox-step-transition"]')).not.toBeNull()
+    }
+    expect(q('[data-testid="step-transition-sweep"]')!.getAttribute('aria-checked')).toBe('true')
+    await act(async () => q('[data-testid="step-transition-roll"]')!.click())
+    expect(useInboxView.getState().stepTransition).toBe('roll')
+    expect(localStorage.getItem('mde.inbox-step-transition')).toBe('roll')
+    // Each tile plays its own.
+    expect(q('[data-testid="step-transition-dissolve"] .swap-words')!.dataset.transition).toBe('dissolve')
+    useInboxView.setState({ stepTransition: 'sweep' })
+  })
+
   it('finds single settings inside the larger panels, and a row by a word only its keywords have', async () => {
     await show()
     await type('volume')

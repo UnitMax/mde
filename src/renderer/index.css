@@ -1512,17 +1512,24 @@
  */
 /* A step that starts arrives with a short rise; the mark that replaces its spinner when it ends settles in. */
 .chat-rise {
-  animation: mde-rise 220ms cubic-bezier(0.2, 0.7, 0.3, 1);
+  interpolate-size: allow-keywords;
+  animation: mde-rise 320ms cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 .chat-settle {
   animation: mde-settle 240ms cubic-bezier(0.2, 0.7, 0.3, 1);
 }
 
+/* A new row makes its own room, so that what is around it glides rather than jumps. */
 @keyframes mde-rise {
   from {
+    height: 0;
     opacity: 0;
-    transform: translateY(3px);
+    overflow: clip;
+  }
+  to {
+    height: auto;
+    overflow: clip;
   }
 }
 
@@ -1552,168 +1559,136 @@
 }
 
 /*
- * Running work as dots (WorkMark): nine dots that light up in a pattern by the kind of work. Each dot runs the same beat (lit,
- * fading, out) and its delay sets where it falls in the pattern: by column for a command (a sweep), by row for reading
- * (a scan), in reading order for writing, and at its own pace for thinking (a twinkle). The delays are negative so a row
- * starts mid-pattern rather than dark. `--work-unit` is a pixel of the 15px slot; Settings draws the mark larger.
+ * Running work (WorkMark), as a grid of dots or as an M of pixels. The grid itself stands still, dim. The light on it is a
+ * layer in each pixel for the kind of work under way (`.work-light`): when that changes the new light comes in while the
+ * old one goes out, so the mark is never cut over or started again, however fast the work changes. `--wait` is how long
+ * after the first pixel each one changes, along the way the chosen transition goes.
  *
- * At a display scale like 175% neither a dot nor the way to the next is a whole number of screen pixels, and each dot
- * was rounded by where it fell, so two marks on one page looked unlike. Hence both are whole screen pixels here
- * (`--device-pixel`, from lib/device-pixel.ts).
+ * `--work-unit` is a pixel of the 15px slot; Settings draws the mark larger. At a display scale like 175% neither a
+ * pixel nor the way to the next is a whole number of screen pixels, and each was rounded by where it fell, so two marks
+ * on one page looked unlike. Hence both are whole screen pixels here (`--device-pixel`, from lib/device-pixel.ts).
+ *
+ * In a pattern, `--period` is one round, and each pixel is `--step` times `--at` behind the first.
  */
-.work-dots {
-  display: grid;
-  --work-dot: round(calc(3 * var(--work-unit, 1px)), var(--device-pixel, 1px));
-  grid-template-columns: repeat(3, var(--work-dot));
-  grid-auto-rows: var(--work-dot);
-  gap: round(calc(2 * var(--work-unit, 1px)), var(--device-pixel, 1px));
-  padding: round(var(--work-unit, 1px), var(--device-pixel, 1px)) 0 0 round(var(--work-unit, 1px), var(--device-pixel, 1px));
-  place-content: start;
-}
-
-.work-dots > i {
-  border-radius: var(--work-unit, 1px);
-  background: currentColor;
-  box-shadow: 0 0 2px color-mix(in oklab, currentColor 40%, transparent);
-  opacity: 0.12;
-  animation: mde-dot-beat var(--period) ease-out infinite;
-  animation-delay: calc(var(--step) * var(--at) - var(--period));
-}
-
-.work-dots[data-pattern='run'] > i {
-  --period: 680ms;
-  --step: 170ms;
-  --at: var(--c);
-}
-
-.work-dots[data-pattern='read'] > i {
-  --period: 800ms;
-  --step: 200ms;
-  --at: var(--r);
-}
-
-.work-dots[data-pattern='write'] > i {
-  --period: 1080ms;
-  --step: 90ms;
-  --at: var(--i);
-  animation-name: mde-dot-type;
-}
-
-.work-dots[data-pattern='think'] > i {
-  --step: 0ms;
-  --at: 0;
-  animation-name: mde-dot-twinkle;
-  animation-timing-function: ease-in-out;
-}
-
-/* Each dot twinkles at its own pace, the paces chosen so the grid never lights the same way twice in a row. */
-.work-dots[data-pattern='think'] > i:nth-child(1) { --period: 1.9s; animation-delay: -0.3s; }
-.work-dots[data-pattern='think'] > i:nth-child(2) { --period: 2.6s; animation-delay: -1.7s; }
-.work-dots[data-pattern='think'] > i:nth-child(3) { --period: 1.4s; animation-delay: -0.9s; }
-.work-dots[data-pattern='think'] > i:nth-child(4) { --period: 2.2s; animation-delay: -1.2s; }
-.work-dots[data-pattern='think'] > i:nth-child(5) { --period: 3s; animation-delay: -2.4s; }
-.work-dots[data-pattern='think'] > i:nth-child(6) { --period: 1.7s; animation-delay: -0.1s; }
-.work-dots[data-pattern='think'] > i:nth-child(7) { --period: 2.4s; animation-delay: -1.9s; }
-.work-dots[data-pattern='think'] > i:nth-child(8) { --period: 1.6s; animation-delay: -0.6s; }
-.work-dots[data-pattern='think'] > i:nth-child(9) { --period: 2.8s; animation-delay: -1.4s; }
-
-@keyframes mde-dot-beat {
-  0% {
-    opacity: 1;
-  }
-  25% {
-    opacity: 0.45;
-  }
-  50%,
-  100% {
-    opacity: 0.12;
-  }
-}
-
-@keyframes mde-dot-type {
-  0% {
-    opacity: 1;
-  }
-  15% {
-    opacity: 0.45;
-  }
-  30%,
-  100% {
-    opacity: 0.12;
-  }
-}
-
-@keyframes mde-dot-twinkle {
-  0%,
-  55%,
-  100% {
-    opacity: 0.12;
-  }
-  75% {
-    opacity: 1;
-  }
-}
-
-/*
- * Running work as an M (WorkMark): thirteen pixels of 2px, 1px apart, on a 5×5 grid. Each has its column and row
- * (`--c`, `--r`) and its place along the stroke of the letter (`--i`). Its `::after` is the bright head of the light,
- * near the text's color, so it stands out on light and dark themes alike.
- */
+.work-dots,
 .work-m {
   position: relative;
   display: block;
   --work-step: round(calc(3 * var(--work-unit, 1px)), var(--device-pixel, 1px));
   /* Never so large that the pixels touch: at 125% both would round to the same. */
   --work-pixel: min(round(calc(2 * var(--work-unit, 1px)), var(--device-pixel, 1px)), var(--work-step) - var(--device-pixel, 1px));
+  --work-radius: calc(0.4 * var(--work-unit, 1px));
+  --work-inset: 0px;
+  --work-rest: 0.24;
 }
 
-.work-m > i,
-.work-m > i::after {
+.work-dots {
+  --work-pixel: round(calc(3 * var(--work-unit, 1px)), var(--device-pixel, 1px));
+  --work-step: calc(var(--work-pixel) + round(calc(2 * var(--work-unit, 1px)), var(--device-pixel, 1px)));
+  --work-radius: var(--work-unit, 1px);
+  --work-inset: round(var(--work-unit, 1px), var(--device-pixel, 1px));
+  --work-rest: 0.12;
+}
+
+:is(.work-dots, .work-m) > i,
+:is(.work-dots, .work-m) > i::before,
+.work-light,
+.work-light > b,
+.work-light > b::after {
   position: absolute;
   top: 0;
   left: 0;
   width: var(--work-pixel);
   height: var(--work-pixel);
-  border-radius: calc(0.4 * var(--work-unit, 1px));
+  border-radius: var(--work-radius);
 }
 
-.work-m > i {
-  background: currentColor;
+:is(.work-dots, .work-m) > i {
+  top: var(--work-inset);
+  left: var(--work-inset);
   transform: translate(calc(var(--c) * var(--work-step)), calc(var(--r) * var(--work-step)));
-  animation: var(--period) linear calc(var(--step) * var(--at) - var(--period)) infinite;
+  transition: opacity 300ms ease var(--wait);
 }
 
-.work-m > i::after {
+:is(.work-dots, .work-m) > i::before {
+  content: '';
+  background: currentColor;
+  opacity: var(--work-rest);
+}
+
+:is(.work-dots, .work-m)[data-off] > i {
+  opacity: 0;
+}
+
+/* Over the icon that takes its place, while the one goes out and the other settles in. */
+.work-slot > :is(.work-dots, .work-m) {
+  position: absolute;
+  inset: 0;
+}
+
+/* The M whose pixels move is lit all over. */
+.work-m[data-look='morph'] {
+  --work-rest: 1;
+}
+
+.work-m[data-look='morph'] > i {
+  transition:
+    transform 520ms cubic-bezier(0.35, 0.05, 0.15, 1) var(--wait),
+    opacity 300ms ease;
+}
+
+.work-light {
+  transition: opacity 360ms ease-in-out var(--wait);
+}
+
+.work-light[data-leaving] {
+  opacity: 0;
+}
+
+@starting-style {
+  :is(.work-dots, .work-m):not([data-carried]) > i,
+  .work-light {
+    opacity: 0;
+  }
+
+  /* One that goes out as the mark is first drawn was lit on the mark that stood here before. */
+  .work-light[data-leaving] {
+    opacity: 1;
+  }
+}
+
+.work-light > b {
+  background: currentColor;
+  animation: var(--period) linear calc(var(--step) * var(--at)) infinite both;
+}
+
+.work-dots .work-light > b {
+  box-shadow: 0 0 2px color-mix(in oklab, currentColor 40%, transparent);
+}
+
+/* The bright head of the light on the M, near the text's color, so it stands out on light and dark themes alike. */
+.work-m .work-light > b::after {
   content: '';
   background: color-mix(in oklab, var(--color-fg) 85%, currentColor);
-  opacity: 0;
-  animation: var(--period) linear calc(var(--step) * var(--at) - var(--period)) infinite;
-}
-
-/* The M stays put and light goes through it. */
-.work-m[data-look='stroke'] > i {
-  opacity: 0.24;
-}
-
-.work-m[data-look='stroke'] > i::after {
   box-shadow: 0 0 calc(2.5 * var(--work-unit, 1px)) currentColor;
+  opacity: 0;
+  animation: var(--period) linear calc(var(--step) * var(--at)) infinite both;
 }
 
 /* A command: a bright point runs along the letter, its tail fading behind it. */
-.work-m[data-look='stroke'][data-pattern='run'] > i {
+.work-m .work-light[data-light='run'] > b {
   --period: 1150ms;
   --step: 72ms;
   --at: var(--i);
   animation-name: mde-m-run;
 }
 
-.work-m[data-look='stroke'][data-pattern='run'] > i::after,
-.work-m[data-look='stroke'][data-pattern='read'] > i::after {
+.work-m .work-light:is([data-light='run'], [data-light='read']) > b::after {
   animation-name: mde-m-head;
 }
 
 /* Reading: a scan, row by row. */
-.work-m[data-look='stroke'][data-pattern='read'] > i {
+.work-m .work-light[data-light='read'] > b {
   --period: 1500ms;
   --step: 130ms;
   --at: var(--r);
@@ -1721,19 +1696,19 @@
 }
 
 /* Writing: the letter draws itself, stands, and goes out in the same order. */
-.work-m[data-look='stroke'][data-pattern='write'] > i {
+.work-m .work-light[data-light='write'] > b {
   --period: 2600ms;
   --step: 85ms;
   --at: var(--i);
   animation-name: mde-m-write;
 }
 
-.work-m[data-look='stroke'][data-pattern='write'] > i::after {
+.work-m .work-light[data-light='write'] > b::after {
   animation-name: mde-m-pen;
 }
 
 /* Thinking: a glow that starts in the middle of the letter and spreads to its feet. */
-.work-m[data-look='stroke'][data-pattern='think'] > i {
+.work-m .work-light[data-light='think'] > b {
   --period: 2400ms;
   --step: 120ms;
   --at: var(--out);
@@ -1741,76 +1716,146 @@
   animation-timing-function: ease-in-out;
 }
 
-.work-m[data-look='stroke'][data-pattern='think'] > i::after {
+.work-m .work-light[data-light='think'] > b::after {
   animation-name: mde-m-glow-head;
   animation-timing-function: ease-in-out;
 }
 
-/*
- * The M's pixels go to three shapes in turn (`--c1`, `--r1` and so on, from lib/work-mark.ts) and back, one just after
- * the other. It starts shortly before they leave, so that a short step still shows its sign.
- */
-.work-m[data-look='morph'] > i {
-  --period: 3800ms;
-  --step: 20ms;
-  --at: calc(var(--i) - 25);
-  animation-name: mde-m-morph;
-  animation-timing-function: cubic-bezier(0.65, 0, 0.2, 1);
+/* The dots: by column for a command (a sweep), by row for reading (a scan), in reading order for writing. */
+.work-dots .work-light[data-light='run'] > b {
+  --period: 680ms;
+  --step: 170ms;
+  --at: var(--c);
+  animation-name: mde-dot-beat;
 }
 
-.work-m[data-look='morph'][data-pattern='think'] > i {
-  --period: 4400ms;
+.work-dots .work-light[data-light='read'] > b {
+  --period: 800ms;
+  --step: 200ms;
+  --at: var(--r);
+  animation-name: mde-dot-beat;
 }
 
-.work-m[data-look='morph'] > i::after {
-  animation-name: mde-m-glint;
+.work-dots .work-light[data-light='write'] > b {
+  --period: 1080ms;
+  --step: 90ms;
+  --at: var(--i);
+  animation-name: mde-dot-type;
+}
+
+/* Each dot twinkles at its own pace, the paces chosen so the grid never lights the same way twice in a row. */
+.work-dots .work-light[data-light='think'] > b {
+  --at: 1;
+  animation-name: mde-dot-twinkle;
+  animation-timing-function: ease-in-out;
+}
+
+.work-dots > i:nth-child(1) [data-light='think'] > b { --period: 1.9s; --step: -0.3s; }
+.work-dots > i:nth-child(2) [data-light='think'] > b { --period: 2.6s; --step: -1.7s; }
+.work-dots > i:nth-child(3) [data-light='think'] > b { --period: 1.4s; --step: -0.9s; }
+.work-dots > i:nth-child(4) [data-light='think'] > b { --period: 2.2s; --step: -1.2s; }
+.work-dots > i:nth-child(5) [data-light='think'] > b { --period: 3s; --step: -2.4s; }
+.work-dots > i:nth-child(6) [data-light='think'] > b { --period: 1.7s; --step: -0.1s; }
+.work-dots > i:nth-child(7) [data-light='think'] > b { --period: 2.4s; --step: -1.9s; }
+.work-dots > i:nth-child(8) [data-light='think'] > b { --period: 1.6s; --step: -0.6s; }
+.work-dots > i:nth-child(9) [data-light='think'] > b { --period: 2.8s; --step: -1.4s; }
+
+@keyframes mde-dot-beat {
+  0% {
+    opacity: 0;
+  }
+  9% {
+    opacity: 1;
+  }
+  30% {
+    opacity: 0.4;
+  }
+  55%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes mde-dot-type {
+  0% {
+    opacity: 0;
+  }
+  6% {
+    opacity: 1;
+  }
+  19% {
+    opacity: 0.4;
+  }
+  34%,
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes mde-dot-twinkle {
+  0%,
+  55%,
+  100% {
+    opacity: 0;
+  }
+  75% {
+    opacity: 1;
+  }
 }
 
 @keyframes mde-m-run {
-  0%,
-  100% {
+  0% {
+    opacity: 0;
+  }
+  9% {
     opacity: 1;
   }
-  12% {
-    opacity: 0.85;
+  20% {
+    opacity: 0.8;
   }
-  48%,
-  94% {
-    opacity: 0.24;
+  52%,
+  100% {
+    opacity: 0;
   }
 }
 
 @keyframes mde-m-head {
-  0%,
-  100% {
+  0% {
+    opacity: 0;
+  }
+  9% {
     opacity: 0.95;
   }
-  13%,
-  94% {
+  22%,
+  100% {
     opacity: 0;
   }
 }
 
 @keyframes mde-m-write {
-  0%,
-  56%,
-  100% {
+  0% {
+    opacity: 0;
+  }
+  4%,
+  56% {
     opacity: 1;
   }
-  66%,
-  98% {
-    opacity: 0.24;
+  68%,
+  100% {
+    opacity: 0;
   }
 }
 
 @keyframes mde-m-pen {
-  0%,
-  2%,
-  100% {
+  0% {
+    opacity: 0;
+  }
+  4%,
+  5% {
     opacity: 1;
   }
-  9%,
-  99% {
+  12%,
+  100% {
     opacity: 0;
   }
 }
@@ -1819,7 +1864,7 @@
   0%,
   70%,
   100% {
-    opacity: 0.24;
+    opacity: 0;
   }
   30% {
     opacity: 1;
@@ -1837,104 +1882,114 @@
   }
 }
 
-@keyframes mde-m-morph {
-  0%,
-  20%,
-  90%,
-  100% {
-    transform: translate(calc(var(--c) * var(--work-step)), calc(var(--r) * var(--work-step)));
-  }
-  32%,
-  40% {
-    transform: translate(calc(var(--c1) * var(--work-step)), calc(var(--r1) * var(--work-step)));
-  }
-  50%,
-  57% {
-    transform: translate(calc(var(--c2) * var(--work-step)), calc(var(--r2) * var(--work-step)));
-  }
-  67%,
-  78% {
-    transform: translate(calc(var(--c3) * var(--work-step)), calc(var(--r3) * var(--work-step)));
-  }
-}
-
-@keyframes mde-m-glint {
-  0%,
-  4%,
-  16%,
-  20%,
-  34%,
-  80%,
-  92%,
-  100% {
-    opacity: 0;
-  }
-  8% {
-    opacity: 0.75;
-  }
-  27%,
-  86% {
-    opacity: 0.4;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .work-dots > i {
-    animation: none;
-    opacity: 0.55;
+  :is(.work-dots, .work-m) > i,
+  .work-light {
+    transition: none;
   }
 
-  /* Named with its look, to come before the dimmed pixels of the still M. */
-  .work-m[data-look] > i {
+  .work-light > b,
+  .work-m .work-light > b::after {
     animation: none;
-    opacity: 0.85;
   }
 
-  .work-m[data-look] > i::after {
-    animation: none;
+  .work-light > b {
+    opacity: 0.8;
+  }
+
+  .work-dots .work-light > b {
+    opacity: 0.5;
   }
 }
 
 /*
- * The shut activity line moving on to the next action (RollingText in ChatActivity): the old words rise out and blur
- * away while the new ones rise in from below, both clipped to the line.
+ * The words of a line of activity, each replaced on its own when it changes (SwapWords, lib/word-swap.ts). A word on its
+ * way out stands over the line where it was. The moves are transitions, so one that is overtaken by the next goes on from
+ * where it is. `data-transition` is the choice in Settings: a soft wave through the line (`sweep`), which wipes a word
+ * from `--in` and to `--out`, both lengths along it; the word rolling up (`roll`); or melting into the next (`dissolve`).
  */
-.chat-roll-in {
-  animation: mde-roll-in 280ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+@property --in {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
 
-.chat-roll-out {
-  animation: mde-roll-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+@property --out {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
 }
 
-@keyframes mde-roll-in {
-  from {
-    opacity: 0;
-    transform: translateY(70%);
-    filter: blur(2px);
-  }
+.swap-words {
+  position: relative;
+  display: flex;
+  gap: 0.28em;
+  white-space: nowrap;
+  overflow-x: visible;
+  overflow-y: clip;
 }
 
-@keyframes mde-roll-out {
-  to {
-    opacity: 0;
-    transform: translateY(-70%);
-    filter: blur(2px);
-  }
+.swap-word[data-leaving] {
+  position: absolute;
+  top: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  user-select: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .chat-roll-in {
-    animation: none;
-  }
+.swap-words[data-transition='sweep'] > .swap-word[data-moving] {
+  --sweep-edge: 22px;
+  mask:
+    linear-gradient(90deg, #000 calc(var(--in) - var(--sweep-edge)), transparent var(--in)),
+    linear-gradient(90deg, transparent calc(var(--out) - var(--sweep-edge)), #000 var(--out));
+  mask-composite: intersect;
+  transition:
+    --in var(--in-time, 0ms) linear var(--in-wait, 0ms),
+    --out var(--out-time, 0ms) linear var(--out-wait, 0ms);
+}
 
-  .chat-roll-out {
-    display: none;
-  }
+.swap-words[data-transition='roll'] > .swap-word[data-moving] {
+  transition:
+    transform 380ms cubic-bezier(0.2, 0.75, 0.2, 1) var(--in-wait, 0ms),
+    opacity 260ms ease-out var(--in-wait, 0ms);
+}
+
+.swap-words[data-transition='roll'] > .swap-word[data-entering] {
+  opacity: 0;
+  transform: translateY(11px);
+}
+
+.swap-words[data-transition='roll'] > .swap-word[data-leaving] {
+  opacity: 0;
+  transform: translateY(-11px);
+  transition:
+    transform 340ms cubic-bezier(0.2, 0.75, 0.2, 1),
+    opacity 180ms ease-out;
+}
+
+.swap-words[data-transition='dissolve'] > .swap-word[data-moving] {
+  transition:
+    opacity 280ms ease-out 110ms,
+    filter 280ms ease-out 110ms;
+}
+
+.swap-words[data-transition='dissolve'] > .swap-word[data-entering] {
+  opacity: 0;
+  filter: blur(3px);
+}
+
+.swap-words[data-transition='dissolve'] > .swap-word[data-leaving] {
+  opacity: 0;
+  filter: blur(3px);
+  transition:
+    opacity 150ms ease-out,
+    filter 150ms ease-out;
 }
 
 /* A line that is replaced (the preview of the thought being written) is faded in, not cut over. */
-.chat-swap {
+.chat-swap,
+.chat-late {
   animation: mde-swap 420ms ease-out;
 }
 
@@ -1959,7 +2014,8 @@
 @media (prefers-reduced-motion: reduce) {
   .chat-rise,
   .chat-settle,
-  .chat-swap {
+  .chat-swap,
+  .chat-late {
     animation: none;
   }
 

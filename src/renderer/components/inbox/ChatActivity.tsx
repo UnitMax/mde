@@ -1,23 +1,23 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Brain, ChevronRight, Info, MessageSquareText } from 'lucide-react'
 import type { ChatMessage, ChatModel, ChatPart } from '@shared/types'
 import { ACTIVITY_BUTTON, ACTIVITY_LINE, ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
-import { WorkMark } from '@/components/inbox/WorkMark'
+import { WorkSlot } from '@/components/inbox/WorkMark'
+import { LineBeforeContext, SwapWords, type LineBefore } from '@/components/inbox/SwapWords'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { StepImageThumbs } from '@/components/inbox/ChatImages'
 import { CallRequestsContext } from '@/components/inbox/ChatReview'
 import { ToolCallView } from '@/components/inbox/ChatTools'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
 import { isSubagentCall } from '@/lib/chat'
-import { activityNames, activityNamesText, activityNow, type ActivityNow, activitySummary, isActiveTool, reasoningLead, reasoningPreview, reasoningTitle, textHeadline, toolFailed, type ActivityItem } from '@/lib/chat-tools'
+import { activityNames, activityNamesText, activityNow, activitySummary, isActiveTool, reasoningLead, reasoningPreview, reasoningTitle, textHeadline, toolFailed, type ActivityItem } from '@/lib/chat-tools'
+import { usePacedAction } from '@/lib/use-paced-action'
 import { cn } from '@/lib/utils'
+import type { Word } from '@/lib/word-swap'
 import { useInboxView } from '@/store/inbox-view'
 
 /** How long one line of the preview stays up before the next one may take its place. */
 export const PREVIEW_HOLD_MS = 2600
-
-/** How long the shut line shows one action before it moves on to the next, so a quick run of reads is not a flicker. */
-const NOW_HOLD_MS = 700
 
 /**
  * A value that stays put: when `value` changes, the change is shown at once if the last one has been up for `holdMs`,
@@ -50,6 +50,8 @@ export function useHeldValue(value: string | null, holdMs: number): string | nul
  */
 export function ThoughtRow({ text, live, truncated }: { text: string; live: boolean; truncated?: boolean }): JSX.Element | null {
   const preview = useHeldValue(live ? reasoningPreview(text) : null, PREVIEW_HOLD_MS)
+  // Seen while it was written, its lines change in front of the person.
+  const [written] = useState(live)
   if (!text.trim()) return null
   const subject = live ? preview : reasoningTitle(text) ?? reasoningLead(text)
   return (
@@ -59,7 +61,9 @@ export function ThoughtRow({ text, live, truncated }: { text: string; live: bool
       status={live ? 'running' : 'completed'}
       work="think"
       verb={live ? 'Thinking' : 'Thought'}
-      subject={subject ? <span key={subject} className={cn(live ? 'chat-swap text-fg-subtle' : 'text-fg-muted')}>{subject}</span> : undefined}
+      subject={!subject ? undefined : written
+        ? <SwapWords words={[{ text: subject, className: cn('min-w-0 truncate', live ? 'text-fg-subtle' : 'text-fg-muted') }]} />
+        : <span className="text-fg-muted">{subject}</span>}
       detail={<ChatMarkdown text={text} variant="reasoning" truncated={truncated} />}
     />
   )
@@ -98,42 +102,20 @@ export function NoteRow({ message }: { message: Extract<ChatMessage, { kind: 'no
   )
 }
 
-/**
- * A line whose words roll over when what it says moves on: the old words rise out and fade while the new ones rise in
- * from below (`.chat-roll-in`, `.chat-roll-out`). A change within the same `itemKey` is written over in place.
- */
-function RollingText({ itemKey, children, className, testId }: { itemKey: string; children: ReactNode; className?: string; testId?: string }): JSX.Element {
-  const last = useRef({ key: itemKey, node: children })
-  const [leaving, setLeaving] = useState<{ key: string; node: ReactNode } | null>(null)
-  useLayoutEffect(() => {
-    if (last.current.key !== itemKey) setLeaving(last.current)
-    last.current = { key: itemKey, node: children }
-  })
-  return (
-    <span className={cn('grid min-w-0 overflow-hidden', className)}>
-      {leaving && (
-        <span
-          key={`out:${leaving.key}`}
-          aria-hidden
-          className="chat-roll-out min-w-0 truncate [grid-area:1/1]"
-          onAnimationEnd={(event) => event.target === event.currentTarget && setLeaving(null)}
-        >
-          {leaving.node}
-        </span>
-      )}
-      <span key={itemKey} data-testid={testId} className={cn('min-w-0 truncate [grid-area:1/1]', leaving && 'chat-roll-in')}>{children}</span>
-    </span>
-  )
+/** The one action under way, as the shut line says it while the agent is at it: "Running npm test". */
+function nowWords(verb: string, subject: string | null, growing: boolean): (Word | null)[] {
+  return [
+    { text: verb, className: 'shrink-0 chat-shimmer' },
+    subject ? { text: subject, className: 'min-w-0 truncate text-[var(--chat-step)]', growing } : null,
+  ]
 }
 
-/** The one action under way, as the shut line says it while the agent is at it: "Running npm test". */
-function NowText({ now }: { now: ActivityNow }): JSX.Element {
-  return (
-    <>
-      <span className="chat-shimmer">{now.verb}</span>
-      {now.subject && <> <span className="text-[var(--chat-step)]">{now.subject}</span></>}
-    </>
-  )
+/** What the row before the line said, where it said it: a row keeps its subject further from the verb than the line does. */
+function wordsBefore({ work, verb, subject }: LineBefore): (Word | null)[] {
+  return [
+    { text: verb, className: 'shrink-0 chat-shimmer' },
+    subject ? { text: subject, className: cn('min-w-0 truncate pl-[calc(0.5rem-0.28em)]', work === 'think' ? 'text-fg-subtle' : 'text-[var(--chat-step)]') } : null,
+  ]
 }
 
 /**
@@ -172,12 +154,14 @@ export function ActivityGroup({
   const failed = parts.filter(toolFailed).length
   const namesOn = useInboxView((view) => view.commandNames)
   // Live, the line says only what is under way now, each action held a moment; done, it sums up all of them.
-  const current = activityNow(parts)
-  const heldKey = useHeldValue(live ? current.key : null, NOW_HOLD_MS)
-  const seen = useRef(new Map<string, ActivityNow>())
-  if (live) seen.current.set(current.key, current)
-  const now = live ? (heldKey === current.key ? current : seen.current.get(heldKey ?? '') ?? current) : null
-  if (!live && seen.current.size > 0) seen.current.clear()
+  const now = usePacedAction(live ? activityNow(parts) : null)
+  // What the line says of one action grows with the call the model writes; another action takes its place.
+  const saying = now?.key ?? 'summary'
+  const said = useRef<string | null>(null)
+  const same = said.current === saying
+  useEffect(() => {
+    said.current = saying
+  })
   const names = namesOn && !live ? activityNames(parts) : []
   const rows: Array<
     { kind: 'item'; item: ActivityItem; position: number }
@@ -206,7 +190,15 @@ export function ActivityGroup({
     if (part.kind === 'text') return <SaidRow key={key} text={part.text} truncated={part.truncated} />
     return <ThoughtRow key={key} text={part.text} truncated={part.truncated} live={live && row.position === items.length - 1} />
   }
-  if (single && rows[0]) return drawRow(rows[0])
+  // The first step is a row and becomes a line with the second, and a lone step that is done becomes a row again: each
+  // goes on from what the other said.
+  const last = useRef<LineBefore | null>(null)
+  const before = last.current
+  useEffect(() => {
+    // A thought on its own row says what it is about, which the line leaves out.
+    last.current = now && { work: now.work, verb: now.verb, subject: single && only?.kind === 'reasoning' ? reasoningPreview(only.text) : now.subject }
+  })
+  if (single && rows[0]) return <LineBeforeContext.Provider value={before}>{drawRow(rows[0])}</LineBeforeContext.Provider>
   if (flat) {
     // Laid out as Every step lays out a message: the words the agent wrote on the way are words, not "Said" rows, and
     // each piece keeps the room Every step gives it. The group already reaches out to line rows up with the words, so the
@@ -244,18 +236,17 @@ export function ActivityGroup({
           onClick={() => choose(!open)}
           className={cn(ACTIVITY_LINE, ACTIVITY_BUTTON)}
         >
-          {live ? (
-            <WorkMark pattern={now?.work ?? 'think'} />
-          ) : (
-            <ChevronRight aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90')} />
-          )}
-          <RollingText
-            itemKey={now ? `now:${now.key}` : 'summary'}
+          <WorkSlot pattern={now?.work ?? null} from={before?.work}>
+            {(worked) => <ChevronRight aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90', worked && 'chat-settle')} />}
+          </WorkSlot>
+          <SwapWords
             testId="chat-activity-summary"
-            className={cn(names.length === 0 && 'flex-1', !now && 'text-fg-muted transition-colors group-hover/row:text-fg')}
-          >
-            {now ? <NowText now={now} /> : activitySummary(parts)}
-          </RollingText>
+            className={cn(names.length === 0 && 'flex-1')}
+            words={now
+              ? nowWords(now.verb, now.subject, same)
+              : [{ text: activitySummary(parts), className: 'min-w-0 truncate text-fg-muted transition-colors group-hover/row:text-fg', growing: same }, null]}
+            before={before ? wordsBefore(before) : undefined}
+          />
           {/* The names give way first when the line is short of room; the summary keeps its words. */}
           {names.length > 0 && (
             <span

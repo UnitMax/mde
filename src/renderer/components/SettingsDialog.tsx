@@ -13,6 +13,7 @@ import { KeyboardShortcutsSettings, ResetShortcuts, ShortcutNotice } from '@/com
 import { NotificationSettings } from '@/components/NotificationSettings'
 import { InboxTerminalSettings } from '@/components/inbox/InboxTerminalSettings'
 import { ThemePicker } from '@/components/settings/ThemePicker'
+import { StepTransitionPicker } from '@/components/settings/StepTransitionPicker'
 import { WorkStylePicker } from '@/components/settings/WorkStylePicker'
 import { SettingRow, SettingsBlock, SettingsGroup, SettingsPage, SettingsQueryContext } from '@/components/settings/settings-ui'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -287,6 +288,14 @@ export function SettingsDialog(): JSX.Element {
             testId="settings-inbox-work-style"
             stacked
             control={<WorkStylePicker value={inboxView.workStyle} onChange={inboxView.setWorkStyle} />}
+          />
+          <SettingRow
+            title="Step transition"
+            description="How the line of a working agent goes from one step to the next."
+            keywords="animation smooth change words text sweep wave roll dissolve fade blur activity"
+            testId="settings-inbox-step-transition"
+            stacked
+            control={<StepTransitionPicker value={inboxView.stepTransition} onChange={inboxView.setStepTransition} />}
           />
         </SettingsGroup>
         <SettingsGroup title="Message box">

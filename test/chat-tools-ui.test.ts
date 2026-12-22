@@ -49,7 +49,12 @@ const rerender = (element: ReturnType<typeof createElement>) => act(async () => 
 
 const q = (selector: string, root: ParentNode = document.body): HTMLElement | null => root.querySelector<HTMLElement>(selector)
 const all = (selector: string, root: ParentNode = document.body): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>(selector))
-const text = (element: Element | null): string => (element?.textContent ?? '').replace(/\s+/g, ' ').trim()
+/** What an element says, without the words still on their way out. */
+const text = (element: Element | null): string => {
+  const copy = element?.cloneNode(true) as Element | undefined
+  copy?.querySelectorAll('[data-leaving]').forEach((leaving) => leaving.remove())
+  return (copy?.textContent ?? '').replace(/\s+/g, ' ').trim()
+}
 const click = (element: HTMLElement | null) => act(async () => { element?.click() })
 
 let counter = 0
@@ -552,16 +557,15 @@ describe('the preview of a thought being written', () => {
     expect(preview(view)).toBe('Thinking Done.')
   })
 
-  it('fades a new line in rather than cutting over to it', async () => {
+  it('lets a line go as the next one comes rather than cutting over to it', async () => {
     vi.useFakeTimers()
     const view = await mount(thought('One. '))
-    const first = q('[data-testid="chat-reasoning"] .chat-swap', view)!
-    expect(first.textContent).toBe('One.')
     await rerender(thought('One. Two. '))
     await pass(PREVIEW_HOLD_MS)
-    const second = q('[data-testid="chat-reasoning"] .chat-swap', view)!
-    expect(second.textContent).toBe('Two.')
-    expect(second).not.toBe(first)
+    expect(preview(view)).toBe('Thinking Two.')
+    expect(all('[data-leaving]', view).map((word) => word.textContent)).toEqual(['One.'])
+    await pass(1000)
+    expect(all('[data-leaving]', view)).toHaveLength(0)
   })
 
   it('says only what it began with once the thought is done, at once', async () => {
@@ -570,7 +574,8 @@ describe('the preview of a thought being written', () => {
     expect(preview(view)).toBe('Thinking Planning the fix')
     await rerender(thought('**Planning the fix**\n\nFirst. Then more. ', false))
     expect(preview(view)).toBe('Thought Planning the fix')
-    expect(q('[data-testid="chat-reasoning"] .chat-swap', view)).toBeNull()
+    // Only the verb changed: the heading is the same element, untouched.
+    expect(all('.swap-word[data-leaving]', view).map((word) => word.textContent)).toEqual(['Thinking'])
   })
 
   it('shows nothing but the verb until a sentence is finished, and nothing at all for an empty thought', async () => {
@@ -622,22 +627,23 @@ describe('a run of steps', () => {
     expect(q(`[data-testid="chat-tool-${running.id}"]`, group)?.getAttribute('data-status')).toBe('running')
   })
 
-  it('moves on to the next action with a roll, held a moment, and sums the work up once it is done', async () => {
+  it('moves on to the next action word by word, each held a moment, and sums the work up once it is done', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     try {
       const test = tool('shell', { command: 'npm test' }, { id: 'call_test', status: 'running' })
       const view = await mount(compacted(assistant([read('a.ts'), test], { completed: false }), true))
       const line = () => text(q('[data-testid="chat-activity-summary"]', view))
+      const mark = q('[data-testid="work-mark"]', view)
       expect(line()).toBe('Running npm test')
       // The next action waits until the last one has been up long enough to read.
       const build = tool('shell', { command: 'npm run build' }, { id: 'call_build', status: 'running' })
       await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, build], { completed: false }), true))
       expect(line()).toBe('Running npm test')
-      await act(async () => vi.advanceTimersByTime(800))
+      await act(async () => vi.advanceTimersByTime(900))
       expect(line()).toBe('Running npm run build')
-      // The old words roll out beside the new ones.
-      expect(q('.chat-roll-out', view)?.textContent).toBe('Running npm test')
-      expect(q('[data-testid="chat-activity-summary"]', view)!.classList.contains('chat-roll-in')).toBe(true)
+      // Only the word that changed goes; the verb and the mark stay the ones they were.
+      expect(all('[data-leaving].swap-word', view).map((word) => word.textContent)).toEqual(['npm test'])
+      expect(q('[data-testid="work-mark"]', view)).toBe(mark)
       // Done, it says everything at once.
       await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, { ...build, status: 'completed', exitCode: 0 }])))
       expect(line()).toBe('Read 1 file and ran 2 commands')

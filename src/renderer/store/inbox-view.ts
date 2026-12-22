@@ -19,6 +19,7 @@ import {
   getInboxSnoozedOpen,
   getInboxPreviews,
   getInboxTurnChanges,
+  getInboxStepTransition,
   getInboxWorkStyle,
   saveInboxCommandNames,
   saveInboxCompactChat,
@@ -37,8 +38,10 @@ import {
   saveInboxSnoozedOpen,
   saveInboxPreviews,
   saveInboxTurnChanges,
+  saveInboxStepTransition,
   saveInboxWorkStyle,
   type InboxPinnableView,
+  type InboxStepTransition,
   type InboxWorkStyle,
 } from '@/lib/inbox-settings'
 
@@ -73,6 +76,9 @@ interface Store {
   /** How running work is shown in a conversation (a preference, the M that light runs through by default). */
   workStyle: InboxWorkStyle
   setWorkStyle: (look: InboxWorkStyle) => void
+  /** How a line of activity goes from one step to the next (a preference, a wave through it by default). */
+  stepTransition: InboxStepTransition
+  setStepTransition: (transition: InboxStepTransition) => void
   /** The lines of either layout draw subagents as their cards rather than folding them in. */
   compactSubagents: boolean
   setCompactSubagents: (on: boolean) => void
@@ -165,6 +171,11 @@ export const useInboxView = create<Store>((set) => ({
   setWorkStyle: (look) => {
     saveInboxWorkStyle(look)
     set({ workStyle: look })
+  },
+  stepTransition: getInboxStepTransition(),
+  setStepTransition: (transition) => {
+    saveInboxStepTransition(transition)
+    set({ stepTransition: transition })
   },
   expandFileChanges: getInboxExpandFileChanges(),
   setExpandFileChanges: (on) => {

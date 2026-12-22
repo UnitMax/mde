@@ -2,7 +2,8 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { Check, ChevronRight, CircleAlert, Copy, type LucideIcon } from 'lucide-react'
 import type { ChatToolStatus } from '@shared/types'
 import { plural, type WorkPattern } from '@/lib/chat-tools'
-import { WorkMark } from '@/components/inbox/WorkMark'
+import { LineBeforeContext, SwapWords, useLineBefore } from '@/components/inbox/SwapWords'
+import { WorkSlot } from '@/components/inbox/WorkMark'
 import { cn } from '@/lib/utils'
 
 /*
@@ -135,26 +136,30 @@ export function Glyph({
   className?: string
 }): JSX.Element {
   const around = useContext(WorkPatternContext)
-  // The mark that takes the spinner's place when the work ends settles in rather than cutting over.
-  const was = useRef(status)
-  const settled = (was.current === 'running' || was.current === 'pending') && status !== 'running' && status !== 'pending'
-  useEffect(() => {
-    was.current = status
-  })
+  const before = useLineBefore()
   // A pending call is one the model is still writing down. For a file that is nearly all of the time it takes, as its
   // text is part of the call, so it moves as the running one does.
-  if (status === 'running' || status === 'pending') {
-    return <WorkMark pattern={work ?? around} className={className} />
-  }
-  if (failed || status === 'error') {
-    return <CircleAlert aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-danger', settled && 'chat-settle', className)} />
-  }
+  const working = status === 'running' || status === 'pending'
+  const bad = failed || status === 'error'
+  const Mark = bad ? CircleAlert : Icon
   return (
-    <Icon
-      aria-hidden
-      strokeWidth={1.75}
-      className={cn('h-[15px] w-[15px] shrink-0 text-fg-subtle transition-colors group-hover/row:text-fg-muted', settled && 'chat-settle', className)}
-    />
+    <WorkSlot pattern={working ? work ?? around : null} from={before?.work} className={className}>
+      {/* The mark that takes the place of the working one settles in rather than cutting over. */}
+      {(worked) => (
+        <Mark
+          aria-hidden
+          strokeWidth={1.75}
+          className={cn(
+            'h-[15px] w-[15px] shrink-0',
+            bad ? 'text-danger' : 'text-fg-subtle transition-colors group-hover/row:text-fg-muted',
+            worked && 'chat-settle',
+            className,
+            // The slot around it has that room already.
+            worked && 'mt-0',
+          )}
+        />
+      )}
+    </WorkSlot>
   )
 }
 
@@ -238,15 +243,24 @@ export function ActivityRow({
   const expandable = !onActivate && detail !== undefined && detail !== null && detail !== false
   const active = status === 'running' || status === 'pending'
   const bad = failed || status === 'error'
+  const before = useLineBefore()
+  // Only a row that was seen at work changes in front of the person, and pays for doing so smoothly.
+  const [entered] = useState(active)
+  const [worked, setWorked] = useState(active || before !== null)
+  if (active && !worked) setWorked(true)
+  const [bare] = useState(subject === undefined || subject === null)
+  const verbTone = cn(quiet ? 'text-fg-subtle' : 'text-fg-muted', (active || shimmer) && 'chat-shimmer')
   const line = (
     <>
       <Glyph icon={icon} status={status} failed={failed} {...(work ? { work } : {})} className={iconClassName} />
       {/* Without a subject the verb is the whole line (a note's text): it wraps rather than run past the column. */}
-      <span className={cn(subject === undefined || subject === null ? 'min-w-0 break-words' : 'shrink-0', quiet ? 'text-fg-subtle' : 'text-fg-muted', (active || shimmer) && 'chat-shimmer')}>{verb}</span>
+      {worked && typeof verb === 'string'
+        ? <SwapWords words={[{ text: verb, className: cn('min-w-0 truncate', verbTone) }]} before={before ? [{ text: before.verb, className: 'text-fg-muted' }] : undefined} className={cn(subject !== undefined && subject !== null && 'shrink-0')} />
+        : <span className={cn(subject === undefined || subject === null ? 'min-w-0 break-words' : 'shrink-0', verbTone)}>{verb}</span>}
       {subject !== undefined && subject !== null && (
         <>
           {' '}
-          <span className="min-w-0 flex-1 truncate text-[var(--chat-step)] transition-colors group-hover/row:text-fg">{subject}</span>
+          <span className={cn('min-w-0 flex-1 truncate text-[var(--chat-step)] transition-colors group-hover/row:text-fg', worked && bare && 'chat-late')}>{subject}</span>
         </>
       )}
       {(subject === undefined || subject === null) && <span className="flex-1" />}
@@ -278,7 +292,7 @@ export function ActivityRow({
       data-testid={testId}
       data-status={status}
       data-failed={bad ? '' : undefined}
-      className={cn('min-w-0', active && 'chat-rise', className)}
+      className={cn('min-w-0', entered && !before && 'chat-rise', className)}
     >
       {onActivate ? (
         <button
@@ -307,7 +321,9 @@ export function ActivityRow({
       )}
       {expandable && open && (
         <RowBadgeContext.Provider value={null}>
-          <Rail onCollapse={(clientY) => toggle(false, clientY)}>{detail}</Rail>
+          <LineBeforeContext.Provider value={null}>
+            <Rail onCollapse={(clientY) => toggle(false, clientY)}>{detail}</Rail>
+          </LineBeforeContext.Provider>
         </RowBadgeContext.Provider>
       )}
     </div>

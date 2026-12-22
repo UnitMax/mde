@@ -111,6 +111,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   folders, not only their names (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-work-style`): which animation stands for running work (the word
   `stroke`, `morph` or `dots`).
+- The renderer's local storage (`mde.inbox-step-transition`): how a line of activity goes from one step to the
+  next (the word `sweep`, `roll` or `dissolve`).
 - The renderer's local storage (`mde.model-favorites`): provider and model identifiers for models
   starred in the Inbox model chooser. This does not store prompts or credentials.
 - The renderer's local storage (`mde.inbox-project-filter`): the project the Inbox's thread list is

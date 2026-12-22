@@ -21,7 +21,7 @@ function turning(shape: readonly Pixel[]): Pixel[][] {
  * What the M turns into for each kind of work: three shapes one after the other. Each lists all thirteen pixels, some
  * of them on the same place where the shape needs fewer.
  */
-const SHAPES: Record<WorkPattern, Pixel[][]> = {
+export const WORK_SHAPES: Record<WorkPattern, Pixel[][]> = {
   // A ring that turns around a dot.
   think: turning([
     [1, 0], [2, 0], [3, 0], [4, 1], [4, 2], [4, 3], [3, 4], [2, 4], [1, 4], [0, 3], [0, 2], [0, 1], [2, 2],
@@ -45,11 +45,11 @@ const SHAPES: Record<WorkPattern, Pixel[][]> = {
   ]),
 }
 
-/** Which pixel of the shape each pixel of the M goes to, swapped about until the ways are short, so few cross. */
-function pairing(shape: readonly Pixel[]): number[] {
-  const cost = (from: number, to: number): number =>
-    (M_PIXELS[from]![0] - shape[to]![0]) ** 2 + (M_PIXELS[from]![1] - shape[to]![1]) ** 2
-  const order = shape.map((_, index) => index)
+/** Which place of `to` each pixel at `from` goes to, swapped about until the ways are short, so few cross. */
+export function pairPixels(from: readonly Pixel[], to: readonly Pixel[]): number[] {
+  const cost = (pixel: number, place: number): number =>
+    (from[pixel]![0] - to[place]![0]) ** 2 + (from[pixel]![1] - to[place]![1]) ** 2
+  const order = to.map((_, index) => index)
   let swapped = true
   while (swapped) {
     swapped = false
@@ -65,18 +65,4 @@ function pairing(shape: readonly Pixel[]): number[] {
     }
   }
   return order
-}
-
-function route(pattern: WorkPattern): Pixel[][] {
-  const shapes = SHAPES[pattern]
-  const order = pairing(shapes[0]!)
-  return M_PIXELS.map((_, index) => shapes.map((shape) => shape[order[index]!]!))
-}
-
-/** For each kind of work, the three places each pixel of the M goes to before it comes back. */
-export const MORPH_ROUTES: Record<WorkPattern, Pixel[][]> = {
-  think: route('think'),
-  run: route('run'),
-  read: route('read'),
-  write: route('write'),
 }

@@ -4,7 +4,8 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { WorkMark } from '../src/renderer/components/inbox/WorkMark'
 import { getInboxWorkStyle, INBOX_WORK_STYLE_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
-import { M_PIXELS, MORPH_ROUTES, type Pixel } from '../src/renderer/lib/work-mark'
+import { M_PIXELS, pairPixels, type Pixel, WORK_SHAPES } from '../src/renderer/lib/work-mark'
+import type { WorkPattern } from '../src/renderer/lib/chat-tools'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 
 const places = (pixels: readonly Pixel[]): string[] => [...new Set(pixels.map(([column, row]) => `${column},${row}`))].sort()
@@ -29,9 +30,14 @@ describe('The pixel M', () => {
     ['read', 2, ['#####', '.....', '###..', '.....', '#####']],
     ['write', 2, ['..#..', '..#..', '#####', '..#..', '..#..']],
   ] as const)('turns into a sign for %s (shape %i)', (pattern, step, shape) => {
-    const routes = MORPH_ROUTES[pattern]
-    expect(routes).toHaveLength(13)
-    expect(draw(routes.map((route) => route[step]!))).toEqual(shape)
+    expect(WORK_SHAPES[pattern][step]).toHaveLength(13)
+    expect(draw(WORK_SHAPES[pattern][step]!)).toEqual(shape)
+  })
+
+  it('gives each pixel a place of its own in the next shape, from any shape', () => {
+    const all = [M_PIXELS, ...Object.values(WORK_SHAPES).flat()]
+    for (const from of all) for (const to of all) expect([...pairPixels(from, to)].sort((a, b) => a - b)).toEqual(M_PIXELS.map((_, index) => index))
+    expect(pairPixels(M_PIXELS, M_PIXELS)).toEqual(M_PIXELS.map((_, index) => index))
   })
 })
 
@@ -74,11 +80,51 @@ describe('WorkMark', () => {
     expect(mark().children).toHaveLength(13)
   })
 
-  it('starts over when the kind of work changes', async () => {
-    await act(async () => root.render(createElement(WorkMark, { pattern: 'run' })))
-    const before = mark()
-    await act(async () => root.render(createElement(WorkMark, { pattern: 'read' })))
-    expect(mark()).not.toBe(before)
-    expect(mark().dataset.pattern).toBe('read')
+  const lights = (): string[] => Array.from(mark().children[0]!.children, (light) => `${(light as HTMLElement).dataset.light}${(light as HTMLElement).dataset.leaving === undefined ? '' : ' leaving'}`)
+  const render = (pattern: WorkPattern | null): Promise<void> => act(async () => root.render(createElement(WorkMark, { pattern })))
+
+  it('stays one mark while the work changes: the old light goes out as the new one comes in', async () => {
+    vi.useFakeTimers()
+    try {
+      await render('run')
+      const before = mark()
+      const run = before.children[0]!.children[0]
+      await render('read')
+      expect(mark()).toBe(before)
+      expect(mark().dataset.pattern).toBe('read')
+      expect(lights()).toEqual(['run leaving', 'read'])
+      // Back before it was gone: the same light comes up again, it does not start over.
+      await render('run')
+      expect(lights()).toEqual(['run', 'read leaving'])
+      expect(mark().children[0]!.children[0]).toBe(run)
+      await act(async () => vi.advanceTimersByTime(1000))
+      expect(lights()).toEqual(['run'])
+      // Without work it goes out, and is then gone.
+      await render(null)
+      expect(mark().dataset.off).toBe('')
+      await act(async () => vi.advanceTimersByTime(1000))
+      expect(mark()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('sends the pixels of the M that changes shape to the next sign from where they are', async () => {
+    vi.useFakeTimers()
+    try {
+      useInboxView.setState({ workStyle: 'morph' })
+      const shape = (): string[] => draw(Array.from(mark().children, (pixel) => {
+        const { style } = pixel as HTMLElement
+        return [Number(style.getPropertyValue('--c')), Number(style.getPropertyValue('--r'))] as const
+      }))
+      await render('run')
+      expect(shape()).toEqual(draw(M_PIXELS))
+      await act(async () => vi.advanceTimersByTime(400))
+      expect(shape()).toEqual(draw(WORK_SHAPES.run[0]!))
+      await render('write')
+      expect(shape()).toEqual(draw(WORK_SHAPES.write[0]!))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

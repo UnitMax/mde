@@ -16,6 +16,7 @@ export const INBOX_COMPACT_TEXT_STORAGE_KEY = 'mde.inbox-compact-text'
 export const INBOX_GROUP_STEPS_STORAGE_KEY = 'mde.inbox-group-steps'
 export const INBOX_EXPAND_FILE_CHANGES_STORAGE_KEY = 'mde.inbox-expand-file-changes'
 export const INBOX_WORK_STYLE_STORAGE_KEY = 'mde.inbox-work-style'
+export const INBOX_STEP_TRANSITION_STORAGE_KEY = 'mde.inbox-step-transition'
 export const INBOX_FULL_FILE_PATHS_STORAGE_KEY = 'mde.inbox-full-file-paths'
 /** The folded lines (Compact, and Every step with grouped steps) draw subagents as their cards instead of folding them into the lines. */
 export const INBOX_COMPACT_SUBAGENTS_STORAGE_KEY = 'mde.inbox-compact-subagents'
@@ -178,27 +179,46 @@ export function saveInboxFullFilePaths(on: boolean): void {
   writeSwitch(INBOX_FULL_FILE_PATHS_STORAGE_KEY, on)
 }
 
-/** How running work is shown: an M that light runs through, an M that turns into a sign for the work, or a grid of dots. */
-export type InboxWorkStyle = 'stroke' | 'morph' | 'dots'
-
-const WORK_STYLES: readonly InboxWorkStyle[] = ['stroke', 'morph', 'dots']
-
-/** The M that light runs through unless another was chosen, and when the stored choice is unknown or unreadable. */
-export function getInboxWorkStyle(): InboxWorkStyle {
+/** The stored choice when it is one of `choices`, else the first of them: also when storage cannot be read. */
+function readChoice<T extends string>(key: string, choices: readonly [T, ...T[]]): T {
   try {
-    const stored = localStorage.getItem(INBOX_WORK_STYLE_STORAGE_KEY)
-    return WORK_STYLES.find((look) => look === stored) ?? 'stroke'
+    const stored = localStorage.getItem(key)
+    return choices.find((choice) => choice === stored) ?? choices[0]
   } catch {
-    return 'stroke'
+    return choices[0]
   }
 }
 
-export function saveInboxWorkStyle(look: InboxWorkStyle): void {
+function writeChoice(key: string, choice: string): void {
   try {
-    localStorage.setItem(INBOX_WORK_STYLE_STORAGE_KEY, look)
+    localStorage.setItem(key, choice)
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }
+}
+
+/** How running work is shown: an M that light runs through, an M that turns into a sign for the work, or a grid of dots. */
+export type InboxWorkStyle = 'stroke' | 'morph' | 'dots'
+
+/** The M that light runs through unless another was chosen, and when the stored choice is unknown or unreadable. */
+export function getInboxWorkStyle(): InboxWorkStyle {
+  return readChoice(INBOX_WORK_STYLE_STORAGE_KEY, ['stroke', 'morph', 'dots'])
+}
+
+export function saveInboxWorkStyle(look: InboxWorkStyle): void {
+  writeChoice(INBOX_WORK_STYLE_STORAGE_KEY, look)
+}
+
+/** How a line of activity goes from one step to the next: a wave through it, the changed word rolling up, or melting. */
+export type InboxStepTransition = 'sweep' | 'roll' | 'dissolve'
+
+/** The wave unless another was chosen. */
+export function getInboxStepTransition(): InboxStepTransition {
+  return readChoice(INBOX_STEP_TRANSITION_STORAGE_KEY, ['sweep', 'roll', 'dissolve'])
+}
+
+export function saveInboxStepTransition(transition: InboxStepTransition): void {
+  writeChoice(INBOX_STEP_TRANSITION_STORAGE_KEY, transition)
 }
 
 export function getInboxCompactSubagents(): boolean {

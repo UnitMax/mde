@@ -2303,8 +2303,14 @@ write), in the look chosen under **Working animation** (Settings → Inbox → R
   while the model thinks, a bright point runs along the letter for a command, a scan goes down it for reading,
   and the letter draws itself for writing.
 - `morph`: the same pixels turn into a sign and back: a turning ring, a prompt whose cursor types, lines of
-  text, or a plus. `lib/work-mark.ts` holds the shapes and pairs the pixels so that their ways are short.
+  text, or a plus. `lib/work-mark.ts` holds the shapes and pairs the pixels so that their ways are short, and `MorphPlayer`
+  (`lib/work-morph.ts`) says when each goes where.
 - `dots`: a 3×3 grid that twinkles, sweeps by column, scans by row or fills in reading order.
+
+It stays one mark while the work changes. The light of each pattern is a layer in every pixel (`.work-light`):
+the new one comes in while the old one goes out, and one that comes back before it is gone goes on from where it
+is. The morphing pixels go to the next sign from wherever they are. When the work ends the mark goes out as the
+row's icon settles in (`WorkSlot`).
 
 A tool call sets the pattern for its rows through `WorkPatternContext`; the animation is CSS alone
 (`.work-m` and `.work-dots` in `index.css`), so a running row costs no renders. A call the model is still
@@ -2345,7 +2351,7 @@ leads somewhere shows the hand pointer. Its right-hand side says what came of th
 A failure turns only the mark red (and adds the `exit N` chip or OpenCode's reason); the verb and subject stay readable.
 What a row opens onto starts with the same strip for every kind (`ResultHeader`): the kind's mark, what it is about (the
 command, pattern, file or address) and the small print, with Copy at the right. A command too long for the strip is written
-out in full under it. While a command runs, the last two lines it printed show under its row. A step that starts rises in
+out in full under it. While a command runs, the last two lines it printed show under its row. A step that starts makes its own room and fades in
 (`.chat-rise`), the mark that replaces the working one when it ends settles in (`.chat-settle`, only on that change, never for a
 row drawn already finished), and the shimmer of running words takes 2.4 s a pass; all of them are off under reduced motion.
 Notes (agent switches, errors, goals) are quiet rows of the same kind, and a finished compaction is a
@@ -2393,10 +2399,17 @@ they did not change, so streaming does not redraw the earlier messages. The grou
 not even while the agent is at it. While it is live the line says only the one action under way (`activityNow`):
 the latest running step with what it is about ("Running npm test", "Reading parser.ts", "Searching TODO"),
 "Writing an update" when the agent's words come last, and "Thinking" while it thinks and in the pauses when
-nothing runs. Its mark moves by that action's kind and its words shimmer. Each action stays up at least 700 ms,
-so a quick run of reads is not a flicker, and when the next one takes its place the old words rise out and blur
-away while the new ones rise in (`RollingText`, `.chat-roll-in`/`.chat-roll-out`; a plain swap under reduced
-motion). Only once the work is done does the line sum it all up ("Read 3 files and ran 2 commands") and name the
+nothing runs. Its mark moves by that action's kind and its words shimmer. `usePacedAction` sets the
+pace: each action stays up at least 900 ms, a pause under 550 ms does not say "Thinking", a step the model is still
+writing down gets 350 ms to say what it is about, and one that is over before its turn is left out (the opened group has
+them all). The words change one by one (`SwapWords`, `lib/word-swap.ts`): from "Running sleep" to "Running echo" the
+verb stays and shimmers on, and a word whose neighbour changed length glides to its new place. A word on its way out
+keeps its element until it is gone, so a change in the middle of the last one cuts nothing off. **Step transition**
+(Settings → Inbox → Replies, `mde.inbox-step-transition`) picks how: `sweep`, the default, is a soft wave from the mark
+through the words, `roll` moves the changed word up, and `dissolve` blurs one into the next; the light on the mark
+changes along the same way. With reduced motion words are swapped at once. The rows use the same pieces for what
+happens to them in front of the person ("Running" to "Ran"), and a first step that turns from a row into the line, or
+back, starts from what the other said (`LineBeforeContext`). Only once the work is done does the line sum it all up ("Read 3 files and ran 2 commands") and name the
 commands. It keeps the failed count and opens on a click onto every step. It stays live in the pauses between the agent's steps
 (a finished round of tool calls, the next message not yet begun), so that it does not look done before it
 is: the last group of the last run is live for as long as the thread is running and nothing is drawn after
