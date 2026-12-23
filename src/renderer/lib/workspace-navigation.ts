@@ -1,5 +1,6 @@
 export interface WorkspaceNavigation {
   selectedInboxThreadId: string | null
+  selectedTodoProjectId: string | null
 }
 
 export const WORKSPACE_NAVIGATION_STORAGE_KEY = 'mde.workspace-navigation'
@@ -14,10 +15,11 @@ export function getWorkspaceNavigation(): WorkspaceNavigation {
         selectedInboxThreadId: typeof record.selectedInboxThreadId === 'string' && /^ses_[A-Za-z0-9_-]{1,200}$/.test(record.selectedInboxThreadId)
           ? record.selectedInboxThreadId
           : null,
+        selectedTodoProjectId: typeof record.selectedTodoProjectId === 'string' ? record.selectedTodoProjectId : null,
       }
     }
   } catch { /* Storage can be unavailable or contain an invalid value. */ }
-  return { selectedInboxThreadId: null }
+  return { selectedInboxThreadId: null, selectedTodoProjectId: null }
 }
 
 /** Save on navigation, so closing the window needs no final asynchronous write. */

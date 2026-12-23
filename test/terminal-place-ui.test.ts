@@ -25,7 +25,7 @@ import {
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useTerminalPlace } from '../src/renderer/store/terminal-place'
 import { useInboxTerminal } from '../src/renderer/store/inbox-terminal'
-import { BareActivityBar } from '../src/renderer/components/inbox/ActivityBarFrame'
+import { BareSidebar } from '../src/renderer/components/inbox/BareSidebar'
 import { useWorkspace } from '../src/renderer/store/workspace'
 
 // The column the panel sits in, under the conversation.
@@ -69,7 +69,7 @@ beforeEach(async () => {
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ ...COLUMN, x: 0, y: 0, top: 0, left: 0, right: COLUMN.width, bottom: COLUMN.height, toJSON: () => ({}) })
   useTerminalPlace.setState({ placement: 'sidebar', bottomHidden: false, dropped: false, full: false, bottomHeight: INBOX_BOTTOM_TERMINAL_DEFAULT_HEIGHT })
   useInboxChanges.setState({ tab: 'terminal' })
-  useWorkspace.setState({ fileTreeCollapsed: false, platform: { platform: 'darwin', isWindows: false }, todoPlace: 'hidden' })
+  useWorkspace.setState({ fileTreeCollapsed: false, platform: { platform: 'darwin', isWindows: false } })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -249,25 +249,6 @@ describe('the drop-down terminal', () => {
     expect(query('terminal-overlay')!.querySelector('[data-testid="inbox-terminal-stub"]')).toBe(shell)
   })
 
-  it('gives way to To Do, and To Do to it', async () => {
-    await press('sidebar-header', 'terminal-place-drop-down')
-    await act(async () => useWorkspace.getState().setTodoPlace('drop-down'))
-    expect(query('terminal-overlay')).toBeNull()
-    await f11()
-    expect(query('terminal-overlay')).not.toBeNull()
-    expect(useWorkspace.getState().todoPlace).toBe('hidden')
-  })
-
-  it('comes into view from under To Do instead of being hidden with the key', async () => {
-    await press('sidebar-header', 'terminal-place-bottom')
-    await act(async () => useWorkspace.getState().setTodoPlace('full'))
-    await f11()
-    expect(useWorkspace.getState().todoPlace).toBe('hidden')
-    expect(query('bottom-terminal')).not.toBeNull()
-    await f11()
-    expect(query('bottom-terminal')).toBeNull()
-  })
-
   it('leaves the key alone while a dialog is open', async () => {
     const dialog = document.createElement('div')
     dialog.setAttribute('role', 'dialog')
@@ -284,7 +265,7 @@ describe('the activity bar without a sidebar', () => {
     const button = (): HTMLElement => query('activity-terminal')!
     useInboxTerminal.setState({ agentCommands: {} })
     useWorkspace.setState({ fileTreeCollapsed: true })
-    await act(async () => root.render(createElement(Fragment, null, createElement(BareActivityBar), createElement(TerminalOverlay))))
+    await act(async () => root.render(createElement(Fragment, null, createElement(BareSidebar), createElement(TerminalOverlay))))
     expect(button().getAttribute('aria-pressed')).toBe('false')
     await act(async () => useInboxTerminal.setState({ agentArrivals: useInboxTerminal.getState().agentArrivals + 1 }))
     expect(button().title).toContain('an agent opened a terminal')
@@ -298,15 +279,17 @@ describe('the activity bar without a sidebar', () => {
     expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
   })
 
-  it('shows and hides To Do', async () => {
-    await act(async () => root.render(createElement(BareActivityBar)))
+  it('has To Do in a sidebar of its own', async () => {
+    useWorkspace.setState({ fileTreeCollapsed: true, todoProjects: [], todoTasks: [] })
+    await act(async () => root.render(createElement(BareSidebar)))
     const todo = query('activity-todo')!
     expect(todo.getAttribute('aria-keyshortcuts')).toBe('F7')
+    expect(query('todo-panel')).toBeNull()
     await act(async () => todo.click())
-    expect(useWorkspace.getState().todoPlace).toBe('drop-down')
     expect(todo.getAttribute('aria-pressed')).toBe('true')
+    expect(query('inbox-sidebar-frame')!.contains(query('todo-panel'))).toBe(true)
     await act(async () => todo.click())
-    expect(useWorkspace.getState().todoPlace).toBe('hidden')
+    expect(query('todo-panel')).toBeNull()
   })
 })
 

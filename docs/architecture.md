@@ -109,19 +109,17 @@ reordered. Terminal preferences are in `localStorage` too (`mde.terminal-setting
 The selected Inbox thread's ID is saved in the renderer's `localStorage` (`mde.workspace-navigation`) whenever it
 changes after startup. Initialization restores the thread only when it exists in the loaded Inbox (including newer
 thread events received during startup). A missing thread opens the Inbox's new-thread page; that page's empty selection
-is also remembered. Missing, malformed or unavailable storage opens the new-thread page.
+is also remembered. Missing, malformed or unavailable storage opens the new-thread page. The open To Do project's ID is
+kept with it; one that is gone gives way to the first.
 
-**What lies over the window.** The Inbox is the only view. To Do and the drop-down terminal lie over it, both drawn by `components/WindowOverlay.tsx`: dropped down over two thirds of the height with a veil beside it, where
-a click puts it away, or filling the window with the button in its header. Only one is there at a time (each puts the
-other away as it opens), neither is kept between runs, and the keyboard goes back to where it was. `todoPlace` in
-`store/workspace.ts` is `hidden`, `drop-down` or `full`; To Do always opens dropped down. Escape puts it away too, except
-in a field. Opening something beneath (a thread from a toast, the terminal, a page of the MDE browser) puts it away.
-The Inbox stays mounted under it, so its window-wide keys (new thread, find, thread switcher, quote, question card and
-so on) check `todoPlace` and do nothing meanwhile; Ctrl+N and Ctrl+F are To Do's then (`components/TodoOverlay.tsx`). Its
-dialogs are not part of what drops down, so a task being written stays when To Do goes. A thread under To Do does not
-count as being looked at: its news still alerts.
+**What lies over the window.** The Inbox is the only view. The drop-down terminal lies over it, drawn by
+`components/WindowOverlay.tsx`: dropped down over two thirds of the height with a veil beside it, where a click puts it
+away, or filling the window with the button in its header. Neither is kept between runs, and the keyboard goes back to
+where it was. Opening something beneath puts it away (`uncover` in `store/terminal-place.ts`).
 
-F7 shows or hides To Do, like its icon in the activity bar. Like F9 to F11 it is caught in the main process
+F7 shows To Do in the sidebar with the keyboard in the field for a new to-do; pressed there it hides the sidebar and gives
+the keyboard back, and pressed elsewhere while To Do is on screen it goes to the field (`toggleTodo` in
+`store/todo-panel.ts`). Like F9 to F11 it is caught in the main process
 (`src/main/todo-key.ts`, `before-input-event` of the window and of MDE browser pages), so terminals and browser pages
 never see it, while the renderer says it is ready (`todo-key:active`), and sent to it as `todo-key:toggle`. A held key is
 swallowed. An open dialog ignores the key. F2 stays the rename key and F5 the MDE browser's reload.
@@ -828,7 +826,7 @@ asked), the columns are plain model calls in gray.
 
 The right-hand sidebar is laid out like VS Code's: a 44 px column of icons along the window's right edge (the
 activity bar, `components/inbox/InboxActivityBar.tsx`) chooses the view shown in the resizable panel beside it.
-The sidebar holds what is worked in: Files, Terminal and Browser (offered as described for each). Changes, Tools and
+The sidebar holds what is worked in: Files, Terminal, Browser and To Do (offered as described for each). Changes, Tools and
 Subagents, which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
 sidebar only when pinned there: after a line, each marked with a small pin, in the order pinned. Being a column, it
 takes no more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and
@@ -1476,7 +1474,7 @@ takes the picture of the project it was cut from. There are no image files: noth
 or fetched, an emoji or monogram is only ever drawn as text, and a stored icon that does not validate is dropped
 when `inbox.json` is read, leaving the plain folder.
 
-The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal and Browser. The Files tab shows the open thread's folder, or the folder a new thread starts in. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store.
+The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal, Browser and To Do. The Files tab shows the open thread's folder, or the folder a new thread starts in. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store.
 
 **Opening a folder.** The Files tree's right-click menu opens a folder in File Explorer. A thread's header has one **Open** button in its tool cluster: it opens the folder in the file manager, and where VS Code is offered a chevron beside it adds that choice. The thread's inspector ends with the same two as buttons. VS Code is offered for a WSL folder on Windows with WSL installed; the file manager works for a folder on the Mac as well, and opens a WSL folder through its `\\wsl.localhost` path. The renderer sends only the thread or project ID (`path:reveal-inbox`, `path:open-inbox-in-vscode`); the main process resolves it in the Inbox store and checks the folder like a terminal's directory (a plain absolute path that is still a directory in the distro, with symlinks resolved) before handing it to the desktop, and does nothing for an ID that is no longer in the Inbox.
 
@@ -1486,17 +1484,17 @@ The same menu has **Open in Terminal** (on a file, **Open containing folder in T
 
 **Resizing.** Dragging the sidebar's left edge makes it wider (up to 70% of the window, and never so wide that the conversation beside it gets narrower than 480 px) or narrower (never under 260 px). A width set on a bigger window is kept and shows only as wide as the current window allows. The edge is a keyboard-operable separator: Left and Right arrows change the width by 16 px (64 with Shift), Home and End go to the limits, and a double-click restores 260 px. One width serves every view and is kept in the renderer's `localStorage` (`mde.inbox-sidebar-width`).
 
-**Terminal tab.** The Inbox has one terminal, shared by every thread: it is the same whichever thread (or the new-thread page) is open, and it keeps running while the sidebar shows another tab or To Do lies over it. `TerminalView` draws the open tab's panes; its Ctrl split controls, Ctrl+Shift+Enter and the pane-switch shortcuts act only while the keyboard is inside it, so typing in the composer is never intercepted. Each pane reopens in its last reported directory, falling back to home: `~` in the chosen WSL distro on Windows, the home directory on the Mac. The layout and its dividers are kept in `localStorage` (`mde.inbox-terminal-layout`) and come back as fresh shells on the next run; the shell processes themselves are not restored. Directories are saved separately in the main-process terminal records. The layout edits live in `src/renderer/terminal/layout-edits.ts`, and the state in `src/renderer/store/inbox-terminal.ts`.
+**Terminal tab.** The Inbox has one terminal, shared by every thread: it is the same whichever thread (or the new-thread page) is open, and it keeps running while the sidebar shows another tab. `TerminalView` draws the open tab's panes; its Ctrl split controls, Ctrl+Shift+Enter and the pane-switch shortcuts act only while the keyboard is inside it, so typing in the composer is never intercepted. Each pane reopens in its last reported directory, falling back to home: `~` in the chosen WSL distro on Windows, the home directory on the Mac. The layout and its dividers are kept in `localStorage` (`mde.inbox-terminal-layout`) and come back as fresh shells on the next run; the shell processes themselves are not restored. Directories are saved separately in the main-process terminal records. The layout edits live in `src/renderer/terminal/layout-edits.ts`, and the state in `src/renderer/store/inbox-terminal.ts`.
 
 **Tabs.** The terminal has tabs of its own, up to 20 (`tabs` and `activeTabId` in `store/inbox-terminal.ts`; `layout` is always the open tab's). A tab is only a tab: the panes are what is split, inside it. The header holds them (`TerminalTabs`): a strip where it is wide, and in a narrow sidebar the open tab's name, which opens a list of them. **+** opens a tab at home; the menu beside it offers the folder of the open thread (or of the project a new thread starts in) and Home, and is not there for a sandbox thread, a deleted worktree or where the Inbox cannot be used. A tab is named after its folder, or its only pane's title, until it is given a name (double-click or F2; clearing it goes back). Opening a tab gives the keyboard to the pane last used in it. The shells of the other tabs keep running. Closing a tab ends its shells; a tab also goes when its last shell ends, except the only one, whose pane stays to be restarted. A pane an agent opens goes into the tab that was open when it asked, its limit counts the panes of all tabs, and a tab holding a command that waits for approval carries a dot while another is shown. The tabs' names and arrangements are kept in `mde.inbox-terminal-layout`; what was saved before there were tabs is not read.
 
 **Where the terminal is.** In the Inbox the terminal has three places: the sidebar's Terminal view, a panel below the conversation, and dropping down over the window (`placement` in `store/terminal-place.ts`: `sidebar`, `bottom` or `drop-down`). Wherever it is, it has the same header (`TerminalHeader` in `components/inbox/TerminalHeader.tsx`): its tabs, a switch of three icons for the places (a `radiogroup`, the current place pressed), **Fill the window** and **Hide**. In the sidebar, the header is the Terminal view's title row, and Hide hides the sidebar. An Inbox that cannot be used (Linux) has neither a sidebar nor a conversation, so there the terminal always drops down, whatever place it has in the Inbox, and the switch is not offered.
 
-The activity bar's **Terminal** icon, while the terminal is not in the sidebar, and F11 show and hide the terminal where it is (`toggleTerminal`); under To Do, they put To Do away and bring it into view; shown, it takes the keyboard, and hidden, it gives it back. The icon carries a dot when an agent opened a terminal or waits for a command's approval while it was hidden (`useHiddenTerminalNews`). F11 is caught in the main process (`before-input-event`, `src/main/terminal-key.ts`), so it works whichever pane or browser page has the keyboard and the shell never receives it, and a held key is swallowed. The window tells the main process through `terminal-key:active` when it is ready for the key (and the main process forgets it when the page reloads); until then F11 puts the window in full screen. The press comes back as the `terminal-key:toggle` event, which an open dialog ignores.
+The activity bar's **Terminal** icon, while the terminal is not in the sidebar, and F11 show and hide the terminal where it is (`toggleTerminal`); shown, it takes the keyboard, and hidden, it gives it back. The icon carries a dot when an agent opened a terminal or waits for a command's approval while it was hidden (`useHiddenTerminalNews`). F11 is caught in the main process (`before-input-event`, `src/main/terminal-key.ts`), so it works whichever pane or browser page has the keyboard and the shell never receives it, and a held key is swallowed. The window tells the main process through `terminal-key:active` when it is ready for the key (and the main process forgets it when the page reloads); until then F11 puts the window in full screen. The press comes back as the `terminal-key:toggle` event, which an open dialog ignores.
 
 While the terminal is not in the sidebar, the activity bar keeps its Terminal icon, with a small mark of where it is on its corner; clicking it shows or hides the terminal there, and the sidebar never shows a placeholder for it (the stored Terminal tab falls back to Files). It carries the same dot.
 
-**Drop-down and full window.** `TerminalOverlay` draws the terminal over everything. Dropped down, it hangs from the top of the window over two thirds of the height, with a veil beside it: a click on the veil puts it away. Filling the window (`full`) works from every place and ends with the same button, a place chosen, or the terminal hidden; the terminal then is where it was. Neither is kept between runs, so a restart never covers the conversation, and both end when To Do is opened. Whatever opens beneath it goes in front by putting it away (`uncover`): a pane's or the thread's Git graph, a diff under review, a file from the tree, F9 to the message box, text or a pane sent to a message. A pane can be dropped into the message box through the veil. MDE browser pages, which are native views above the window, step aside while it is there.
+**Drop-down and full window.** `TerminalOverlay` draws the terminal over everything. Dropped down, it hangs from the top of the window over two thirds of the height, with a veil beside it: a click on the veil puts it away. Filling the window (`full`) works from every place and ends with the same button, a place chosen, or the terminal hidden; the terminal then is where it was. Neither is kept between runs, so a restart never covers the conversation. Whatever opens beneath it goes in front by putting it away (`uncover`): a pane's or the thread's Git graph, a diff under review, a file from the tree, F9 to the message box, text or a pane sent to a message. A pane can be dropped into the message box through the veil. MDE browser pages, which are native views above the window, step aside while it is there.
 
 **Bottom panel.** The terminal can also sit in a panel along the bottom of the conversation, like an editor's bottom panel: the header's switch puts it there from any place. Only the terminal can go there; the other sidebar tabs stay in the sidebar. The panel sits inside the conversation's `<main>` column, below the conversation area (`components/inbox/BottomTerminal.tsx`, mounted in `App.tsx`), so the thread list and the right-hand sidebar keep their full height, and what opens over the conversation (a Git graph, a diff, a file) covers only the area above it. Its top edge drags it taller or shorter (arrow keys, Home and End work on it, a double-click resets it to 300 px); it is never shorter than 120 px and never so tall that the conversation above gets under 200 px, and a height set in a taller window is kept but shown only as tall as this one allows. The placement, the height and whether the panel was hidden are kept in `localStorage` (`mde.inbox-terminal-place`). The panel covers nothing, so it opens as it was left, without taking the keyboard. While the terminal is there or over the window, new panes from the Files tree or an agent split to the right.
 
@@ -3014,7 +3012,7 @@ mouse wheel, which the main process never sees. The activity bar starts below th
 ends before them. With the sidebar hidden, whatever is at the top of the conversation does: `App.tsx` sets
 `--controls-inset` and `--lights-inset` on `<main>`, and every header that can be there (the thread's, a subagent's, the
 file viewer's, the Git graph's, the change review's) pads by them; a file beside the conversation takes over the right
-one, and To Do or the terminal filling the window sets both for itself. A new header at the top has to do the same.
+one, and the terminal filling the window sets both for itself. A new header at the top has to do the same.
 Tall dialogs stay below the buttons with `--dialog-room`. In the narrowest sidebars the terminal's tabs go into a row of
 their own, as the buttons leave them no room.
 
@@ -3172,7 +3170,7 @@ Notifications → Toasts turns them off (on by default). There is no history: a 
   threads and the failure would otherwise go unseen. A title error goes when the thread's title changes after all.
 
 A click on a toast goes there: it opens the thread (and reads it), or for a terminal brings the Inbox terminal into
-view where it is (putting away To Do over it), and focuses that pane. Each toast has a key, so a thread's
+view where it is, and focuses that pane. Each toast has a key, so a thread's
 newer news takes the place of its older toast; at most four are on screen and the oldest goes first. A toast stays
 6 s, or 10 s for Failed, a question, a permission, a command to approve or a failed action. A 2 px bar at its foot shows the time left
 (a CSS animation whose `animationend` dismisses it); it stops while the pointer or keyboard is on the toasts and while
@@ -3214,17 +3212,34 @@ field of `mde.alert-settings`). Nothing is installed or registered for it, so it
 Not on macOS or Linux: macOS has notifications of its own for an app bundle, and click-through with forwarded mouse
 moves is not available on Linux.
 
-### To Do projects
+### To Do
 
-A To Do project is a separate kind of project: a board with a name, an uppercase shorthand
-(2–10 characters, such as `MDE`) and columns, which default to To Do, In Progress and Done. Tasks
-have a title and description, are numbered per project (`MDE-12`), and move between columns by
-drag and drop. Ctrl+F (Cmd+F on macOS) searches tasks in the open To Do project; tasks in the Done column
-are left out until **Include done** in the search's footer is ticked, which is unticked again each time the
-search opens (beside it the search says how many done tasks it left out). Ctrl+N (Cmd+N)
-opens the new-task dialog for the first column, like a column's + button. In the task dialog, Enter in the
-title saves the task, and so does Ctrl+Enter (Cmd+Enter) in the description, where plain Enter still
-starts a new paragraph.
+To Do is a view of the Inbox's right-hand sidebar (`components/todo/`, state in `store/todo-panel.ts`), so it stays beside
+the conversation. Where there is no Inbox project or no usable Inbox, `BareSidebar` shows it in the same frame. It has
+projects, chosen from the menu in its title, and one list of to-dos in each; a to-do has a title and a Markdown
+description. A To Do project is separate from the Inbox's projects, but one with the same name (`todoFolder`) lends it its
+icon and is where threads started from its to-dos run.
+
+**The list.** What is in progress is at the top in cards, and what is to do in rows below, in the order they are dragged
+into (also from one part to the other). The field above adds a to-do at the top of To do. A click on a to-do opens it in
+place, one at a time, with its title and description edited where they stand and saved by themselves half a second after
+the last key, on closing and on leaving (`use-todo-edit.ts`); opening one without changing it saves nothing, though the
+editor writes Markdown its own way. The circle finishes a to-do: it is crossed out, leaves after a moment, and for 6 s Undo
+takes it back to where it was. Everything finished is behind the **Done** line at the foot, by day for this week and by
+folded months before (`todoDoneGroups`), from `doneAt`, or from `updatedAt` for a task finished before that was kept.
+
+**Keys.** With the keyboard in To Do (`inTodo`, `[data-todo-panel]`), Ctrl+N goes to the field and Ctrl+F searches titles
+and descriptions, finished ones too; the Inbox leaves both alone then. Up and Down go through the list, Escape closes the
+open to-do, then the search or Done, and Ctrl+Enter in a description closes its to-do.
+
+**Start a thread** puts the title and description into a new thread's message box (`openWithText` in
+`store/inbox-drafts.ts`), to be read over and sent like any other. The to-do keeps the draft's ID, so choosing it again
+opens the same draft, until it is sent; then it keeps the thread's (`linkTodoThread`), moves to In progress and shows how
+the thread is getting on. A thread removed from the Inbox is simply not shown.
+
+**Stored shape.** The three columns (`todo`, `in-progress`, `done`, in `shared/todo.ts`), a project's shorthand and the
+tasks' numbers are from when To Do was a board. The last two are shown nowhere, but are still written: an older MDE drops
+projects without them, and saves the file without their tasks.
 
 ### Clipboard
 

@@ -30,11 +30,11 @@ const validPayloads = {
   [IpcChannels.appInfo]: undefined,
   [IpcChannels.platformInfo]: undefined,
   [IpcChannels.workspaceList]: undefined,
-  [IpcChannels.todoProjectsCreate]: { name: 'Tasks', shorthand: 'APP' },
-  [IpcChannels.todoProjectsUpdate]: { id: 'project', patch: { shorthand: 'NEW' } },
+  [IpcChannels.todoProjectsCreate]: { name: 'Tasks' },
+  [IpcChannels.todoProjectsUpdate]: { id: 'project', patch: { name: 'New' } },
   [IpcChannels.todoProjectsRemove]: 'project',
   [IpcChannels.todoTasksCreate]: { todoProjectId: 'project', columnId: 'todo', title: 'Task', description: '# Notes\n\nText' },
-  [IpcChannels.todoTasksUpdate]: { id: 'task', patch: { description: '' } },
+  [IpcChannels.todoTasksUpdate]: { id: 'task', patch: { description: '', threadId: 'ses_1', draftId: null } },
   [IpcChannels.todoTasksMove]: { id: 'task', columnId: 'done', beforeId: null },
   [IpcChannels.todoTasksRemove]: 'task',
   [IpcChannels.ptyEnsure]: ensure,
@@ -601,9 +601,11 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.todoProjectsCreate, payload)
     expect(accessed).toBe(false)
     rejects(IpcChannels.todoTasksUpdate, { id: 'task', patch: { number: 2 } })
+    rejects(IpcChannels.todoTasksUpdate, { id: 'task', patch: { threadId: 'other' } })
+    rejects(IpcChannels.todoTasksUpdate, { id: 'task', patch: { draftId: '../x' } })
     rejects(IpcChannels.todoTasksUpdate, { id: 'task', patch: Object.create({ title: 'Inherited' }) })
     rejects(IpcChannels.todoProjectsUpdate, { id: 'project', patch: JSON.parse('{"constructor":{}}') })
-    rejects(IpcChannels.todoProjectsCreate, { name: 'Plan', shorthand: 'PLAN', [Symbol('extra')]: true })
+    rejects(IpcChannels.todoProjectsCreate, { name: 'Plan', [Symbol('extra')]: true })
   })
 
   it.each([NaN, Infinity, -Infinity, 0, -1, 1.5, IPC_LIMITS.terminalDimension + 1, '80'])('rejects invalid terminal dimensions: %s', (cols) => {
@@ -612,7 +614,7 @@ describe('IPC payload boundary', () => {
   })
 
   it('bounds labels, IDs, paths and text without logging the payload', () => {
-    rejects(IpcChannels.todoProjectsCreate, { name: 'x'.repeat(IPC_LIMITS.label + 1), shorthand: 'PLAN' })
+    rejects(IpcChannels.todoProjectsCreate, { name: 'x'.repeat(IPC_LIMITS.label + 1) })
     rejects(IpcChannels.todoProjectsRemove, 'x'.repeat(IPC_LIMITS.id + 1))
     rejects(IpcChannels.pathValidate, { kind: 'native', path: 'x'.repeat(IPC_LIMITS.path + 1) })
     rejects(IpcChannels.ptyWrite, { terminalId: 'pane', data: 'private'.repeat(IPC_LIMITS.text) })

@@ -51,11 +51,9 @@ function KeptChats({ threads, open }: { threads: readonly InboxThread[]; open: I
  */
 function useInboxHistoryKeys(): void {
   useEffect(() => {
-    // Not while To Do lies over the conversation.
-    const inInbox = (): boolean => useWorkspace.getState().todoPlace === 'hidden'
     const onKeyDown = (event: KeyboardEvent): void => {
       const direction = isShortcut(event, 'back') ? 'back' : isShortcut(event, 'forward') ? 'forward' : null
-      if (!direction || event.defaultPrevented || !inInbox()) return
+      if (!direction || event.defaultPrevented) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('.xterm, [role="dialog"], [role="alertdialog"], [role="menu"]')) return
       event.preventDefault()
@@ -66,7 +64,7 @@ function useInboxHistoryKeys(): void {
     }
     // Buttons 3 and 4 are the mouse's back and forward buttons.
     const onMouseUp = (event: MouseEvent): void => {
-      if ((event.button !== 3 && event.button !== 4) || !inInbox()) return
+      if (event.button !== 3 && event.button !== 4) return
       event.preventDefault()
       const history = useInboxHistory.getState()
       if (event.button === 3) history.goBack()

@@ -149,7 +149,7 @@ const PreviewTable = QuickTable.extend({
 
 /** Extensions for the To Do description editor. Each editor needs its own list: see `markdownWithOwnParser`. */
 export function markdownExtensions() {
-  return [StarterKit.configure({ ...starterKitOptions, codeBlock: false, orderedList: false }), FencedCodeBlock, QuickOrderedList, tableNodes, QuickTable, markdownWithOwnParser()]
+  return [StarterKit.configure({ ...starterKitOptions, codeBlock: false, orderedList: false }), FencedCodeBlock, QuickOrderedList, tableNodes, QuickTable, markdownWithOwnParser(), QuickTaskList, TaskItem.configure({ nested: true })]
 }
 
 /**

@@ -129,6 +129,8 @@ const browserTabId: Validator = (value) => typeof value === 'string' && /^brt_[0
 const browserAddress = string(BROWSER_URL_LIMIT)
 /** A position or size on the window's page, in CSS pixels. */
 const pixels: Validator = (value) => typeof value === 'number' && Number.isFinite(value) && value >= -100_000 && value <= 100_000
+/** An unsent new thread's draft. */
+const draftId: Validator = (value) => typeof value === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(value)
 const opencodeSessionId: Validator = (value) => id(value) && /^ses_[A-Za-z0-9_-]+$/.test(value as string)
 /** A Git graph root: an Inbox thread or a live terminal, never both and never a path. */
 const gitRoot = (fields: Record<string, Validator>): Validator => {
@@ -298,11 +300,11 @@ export const ipcPayloadValidators = {
   [IpcChannels.appInfo]: noPayload,
   [IpcChannels.platformInfo]: noPayload,
   [IpcChannels.workspaceList]: noPayload,
-  [IpcChannels.todoProjectsCreate]: object({ name: label, shorthand: string(10) }),
-  [IpcChannels.todoProjectsUpdate]: object({ id, patch: object({ name: optional(label), shorthand: optional(string(10)) }) }),
+  [IpcChannels.todoProjectsCreate]: object({ name: label }),
+  [IpcChannels.todoProjectsUpdate]: object({ id, patch: object({ name: optional(label) }) }),
   [IpcChannels.todoProjectsRemove]: id,
   [IpcChannels.todoTasksCreate]: object({ todoProjectId: id, columnId: id, title: label, description: text }),
-  [IpcChannels.todoTasksUpdate]: object({ id, patch: object({ title: optional(label), description: optional(text), columnId: optional(id) }) }),
+  [IpcChannels.todoTasksUpdate]: object({ id, patch: object({ title: optional(label), description: optional(text), columnId: optional(id), threadId: optional(nullable(opencodeSessionId)), draftId: optional(nullable(draftId)) }) }),
   [IpcChannels.todoTasksMove]: object({ id, columnId: id, beforeId: nullable(id) }),
   [IpcChannels.todoTasksRemove]: id,
   [IpcChannels.ptyEnsure]: object(ptyRequest),
@@ -450,7 +452,7 @@ export const ipcPayloadValidators = {
       object({ kind: oneOf('tool'), ...place, partId: string(256) })(value)
   },
   [IpcChannels.chatDrafts]: noPayload,
-  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional((v) => typeof v === 'string' && /^drf_[A-Za-z0-9-]{1,64}$/.test(v)), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(sandboxTarget), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
+  [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional(draftId), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(sandboxTarget), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
   [IpcChannels.chatMessages]: object({
     threadId: opencodeSessionId,
     sessionId: optional(opencodeSessionId),

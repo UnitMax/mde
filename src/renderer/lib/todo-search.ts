@@ -1,15 +1,12 @@
-import type { TodoProject, TodoTask } from '@shared/types'
-import { todoTaskIdentifier } from '@shared/todo'
+import type { TodoTask } from '@shared/types'
 import { isWordBoundary, matchSubsequence, normalize, queryTokens } from '@/lib/fuzzy-search'
 
 export interface TodoSearchItem {
   task: TodoTask
-  identifier: string
-  columnName: string
   order: number
 }
 
-export type TodoSearchField = 'title' | 'identifier' | 'description'
+export type TodoSearchField = 'title' | 'description'
 
 export interface TodoDescriptionMatch {
   lineIndex: number
@@ -22,7 +19,6 @@ export interface TodoSearchMatch {
   score: number
   matches: {
     title?: number[]
-    identifier?: number[]
     description?: TodoDescriptionMatch
   }
 }
@@ -33,7 +29,6 @@ export interface TodoDescriptionSnippet {
 }
 
 const TITLE_WEIGHT = 100
-const IDENTIFIER_WEIGHT = 80
 const DESCRIPTION_WEIGHT = 20
 const SNIPPET_LEAD = 24
 
@@ -42,27 +37,9 @@ interface DescriptionTokenMatch {
   match: TodoDescriptionMatch
 }
 
-/** The column finished tasks are in; every project has the same three columns. */
-export const TODO_DONE_COLUMN_ID = 'done'
-
-/** The results the search lists: tasks that are done only when asked for. */
-export function listedTodoMatches(matches: readonly TodoSearchMatch[], includeDone: boolean): TodoSearchMatch[] {
-  return includeDone ? [...matches] : matches.filter((match) => match.item.task.columnId !== TODO_DONE_COLUMN_ID)
-}
-
-export function buildTodoSearchItems(
-  project: TodoProject,
-  tasks: readonly TodoTask[]
-): TodoSearchItem[] {
-  return project.columns.flatMap((column) =>
-    tasks
-      .filter((task) => task.columnId === column.id)
-      .map((task) => ({
-        task,
-        identifier: todoTaskIdentifier(project, task),
-        columnName: column.name
-      }))
-  ).map((item, order) => ({ ...item, order }))
+/** To-dos to search, in the order they are listed, which breaks ties between equally good matches. */
+export function buildTodoSearchItems(tasks: readonly TodoTask[]): TodoSearchItem[] {
+  return tasks.map((task, order) => ({ task, order }))
 }
 
 // Descriptions are long, so fuzzy subsequence matching would accept nearly
@@ -104,7 +81,6 @@ export function searchTodoTasks(items: readonly TodoSearchItem[], query: string)
 
       for (const token of tokens) {
         const title = matchSubsequence(token, item.task.title)
-        const identifier = matchSubsequence(token, item.identifier)
         const description = matchDescription(
           token,
           item.task.description,
@@ -112,7 +88,6 @@ export function searchTodoTasks(items: readonly TodoSearchItem[], query: string)
         )
         const candidates = [
           title && { field: 'title' as const, score: title.score + TITLE_WEIGHT },
-          identifier && { field: 'identifier' as const, score: identifier.score + IDENTIFIER_WEIGHT },
           description && { field: 'description' as const, score: description.score + DESCRIPTION_WEIGHT }
         ].filter((candidate): candidate is { field: TodoSearchField; score: number } => candidate !== null)
         const best = candidates.sort((left, right) => right.score - left.score)[0]
@@ -121,8 +96,6 @@ export function searchTodoTasks(items: readonly TodoSearchItem[], query: string)
         score += best.score
         if (best.field === 'title' && title) {
           matches.title = [...(matches.title ?? []), ...title.positions]
-        } else if (best.field === 'identifier' && identifier) {
-          matches.identifier = [...(matches.identifier ?? []), ...identifier.positions]
         } else if (best.field === 'description' && description) {
           const existing = matches.description
           matches.description = existing && existing.lineIndex === description.match.lineIndex

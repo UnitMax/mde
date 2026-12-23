@@ -442,9 +442,9 @@ const tabNames = (scope: ParentNode = container): string[] => Array.from(scope.q
 const changesPanel = (): HTMLElement | null => container.querySelector('[data-testid="inbox-changes-panel"]')
 const sidebar = (): Promise<void> => render(createElement(InboxSidebar, { session, threadId: thread.id }), viewerFor(thread.id))
 
-it('offers Files and Terminal, then the pinned Changes and Tools, in the activity bar for an open thread, starting on Files', async () => {
+it('offers Files, Terminal and To Do, then the pinned Changes and Tools, in the activity bar for an open thread, starting on Files', async () => {
   await sidebar()
-  expect(tabNames()).toEqual(['files', 'terminal', 'changes', 'tools'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'changes', 'tools'])
   expect(tab('files')?.getAttribute('aria-label')).toBe('Files')
   // The bar is the last thing on the right, beside the resizable panel.
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
@@ -464,7 +464,7 @@ it('shows the changes on the Changes tab, the same view as the popover, and revi
   expect(changesPanel()?.textContent).toContain('Uncommitted, against HEAD')
   expect(changes).toHaveBeenLastCalledWith({ threadId: thread.id, details: true })
   // One activity bar, whichever view is shown.
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4)
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(5)
   const row = changesPanel()!.querySelector<HTMLButtonElement>('[data-testid="inbox-changes-file"]')!
   expect(row.getAttribute('aria-selected')).toBe('false')
   await act(async () => row.click())
@@ -526,6 +526,8 @@ it('moves between the views with the arrow keys, Home and End', async () => {
   expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
   expect(document.activeElement).toBe(tab('terminal'))
   await key('ArrowDown')
+  expect(useInboxChanges.getState().tab).toBe('todo')
+  await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('changes')
   await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('tools')
@@ -551,7 +553,7 @@ it('hides the sidebar when the view already shown is chosen again, and opens it 
   expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
   expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
   // Hidden, the bar stays, and no view is marked as shown.
-  expect(tabNames()).toEqual(['files', 'terminal', 'changes', 'tools'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'changes', 'tools'])
   expect(container.querySelector('[role="tab"][aria-selected="true"]')).toBeNull()
   await act(async () => tab('changes')!.click())
   expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
@@ -594,9 +596,9 @@ it('refreshes the Changes tab by hand, and keeps the list while it does', async 
   expect(changesPanel()?.textContent).toContain('+9')
 })
 
-it('offers only Files and Terminal for a new thread, which has no changes yet, and only the bar for a collapsed sidebar', async () => {
+it('offers only Files, Terminal and To Do for a new thread, which has no changes yet, and only the bar for a collapsed sidebar', async () => {
   await render(createElement(InboxSidebar, { session }))
-  expect(tabNames()).toEqual(['files', 'terminal'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'todo'])
   expect(container.querySelector('[data-testid="file-tree-panel"]')).not.toBeNull()
   expect(changes).not.toHaveBeenCalled()
   // A choice of Changes made for a thread does not leave the new-thread page without a panel.
@@ -607,7 +609,7 @@ it('offers only Files and Terminal for a new thread, which has no changes yet, a
   useInboxChanges.setState({ tab: 'files' })
   useWorkspace.setState({ fileTreeCollapsed: true })
   await render(createElement(InboxSidebar, { session }))
-  expect(tabNames()).toEqual(['files', 'terminal'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'todo'])
   expect(container.querySelector('[data-testid="file-tree-panel"]')).toBeNull()
   expect(changes).not.toHaveBeenCalled()
   useWorkspace.setState({ fileTreeCollapsed: false })
@@ -641,7 +643,7 @@ it('shows the terminal for a new thread too: it belongs to no thread', async () 
   await render(createElement(InboxSidebar, { session }))
   await act(async () => tab('terminal')!.click())
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
-  expect(tabNames()).toEqual(['files', 'terminal'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'todo'])
   expect(changes).not.toHaveBeenCalled()
 })
 
@@ -703,7 +705,7 @@ it('titles every view, keeps only its own buttons in a footer, and keeps the tog
     expect(footers).toHaveLength(0)
   }
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
-  expect(Array.from(bar.querySelectorAll('button:not([role="tab"])'))).toEqual([bar.querySelector('[data-testid="activity-todo"]'), sidebarToggle()])
+  expect(Array.from(bar.querySelectorAll('button:not([role="tab"])'))).toEqual([sidebarToggle()])
   expect(bar.querySelector('[data-testid="inbox-sidebar-float"]')).toBeNull()
 })
 
@@ -1030,11 +1032,11 @@ describe('Sandbox menu', () => {
 })
 
 describe('Pinned views', () => {
-  it('offers only Files and Terminal until Changes or Tools is pinned', async () => {
+  it('offers only Files, Terminal and To Do until Changes or Tools is pinned', async () => {
     useInboxView.setState({ pinned: [] })
     useInboxChanges.setState({ tab: 'changes' })
     await sidebar()
-    expect(tabNames()).toEqual(['files', 'terminal'])
+    expect(tabNames()).toEqual(['files', 'terminal', 'todo'])
     // A view that is not offered shows Files in its place.
     expect(tab('files')?.getAttribute('aria-selected')).toBe('true')
     expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="separator"]')).toBeNull()
@@ -1043,7 +1045,7 @@ describe('Pinned views', () => {
   it('lists pinned views after a line, marked as pinned, in the order pinned', async () => {
     useInboxView.setState({ pinned: ['tools', 'changes'] })
     await sidebar()
-    expect(tabNames()).toEqual(['files', 'terminal', 'tools', 'changes'])
+    expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'tools', 'changes'])
     expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="separator"]')?.nextElementSibling?.getAttribute('data-tab')).toBe('tools')
     expect(container.querySelector('[data-testid="inbox-sidebar-pinned-changes"]')).not.toBeNull()
   })
@@ -1059,12 +1061,12 @@ describe('Pinned views', () => {
     expect(useInboxView.getState().pinned).toEqual(['tools'])
     expect(useInboxView.getState().peek).toBe('changes')
     expect(localStorage.getItem('mde.inbox-pinned-views')).toBe('tools')
-    expect(tabNames()).toEqual(['files', 'terminal', 'tools'])
+    expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'tools'])
     expect(tab('files')?.getAttribute('aria-selected')).toBe('true')
   })
 
   it('offers no changes or tools on the new-thread page, pinned or not', async () => {
     await render(createElement(InboxSidebar, { session }))
-    expect(tabNames()).toEqual(['files', 'terminal'])
+    expect(tabNames()).toEqual(['files', 'terminal', 'todo'])
   })
 })

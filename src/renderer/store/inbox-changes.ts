@@ -28,8 +28,8 @@ interface Store {
   sidebarChanges: boolean
   setSidebarChanges: (on: boolean) => void
   /** Which tab the right-hand sidebar shows. */
-  tab: 'files' | 'changes' | 'tools' | 'subagents' | 'images' | 'terminal' | 'browser'
-  setTab: (tab: 'files' | 'changes' | 'tools' | 'subagents' | 'images' | 'terminal' | 'browser') => void
+  tab: 'files' | 'changes' | 'tools' | 'subagents' | 'images' | 'terminal' | 'browser' | 'todo'
+  setTab: (tab: 'files' | 'changes' | 'tools' | 'subagents' | 'images' | 'terminal' | 'browser' | 'todo') => void
   /** The changed file open in the review above the conversation. */
   selectedPath: { threadId: string; path: string } | null
   /**

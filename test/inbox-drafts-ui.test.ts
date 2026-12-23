@@ -140,7 +140,6 @@ describe('Inbox Drafts section', () => {
       inboxThreads: [thread()],
       selectedInboxThreadId: 'ses_one',
       inboxCues: {},
-      todoPlace: 'hidden',
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
     useInboxChat.setState({ folders: [app, docs], composer: { folderId: 'fld_app' }, foldersLoaded: true })
@@ -381,9 +380,14 @@ describe('Inbox Drafts section', () => {
     document.body.append(dialog)
     expect((await press()).defaultPrevented).toBe(false)
     dialog.remove()
-    act(() => useWorkspace.setState({ todoPlace: 'drop-down' }))
-    expect((await press()).defaultPrevented).toBe(false)
-    act(() => useWorkspace.setState({ todoPlace: 'hidden' }))
+    // With the keyboard in To Do, the key starts a to-do.
+    const todo = document.createElement('div')
+    todo.dataset.todoPanel = ''
+    document.body.append(todo)
+    const inTodo = new KeyboardEvent('keydown', { key: 'n', code: 'KeyN', ctrlKey: true, bubbles: true, cancelable: true })
+    await act(async () => todo.dispatchEvent(inTodo))
+    expect(inTodo.defaultPrevented).toBe(false)
+    todo.remove()
     expect((await press()).defaultPrevented).toBe(true)
     expect(useWorkspace.getState().selectedInboxThreadId).toBeNull()
     expect((await press()).defaultPrevented).toBe(true)

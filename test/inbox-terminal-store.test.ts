@@ -265,7 +265,7 @@ describe('the Inbox terminal store', () => {
     const store = await load()
     const { useInboxChanges } = await import('../src/renderer/store/inbox-changes')
     const { useWorkspace } = await import('../src/renderer/store/workspace')
-    useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false }, todoPlace: 'hidden' })
+    useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false } })
     store.getState().openSandbox('sbx0123456789ab')
     const panes = store.getState().layout.panes
     expect(panes).toHaveLength(2)
@@ -390,7 +390,7 @@ describe('the Inbox terminal store', () => {
       const { useToasts } = await import('../src/renderer/store/toasts')
       const { useWorkspace } = await import('../src/renderer/store/workspace')
       const { useInboxChanges } = await import('../src/renderer/store/inbox-changes')
-      useWorkspace.setState({ todoPlace: 'hidden', fileTreeCollapsed: true })
+      useWorkspace.setState({ fileTreeCollapsed: true })
 
       await store.getState().openForAgent(request)
       await store.getState().openForAgent({ ...request, requestId: 'req-2', title: 'Watcher', command: null, approval: false, from: null })
@@ -402,15 +402,13 @@ describe('the Inbox terminal store', () => {
 
       focus.mockClear()
       waiting!.onOpen!()
-      expect(useWorkspace.getState()).toMatchObject({ todoPlace: 'hidden', fileTreeCollapsed: false })
+      expect(useWorkspace.getState()).toMatchObject({ fileTreeCollapsed: false })
       expect(useInboxChanges.getState().tab).toBe('terminal')
       expect(focus).toHaveBeenCalledWith(ID(2))
 
-      // To Do lying over it is put away, and the terminal is where it was.
+      // Shown already, the terminal stays where it was.
       const { useTerminalPlace } = await import('../src/renderer/store/terminal-place')
-      useWorkspace.setState({ todoPlace: 'drop-down' })
       waiting!.onOpen!()
-      expect(useWorkspace.getState().todoPlace).toBe('hidden')
       expect(useTerminalPlace.getState().dropped).toBe(false)
     })
 

@@ -1,31 +1,25 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
 import { Maximize2, Minimize2, Minus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 interface WindowOverlayProps {
   /** Which overlay it is, for its test IDs. */
-  id: 'terminal' | 'todo'
+  id: 'terminal'
   label: string
   /** Fills the window rather than hanging from its top. */
   full: boolean
   onHide: () => void
-  /** Takes the keyboard as it opens. The terminal does so itself, once its shell is there. */
-  focusOnOpen?: boolean
   children: ReactNode
 }
 
 /**
  * What lies over the window: dropped down from the top, with a veil beside it that puts it away
- * on a click, or filling the window. Neither gets under the window's own buttons. The terminal and To Do are shown this way.
+ * on a click, or filling the window. Neither gets under the window's own buttons. The terminal is shown this way.
  */
-export function WindowOverlay({ id, label, full, onHide, focusOnOpen = false, children }: WindowOverlayProps): JSX.Element {
+export function WindowOverlay({ id, label, full, onHide, children }: WindowOverlayProps): JSX.Element {
   // Where the keyboard was, so putting the overlay away hands it back there instead of leaving it nowhere.
   const [before] = useState(() => document.activeElement)
-  const section = useRef<HTMLElement>(null)
-  useEffect(() => {
-    if (focusOnOpen) section.current?.focus({ preventScroll: true })
-  }, [focusOnOpen])
   useEffect(() => () => {
     if (before instanceof HTMLElement && before.isConnected && (!document.activeElement || document.activeElement === document.body)) before.focus()
   }, [before])
@@ -45,7 +39,6 @@ export function WindowOverlay({ id, label, full, onHide, focusOnOpen = false, ch
         />
       )}
       <section
-        ref={section}
         tabIndex={-1}
         aria-label={label}
         data-window-overlay
@@ -65,9 +58,9 @@ export function WindowOverlay({ id, label, full, onHide, focusOnOpen = false, ch
   )
 }
 
-/** The last two buttons of the terminal's and To Do's header: Fill the window (or back to its size), and Hide. */
+/** The last two buttons of the terminal's header: Fill the window (or back to its size), and Hide. */
 export function WindowOverlayButtons({ id, name, full, onToggleFull, onHide, hideHint }: {
-  id: 'terminal' | 'todo'
+  id: 'terminal'
   /** As it reads in "Hide …". */
   name: string
   full: boolean

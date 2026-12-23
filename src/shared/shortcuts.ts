@@ -55,11 +55,11 @@ export const MAX_SHORTCUT_KEYS = 3
 
 export const SHORTCUT_GROUPS: ReadonlyArray<{ id: ShortcutGroupId; label: string; where: string }> = [
   { id: 'everywhere', label: 'Everywhere', where: 'In the Inbox, a terminal and To Do' },
-  { id: 'inbox', label: 'Inbox', where: 'While To Do is not open' },
+  { id: 'inbox', label: 'Inbox', where: 'With the keyboard anywhere in the Inbox' },
   { id: 'message', label: 'Message box', where: 'While you write a message' },
   { id: 'terminal', label: 'Terminal', where: 'While a terminal has the keyboard' },
   { id: 'browser', label: 'Browser', where: 'While a page has the keyboard' },
-  { id: 'files', label: 'Files and To Do', where: 'In the file viewer and To Do projects' },
+  { id: 'files', label: 'Files and To Do', where: 'In the file viewer and To Do' },
 ]
 
 /** `Mod` is the platform's main modifier: Ctrl, or Command on a Mac. */
@@ -73,10 +73,10 @@ function command(id: ShortcutId, group: ShortcutGroupId, title: string, places: 
 }
 
 export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
-  command('view-todo', 'everywhere', 'Show or hide To Do', EVERY_PLACE, ['F7'], { main: true, detail: 'Dropped down over the Inbox', keywords: 'open view tasks board drop-down' }),
+  command('view-todo', 'everywhere', 'Go to To Do', EVERY_PLACE, ['F7'], { main: true, detail: 'In the sidebar; press it again there to hide it', keywords: 'open view show hide tasks todo list' }),
   command('toggle-terminal', 'everywhere', 'Show or hide the terminal', EVERY_PLACE, ['F11'], { main: true, detail: 'In the sidebar, the bottom panel or dropped down', keywords: 'drop-down shell' }),
 
-  command('find', 'everywhere', 'Find', [...IN_INBOX, 'todo'], ['Mod+F'], { detail: 'In the open thread, file, Git graph or To Do project', keywords: 'search' }),
+  command('find', 'everywhere', 'Find', [...IN_INBOX, 'todo'], ['Mod+F'], { detail: 'In the open thread, file, Git graph or To Do', keywords: 'search' }),
   command('rename', 'everywhere', 'Rename', INBOX_AND_TERMINAL, ['F2'], { detail: 'The selected thread or terminal tab' }),
   command('zoom-in', 'everywhere', 'Zoom in', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+Plus'], { main: true, keywords: 'bigger larger' }),
   command('zoom-out', 'everywhere', 'Zoom out', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+Minus'], { main: true, keywords: 'smaller' }),
@@ -112,8 +112,8 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   command('browser-devtools', 'browser', 'Developer tools', ['browser'], ['Mod+Shift+I'], { main: true, keywords: 'inspect' }),
 
   command('close-file', 'files', 'Close file', INBOX_AND_TERMINAL, ['Mod+W'], { main: true, detail: 'With no file open, the key closes the window', keywords: 'tab viewer' }),
-  command('new-task', 'files', 'New task', ['todo'], ['Mod+N'], { keywords: 'to do' }),
-  command('save-task', 'files', 'Save task', ['todo'], ['Mod+Enter'], { macKeys: ['Cmd+Enter', 'Ctrl+Enter'], shift: true, detail: 'From its description', keywords: 'to do' }),
+  command('new-task', 'files', 'New to-do', ['todo'], ['Mod+N'], { detail: 'While the keyboard is in To Do', keywords: 'add task' }),
+  command('save-task', 'files', 'Close the open to-do', ['todo'], ['Mod+Enter'], { macKeys: ['Cmd+Enter', 'Ctrl+Enter'], shift: true, detail: 'From its description; what was typed is kept', keywords: 'save task' }),
 ]
 
 const COMMANDS = new Map(SHORTCUT_COMMANDS.map((item) => [item.id, item]))

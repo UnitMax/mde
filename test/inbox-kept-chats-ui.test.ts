@@ -73,7 +73,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   pages = Object.fromEntries(IDS.map((threadId, index) => [threadId, { messages: range(index * 10 + 1, index * 10 + 4), older: null, running: false, pending: [] }]))
   useWorkspace.setState({
-    platform: { platform: 'win32', isWindows: true }, wslAvailable: true, todoPlace: 'hidden',
+    platform: { platform: 'win32', isWindows: true }, wslAvailable: true,
     inboxThreads: IDS.map(thread), selectedInboxThreadId: 'ses_a',
   })
   useInboxChat.setState({ folders: [folder], composer: { folderId: 'fld_app' }, foldersLoaded: true, options: {}, threads: {}, recent: [], titleRegenerations: {} })

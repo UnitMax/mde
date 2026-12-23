@@ -387,6 +387,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
       }))
       const workspace = useWorkspace.getState()
       workspace.upsertInboxThread(thread)
+      if (input.draftId) void workspace.linkTodoThread(input.draftId, thread.id)
       // A failed first prompt keeps its draft in the thread; open it so the error and retry are visible.
       if (!options?.background || thread.sendError) workspace.selectInboxThread(thread.id)
       // Out of sight, so a toast says where it went and takes the person there.

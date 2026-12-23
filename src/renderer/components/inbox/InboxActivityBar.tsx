@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from 'react'
-import { FileDiff, Folder, Globe, Image as ImageIcon, PanelBottom, PanelRightClose, PanelRightOpen, PanelTop, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { FileDiff, Folder, Globe, Image as ImageIcon, ListTodo, PanelBottom, PanelRightClose, PanelRightOpen, PanelTop, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { ActivityBarFrame, activityButtonClass, TerminalNewsDot } from './ActivityBarFrame'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { useHiddenTerminalNews } from './terminal-news'
@@ -15,13 +15,13 @@ import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
 import { useShortcutLabel } from '@/store/shortcuts'
 
-export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'changes', 'tools', 'subagents', 'images'] as const
+export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'todo', 'changes', 'tools', 'subagents', 'images'] as const
 export type SidebarTab = (typeof SIDEBAR_TABS)[number]
-export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', subagents: 'Subagents', images: 'Images', terminal: 'Terminal', browser: 'Browser' }
-const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, subagents: Split, images: ImageIcon, terminal: SquareTerminal, browser: Globe }
+export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', subagents: 'Subagents', images: 'Images', terminal: 'Terminal', browser: 'Browser', todo: 'To Do' }
+const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, subagents: Split, images: ImageIcon, terminal: SquareTerminal, browser: Globe, todo: ListTodo }
 
 /**
- * The sidebar always offers Files and Terminal, and Browser while it is turned on: what is worked in. Changes and Tools,
+ * The sidebar always offers Files, Terminal and To Do, and Browser while it is turned on: what is worked in. Changes and Tools,
  * which are checked on, open as peeks from the thread header's counts; only one pinned there joins the sidebar, after
  * the others and in the order pinned. A new thread has neither yet.
  */
@@ -29,6 +29,7 @@ export const tabsFor = (threadId: string | undefined, pinned: readonly InboxPinn
   'files',
   'terminal',
   ...(browserEnabled ? ['browser' as const] : []),
+  'todo',
   ...(threadId ? pinned : []),
 ]
 
@@ -52,6 +53,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   collapsed: boolean
 }): JSX.Element {
   const terminalKey = useShortcutLabel('toggle-terminal')
+  const todoKey = useShortcutLabel('view-todo')
   const changed = useInboxChanges((s) => {
     const value = threadId ? s.entries[inboxChangesKey(threadId)]?.value : undefined
     return value?.available ? value.fileCount : 0
@@ -146,7 +148,8 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
               aria-label={name}
               title={elsewhere
                 ? `${awayShown ? 'Hide' : 'Show'} the terminal, in ${where}${terminalKey.hint}`
-                : shown ? `${name} (click to hide the sidebar)` : name}
+                : `${name}${item === 'todo' ? todoKey.hint : ''}${shown ? ' (click to hide the sidebar)' : ''}`}
+              aria-keyshortcuts={item === 'todo' ? todoKey.aria : undefined}
               tabIndex={item === tab ? 0 : -1}
               onClick={(event) => choose(item, event.detail > 0)}
               className={cn(activityButtonClass(shown), elsewhere && awayShown && 'text-fg')}

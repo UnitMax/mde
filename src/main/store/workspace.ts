@@ -14,14 +14,15 @@ import type {
   TodoColumn,
   TodoTask
 } from '@shared/types'
+import { TODO_DONE_COLUMN_ID, TODO_OPEN_COLUMN_ID, TODO_STARTED_COLUMN_ID } from '@shared/todo'
 import { writeJsonAtomic } from './atomic-json'
 
 const FILE_NAME = 'workspace.json'
 
 export const DEFAULT_TODO_COLUMNS: readonly TodoColumn[] = [
-  { id: 'todo', name: 'To Do' },
-  { id: 'in-progress', name: 'In Progress' },
-  { id: 'done', name: 'Done' }
+  { id: TODO_OPEN_COLUMN_ID, name: 'To Do' },
+  { id: TODO_STARTED_COLUMN_ID, name: 'In Progress' },
+  { id: TODO_DONE_COLUMN_ID, name: 'Done' }
 ]
 
 const TODO_SHORTHAND_PATTERN = /^[A-Z][A-Z0-9]{1,9}$/
@@ -44,12 +45,19 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0
 }
 
-export function normalizeTodoShorthand(value: string): string {
-  return value.trim().toUpperCase()
-}
-
 export function isTodoShorthand(value: string): boolean {
   return TODO_SHORTHAND_PATTERN.test(value)
+}
+
+/** A shorthand for a new project that no other has. Nothing shows it, but older versions need one to read the project. */
+function freeShorthand(name: string, projects: readonly TodoProject[]): string {
+  const letters = name.normalize('NFD').toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^[0-9]+/, '')
+  const base = letters.slice(0, 6).padEnd(2, 'X')
+  const taken = new Set(projects.map((project) => project.shorthand))
+  for (let suffix = 1; ; suffix += 1) {
+    const shorthand = suffix === 1 ? base : `${base}${suffix}`
+    if (!taken.has(shorthand)) return shorthand
+  }
 }
 
 function defaultTodoColumns(): TodoColumn[] {
@@ -153,7 +161,10 @@ export function validateTodoTask(
     title: r.title.trim(),
     description: r.description.trim(),
     createdAt: r.createdAt,
-    updatedAt: r.updatedAt
+    updatedAt: r.updatedAt,
+    ...(isNonEmptyString(r.doneAt) ? { doneAt: r.doneAt } : {}),
+    ...(isNonEmptyString(r.threadId) ? { threadId: r.threadId } : {}),
+    ...(isNonEmptyString(r.draftId) ? { draftId: r.draftId } : {})
   }
 }
 
@@ -233,18 +244,10 @@ export async function createTodoProject(input: NewTodoProject): Promise<TodoProj
   const workspace = await loadWorkspace()
   const name = input.name.trim()
   if (!name) throw new Error('To Do project name cannot be empty')
-  const shorthand = normalizeTodoShorthand(input.shorthand)
-  if (!isTodoShorthand(shorthand)) {
-    throw new Error('To Do project shorthand must be 2-10 letters or numbers and start with a letter')
-  }
-  if (workspace.todoProjects.some((project) => project.shorthand === shorthand)) {
-    throw new Error(`To Do project shorthand ${shorthand} is already in use`)
-  }
-
   const project: TodoProject = {
     id: randomUUID(),
     name,
-    shorthand,
+    shorthand: freeShorthand(name, workspace.todoProjects),
     nextTaskNumber: 1,
     columns: defaultTodoColumns(),
     createdAt: new Date().toISOString()
@@ -268,18 +271,6 @@ export async function updateTodoProject(
     if (!name) throw new Error('To Do project name cannot be empty')
     updated.name = name
   }
-  if (req.patch.shorthand !== undefined) {
-    const shorthand = normalizeTodoShorthand(req.patch.shorthand)
-    if (!isTodoShorthand(shorthand)) {
-      throw new Error('To Do project shorthand must be 2-10 letters or numbers and start with a letter')
-    }
-    if (workspace.todoProjects.some(
-      (project) => project.id !== existing.id && project.shorthand === shorthand
-    )) {
-      throw new Error(`To Do project shorthand ${shorthand} is already in use`)
-    }
-    updated.shorthand = shorthand
-  }
   const todoProjects = [...workspace.todoProjects]
   todoProjects[index] = updated
   cache = { ...workspace, todoProjects }
@@ -297,6 +288,7 @@ export async function removeTodoProject(id: string): Promise<void> {
   await enqueueWrite(cache)
 }
 
+/** Adds a task at the top of its column. */
 export async function createTodoTask(input: NewTodoTask): Promise<TodoTask> {
   const workspace = await loadWorkspace()
   const projectIndex = workspace.todoProjects.findIndex(
@@ -323,9 +315,16 @@ export async function createTodoTask(input: NewTodoTask): Promise<TodoTask> {
   }
   const todoProjects = [...workspace.todoProjects]
   todoProjects[projectIndex] = { ...project, nextTaskNumber: project.nextTaskNumber + 1 }
-  cache = { ...workspace, todoProjects, todoTasks: [...workspace.todoTasks, task] }
+  cache = { ...workspace, todoProjects, todoTasks: [task, ...workspace.todoTasks] }
   await enqueueWrite(cache)
   return task
+}
+
+/** Keeps when a task was finished. One from before that was kept takes the last change it had, not this one. */
+function stampDone(before: TodoTask, after: TodoTask): void {
+  if (after.columnId !== TODO_DONE_COLUMN_ID) delete after.doneAt
+  else if (before.columnId !== TODO_DONE_COLUMN_ID) after.doneAt = after.updatedAt
+  else after.doneAt = before.doneAt ?? before.updatedAt
 }
 
 export async function updateTodoTask(req: UpdateTodoTaskRequest): Promise<TodoTask | null> {
@@ -349,6 +348,11 @@ export async function updateTodoTask(req: UpdateTodoTaskRequest): Promise<TodoTa
     }
     updated.columnId = req.patch.columnId
   }
+  if (req.patch.threadId === null) delete updated.threadId
+  else if (req.patch.threadId !== undefined) updated.threadId = req.patch.threadId
+  if (req.patch.draftId === null) delete updated.draftId
+  else if (req.patch.draftId !== undefined) updated.draftId = req.patch.draftId
+  stampDone(existing, updated)
 
   const todoTasks = workspace.todoTasks.filter((task) => task.id !== existing.id)
   if (updated.columnId === existing.columnId) todoTasks.splice(index, 0, updated)
@@ -377,6 +381,7 @@ export async function moveTodoTask(req: MoveTodoTaskRequest): Promise<TodoTask[]
   }
 
   const moved = { ...existing, columnId: req.columnId, updatedAt: new Date().toISOString() }
+  stampDone(existing, moved)
   const todoTasks = workspace.todoTasks.filter((task) => task.id !== existing.id)
   if (before) todoTasks.splice(todoTasks.findIndex((task) => task.id === before.id), 0, moved)
   else todoTasks.push(moved)

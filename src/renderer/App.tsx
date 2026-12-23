@@ -1,9 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { FileViewer } from '@/components/FileViewer'
-import { BareActivityBar } from '@/components/inbox/ActivityBarFrame'
+import { BareSidebar } from '@/components/inbox/BareSidebar'
 import { BottomTerminal } from '@/components/inbox/BottomTerminal'
 import { TerminalOverlay } from '@/components/inbox/TerminalOverlay'
 import { useTerminalPlace } from '@/store/terminal-place'
+import { toggleTodo, useTodoShown } from '@/store/todo-panel'
 import { InboxChangeViewer, InboxSidebar } from '@/components/inbox/InboxChanges'
 import { GitGraphView } from '@/components/inbox/GitGraphView'
 import { InboxTerminalGitGraph } from '@/components/inbox/InboxTerminalGitGraph'
@@ -11,7 +12,6 @@ import { Sidebar } from '@/components/Sidebar'
 import { InboxThreadSwitcher } from '@/components/inbox/InboxThreadSwitcher'
 import { InboxFilePicker } from '@/components/inbox/InboxFilePicker'
 import { inTerminal } from '@/lib/inbox-file-picker'
-import { TodoOverlay, toggleTodo } from '@/components/TodoOverlay'
 import { InboxThreadView } from '@/components/InboxThreadView'
 import { BesideFilePane } from '@/components/inbox/BesideFilePane'
 import { SettingsDialog } from '@/components/SettingsDialog'
@@ -67,7 +67,7 @@ export function App(): JSX.Element {
     void init()
   }, [init])
 
-  // Ctrl+O switches between threads. Like the Inbox's other keys, not while To Do lies over it.
+  // Ctrl+O switches between threads.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
@@ -76,7 +76,6 @@ export function App(): JSX.Element {
         filePickerOpen ||
         inboxSearchOpen ||
         opencodeConfigOpen ||
-        useWorkspace.getState().todoPlace !== 'hidden' ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
         return
@@ -98,7 +97,6 @@ export function App(): JSX.Element {
         !isShortcut(event, 'search-threads') ||
         inboxSearchOpen ||
         opencodeConfigOpen ||
-        useWorkspace.getState().todoPlace !== 'hidden' ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
         return
@@ -176,7 +174,7 @@ export function App(): JSX.Element {
     })
     // F10 shows or hides the right-hand sidebar, like the button at the bottom of the activity bar.
     const stopSidebar = api.onSidebarToggle(() => {
-      if (document.querySelector('[role="dialog"], [role="alertdialog"]') || useWorkspace.getState().todoPlace !== 'hidden') return
+      if (document.querySelector('[role="dialog"], [role="alertdialog"]')) return
       if (inboxRootId) toggleInboxSidebar()
     })
     return () => {
@@ -185,8 +183,8 @@ export function App(): JSX.Element {
       void api.setActive(false)
     }
   }, [composerKeyActive, inboxRootId])
-  // F7 drops To Do down or puts it away, from anywhere in the window: the main process catches it so a terminal or a
-  // browser page never sees it. An open dialog keeps the keyboard.
+  // F7 goes to To Do in the sidebar, or puts it away again, from anywhere in the window: the main process catches it so a
+  // terminal or a browser page never sees it. An open dialog keeps the keyboard.
   useEffect(() => {
     if (!ready) return
     const api = window.api.todoKey
@@ -206,7 +204,6 @@ export function App(): JSX.Element {
         !isShortcut(event, 'go-to-file') ||
         // In a terminal Ctrl+P is the shell's: the previous command.
         inTerminal(document.activeElement) ||
-        useWorkspace.getState().todoPlace !== 'hidden' ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
         return
@@ -227,7 +224,9 @@ export function App(): JSX.Element {
   const threadListHidden = useInboxView((s) => s.threadListHidden)
   const fileTreeCollapsed = useWorkspace((s) => s.fileTreeCollapsed)
   const inboxRoom = useInboxRoom()
-  const inboxPanelShown = !fileTreeCollapsed && !panelSqueezedOut(inboxRoom)
+  const todoShown = useTodoShown()
+  // Where there is no project or no usable Inbox, the only view the sidebar has is To Do.
+  const inboxPanelShown = inboxRoot ? !fileTreeCollapsed && !panelSqueezedOut(inboxRoom) : todoShown
   useLayoutEffect(() => {
     const main = mainRef.current
     const row = main?.parentElement
@@ -266,7 +265,7 @@ export function App(): JSX.Element {
             minWidth: conversationMinWidth(inboxRoom, inboxPanelShown),
             // Without the sidebar beside it, the conversation's header runs up to the window's buttons, which reach
             // over the activity bar; without the thread list, up to a Mac's traffic lights.
-            '--controls-inset': inboxRoot && inboxPanelShown ? '0px' : 'max(0px, calc(var(--window-controls) - 2.75rem))',
+            '--controls-inset': inboxPanelShown ? '0px' : 'max(0px, calc(var(--window-controls) - 2.75rem))',
             '--lights-inset': threadListHidden ? 'var(--window-lights)' : '0px',
           } as CSSProperties}
         >
@@ -295,10 +294,9 @@ export function App(): JSX.Element {
           )}
         </main>
 
-        {ready && (inboxRoot ? <InboxSidebar session={inboxRoot} threadId={selectedInboxThreadId ?? undefined} /> : <BareActivityBar />)}
-        {/* Over the whole window, one at a time. */}
+        {ready && (inboxRoot ? <InboxSidebar session={inboxRoot} threadId={selectedInboxThreadId ?? undefined} /> : <BareSidebar />)}
+        {/* Over the whole window. */}
         {ready && <TerminalOverlay />}
-        {ready && <TodoOverlay />}
 
         <SettingsDialog />
         <OpenCodeConfigDialog />

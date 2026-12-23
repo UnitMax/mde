@@ -27,7 +27,7 @@ interface Store {
   show: () => void
   hide: () => void
   toggleFull: () => void
-  /** Puts away what lies over the window (the terminal or To Do), for what was just opened beneath it. */
+  /** Puts away what lies over the window (the terminal), for what was just opened beneath it. */
   uncover: () => void
   /** Dragging sets the height without keeping it; `settle` is for the last step, so storage is written once. */
   setBottomHeight: (height: number, settle?: boolean) => void
@@ -39,19 +39,17 @@ type Workspace = ReturnType<typeof useWorkspace.getState>
 
 /** The Inbox can be used, so the terminal can be in its sidebar or below its conversation. */
 const hasPlaces = ({ platform, wslAvailable }: Workspace): boolean => !inboxLocked(platform, wslAvailable)
-/** The Inbox can be used and To Do does not lie over it, so a terminal in its sidebar or below its conversation is in view. */
-const placesInView = (state: Workspace): boolean => hasPlaces(state) && state.todoPlace === 'hidden'
 
-function shownInPlace({ placement, bottomHidden }: Place, inView: boolean, sidebarOnTerminal: boolean): boolean {
-  if (!inView) return false
+function shownInPlace({ placement, bottomHidden }: Place, usable: boolean, sidebarOnTerminal: boolean): boolean {
+  if (!usable) return false
   return placement === 'sidebar' ? sidebarOnTerminal : placement === 'bottom' && !bottomHidden
 }
 
 /** Whether the terminal is on screen anywhere. */
 export function useTerminalShown(): boolean {
-  const inView = useWorkspace(placesInView)
+  const usable = useWorkspace(hasPlaces)
   const sidebarOnTerminal = useSidebarOnTerminal()
-  return useTerminalPlace((state) => state.full || state.dropped || shownInPlace(state, inView, sidebarOnTerminal))
+  return useTerminalPlace((state) => state.full || state.dropped || shownInPlace(state, usable, sidebarOnTerminal))
 }
 
 function useSidebarOnTerminal(): boolean {
@@ -63,7 +61,7 @@ function useSidebarOnTerminal(): boolean {
 export function isTerminalShown(): boolean {
   const state = useTerminalPlace.getState()
   return state.full || state.dropped
-    || shownInPlace(state, placesInView(useWorkspace.getState()), !useWorkspace.getState().fileTreeCollapsed && useInboxChanges.getState().tab === 'terminal')
+    || shownInPlace(state, hasPlaces(useWorkspace.getState()), !useWorkspace.getState().fileTreeCollapsed && useInboxChanges.getState().tab === 'terminal')
 }
 
 /** The terminal is wide where it is, so a new pane goes beside the last one rather than below it. */
@@ -101,7 +99,6 @@ export const useTerminalPlace = create<Store>((set, get) => {
     show: () => {
       if (isTerminalShown()) return
       const { placement } = get()
-      useWorkspace.getState().setTodoPlace('hidden')
       if (!hasPlaces(useWorkspace.getState()) || placement === 'drop-down') set({ dropped: true })
       else if (placement === 'bottom') {
         set({ bottomHidden: false })
@@ -128,7 +125,6 @@ export const useTerminalPlace = create<Store>((set, get) => {
     toggleFull: () => set({ full: !get().full }),
 
     uncover: () => {
-      useWorkspace.getState().setTodoPlace('hidden')
       if (get().dropped || get().full) set({ dropped: false, full: false })
     },
 
@@ -137,12 +133,4 @@ export const useTerminalPlace = create<Store>((set, get) => {
       if (settle) keep()
     },
   }
-})
-
-// Only one thing lies over the window: To Do puts such a terminal away as it opens, and the terminal To Do.
-useWorkspace.subscribe((state, previous) => {
-  if (state.todoPlace !== 'hidden' && previous.todoPlace === 'hidden') useTerminalPlace.setState({ dropped: false, full: false })
-})
-useTerminalPlace.subscribe((state, previous) => {
-  if ((state.dropped || state.full) && !previous.dropped && !previous.full) useWorkspace.getState().setTodoPlace('hidden')
 })

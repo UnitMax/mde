@@ -1,29 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import type { TodoProject, TodoTask } from '../src/shared/types'
+import type { TodoTask } from '../src/shared/types'
 import {
   buildTodoSearchItems,
-  listedTodoMatches,
   searchTodoTasks,
   todoDescriptionSnippet
 } from '../src/renderer/lib/todo-search'
 
-const project: TodoProject = {
-  id: 'todo-project-1',
-  name: 'Workspace',
-  shorthand: 'MDE',
-  nextTaskNumber: 20,
-  columns: [
-    { id: 'todo', name: 'To Do' },
-    { id: 'doing', name: 'In Progress' },
-    { id: 'done', name: 'Done' }
-  ],
-  createdAt: '2026-01-01T00:00:00.000Z'
-}
-
 function task(overrides: Partial<TodoTask> = {}): TodoTask {
   return {
     id: 'task-1',
-    todoProjectId: project.id,
+    todoProjectId: 'todo-project-1',
     columnId: 'todo',
     number: 1,
     title: 'Task',
@@ -35,49 +21,20 @@ function task(overrides: Partial<TodoTask> = {}): TodoTask {
 }
 
 function search(tasks: TodoTask[], query: string): string[] {
-  return searchTodoTasks(buildTodoSearchItems(project, tasks), query).map((result) => result.item.task.id)
+  return searchTodoTasks(buildTodoSearchItems(tasks), query).map((result) => result.item.task.id)
 }
 
 describe('To Do search', () => {
-  it('lists every task in board order for an empty query', () => {
-    const tasks = [
-      task({ id: 'done-1', columnId: 'done', number: 1 }),
-      task({ id: 'todo-1', columnId: 'todo', number: 2 }),
-      task({ id: 'doing-1', columnId: 'doing', number: 3 }),
-      task({ id: 'todo-2', columnId: 'todo', number: 4 }),
-      task({ id: 'orphan', columnId: 'missing', number: 5 })
-    ]
-
-    expect(search(tasks, '  ')).toEqual(['todo-1', 'todo-2', 'doing-1', 'done-1'])
-    const items = buildTodoSearchItems(project, tasks)
-    expect(items.map((item) => item.identifier)).toEqual(['MDE-2', 'MDE-4', 'MDE-3', 'MDE-1'])
-    expect(items.map((item) => item.columnName)).toEqual(['To Do', 'To Do', 'In Progress', 'Done'])
-  })
-
-  it('leaves done tasks out of the list unless they are asked for', () => {
-    const matches = searchTodoTasks(buildTodoSearchItems(project, [
-      task({ id: 'open', title: 'Fix login', number: 1 }),
-      task({ id: 'finished', title: 'Fix logout', columnId: 'done', number: 2 })
-    ]), 'fix')
-
-    expect(listedTodoMatches(matches, false).map((match) => match.item.task.id)).toEqual(['open'])
-    expect(listedTodoMatches(matches, true).map((match) => match.item.task.id)).toEqual(['open', 'finished'])
+  it('lists every task in its own order for an empty query, finished ones too', () => {
+    expect(search([task({ id: 'b' }), task({ id: 'a', columnId: 'done' })], '  ')).toEqual(['b', 'a'])
   })
 
   it('matches titles as case-insensitive subsequences', () => {
     const tasks = [task({ id: 'search', title: 'Add search palette' }), task({ id: 'other', title: 'Fix tabs' })]
-    const results = searchTodoTasks(buildTodoSearchItems(project, tasks), 'srch')
+    const results = searchTodoTasks(buildTodoSearchItems(tasks), 'srch')
 
     expect(results.map((result) => result.item.task.id)).toEqual(['search'])
     expect(results[0]?.matches.title).toEqual([4, 7, 8, 9])
-  })
-
-  it('matches task identifiers with or without the separator', () => {
-    const tasks = [task({ id: 'twelve', number: 12, title: 'Alpha' }), task({ id: 'three', number: 3, title: 'Beta' })]
-
-    expect(search(tasks, '12')).toEqual(['twelve'])
-    expect(search(tasks, 'mde-12')).toEqual(['twelve'])
-    expect(search(tasks, 'MDE12')).toEqual(['twelve'])
   })
 
   it('matches descriptions by substring within one line', () => {
@@ -85,7 +42,7 @@ describe('To Do search', () => {
       task({ id: 'described', title: 'Alpha', description: 'First line\nMention the renderer here' }),
       task({ id: 'scattered', title: 'Beta', description: 'r e n d e r e r' })
     ]
-    const results = searchTodoTasks(buildTodoSearchItems(project, tasks), 'render')
+    const results = searchTodoTasks(buildTodoSearchItems(tasks), 'render')
 
     expect(results.map((result) => result.item.task.id)).toEqual(['described'])
     expect(results[0]?.matches.description).toEqual({
@@ -107,7 +64,7 @@ describe('To Do search', () => {
 
   it('keeps description highlights on one line across tokens', () => {
     const tasks = [task({ title: 'Alpha', description: 'zeta line\nfoo and bar' })]
-    const results = searchTodoTasks(buildTodoSearchItems(project, tasks), 'bar foo')
+    const results = searchTodoTasks(buildTodoSearchItems(tasks), 'bar foo')
 
     expect(results[0]?.matches.description).toEqual({
       lineIndex: 1,

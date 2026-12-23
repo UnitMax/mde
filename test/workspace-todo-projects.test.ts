@@ -27,7 +27,7 @@ describe('To Do project persistence', () => {
   })
 
   it('creates, renames, and removes To Do projects independently', async () => {
-    const todoProject = await createTodoProject({ name: '  Release plan  ', shorthand: 'REL' })
+    const todoProject = await createTodoProject({ name: '  Release plan  ' })
 
     expect(todoProject.name).toBe('Release plan')
     expect(await updateTodoProject({
@@ -42,7 +42,7 @@ describe('To Do project persistence', () => {
   })
 
   it('persists To Do projects across store reloads', async () => {
-    const project = await createTodoProject({ name: 'Roadmap', shorthand: 'ROAD' })
+    const project = await createTodoProject({ name: 'Roadmap' })
 
     initWorkspaceStore(storeDir)
 
@@ -50,7 +50,7 @@ describe('To Do project persistence', () => {
   })
 
   it('allocates monotonic task numbers and never reuses a deleted number', async () => {
-    const project = await createTodoProject({ name: 'Engineering', shorthand: 'ENG' })
+    const project = await createTodoProject({ name: 'Engineering' })
     const first = await createTodoTask({
       todoProjectId: project.id,
       columnId: 'todo',
@@ -71,7 +71,7 @@ describe('To Do project persistence', () => {
   })
 
   it('updates task content and persists movement within and across columns', async () => {
-    const project = await createTodoProject({ name: 'Engineering', shorthand: 'ENG' })
+    const project = await createTodoProject({ name: 'Engineering' })
     const first = await createTodoTask({
       todoProjectId: project.id,
       columnId: 'todo',
@@ -109,21 +109,52 @@ describe('To Do project persistence', () => {
     expect(updated).toMatchObject({ title: 'Renamed', description: 'More context' })
   })
 
-  it('requires unique shorthands and cascades task removal with a project', async () => {
-    const project = await createTodoProject({ name: 'Engineering', shorthand: 'eng' })
-    await expect(createTodoProject({ name: 'Duplicate', shorthand: 'ENG' })).rejects.toThrow(
-      'already in use'
-    )
-    await createTodoTask({
-      todoProjectId: project.id,
-      columnId: 'todo',
-      title: 'Task',
-      description: ''
-    })
-    await updateTodoProject({ id: project.id, patch: { shorthand: 'APP' } })
-
-    expect((await loadWorkspace()).todoProjects[0]?.shorthand).toBe('APP')
-    await removeTodoProject(project.id)
+  it('gives every project a shorthand of its own, which older versions read it by, and removes its tasks with it', async () => {
+    const names = ['Engineering', 'Engineering', '2 Été', '日本']
+    const projects = []
+    for (const name of names) projects.push(await createTodoProject({ name }))
+    expect(projects.map((project) => project.shorthand)).toEqual(['ENGINE', 'ENGINE2', 'ETE', 'XX'])
+    await createTodoTask({ todoProjectId: projects[0]!.id, columnId: 'todo', title: 'Task', description: '' })
+    await removeTodoProject(projects[0]!.id)
+    initWorkspaceStore(storeDir)
     expect((await loadWorkspace()).todoTasks).toEqual([])
+    expect((await loadWorkspace()).todoProjects).toHaveLength(3)
+  })
+
+  it('adds a task at the top, and keeps when it was finished until it is taken back', async () => {
+    const project = await createTodoProject({ name: 'App' })
+    const input = { todoProjectId: project.id, columnId: 'todo', description: '' }
+    const first = await createTodoTask({ ...input, title: 'First' })
+    const second = await createTodoTask({ ...input, title: 'Second' })
+    expect((await loadWorkspace()).todoTasks.map((task) => task.id)).toEqual([second.id, first.id])
+
+    await moveTodoTask({ id: first.id, columnId: 'done', beforeId: null })
+    initWorkspaceStore(storeDir)
+    const finished = (await loadWorkspace()).todoTasks.find((task) => task.id === first.id)!
+    expect(finished.doneAt).toBe(finished.updatedAt)
+    // Editing a finished task does not finish it again.
+    expect((await updateTodoTask({ id: first.id, patch: { title: 'Renamed' } }))!.doneAt).toBe(finished.doneAt)
+    await moveTodoTask({ id: first.id, columnId: 'todo', beforeId: second.id })
+    expect((await loadWorkspace()).todoTasks[0]).not.toHaveProperty('doneAt')
+  })
+
+  it('takes the last change of a task finished before that was kept', async () => {
+    const at = '2026-01-02T00:00:00.000Z'
+    await fs.writeFile(join(storeDir, 'workspace.json'), JSON.stringify({
+      todoProjects: [{ id: 'p', name: 'App', shorthand: 'APP', nextTaskNumber: 2, createdAt: at, columns: [{ id: 'todo', name: 'To Do' }, { id: 'done', name: 'Done' }] }],
+      todoTasks: [{ id: 't', todoProjectId: 'p', columnId: 'done', number: 1, title: 'Old', description: '', createdAt: at, updatedAt: at }]
+    }))
+    expect((await updateTodoTask({ id: 't', patch: { description: 'A note' } }))!.doneAt).toBe(at)
+  })
+
+  it('keeps the draft and then the thread started from a task', async () => {
+    const project = await createTodoProject({ name: 'App' })
+    const task = await createTodoTask({ todoProjectId: project.id, columnId: 'todo', title: 'Task', description: '' })
+    await updateTodoTask({ id: task.id, patch: { draftId: 'drf_1' } })
+    await updateTodoTask({ id: task.id, patch: { threadId: 'ses_1', draftId: null } })
+    initWorkspaceStore(storeDir)
+    const kept = (await loadWorkspace()).todoTasks[0]
+    expect(kept).toMatchObject({ threadId: 'ses_1' })
+    expect(kept).not.toHaveProperty('draftId')
   })
 })

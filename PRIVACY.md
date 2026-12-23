@@ -36,7 +36,8 @@ MDE writes the following data to filesystem and Chromium application storage. It
 depends on the operating system and account configuration; mounted, redirected, synchronized or
 backed-up locations can place copies elsewhere. These stores are not encrypted by MDE.
 
-- `workspace.json` under Electron's user-data directory: To Do projects with their task titles and descriptions.
+- `workspace.json` under Electron's user-data directory: To Do projects with their task titles and
+  descriptions, when each was created, changed and finished, and the ID of the Inbox thread or draft started from it.
 - `terminal-directories.json` under Electron's user-data directory: the last reported directory of
   each terminal pane, its terminal ID, and its native/WSL target (including the
   distro name). These plain-text records reopen fresh shells in the same folders after restarting
@@ -91,7 +92,7 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
 - The renderer's local storage (`mde.shortcuts`): the keyboard shortcuts you changed.
 - The renderer's local storage (`mde.workspace-navigation`): the selected Inbox thread's
   session ID, or `null` for the new-thread page. MDE opens the saved thread on startup only if it is
-  still in the Inbox.
+  still in the Inbox. Also the ID of the To Do project that was open.
 - The renderer's local storage (`mde.inbox-sidebar-changes`): whether the Inbox's thread list shows
   each thread's Git changes (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-previews`): whether the Inbox's thread list shows the start of each

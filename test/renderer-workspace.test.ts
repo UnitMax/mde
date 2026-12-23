@@ -85,7 +85,6 @@ describe('renderer workspace event bridge', () => {
       todoProjects: [],
       todoTasks: [],
       selectedTodoProjectId: null,
-      todoPlace: 'hidden',
       inboxThreads: [],
       selectedInboxThreadId: null,
       settingsDialog: { open: false, section: 'appearance' },
@@ -160,17 +159,15 @@ describe('renderer workspace event bridge', () => {
     }
     useWorkspace.setState({
       todoProjects: [first],
-      selectedTodoProjectId: first.id,
-      todoPlace: 'drop-down'
+      selectedTodoProjectId: first.id
     })
     api.todoProjects.create.mockResolvedValue(second)
 
-    await useWorkspace.getState().addTodoProject({ name: second.name, shorthand: second.shorthand })
+    await useWorkspace.getState().addTodoProject({ name: second.name })
 
     expect(useWorkspace.getState()).toMatchObject({
       todoProjects: [first, second],
-      selectedTodoProjectId: second.id,
-      todoPlace: 'drop-down'
+      selectedTodoProjectId: second.id
     })
 
     const renamed = { ...second, name: 'Product roadmap' }
@@ -260,29 +257,43 @@ describe('renderer workspace event bridge', () => {
   })
 
   describe('remembered navigation', () => {
-    it('starts with To Do put away and the new-thread page, also from what older versions kept', async () => {
+    it('starts with the new-thread page, also from what older versions kept', async () => {
       navigationStorage.set(WORKSPACE_NAVIGATION_STORAGE_KEY, JSON.stringify({ view: 'todo', selectedInboxThreadId: null }))
       await useWorkspace.getState().init()
-      expect(useWorkspace.getState()).toMatchObject({ todoPlace: 'hidden', selectedInboxThreadId: null })
+      expect(useWorkspace.getState()).toMatchObject({ selectedInboxThreadId: null })
     })
 
     it('remembers the selected thread across a restart', async () => {
       api.inbox.list.mockResolvedValueOnce([inboxThread()])
       await useWorkspace.getState().init()
       useWorkspace.getState().selectInboxThread('ses_one')
-      expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: 'ses_one' })
+      expect(getWorkspaceNavigation()).toMatchObject({ selectedInboxThreadId: 'ses_one' })
       useWorkspace.setState({ ready: false, selectedInboxThreadId: null, inboxThreads: [] })
       api.inbox.list.mockResolvedValueOnce([inboxThread()])
       await useWorkspace.getState().init()
       expect(useWorkspace.getState()).toMatchObject({ selectedInboxThreadId: 'ses_one' })
     })
 
+    it('opens the To Do project that was open, and the first one when it is gone', async () => {
+      const todoProjects = ['one', 'two'].map((id) => ({ id, name: id, shorthand: id.toUpperCase(), nextTaskNumber: 1, columns: [{ id: 'todo', name: 'To Do' }], createdAt: '2026-01-01' }))
+      api.workspace.list.mockResolvedValueOnce({ todoProjects, todoTasks: [], sessions: [] } as never)
+      await useWorkspace.getState().init()
+      useWorkspace.getState().selectTodoProject('two')
+      useWorkspace.setState({ ready: false, selectedTodoProjectId: null })
+      api.workspace.list.mockResolvedValueOnce({ todoProjects, todoTasks: [], sessions: [] } as never)
+      await useWorkspace.getState().init()
+      expect(useWorkspace.getState().selectedTodoProjectId).toBe('two')
+      api.workspace.list.mockResolvedValueOnce({ todoProjects: todoProjects.slice(0, 1), todoTasks: [], sessions: [] } as never)
+      await useWorkspace.getState().init()
+      expect(useWorkspace.getState().selectedTodoProjectId).toBe('one')
+    })
+
     it('opens the new-thread page when the saved thread no longer exists', async () => {
       navigationStorage.set(WORKSPACE_NAVIGATION_STORAGE_KEY, JSON.stringify({ selectedInboxThreadId: 'ses_deleted' }))
       api.inbox.list.mockResolvedValueOnce([inboxThread()])
       await useWorkspace.getState().init()
-      expect(useWorkspace.getState()).toMatchObject({ todoPlace: 'hidden', selectedInboxThreadId: null })
-      expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: null })
+      expect(useWorkspace.getState()).toMatchObject({ selectedInboxThreadId: null })
+      expect(getWorkspaceNavigation()).toMatchObject({ selectedInboxThreadId: null })
     })
 
     it('can restore a thread that arrived as a push while startup was loading', async () => {
@@ -297,10 +308,10 @@ describe('renderer workspace event bridge', () => {
       await useWorkspace.getState().init()
       useWorkspace.getState().selectInboxThread('ses_one')
       useWorkspace.getState().selectInboxThread(null)
-      expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: null })
+      expect(getWorkspaceNavigation()).toMatchObject({ selectedInboxThreadId: null })
       useWorkspace.getState().selectInboxThread('ses_one')
       await useWorkspace.getState().removeInboxThread('ses_one')
-      expect(getWorkspaceNavigation()).toEqual({ selectedInboxThreadId: null })
+      expect(getWorkspaceNavigation()).toMatchObject({ selectedInboxThreadId: null })
     })
 
   })
@@ -326,10 +337,7 @@ describe('renderer workspace event bridge', () => {
     useWorkspace.getState().upsertInboxThread(inboxThread({ id: 'ses_a', lastActivityAt: 300 }))
     expect(useWorkspace.getState().inboxThreads.map((thread) => thread.id)).toEqual(['ses_a', 'ses_b'])
 
-    useWorkspace.setState({ todoPlace: 'full' })
     useWorkspace.getState().selectInboxThread('ses_b')
-    // Opening a thread puts away To Do lying over it.
-    expect(useWorkspace.getState().todoPlace).toBe('hidden')
     expect(api.inbox.setRead).toHaveBeenCalledWith({ id: 'ses_b', read: true })
     await vi.waitFor(() => expect(
       useWorkspace.getState().inboxThreads.find((thread) => thread.id === 'ses_b')?.readAt
@@ -339,8 +347,7 @@ describe('renderer workspace event bridge', () => {
   describe('the thread being read', () => {
     const open = (): void => {
       useWorkspace.setState({
-        todoPlace: 'hidden',
-        selectedInboxThreadId: 'ses_one',
+          selectedInboxThreadId: 'ses_one',
         inboxThreads: [inboxThread({ lastActivityAt: 200, readAt: 200 })],
         inboxCues: {}
       })
@@ -400,14 +407,8 @@ describe('renderer workspace event bridge', () => {
       await vi.waitFor(() => expect(thread().readAt).toBe(400))
     })
 
-    it('only counts the open thread, and not while To Do lies over it', async () => {
-      useWorkspace.setState({ todoPlace: 'drop-down' })
-      useWorkspace.getState().upsertInboxThread(inboxThread({ lastActivityAt: 300, readAt: 200 }))
-      useWorkspace.getState().markOpenInboxThreadSeen()
-      await new Promise((resolve) => setTimeout(resolve, 5))
-      expect(readCalls(true)).toBe(0)
-
-      useWorkspace.setState({ todoPlace: 'hidden', selectedInboxThreadId: null })
+    it('only counts the open thread', async () => {
+      useWorkspace.setState({ selectedInboxThreadId: null })
       useWorkspace.getState().upsertInboxThread(inboxThread({ lastActivityAt: 400, readAt: 200 }))
       useWorkspace.getState().markOpenInboxThreadSeen()
       await new Promise((resolve) => setTimeout(resolve, 5))

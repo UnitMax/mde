@@ -1,5 +1,6 @@
 import { create } from 'zustand'
-import type { PlatformInfo, WorkspaceData } from '@shared/ipc'
+import type { PlatformInfo, UpdateTodoProjectRequest, UpdateTodoTaskRequest, WorkspaceData } from '@shared/ipc'
+import { TODO_OPEN_COLUMN_ID, TODO_STARTED_COLUMN_ID } from '@shared/todo'
 import type {
   Distro,
   InboxThread,
@@ -54,15 +55,10 @@ function withBeside(besideFiles: Record<string, true>, rootId: string, beside: b
   return next
 }
 
-/** Where To Do is: out of sight, dropped down over the window, or filling it. */
-export type TodoPlace = 'hidden' | 'drop-down' | 'full'
-
 interface WorkspaceState {
   todoProjects: TodoProject[]
   todoTasks: TodoTask[]
   selectedTodoProjectId: string | null
-  /** Not kept between runs: it covers the Inbox, so it never comes back by itself. */
-  todoPlace: TodoPlace
   statuses: Record<string, PtyStatus>
   terminalDirectories: Record<string, string>
   exits: Record<string, PtyExitInfo>
@@ -88,7 +84,6 @@ interface WorkspaceState {
   ready: boolean
 
   init: () => Promise<void>
-  setTodoPlace: (place: TodoPlace) => void
   selectTodoProject: (id: string) => void
   toggleFileTree: () => void
   /**
@@ -104,15 +99,17 @@ interface WorkspaceState {
   renameTodoProject: (id: string, name: string) => Promise<void>
   updateTodoProject: (
     id: string,
-    patch: Partial<Pick<TodoProject, 'name'>> & { shorthand?: string }
+    patch: UpdateTodoProjectRequest['patch']
   ) => Promise<TodoProject | null>
   removeTodoProject: (id: string) => Promise<void>
 
   addTodoTask: (input: NewTodoTask) => Promise<TodoTask>
   updateTodoTask: (
     id: string,
-    patch: Partial<Pick<TodoTask, 'title' | 'description' | 'columnId'>>
+    patch: UpdateTodoTaskRequest['patch']
   ) => Promise<TodoTask | null>
+  /** The draft started from a to-do was sent: the to-do keeps the thread instead, and is in progress. */
+  linkTodoThread: (draftId: string, threadId: string) => Promise<void>
   moveTodoTask: (id: string, columnId: string, beforeId: string | null) => Promise<boolean>
   removeTodoTask: (id: string) => Promise<void>
 
@@ -146,7 +143,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   todoProjects: [],
   todoTasks: [],
   selectedTodoProjectId: null,
-  todoPlace: 'hidden',
   statuses: {},
   terminalDirectories: {},
   exits: {},
@@ -205,7 +201,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       terminalDirectories: { ...directories, ...get().terminalDirectories },
       inboxThreads: currentInboxThreads,
       wslAvailable,
-      selectedTodoProjectId: todoProjects[0]?.id ?? null,
+      selectedTodoProjectId: (todoProjects.find((project) => project.id === navigation.selectedTodoProjectId) ?? todoProjects[0])?.id ?? null,
       selectedInboxThreadId: currentInboxThreads.some((thread) => thread.id === navigation.selectedInboxThreadId)
         ? navigation.selectedInboxThreadId
         : null,
@@ -214,8 +210,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 
     if (wslAvailable) void get().refreshDistros()
   },
-
-  setTodoPlace: (place) => { if (get().todoPlace !== place) set({ todoPlace: place }) },
 
   selectTodoProject: (id) =>
     set((state) =>
@@ -312,7 +306,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   addTodoTask: async (input) => {
     const task = await window.api.todoTasks.create(input)
     set((state) => ({
-      todoTasks: [...state.todoTasks, task],
+      todoTasks: [task, ...state.todoTasks],
       todoProjects: state.todoProjects.map((project) =>
         project.id === task.todoProjectId && project.nextTaskNumber <= task.number
           ? { ...project, nextTaskNumber: task.number + 1 }
@@ -334,6 +328,18 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return { todoTasks }
     })
     return updated
+  },
+
+  linkTodoThread: async (draftId, threadId) => {
+    const task = get().todoTasks.find((item) => item.draftId === draftId)
+    if (!task) return
+    try {
+      await get().updateTodoTask(task.id, { threadId, draftId: null })
+      if (task.columnId === TODO_OPEN_COLUMN_ID) await get().moveTodoTask(task.id, TODO_STARTED_COLUMN_ID, null)
+    } catch (error) {
+      // The thread has started all the same; only the to-do does not say so.
+      console.warn('[todo] could not keep the thread started from a to-do:', error)
+    }
   },
 
   moveTodoTask: async (id, columnId, beforeId) => {
@@ -386,7 +392,7 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   }),
 
   selectInboxThread: (id) => {
-    set({ selectedInboxThreadId: id, ...(id ? { todoPlace: 'hidden' as const } : {}) })
+    set({ selectedInboxThreadId: id })
     const thread = id ? get().inboxThreads.find((item) => item.id === id) : undefined
     if (thread && thread.lastActivityAt > thread.readAt) void get().setInboxThreadRead(thread.id, true)
   },
@@ -397,8 +403,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   markOpenInboxThreadSeen: () => {
-    const { todoPlace, selectedInboxThreadId, inboxThreads } = get()
-    if (todoPlace !== 'hidden' || !selectedInboxThreadId) return
+    const { selectedInboxThreadId, inboxThreads } = get()
+    if (!selectedInboxThreadId) return
     const thread = inboxThreads.find((item) => item.id === selectedInboxThreadId)
     if (thread && isInboxThreadUnread(thread)) void get().setInboxThreadRead(thread.id, true)
   },
@@ -446,7 +452,6 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
     if (
       previous &&
       thread.lastActivityAt > previous.lastActivityAt &&
-      state.todoPlace === 'hidden' &&
       state.selectedInboxThreadId === thread.id &&
       isInboxThreadUnread(thread) &&
       typeof document !== 'undefined' &&
@@ -465,8 +470,9 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
 useWorkspace.subscribe((state, previous) => {
   if (state.ready && (
     !previous.ready ||
-    state.selectedInboxThreadId !== previous.selectedInboxThreadId
+    state.selectedInboxThreadId !== previous.selectedInboxThreadId ||
+    state.selectedTodoProjectId !== previous.selectedTodoProjectId
   )) {
-    saveWorkspaceNavigation({ selectedInboxThreadId: state.selectedInboxThreadId })
+    saveWorkspaceNavigation({ selectedInboxThreadId: state.selectedInboxThreadId, selectedTodoProjectId: state.selectedTodoProjectId })
   }
 })

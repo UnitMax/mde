@@ -16,6 +16,7 @@ export type HostPlatform = 'win32' | 'linux' | 'darwin' | 'other'
 export interface TodoProject {
   id: string
   name: string
+  /** This and the tasks' numbers are no longer shown; they stay in the file so that an older version can still read it. */
   shorthand: string
   nextTaskNumber: number
   columns: TodoColumn[]
@@ -36,6 +37,12 @@ export interface TodoTask {
   description: string
   createdAt: string
   updatedAt: string
+  /** When it was finished; one finished before this was kept has only `updatedAt`. Absent while it is not done. */
+  doneAt?: string
+  /** The Inbox thread started from it. */
+  threadId?: string
+  /** The unsent new-thread draft started from it, until it is sent and becomes `threadId`. */
+  draftId?: string
 }
 
 export type TerminalSplitSide = 'left' | 'right' | 'top' | 'bottom'
@@ -66,7 +73,6 @@ export type DirectoryContext = Session & { path: string }
 
 export interface NewTodoProject {
   name: string
-  shorthand: string
 }
 export type NewTodoTask = Pick<TodoTask, 'todoProjectId' | 'columnId' | 'title' | 'description'>
 

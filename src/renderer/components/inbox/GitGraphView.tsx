@@ -776,7 +776,6 @@ export function GitGraphView({ threadId }: { threadId: string }): JSX.Element | 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (!isShortcut(event, 'git-graph') || event.defaultPrevented) return
-      if (useWorkspace.getState().todoPlace !== 'hidden') return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('.xterm, [role="dialog"], [role="menu"]')) return
       event.preventDefault()

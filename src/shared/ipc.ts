@@ -577,12 +577,13 @@ export interface WindowChromeColors {
 
 export interface UpdateTodoProjectRequest {
   id: string
-  patch: Partial<Pick<TodoProject, 'name'>> & { shorthand?: string }
+  patch: Partial<Pick<TodoProject, 'name'>>
 }
 
 export interface UpdateTodoTaskRequest {
   id: string
-  patch: Partial<Pick<TodoTask, 'title' | 'description' | 'columnId'>>
+  /** `null` takes the thread or draft off the task. */
+  patch: Partial<Pick<TodoTask, 'title' | 'description' | 'columnId'>> & { threadId?: string | null; draftId?: string | null }
 }
 
 export interface MoveTodoTaskRequest {

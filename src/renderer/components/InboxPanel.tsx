@@ -80,6 +80,7 @@ import {
   inboxThreadGroups,
   type InboxFilter
 } from '@/lib/inbox'
+import { inTodo } from '@/lib/todo'
 import { draftProject, draftsInProject, visibleDrafts } from '@/lib/inbox-drafts'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useInboxLock } from '@/lib/inbox-root'
@@ -761,7 +762,9 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
-        lock || useWorkspace.getState().todoPlace !== 'hidden' || event.defaultPrevented ||
+        lock || event.defaultPrevented ||
+        // In To Do the key starts a to-do.
+        inTodo(event.target) ||
         event.repeat || !isShortcut(event, 'new-thread') || document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) return
       event.preventDefault()

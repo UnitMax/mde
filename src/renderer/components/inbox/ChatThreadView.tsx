@@ -194,7 +194,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
   useEffect(() => {
     if (!active) return undefined
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!isShortcut(event, 'quote') || event.defaultPrevented || useWorkspace.getState().todoPlace !== 'hidden') return
+      if (!isShortcut(event, 'quote') || event.defaultPrevented) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .xterm, [role="dialog"], [role="menu"]')) return
       const transcript = scrollRef.current
@@ -394,7 +394,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
   useEffect(() => {
     if (!active) return undefined
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!isShortcut(event, 'find') || event.defaultPrevented || useWorkspace.getState().todoPlace !== 'hidden') return
+      if (!isShortcut(event, 'find') || event.defaultPrevented) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('[role="dialog"], [role="alertdialog"]')) return
       const root = rootRef.current
