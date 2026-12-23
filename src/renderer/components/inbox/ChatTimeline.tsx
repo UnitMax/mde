@@ -38,8 +38,8 @@ const MARK = 'block h-0 border-t-2 transition-[width,border-color] duration-150'
 
 /**
  * Lays every mark on whole screen pixels. A mark is 2px, which at a display scale like 175% is 3.5 screen pixels, and
- * its row of 14px is 24.5: left alone, every other mark fell half a pixel off and was drawn smeared over one more pixel,
- * so marks of one kind looked unlike. Each mark is moved by the fraction of a pixel its top is off, and its line made a
+ * the rail may start between two pixels: left alone, a mark could fall part of a pixel off and be drawn smeared over one more pixel,
+ * so marks of one kind would look unlike. Each mark is moved by the fraction of a pixel its top is off, and its line made a
  * whole number of screen pixels thick. Measured again whenever the rail's place or the display scale changes.
  */
 function useCrispMarks(root: RefObject<HTMLElement>, layout: unknown): void {
@@ -281,7 +281,7 @@ function Rail({
           style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
         >
           {entries.slice(start, end).map((entry) => (
-            <span key={entry.id} aria-hidden className="flex h-3.5 items-center">
+            <span key={entry.id} aria-hidden className="flex h-2 items-center">
               <span
                 data-testid={`chat-timeline-mark-${entry.id}`}
                 data-timeline-mark=""
