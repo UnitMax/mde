@@ -1,8 +1,8 @@
 import { useContext, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Brain, ChevronRight, Info, MessageSquareText } from 'lucide-react'
+import { AlertTriangle, Brain, Info, MessageSquareText } from 'lucide-react'
 import type { ChatMessage, ChatModel, ChatPart } from '@shared/types'
-import { ACTIVITY_BUTTON, ACTIVITY_LINE, ActivityRow, Chip, CodeText, Rail, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
-import { WorkSlot } from '@/components/inbox/WorkMark'
+import { ACTIVITY_BUTTON, ActivityRow, CodeText, Rail, StartOpenContext, StepDiscContext, Surface, flowAttrs, useFoldAnchor, useStuck } from '@/components/inbox/chat-ui'
+import { ActivityLine, NowLine, useParting } from '@/components/inbox/ActivityLine'
 import { LineBeforeContext, SwapWords, type LineBefore } from '@/components/inbox/SwapWords'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { StepImageThumbs } from '@/components/inbox/ChatImages'
@@ -10,10 +10,9 @@ import { CallRequestsContext } from '@/components/inbox/ChatReview'
 import { ToolCallView } from '@/components/inbox/ChatTools'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
 import { isSubagentCall } from '@/lib/chat'
-import { activityNames, activityNamesText, activityNow, activitySummary, isActiveTool, reasoningLead, reasoningPreview, reasoningTitle, textHeadline, toolFailed, type ActivityItem } from '@/lib/chat-tools'
+import { activityCategory, activityIcons, activityNow, activitySummary, commandResults, isActiveTool, isCommandStep, quietSummary, reasoningLead, reasoningPreview, reasoningTitle, textHeadline, toolFailed, type ActivityItem } from '@/lib/chat-tools'
 import { usePacedAction } from '@/lib/use-paced-action'
 import { cn } from '@/lib/utils'
-import type { Word } from '@/lib/word-swap'
 import { useInboxView } from '@/store/inbox-view'
 
 /** How long one line of the preview stays up before the next one may take its place. */
@@ -102,28 +101,14 @@ export function NoteRow({ message }: { message: Extract<ChatMessage, { kind: 'no
   )
 }
 
-/** The one action under way, as the shut line says it while the agent is at it: "Running npm test". */
-function nowWords(verb: string, subject: string | null, growing: boolean): (Word | null)[] {
-  return [
-    { text: verb, className: 'shrink-0 chat-shimmer' },
-    subject ? { text: subject, className: 'min-w-0 truncate text-[var(--chat-step)]', growing } : null,
-  ]
-}
-
-/** What the row before the line said, where it said it: a row keeps its subject further from the verb than the line does. */
-function wordsBefore({ work, verb, subject }: LineBefore): (Word | null)[] {
-  return [
-    { text: verb, className: 'shrink-0 chat-shimmer' },
-    subject ? { text: subject, className: cn('min-w-0 truncate pl-[calc(0.5rem-0.28em)]', work === 'think' ? 'text-fg-subtle' : 'text-[var(--chat-step)]') } : null,
-  ]
-}
-
 /**
- * A run of steps (thoughts, reads, searches, commands) folded into one line that sums them up, in Compact and in Every step with grouped steps.
- * It is never open of itself: a live one shows its working mark and shimmers. A click on it is the person's choice, and stays. A run of
- * one step is that step's own row: it takes the same room and says more ("Ran npm test" rather than "Ran 1 command"),
- * and it opens onto the step in one click rather than two. A subagent, whose card is more than a row, keeps its line,
- * and so does a step that is done while the agent works on: its row would stand still, and look like the end.
+ * A run of steps (thoughts, reads, searches, commands) folded into one line, in Compact and in Every step with grouped steps:
+ * an icon for each kind of work, the commands with how they ended, and the rest as counts. While the agent is at it the
+ * line says what is under way; once a command is done its result takes that place, and what is under way goes on a line
+ * under it until the run is over. It is never open of itself, and a click on it is the person's choice, and stays. A run
+ * of one step is that step's own row, which says more ("Read parser.ts" rather than "Read 1 file") and opens in one
+ * click. A command keeps its line, so that every command reads alike, and so does a subagent, whose card is more than a
+ * row, and a step that is done while the agent works on: its row would stand still, and look like the end.
  */
 export function ActivityGroup({
   items,
@@ -151,9 +136,8 @@ export function ActivityGroup({
   const parts = items.map((item) => item.part)
   // A step waiting on a permission request (the reviewer at it, or the person needed) is never folded away.
   const requests = useContext(CallRequestsContext)
-  const failed = parts.filter(toolFailed).length
   const namesOn = useInboxView((view) => view.commandNames)
-  // Live, the line says only what is under way now, each action held a moment; done, it sums up all of them.
+  // What is under way now, each action held a moment.
   const now = usePacedAction(live ? activityNow(parts) : null)
   // What the line says of one action grows with the call the model writes; another action takes its place.
   const saying = now?.key ?? 'summary'
@@ -162,16 +146,30 @@ export function ActivityGroup({
   useEffect(() => {
     said.current = saying
   })
-  const names = namesOn && !live ? activityNames(parts) : []
+  // What is over. A step the line still shows as under way is not, so that its result comes as the line moves on.
+  const settled = live
+    ? parts.filter((part, index) => part.kind === 'tool' ? !isActiveTool(part) && part.id !== now?.key : part.kind === 'note' || index < parts.length - 1)
+    : parts
+  const results = namesOn ? commandResults(settled) : []
+  const only = items.length === 1 ? items[0]!.part : undefined
+  // A command alone keeps its line, as every command reads alike; another tool has a row that says more of it.
+  const loneCommand = only !== undefined && namesOn && isCommandStep(only) && activityCategory(only) === 'shell'
+  // With a result to show, the line shows that, and what is under way is on a line of its own under it.
+  const stacked = live && results.length > 0 && (only === undefined || loneCommand)
+  const lineNow = stacked ? null : now
+  const under = useParting(stacked ? now : null)
+  const drawn = useRef(false)
+  useEffect(() => {
+    drawn.current = true
+  }, [])
   const rows: Array<
     { kind: 'item'; item: ActivityItem; position: number }
     | { kind: 'subagents'; parts: Extract<ChatPart, { kind: 'tool' }>[]; messageId?: string }
   > = []
-  // A subagent is a card rather than a row, so one keeps its line.
-  const only = items.length === 1 ? items[0]!.part : undefined
   // Between two steps nothing is running, and only the line can show that the agent is still at it.
   const waiting = live && only !== undefined && only.kind !== 'reasoning' && !(only.kind === 'tool' && isActiveTool(only))
-  const single = only !== undefined && !(only.kind === 'tool' && isSubagentCall(only)) && !waiting
+  // A subagent is a card rather than a row, so one keeps its line too.
+  const single = only !== undefined && !(only.kind === 'tool' && isSubagentCall(only)) && !waiting && !loneCommand
   for (const [position, item] of (open || single || flat ? items.entries() : [])) {
     const part = item.part
     if (part.kind === 'tool' && isSubagentCall(part)) {
@@ -196,9 +194,15 @@ export function ActivityGroup({
   const before = last.current
   useEffect(() => {
     // A thought on its own row says what it is about, which the line leaves out.
-    last.current = now && { work: now.work, verb: now.verb, subject: single && only?.kind === 'reasoning' ? reasoningPreview(only.text) : now.subject }
+    last.current = lineNow && { work: lineNow.work, verb: lineNow.verb, subject: single && only?.kind === 'reasoning' ? reasoningPreview(only.text) : lineNow.subject }
   })
-  if (single && rows[0]) return <LineBeforeContext.Provider value={before}>{drawRow(rows[0])}</LineBeforeContext.Provider>
+  if (single && rows[0] && !flat) {
+    return (
+      <StepDiscContext.Provider value>
+        <LineBeforeContext.Provider value={before}>{drawRow(rows[0])}</LineBeforeContext.Provider>
+      </StepDiscContext.Provider>
+    )
+  }
   if (flat) {
     // Laid out as Every step lays out a message: the words the agent wrote on the way are words, not "Said" rows, and
     // each piece keeps the room Every step gives it. The group already reaches out to line rows up with the words, so the
@@ -234,32 +238,22 @@ export function ActivityGroup({
           type="button"
           aria-expanded={open}
           onClick={() => choose(!open)}
-          className={cn(ACTIVITY_LINE, ACTIVITY_BUTTON)}
+          className={cn('chat-aside-line group/row flex w-full min-w-0 flex-col rounded-md text-left text-[14px] leading-5', ACTIVITY_BUTTON)}
         >
-          <WorkSlot pattern={now?.work ?? null} from={before?.work}>
-            {(worked) => <ChevronRight aria-hidden strokeWidth={1.75} className={cn('h-[15px] w-[15px] shrink-0 text-fg-subtle transition-transform duration-150', open && 'rotate-90', worked && 'chat-settle')} />}
-          </WorkSlot>
-          <SwapWords
-            testId="chat-activity-summary"
-            className={cn(names.length === 0 && 'flex-1')}
-            words={now
-              ? nowWords(now.verb, now.subject, same)
-              : [{ text: activitySummary(parts), className: 'min-w-0 truncate text-fg-muted transition-colors group-hover/row:text-fg', growing: same }, null]}
-            before={before ? wordsBefore(before) : undefined}
+          <ActivityLine
+            now={lineNow}
+            same={same}
+            before={before}
+            open={open}
+            outcome={{
+              icons: activityIcons(settled),
+              results,
+              quiet: namesOn ? quietSummary(settled) : activitySummary(settled),
+              failed: settled.filter((part) => toolFailed(part) && !(namesOn && isCommandStep(part))).length,
+              durationMs: settled.reduce((sum, part) => sum + (part.kind === 'tool' ? part.durationMs ?? 0 : 0), 0),
+            }}
           />
-          {/* The names give way first when the line is short of room; the summary keeps its words. */}
-          {names.length > 0 && (
-            <span
-              data-testid="chat-activity-commands"
-              title={names.join(', ')}
-              className="inbox-code-font -ml-0.5 min-w-0 flex-1 basis-0 truncate text-[13px] text-fg-subtle transition-colors group-hover/row:text-fg-muted"
-            >
-              {' '}
-              <span aria-hidden className="font-sans">·</span>{' '}
-              {activityNamesText(names)}
-            </span>
-          )}
-          {failed > 0 && <Chip tone="danger">{failed} failed</Chip>}
+          {under && <NowLine now={under.now} leaving={under.leaving} same={same} rises={drawn.current} />}
         </button>
         {/* Folded, the line still shows the pictures its steps gave the agent; open, each step's row shows its own. */}
         {!open && <StepImageThumbs parts={parts} />}
@@ -270,7 +264,7 @@ export function ActivityGroup({
       {open && (
         <Rail tight onCollapse={(clientY) => choose(false, clientY)}>
           <div className="flex min-w-0 flex-col">
-            {rows.map(drawRow)}
+            <StartOpenContext.Provider value={only !== undefined}>{rows.map(drawRow)}</StartOpenContext.Provider>
           </div>
         </Rail>
       )}

@@ -233,7 +233,7 @@ describe('a conversation in compact mode', () => {
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a_answer"]')).not.toBeNull())
     expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Thought, ran 1 command and received 1 update')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('kill received 1 update')
     expect(q('[data-testid="chat-message-n_process"]')).toBeNull()
     expect(q('[data-testid="chat-reasoning"]')).toBeNull()
     expect(text(q('[data-testid="chat-message-a_answer"]'))).toContain('Port 8000 is now free.')
@@ -280,7 +280,7 @@ describe('a conversation in compact mode', () => {
     // Only the answer is drawn as it is; what the agent said on the way is part of the line.
     const groups = all('[data-testid="chat-activity"]')
     expect(groups).toHaveLength(1)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Thought, wrote an update, read 1 file and ran 3 commands')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test ×2 git status wrote an update and read 1 file')
     expect(groups[0]!.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
     expect(text(q('[data-testid="chat-message-a1"]'))).not.toContain('I will check the failing test.')
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
@@ -313,7 +313,7 @@ describe('a conversation in compact mode', () => {
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a3"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-message-a1"]'))).not.toContain('Let me look')
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Wrote 2 updates, read 1 file and ran 1 command')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test wrote 2 updates and read 1 file')
     expect(text(q('[data-testid="chat-message-a3"]'))).toBe('Fixed it.')
 
     await click(q('[data-testid="chat-activity"] button'))
@@ -340,9 +340,7 @@ describe('a conversation in compact mode', () => {
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a3"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-message-a1"]'))).toContain('Let me look at the handler.')
     expect(text(q('[data-testid="chat-message-a2"]'))).toContain('The cause is clear now.')
-    expect(all('[data-testid="chat-activity-summary"]').map((line) => text(line))).toEqual(['Thought and read 1 file'])
-    // A command alone is its own row, which names it.
-    expect(text(q('[data-testid="chat-message-a2"] [data-testid^="chat-tool-"]'))).toContain('Ran npm test')
+    expect(all('[data-testid="chat-activity-summary"]').map((line) => text(line))).toEqual(['Read 1 file', 'npm test'])
     expect(q('[data-testid="chat-said"]')).toBeNull()
 
     // Plain compact folds the words back into one line.
@@ -358,8 +356,10 @@ describe('a conversation in compact mode', () => {
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a1"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-message-a1"]'))).toContain('The test fails because')
-    expect(q('[data-testid="chat-activity"]')).toBeNull()
-    expect(q('[data-testid^="chat-tool-"]')!.getAttribute('data-status')).toBe('completed')
+    // The command before the words is over: its line says how it ended, and nothing on it is under way.
+    expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(false)
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test')
+    expect(q('[data-testid="chat-activity-now"]')).toBeNull()
     expect(q('[data-testid="chat-said"]')).toBeNull()
   })
 
@@ -374,13 +374,13 @@ describe('a conversation in compact mode', () => {
     useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a1"]')).not.toBeNull())
-    // While it works the words stay where they were written, between the work before and after them (one step each,
-    // so drawn as its row), so they do not flash up and fold away as the next step starts.
+    // While it works the words stay where they were written, between the work before and after them (the
+    // one that is over as its line, the one that runs as its row), so they do not flash up and fold away as the next step starts.
     const message = q('[data-testid="chat-message-a1"]')!
     expect(text(message)).toContain('The test fails')
-    expect(q('[data-testid="chat-activity"]')).toBeNull()
+    expect(all('[data-testid="chat-activity-summary"]').map((line) => text(line))).toEqual(['npm test'])
     const rows = all('[data-testid^="chat-tool-"][data-status]')
-    expect(rows.map((row) => row.getAttribute('data-status'))).toEqual(['completed', 'running'])
+    expect(rows.map((row) => row.getAttribute('data-status'))).toEqual(['running'])
     expect(text(message).indexOf('npm test')).toBeLessThan(text(message).indexOf('The test fails'))
     expect(text(message).indexOf('The test fails')).toBeLessThan(text(message).indexOf('git diff'))
   })
@@ -396,7 +396,7 @@ describe('a conversation in compact mode', () => {
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-message-a1"]'))).not.toContain('The test fails')
     expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Wrote an update and ran 2 commands')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test git diff wrote an update')
   })
 
   it('puts the steps back when compact is turned off, and folds them again when it is turned on', async () => {
@@ -420,7 +420,7 @@ describe('a conversation in compact mode', () => {
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(q('[data-testid="chat-diff"]')).toBeNull()
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Wrote an update and edited 1 file')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Edited 1 file and wrote an update')
     await click(q('[data-testid="chat-activity"] button'))
     const row = q('[data-testid="chat-diff"]')!
     expect(row.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
@@ -457,7 +457,7 @@ describe('a conversation in compact mode', () => {
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a4"]')).not.toBeNull())
     expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
     expect(text(q('[data-testid="chat-activity-summary"]')))
-      .toBe('Thought 2 times, wrote an update, wrote 1 file, applied 1 patch, ran 1 command and received 1 update')
+      .toBe('curl wrote 1 file, applied 1 patch, wrote an update and received 1 update')
     expect(q('[data-testid="chat-diff"]')).toBeNull()
     expect(q('[data-testid="chat-reasoning"]')).toBeNull()
     expect(text(q('[data-testid="chat-message-a4"]'))).toBe('Done! The server works.')
@@ -518,7 +518,7 @@ describe('a conversation in compact mode', () => {
     const groups = all('[data-testid="chat-activity"]')
     expect(groups.map((group) => text(group.querySelector('button')))).toEqual([
       'Wrote an update and read 1 file',
-      'Ran 2 commands · python3, npm test',
+      'python3 npm test',
     ])
     const message = q('[data-testid="chat-message-a1"]')!
     expect(text(message)).toContain('The server can listen on 8000 or 9000.')
@@ -591,9 +591,10 @@ describe('a conversation in compact mode', () => {
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(true)
-    // Nothing runs between the steps, so the dots show the model thinking.
-    expect(q('[data-testid="chat-activity"] [data-testid="work-mark"]')?.getAttribute('data-pattern')).toBe('think')
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Thinking')
+    // What the commands came to, and under it that the model is thinking, as nothing runs between the steps.
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test npm run build')
+    expect(all('[data-testid="chat-activity"] [data-testid="work-mark"]').map((mark) => mark.getAttribute('data-pattern'))).toEqual(['think'])
+    expect(text(q('[data-testid="chat-activity-now"]'))).toBe('Thinking')
   })
 
   it('draws a single finished step as the spinning line while the agent works on', async () => {
@@ -606,7 +607,7 @@ describe('a conversation in compact mode', () => {
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
   })
 
-  it('shows the work in progress as one shut line that spins, not as the rows of each step', async () => {
+  it('shows the work in progress under the results so far, shut, not as the rows of each step', async () => {
     page = {
       messages: [prompt, step('a1', [shell('npm test')]), step('a2', [shell('npm run build', { status: 'running', exitCode: undefined, output: undefined })], false)],
       older: null,
@@ -618,8 +619,8 @@ describe('a conversation in compact mode', () => {
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     const group = q('[data-testid="chat-activity"]')!
     expect(group.hasAttribute('data-live')).toBe(true)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Running npm run build')
-    expect(q('[data-testid="chat-activity-commands"]')).toBeNull()
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test')
+    expect(text(q('[data-testid="chat-activity-now"]'))).toBe('Running npm run build')
     expect(group.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
   })
@@ -629,7 +630,7 @@ describe('a conversation in compact mode', () => {
     useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
-    expect(text(q('[data-testid="chat-activity"] button'))).toContain('1 failed')
+    expect(text(q('[data-testid="chat-activity"] button'))).toBe('npm test exit 1 read 1 file')
   })
 
   it('still shows an error a step ended with, when that step has no activity of its own', async () => {
@@ -641,7 +642,7 @@ describe('a conversation in compact mode', () => {
     // A failure: red, announced, and marked as OpenCode's.
     expect(q('[data-testid="chat-error-a2"]')!.getAttribute('role')).toBe('alert')
     expect(text(q('[data-testid="chat-error-a2-source"]'))).toBe('OpenCode')
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Ran 2 commands')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test npm run build')
   })
 })
 

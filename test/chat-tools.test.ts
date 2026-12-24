@@ -5,8 +5,10 @@ import {
   activitySummary,
   activityNow,
   commandName,
-  activityNames,
-  activityNamesText,
+  activityIcons,
+  commandResults,
+  pickCommands,
+  quietSummary,
   answeredQuestions,
   compactFlow,
   compactPlans,
@@ -818,18 +820,50 @@ describe('the names of the commands a line ran', () => {
     })
     const parts: ChatPart[] = [{ kind: 'reasoning', text: 'Hmm' }, script, tool('shell', { command: 'echo a' }), tool('mde_open_terminal', {})]
     expect(activitySummary(parts)).toBe('Thought, ran 1 command and called 4 tools')
-    expect(activityNames(parts)).toEqual(['tool.search', 'mde.show_view', 'echo', 'mde_open_terminal'])
+    expect(commandResults(parts).map((entry) => entry.name)).toEqual(['tool.search', 'mde.show_view', 'echo', 'mde_open_terminal'])
     // A script that has not called anything yet is one tool, with no name to give.
     expect(activitySummary([tool('execute', { code: '' })])).toBe('Called 1 tool')
-    expect(activityNames([tool('execute', { code: '' })])).toEqual([])
+    expect(commandResults([tool('execute', { code: '' })])).toEqual([])
+    expect(quietSummary([tool('execute', { code: '' })])).toBe('Called 1 tool')
   })
 
-  it('lists each command once, in order, and says how many more there are', () => {
-    const shell = (command: string): ChatPart => tool('shell', { command })
-    const parts: ChatPart[] = [shell('echo a'), { kind: 'reasoning', text: 'Hmm' }, shell('curl x'), shell('echo b'), tool('read', { path: 'a.ts' })]
-    expect(activityNames(parts)).toEqual(['echo', 'curl'])
-    expect(activityNamesText(['echo', 'curl'])).toBe('echo, curl')
-    expect(activityNamesText(['echo', 'curl', 'git status', 'ls', 'make'])).toBe('echo, curl, git status +2')
+  const shell = (command: string, extra: Partial<Extract<ChatPart, { kind: 'tool' }>> = {}): ChatPart => tool('shell', { command }, { exitCode: 0, ...extra })
+  const said = (parts: ChatPart[]): string[] => commandResults(parts).map(({ name, count, problem }) => `${name} ×${count} ${problem ?? 'ok'}`)
+
+  it('has one entry a name for what went well, counting different commands, not runs of the same', () => {
+    expect(said([shell('npx vitest run a.test.ts'), shell('npx vitest run b.test.ts'), shell('npm test'), shell('npm test')])).toEqual(['vitest ×2 ok', 'npm test ×1 ok'])
+  })
+
+  it('goes by the latest run of a command, and leaves out one that still runs', () => {
+    expect(said([shell('npm test', { exitCode: 1 }), shell('npm test')])).toEqual(['npm test ×1 ok'])
+    expect(said([shell('npm test'), shell('npm test', { exitCode: 2 })])).toEqual(['npm test ×1 exit 2'])
+    expect(said([shell('npm test', { exitCode: 1 }), shell('npm test', { status: 'running', exitCode: undefined })])).toEqual(['npm test ×1 exit 1'])
+  })
+
+  it('puts failures first, with the file where the same program ran on several', () => {
+    expect(said([shell('git diff'), shell('npx vitest run test/a.test.ts'), shell('npx vitest run test/b.test.ts', { exitCode: 1 }), tool('mde_open_terminal', {}, { status: 'error', error: 'no' })]))
+      .toEqual(['vitest b.test.ts ×1 exit 1', 'mde_open_terminal ×1 failed', 'git diff ×1 ok', 'vitest ×1 ok'])
+  })
+
+  it('picks failures, then what took longest, without changing their order', () => {
+    const results = commandResults([shell('ls', { durationMs: 5 }), shell('make', { durationMs: 9000 }), shell('git log', { durationMs: 40 }), shell('npm test', { exitCode: 1, durationMs: 1 })])
+    expect(pickCommands(results, 3).map((entry) => entry.name)).toEqual(['npm test', 'make', 'git log'])
+    expect(pickCommands(results, 1).map((entry) => entry.name)).toEqual(['npm test'])
+  })
+
+  it('counts the rest, changes first, and thoughts only where there is nothing else', () => {
+    const thought: ChatPart = { kind: 'reasoning', text: 'Hmm' }
+    expect(quietSummary([thought, tool('read', { path: 'a.ts' }), tool('edit', {}), shell('ls')])).toBe('Edited 1 file and read 1 file')
+    expect(quietSummary([thought, shell('ls')])).toBeNull()
+    expect(quietSummary([thought, thought])).toBe('Thought 2 times')
+  })
+
+  it('has an icon for each kind of work, five at most', () => {
+    const thought: ChatPart = { kind: 'reasoning', text: 'Hmm' }
+    expect(activityIcons([thought, tool('read', {}), tool('list', {}), shell('ls'), tool('write', {}), tool('edit', {})])).toEqual(['command', 'edit', 'read'])
+    expect(activityIcons([thought])).toEqual(['thought'])
+    const everything = [thought, tool('todowrite', {}), tool('skill', {}), tool('read', {}), tool('grep', {}), tool('webfetch', {}), tool('mde_open_terminal', {}), tool('subagent', {}), tool('edit', {}), shell('ls')]
+    expect(activityIcons(everything)).toEqual(['command', 'edit', 'subagent', 'tool', 'web'])
   })
 })
 

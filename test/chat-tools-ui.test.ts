@@ -602,7 +602,9 @@ describe('a run of steps', () => {
   it('folds into one line that sums it up, shut once the message is complete', async () => {
     const view = await mount(compacted(assistant(steps())))
     const group = q('[data-testid="chat-activity"]', view)!
-    expect(text(q('[data-testid="chat-activity-summary"]', group))).toBe('Read 2 files and ran 1 command')
+    expect(text(q('[data-testid="chat-activity-summary"]', group))).toBe('ls read 2 files')
+    expect(q('[role="img"][aria-label="passed"]', group)).not.toBeNull()
+    expect(q('[data-testid="chat-activity-icons"]', group)!.dataset.icons).toBe('command read')
     expect(group.hasAttribute('data-open')).toBe(false)
     expect(all('[data-testid^="chat-tool-"]', view)).toHaveLength(0)
     expect(text(view)).toContain('Done.')
@@ -633,6 +635,7 @@ describe('a run of steps', () => {
       const test = tool('shell', { command: 'npm test' }, { id: 'call_test', status: 'running' })
       const view = await mount(compacted(assistant([read('a.ts'), test], { completed: false }), true))
       const line = () => text(q('[data-testid="chat-activity-summary"]', view))
+      const under = () => q('[data-testid="chat-activity-now"]', view)
       const mark = q('[data-testid="work-mark"]', view)
       expect(line()).toBe('Running npm test')
       // The next action waits until the last one has been up long enough to read.
@@ -640,13 +643,28 @@ describe('a run of steps', () => {
       await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, build], { completed: false }), true))
       expect(line()).toBe('Running npm test')
       await act(async () => vi.advanceTimersByTime(900))
-      expect(line()).toBe('Running npm run build')
-      // Only the word that changed goes; the verb and the mark stay the ones they were.
-      expect(all('[data-leaving].swap-word', view).map((word) => word.textContent)).toEqual(['npm test'])
-      expect(q('[data-testid="work-mark"]', view)).toBe(mark)
-      // Done, it says everything at once.
+      // The command that is over leaves its result where it ran, and the next goes on under it.
+      expect(line()).toBe('npm test read 1 file')
+      expect(text(under())).toBe('Running npm run build')
+      expect(all('[data-leaving].swap-word', view).map((word) => word.textContent)).toEqual(['Running', 'npm test'])
+      expect(mark!.hasAttribute('data-off')).toBe(true)
+      await act(async () => vi.advanceTimersByTime(3000))
+      // From there on only what is under way changes, word by word, with the mark it had.
+      const working = q('[data-testid="work-mark"]', view)
+      const lint = tool('shell', { command: 'npm run lint' }, { id: 'call_lint', status: 'running' })
+      const done = { ...build, status: 'completed' as const, exitCode: 1 }
+      await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, done, lint], { completed: false }), true))
+      await act(async () => vi.advanceTimersByTime(0))
+      expect(line()).toBe('npm run build exit 1 npm test read 1 file')
+      expect(text(under())).toBe('Running npm run lint')
+      expect(all('[data-leaving].swap-word', view).map((word) => word.textContent)).toEqual(['npm run build'])
+      expect(q('[data-testid="work-mark"]', view)).toBe(working)
+      // Done, only the results are left, once the line under them has folded away.
       await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, { ...build, status: 'completed', exitCode: 0 }])))
-      expect(line()).toBe('Read 1 file and ran 2 commands')
+      expect(line()).toBe('npm test npm run build read 1 file')
+      expect(under()!.hasAttribute('data-leaving')).toBe(true)
+      await act(async () => vi.advanceTimersByTime(300))
+      expect(under()).toBeNull()
     } finally {
       vi.useRealTimers()
     }
@@ -665,7 +683,9 @@ describe('a run of steps', () => {
   it('counts the steps that went wrong', async () => {
     const parts: ChatPart[] = [read('a.ts'), tool('read', { path: `${DIR}/b.ts` }, { status: 'error', error: 'nope' }), tool('shell', { command: 'false' }, { exitCode: 1 })]
     const view = await mount(compacted(assistant(parts)))
-    expect(text(q('[data-testid="chat-activity"]', view))).toContain('2 failed')
+    // A command says so itself; the count is for the steps that have no name on the line.
+    expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('false exit 1 read 2 files')
+    expect(text(q('[data-testid="chat-activity"]', view))).toContain('1 failed')
   })
 
   it('is the step itself when there is only one, which opens in one click', async () => {
@@ -675,21 +695,34 @@ describe('a run of steps', () => {
     await open(row)
     expect(text(row)).toContain('Check the config first.')
 
-    const command = await mount(compacted(assistant([tool('shell', { command: 'npm test' }, { exitCode: 0, output: 'ok' }), { kind: 'text', text: 'Done.' }])))
-    expect(q('[data-testid="chat-activity"]', command)).toBeNull()
-    expect(text(q('[data-testid^="chat-tool-"]', command))).toContain('Ran npm test')
   })
 
-  it('names the commands it ran after its summary, unless that is turned off', async () => {
+  it('shows a lone command as every other, and its output in one click', async () => {
+    const view = await mount(compacted(assistant([tool('shell', { command: 'npm test' }, { exitCode: 0, output: '3 passed' }), { kind: 'text', text: 'Done.' }])))
+    expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('npm test')
+    await open(q('[data-testid="chat-activity"]', view)!)
+    expect(text(q('[data-testid="chat-shell"]', view))).toContain('3 passed')
+  })
+
+  it('keeps the row of a lone call of another tool, and does not show a result it will take back', async () => {
+    const lone = tool('mde_open_terminal', {}, { output: 'ok' })
+    const live = await mount(compacted(assistant([lone], { completed: false }), true))
+    expect(text(q('[data-testid="chat-activity-summary"]', live))).toBe('Thinking')
+    expect(q('[data-testid="chat-activity-now"]', live)).toBeNull()
+    await rerender(compacted(assistant([lone, { kind: 'text', text: 'Done.' }])))
+    expect(q('[data-testid="chat-activity"]', live)).toBeNull()
+    expect(q(`[data-testid="chat-tool-${lone.id}"]`, live)).not.toBeNull()
+  })
+
+  it('names the commands it ran, unless that is turned off', async () => {
     const parts: ChatPart[] = [{ kind: 'reasoning', text: 'Hmm' }, tool('shell', { command: 'echo "step 2"' }, { exitCode: 0 }), tool('shell', { command: 'cd app && curl -s x' }, { exitCode: 0 })]
     const view = await mount(compacted(assistant(parts)))
-    expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('Thought and ran 2 commands')
-    expect(text(q('[data-testid="chat-activity-commands"]', view))).toBe('· echo, curl')
+    expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('echo curl')
 
     useInboxView.setState({ commandNames: false })
     try {
       await rerender(compacted(assistant(parts)))
-      expect(q('[data-testid="chat-activity-commands"]', view)).toBeNull()
+      expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('Thought and ran 2 commands')
     } finally {
       useInboxView.setState({ commandNames: true })
     }

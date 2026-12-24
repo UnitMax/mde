@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePacedAction } from '../src/renderer/lib/use-paced-action'
-import { WordSwap } from '../src/renderer/lib/word-swap'
+import { WordSwap, type Word } from '../src/renderer/lib/word-swap'
 import type { ActivityNow } from '../src/renderer/lib/chat-tools'
 
 beforeEach(() => {
@@ -20,7 +20,7 @@ describe('WordSwap', () => {
   const start = (...words: string[]): { root: HTMLElement; swap: WordSwap; show: (...next: (string | null)[]) => void } => {
     const root = document.createElement('span')
     document.body.append(root)
-    const swap = new WordSwap(root, 2)
+    const swap = new WordSwap(root)
     const show = (...next: (string | null)[]): void => swap.show(next.map((text) => text === null ? null : { text }), 'sweep')
     show(...words)
     return { root, swap, show }
@@ -63,6 +63,26 @@ describe('WordSwap', () => {
     swap.show([{ text: 'Running' }, { text: 'npm test', growing: true }], 'sweep')
     expect(root.lastElementChild).toBe(word)
     expect(root.textContent).toBe('Running npm test')
+  })
+
+  it('lets a keyed word come in among the others, which keep their place in the order and their element', () => {
+    const { root, swap } = start('Running', 'npm test')
+    const word = (text: string, extra: Partial<Word> = {}): Word => ({ key: text, text, mark: 'ok', ...extra })
+    swap.show([word('make'), { key: 'quiet', text: 'read 1 file', growing: true }], 'sweep')
+    expect(leaving(root)).toEqual(['Running', 'npm test'])
+    vi.advanceTimersByTime(3000)
+    const [make, quiet] = Array.from(root.children)
+    swap.show([word('ls', { mark: { problem: 'exit 1' } }), word('make', { count: 2 }), { key: 'quiet', text: 'read 2 files', growing: true }], 'sweep')
+    expect(leaving(root)).toEqual([])
+    expect(Array.from(root.children).slice(1)).toEqual([make, quiet])
+    expect(root.textContent!.replace(/\s+/g, ' ')).toBe('ls exit 1 make ×2 read 2 files')
+  })
+
+  it('puts words there at once for a change nothing happened for', () => {
+    const { root, swap } = start('make', 'read 1 file')
+    swap.show([{ text: 'make' }], 'sweep', true)
+    expect(root.textContent).toBe('make')
+    expect(leaving(root)).toEqual([])
   })
 
   it('cuts over with reduced motion', () => {

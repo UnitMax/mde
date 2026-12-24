@@ -117,10 +117,32 @@ export const ACTIVITY_LINE = 'chat-aside-line group/row flex w-full min-w-0 item
 /** What a row that opens, or leads somewhere, adds to the line: it answers the pointer as a button does. */
 export const ACTIVITY_BUTTON = 'cursor-pointer transition-colors hover:bg-hover/70 focus-visible:bg-hover/70 focus-visible:outline-none'
 
-/** The mark in front of a row: its kind of work, a spinner while it runs, a warning when it went wrong. */
 /** What kind of work the rows inside are, for the mark of one that runs (a tool call sets it from its kind). */
 export const WorkPatternContext = createContext<WorkPattern>('run')
 
+/** Set around a row that stands where the line of a run of steps would (a run of one): its icon is on a disc, as the line's are. */
+export const StepDiscContext = createContext(false)
+
+/** Set around the only step of a run that is opened: its row starts open, so that it takes one click to see it. */
+export const StartOpenContext = createContext(false)
+
+/** The disc an icon of a folded line stands on. While there is work the mark is there instead, on nothing. */
+export function StepDisc({ working = false, bad = false, order, className, children }: {
+  working?: boolean
+  bad?: boolean
+  /** Its place among the others, the first on top. */
+  order: number
+  className?: string
+  children: ReactNode
+}): JSX.Element {
+  return (
+    <span className={cn('step-disc', className)} data-working={working ? '' : undefined} data-bad={bad ? '' : undefined} style={{ zIndex: 9 - order }}>
+      {children}
+    </span>
+  )
+}
+
+/** The mark in front of a row: its kind of work, the working mark while it runs, a warning when it went wrong. */
 export function Glyph({
   icon: Icon,
   status = 'completed',
@@ -137,12 +159,13 @@ export function Glyph({
 }): JSX.Element {
   const around = useContext(WorkPatternContext)
   const before = useLineBefore()
+  const onDisc = useContext(StepDiscContext)
   // A pending call is one the model is still writing down. For a file that is nearly all of the time it takes, as its
   // text is part of the call, so it moves as the running one does.
   const working = status === 'running' || status === 'pending'
   const bad = failed || status === 'error'
   const Mark = bad ? CircleAlert : Icon
-  return (
+  const slot = (
     <WorkSlot pattern={working ? work ?? around : null} from={before?.work} className={className}>
       {/* The mark that takes the place of the working one settles in rather than cutting over. */}
       {(worked) => (
@@ -161,6 +184,7 @@ export function Glyph({
       )}
     </WorkSlot>
   )
+  return onDisc ? <span className="step-discs"><StepDisc working={working} bad={bad} order={0}>{slot}</StepDisc></span> : slot
 }
 
 /**
@@ -231,7 +255,8 @@ export function ActivityRow({
   attrs,
   iconClassName,
 }: ActivityRowProps): JSX.Element {
-  const [own, setOwn] = useState(defaultOpen)
+  const startOpen = useContext(StartOpenContext)
+  const [own, setOwn] = useState(defaultOpen || startOpen)
   const open = controlled ?? own
   const badge = useContext(RowBadgeContext)
   const { headerRef, keepPlace } = useFoldAnchor<HTMLButtonElement>(open)
@@ -322,7 +347,11 @@ export function ActivityRow({
       {expandable && open && (
         <RowBadgeContext.Provider value={null}>
           <LineBeforeContext.Provider value={null}>
-            <Rail onCollapse={(clientY) => toggle(false, clientY)}>{detail}</Rail>
+            <StepDiscContext.Provider value={false}>
+              <StartOpenContext.Provider value={false}>
+                <Rail onCollapse={(clientY) => toggle(false, clientY)}>{detail}</Rail>
+              </StartOpenContext.Provider>
+            </StepDiscContext.Provider>
           </LineBeforeContext.Provider>
         </RowBadgeContext.Provider>
       )}

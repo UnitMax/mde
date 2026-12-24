@@ -2342,9 +2342,8 @@ alike (`toolKind` in `lib/chat-tools.ts`). An `apply_patch` call is drawn as dif
 
 In the Every step layout each step is a row of its own; nothing is folded unless its steps are grouped. Compact, and
 Every step with **Group tool calls**, fold
-runs of ordinary steps (thoughts, reads, searches, commands, skills, tool calls) into one line that sums
-them up in the tense of what is still going on: "Read 4 files, searched 2 times, running 1 command",
-with a red "N failed" tag when a step failed or a command exited with an error (see Compact mode). A
+runs of ordinary steps (thoughts, reads, searches, commands, skills, tool calls) into one line: an icon for each
+kind of work, the commands with how they ended, and the rest as counts (see Compact mode). A
 message the agent left unfinished is not live, so its thoughts do not go on shimmering. File changes,
 answered questions and subagent cards are never folded; they break the run. While a thought is written its row previews what it is on: the latest
 finished heading (`**Title**`) in it, or else its latest finished sentence. A line that is half written is never shown, each preview
@@ -2382,8 +2381,7 @@ so Every step only while it groups. There was a third layout, Compact with text;
 steps in all but name, and `getInboxCompactChat` carries a choice of it (`mde.inbox-compact-text`) over to that
 once and removes the key.
 Compact lays the conversation out with less in it. Everything before the answer
-becomes a group however short, so a single read or a lone thought is one line
-("Read 1 file") rather than a row. That includes the words the agent wrote on its way: models often think
+becomes a group however short. That includes the words the agent wrote on its way: models often think
 out loud in their text, so any text before the turn's last piece of work (a tool call or a thought) is a
 step of the group too, shown inside it as a "Said …" row that opens onto the whole text and counted in the
 line ("wrote 2 updates"), and only the text after the last piece of work, the answer, is drawn as it is.
@@ -2405,7 +2403,7 @@ goal notices and context-compaction notices end the run and remain visible. A st
 on across the messages. The group is drawn in the message where it
 starts, and a message left with nothing to draw (and no error) renders nothing. Layouts are reused when
 they did not change, so streaming does not redraw the earlier messages. The group never opens by itself,
-not even while the agent is at it. While it is live the line says only the one action under way (`activityNow`):
+not even while the agent is at it. While it is live the line says what is under way (`activityNow`):
 the latest running step with what it is about ("Running npm test", "Reading parser.ts", "Searching TODO"),
 "Writing an update" when the agent's words come last, and "Thinking" while it thinks and in the pauses when
 nothing runs. Its mark moves by that action's kind and its words shimmer. `usePacedAction` sets the
@@ -2418,8 +2416,13 @@ keeps its element until it is gone, so a change in the middle of the last one cu
 through the words, `roll` moves the changed word up, and `dissolve` blurs one into the next; the light on the mark
 changes along the same way. With reduced motion words are swapped at once. The rows use the same pieces for what
 happens to them in front of the person ("Running" to "Ran"), and a first step that turns from a row into the line, or
-back, starts from what the other said (`LineBeforeContext`). Only once the work is done does the line sum it all up ("Read 3 files and ran 2 commands") and name the
-commands. It keeps the failed count and opens on a click onto every step. It stays live in the pauses between the agent's steps
+back, starts from what the other said (`LineBeforeContext`).
+
+Once a command is over, its result takes the place of what the line said ("Running npm test" becomes `npm test ✓`), and
+what is under way goes on under it on a line of its own (`NowLine`), which makes its room as it comes (`.chat-rise`) and
+folds away when the stretch is over (`.chat-fall`). A result waits until the paced line has moved on from its command, so
+the two never say different things of it. A stretch with no command yet has the one line, which sums it up when it is
+over. A click opens it onto every step. It stays live in the pauses between the agent's steps
 (a finished round of tool calls, the next message not yet begun), so that it does not look done before it
 is: the last group of the last run is live for as long as the thread is running and nothing is drawn after
 it, and stops when the answer begins, a question is asked or the turn ends. A single finished step, which
@@ -2427,19 +2430,34 @@ is otherwise drawn as its own row, is drawn as the line in such a pause for the 
 edits, patches, subagents and unknown tools. Opening the group shows their full
 views: file changes start shut with their counts, and consecutive
 subagents from the same step retain their grouped cards and model labels. Active permission and
-question requests remain outside the activity group so they can be answered. The summary is worked
-out from the tool calls with no model involved ("Thought, wrote 1 file and ran 3 commands"); a Code Mode
-script counts as each tool it called, not as one. After it, the line names the commands and tools it ran,
-each once and in order (a script's calls by their `namespace.tool`, such as `mde.show_view`), in the code font and a level dimmer ("· echo, curl,
-git status +2" past three); they give way first when the line is short of room, and the full list is the
-tooltip. A name is the program without its folder, the `NAME=value` settings and wrappers (`sudo`, `env`,
-`timeout`, …) in front of it, and with the subcommand for programs that have them (`git status`, `npm run
-build`); in a chain the first step that does more than set up (`cd`, `export`) is named (`commandName` in
-`lib/chat-tools.ts`). The **Command and tool names** switch in the layout menu (offered wherever there are lines) (`mde.inbox-command-names`, on by
-default) turns this off. A stretch of a
-single step is not folded: it is drawn as that step's own row ("Ran npm test" rather than "Ran 1 command"),
-which takes the same room, says more and opens onto the step in one click; a file change in it still starts
-shut. A single subagent keeps its line, since its card is more than a row. The **Subagents** switch
+question requests remain outside the activity group so they can be answered.
+
+A finished line (`ActivityLine`) starts with its icons (`activityIcons`), one for each kind of work, at most five
+(`ACTIVITY_ICONS_SHOWN`), in a fixed order: command, change, subagent, other tool, web, search, read, then the rest. Each
+is on a disc that overlaps the next; they come out from behind the first, which is where the working mark was, and spread
+under the pointer. A thought has an icon only where there is nothing else. The icon of the commands turns into a red
+warning while one of them stands as failed. After the icons come the commands and tools the stretch ran and how each
+ended: a tick, `exit N`, or `failed` (`commandResults`). Only the latest run of a command counts, so one that failed and
+passes now has passed. Failures come first, each on its own and with its file where the same program ran on several
+(`vitest wsl.test.ts exit 1`); what went well is one entry a name (`vitest ×2 ✓`). The line shows three at most, failures
+before anything else and then what took longest (`pickCommands`), and "+2 more" for the others, which says in red how many
+of those failed. The rest is counted after them ("edited 2 files and read 9 files", `quietSummary`), without the thoughts,
+and only where that fits whole. What fits is measured in the line (`WordSwap.room`) and worked out again when its width
+changes. A step that failed and has no name there is counted in a red "N failed" tag. The commands in full are the
+tooltip, and the time its commands and tools took shows under the pointer. All of it is worked out from the tool calls with
+no model involved. The words of the line are keyed (`Word.key`), so a command that comes in among the others leaves them in
+place, and one whose result changes is replaced as any word is, in the chosen transition.
+
+A name is the program without its folder, the `NAME=value` settings and wrappers (`sudo`, `env`,
+`timeout`, …) in front of it and the `npx` that fetches it, and with the subcommand for programs that have them (`git
+status`, `npm run build`); in a chain the first step that does more than set up (`cd`, `export`) is named (`commandName` in
+`lib/chat-tools.ts`). A Code Mode script is named by each tool it called, by its `namespace.tool` (`mde.show_view`).
+The **Command and tool names** switch in the layout menu (offered wherever there are lines) (`mde.inbox-command-names`, on by
+default) turns this off: the line then counts the commands too ("Read 3 files and ran 2 commands") and stays one line
+while the agent works. A stretch of a single step is not folded: it is drawn as that step's own row ("Read parser.ts"
+rather than "Read 1 file"), its icon on a disc as the line's are, which says more and opens onto the step in one click; a file change in it still starts
+shut. A command that is over keeps its line, so that all of them read alike; opening it opens the command's output with it. A
+single subagent keeps its line too, since its card is more than a row. The **Subagents** switch
 (`mde.inbox-compact-subagents`, off by default) draws subagents as their cards in the folded layouts instead,
 those started together as one group, with their model and state in view; a card ends the stretch before it, as
 a shown text does, but still counts as work, so Compact folds the words before it.

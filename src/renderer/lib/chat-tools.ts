@@ -615,6 +615,9 @@ const PHRASES: Record<ActivityCategory, (count: number, active: boolean) => stri
 
 const CATEGORY_ORDER: ActivityCategory[] = ['thinking', 'update', 'read', 'search', 'list', 'web', 'write', 'edit', 'patch', 'shell', 'subagent', 'question', 'skill', 'tool', 'todo', 'notice']
 
+/** The order beside the names of commands: what was changed says more than what was looked at. */
+const QUIET_ORDER: ActivityCategory[] = ['write', 'edit', 'patch', ...CATEGORY_ORDER.filter((category) => !['write', 'edit', 'patch'].includes(category))]
+
 const ACTIVE: ReadonlySet<ChatToolStatus> = new Set(['pending', 'running'])
 
 export function isActiveTool(part: ChatPart): boolean {
@@ -632,7 +635,7 @@ export function toolFailed(part: ActivityPart): boolean {
  * One line that sums up a stretch of activity: "Read 4 files, searched 2 times and ran 3 commands". A kind of
  * work that is still going on is in the present tense, so the line is right while the agent works too.
  */
-export function activitySummary(parts: readonly ActivityPart[], live = false): string {
+export function activitySummary(parts: readonly ActivityPart[], live = false, order: readonly ActivityCategory[] = CATEGORY_ORDER): string {
   const counts = new Map<ActivityCategory, { count: number; active: boolean }>()
   parts.forEach((part, index) => {
     const category = activityCategory(part)
@@ -642,7 +645,7 @@ export function activitySummary(parts: readonly ActivityPart[], live = false): s
     entry.active ||= part.kind === 'tool' ? isActiveTool(part) : part.kind === 'reasoning' && live && index === parts.length - 1
     counts.set(category, entry)
   })
-  const phrases = CATEGORY_ORDER.flatMap((category) => {
+  const phrases = order.flatMap((category) => {
     const entry = counts.get(category)
     return entry ? [PHRASES[category](entry.count, entry.active)] : []
   })
@@ -763,8 +766,8 @@ const COMMAND_SUBCOMMANDS = new Set([
 ])
 /** Subcommands that are themselves followed by what is run: `npm run build`. */
 const COMMAND_RUNNERS = new Set(['run', 'exec', 'x', 'dlx'])
-/** How many commands a line names before it says how many more there are. */
-export const COMMAND_NAMES_SHOWN = 3
+/** How many commands a line shows before it says how many more there are. */
+export const COMMANDS_SHOWN = 3
 
 /** The first words of a piece of shell, with quotes taken off and a word that holds one cut short; enough for its name. */
 function leadingWords(text: string, count: number): string[] {
@@ -824,28 +827,129 @@ function toolNames(part: Extract<ActivityPart, { kind: 'tool' }>): string[] {
   return toolKind(part.name) === 'execute' ? [] : [part.name]
 }
 
-/**
- * The names of the commands and tools among these steps, each once, in the order they were first run: `echo`, `git
- * status`, `mde.show_view`.
- */
-export function activityNames(parts: readonly ActivityPart[]): string[] {
-  const names: string[] = []
-  const add = (name: string | null): void => {
-    if (name && !names.includes(name)) names.push(name)
-  }
-  for (const part of parts) {
-    if (part.kind !== 'tool') continue
-    const category = activityCategory(part)
-    if (category === 'shell') add(commandName(shellInfo(part).command))
-    else if (category === 'tool') toolNames(part).forEach(add)
-  }
-  return names
+/** A command or tool a stretch ran, as its line shows it: the name, and how it ended. */
+export interface CommandResult {
+  /** Stays the same while the result does. One that failed and then passed is another entry, so the line changes it over. */
+  key: string
+  name: string
+  /** The icon it belongs to, which turns red with it. */
+  icon: 'command' | 'tool'
+  /** What went wrong ("exit 1", "failed"), or null when it went well. */
+  problem: string | null
+  /** How many different commands the entry stands for: `vitest` on two files is one entry of two. */
+  count: number
+  /** How long the longest of them took, in milliseconds. */
+  durationMs: number
+  /** The commands in full. */
+  full: string[]
 }
 
-/** "echo, curl", or "echo, curl, git status +2" when there are more than `COMMAND_NAMES_SHOWN`. */
-export function activityNamesText(names: readonly string[]): string {
-  const shown = names.slice(0, COMMAND_NAMES_SHOWN).join(', ')
-  return names.length > COMMAND_NAMES_SHOWN ? `${shown} +${names.length - COMMAND_NAMES_SHOWN}` : shown
+/** The commands and tools a finished step ran, in full and by name; none for a step that ran neither, or still runs. */
+function ranBy(part: ActivityPart): { full: string; name: string }[] {
+  if (part.kind !== 'tool' || isActiveTool(part)) return []
+  const category = activityCategory(part)
+  if (category === 'shell') {
+    const command = shellInfo(part).command.trim()
+    // What fetches and runs a program (`npx vitest`) says nothing about it.
+    return [{ full: command, name: commandName(command)?.replace(/^(?:npx|bunx|uvx) /, '') ?? 'command' }]
+  }
+  return category === 'tool' ? toolNames(part).map((name) => ({ full: name, name })) : []
+}
+
+/** Whether the line of a stretch shows this step by its name and result rather than counting it. */
+export function isCommandStep(part: ActivityPart): boolean {
+  return ranBy(part).length > 0
+}
+
+/** The last file a command names, without its folder. */
+function commandFile(command: string): string | null {
+  return Array.from(command.matchAll(/(?:^|[\s/\\'"=])([\w.-]+\.[a-z]\w*)(?=$|[\s'":])/gi), (match) => match[1]!).pop() ?? null
+}
+
+/**
+ * What the commands and tools among these steps came to. Only the latest run of a command counts, so one that failed
+ * and passes now has passed. Failures come first, each on its own and with its file where the same program ran on
+ * several; what went well is one entry a name. Otherwise they are in the order they were first run.
+ */
+export function commandResults(parts: readonly ActivityPart[]): CommandResult[] {
+  const latest = new Map<string, { name: string; icon: CommandResult['icon']; problem: string | null; durationMs: number }>()
+  for (const part of parts) {
+    for (const { full, name } of ranBy(part)) {
+      const tool = part as Extract<ActivityPart, { kind: 'tool' }>
+      const problem = !toolFailed(tool) ? null : tool.exitCode ? `exit ${tool.exitCode}` : 'failed'
+      latest.set(full, { name, icon: activityCategory(part) === 'shell' ? 'command' : 'tool', problem, durationMs: tool.durationMs ?? 0 })
+    }
+  }
+  const runs = Array.from(latest, ([full, run]) => ({ full, ...run }))
+  const entries = new Map<string, CommandResult>()
+  for (const run of runs) {
+    const shared = runs.some((other) => other !== run && other.name === run.name)
+    const file = run.problem && shared ? commandFile(run.full) : null
+    const name = file ? `${run.name} ${file}` : run.name
+    const key = `${run.problem ?? 'ok'}:${name}`
+    const entry = entries.get(key)
+    if (entry) {
+      entry.count += 1
+      entry.durationMs = Math.max(entry.durationMs, run.durationMs)
+      entry.full.push(run.full)
+    } else entries.set(key, { key, name, icon: run.icon, problem: run.problem, count: 1, durationMs: run.durationMs, full: [run.full] })
+  }
+  const results = Array.from(entries.values())
+  return [...results.filter((entry) => entry.problem), ...results.filter((entry) => !entry.problem)]
+}
+
+/**
+ * The entries a line shows when there is room for `count`, in their order: failures before anything else, then what took
+ * longest, which is what a person waits for (tests, builds).
+ */
+export function pickCommands(results: readonly CommandResult[], count: number): CommandResult[] {
+  const ranked = [...results].sort((a, b) => Number(b.problem !== null) - Number(a.problem !== null) || b.durationMs - a.durationMs)
+  const picked = new Set(ranked.slice(0, count))
+  return results.filter((entry) => picked.has(entry))
+}
+
+/**
+ * Everything a line does not name, as counts: "edited 2 files and read 9 files". Thoughts are left out unless there is
+ * nothing else; null when the names say it all.
+ */
+export function quietSummary(parts: readonly ActivityPart[]): string | null {
+  const rest = parts.filter((part) => !isCommandStep(part))
+  const work = rest.filter((part) => activityCategory(part) !== 'thinking')
+  if (work.length > 0) return activitySummary(work, false, QUIET_ORDER)
+  return rest.length > 0 && rest.length === parts.length ? activitySummary(rest) : null
+}
+
+/** What an icon at the start of a line stands for. */
+export type ActivityIcon = 'command' | 'tool' | 'edit' | 'subagent' | 'web' | 'search' | 'read' | 'skill' | 'todo' | 'question' | 'said' | 'notice' | 'thought'
+
+/** The kinds in the order their icons stand, which is also which of them go first when there are too many. */
+const ICON_ORDER: ActivityIcon[] = ['command', 'edit', 'subagent', 'tool', 'web', 'search', 'read', 'skill', 'todo', 'question', 'said', 'notice']
+/** The most icons one line has. */
+export const ACTIVITY_ICONS_SHOWN = 5
+
+function activityIcon(category: ActivityCategory): ActivityIcon {
+  switch (category) {
+    case 'thinking':
+      return 'thought'
+    case 'update':
+      return 'said'
+    case 'list':
+      return 'read'
+    case 'write':
+    case 'patch':
+      return 'edit'
+    case 'shell':
+      return 'command'
+    default:
+      return category
+  }
+}
+
+/** The icons of a stretch, one for each kind of work in it. A thought has one only where there is nothing else. */
+export function activityIcons(parts: readonly ActivityPart[]): ActivityIcon[] {
+  const kinds = new Set(parts.map((part) => activityIcon(activityCategory(part))))
+  const icons = ICON_ORDER.filter((kind) => kinds.has(kind)).slice(0, ACTIVITY_ICONS_SHOWN)
+  return icons.length > 0 ? icons : ['thought']
 }
 
 /** "a", "a and b", "a, b and c". */
