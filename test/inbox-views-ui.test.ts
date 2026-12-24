@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ToolCallView } from '../src/renderer/components/inbox/ChatTools'
-import { compactFlow } from '../src/renderer/lib/chat-tools'
+import { activityFlow } from '../src/renderer/lib/chat-tools'
 import { niceScale } from '../src/renderer/lib/view-format'
 import type { ChatPart } from '../src/shared/types'
 
@@ -124,10 +124,10 @@ describe('a view in the chat', () => {
   })
 })
 
-describe('a view in the compact layout', () => {
+describe('a view in the grouped layout', () => {
   it('is drawn as itself with the words that lead up to it, not folded into the work', () => {
     const read: ToolPart = { kind: 'tool', id: 'read', name: 'read', status: 'completed', input: '{}' }
-    const plan = compactFlow([{
+    const plan = activityFlow([{
       id: 'msg',
       live: false,
       parts: [read, { kind: 'text', text: 'Here is how the latency looks:' }, part(), { kind: 'text', text: 'The database is fine.' }],

@@ -97,17 +97,14 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   each thread's Git changes (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-previews`): whether the Inbox's thread list shows the start of each
   thread's last reply under its title (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-compact-chat`): whether Inbox conversations use the Compact
-  layout rather than Every step (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-turn-changes`): whether compact mode shows the files each turn
+- The renderer's local storage (`mde.inbox-turn-changes`): whether Inbox conversations show the files each turn
   changed in a panel at the end of the turn (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-command-names`): whether a folded line of steps in compact mode
+- The renderer's local storage (`mde.inbox-command-names`): whether a grouped line of steps
   names the commands and tools it ran (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-group-steps`): whether the Every step layout groups the
-  thinking and tool calls between the model's words into lines (the word `on` or `off`). A
-  `mde.inbox-compact-text` key left by an earlier version is read once to set it and then removed.
-- The renderer's local storage (`mde.inbox-expand-file-changes`): whether the Every step layout shows file
-  writes and edits with their diffs open (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-group-steps`): whether the thinking and tool calls between the
+  model's words are grouped into lines (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-expand-file-changes`): whether file writes and edits start with
+  their diffs open while steps are not grouped (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-full-file-paths`): whether the files a reply names show their
   folders, not only their names (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-work-style`): which animation stands for running work (the word

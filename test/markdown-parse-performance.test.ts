@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { marked } from 'marked'
 import { Editor } from '@tiptap/core'
 import { markdownExtensions, markdownPreviewExtensions, orderedListRegion } from '../src/renderer/lib/markdown-extensions'
-import { reasoningPreview, reasoningTitle, textHeadline } from '../src/renderer/lib/chat-tools'
+import { reasoningPreview, reasoningTitle } from '../src/renderer/lib/chat-tools'
 import { ChatMarkdown } from '../src/renderer/components/inbox/ChatMarkdown'
 
 describe('Markdown parsing in long-running sessions', () => {
@@ -46,7 +46,6 @@ describe('the lines of a streamed thought', () => {
     expect(reasoningPreview('word\r**Not a heading**\nNext.\n')).toBe('Next.')
     expect(reasoningPreview('**Planning**\nSome text.\n')).toBe('Planning')
     expect(reasoningTitle('\n  \n**Opening**\nrest')).toBe('Opening')
-    expect(textHeadline('\n\n- **First** line\nsecond')).toBe('First line')
   })
 })
 

@@ -36,7 +36,7 @@ import {
 } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { InboxStatusBadge } from '@/components/InboxPanel'
-import { CompactChatToggle } from '@/components/inbox/CompactChatToggle'
+import { ChatViewMenu } from '@/components/inbox/ChatViewMenu'
 import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
 import { HeaderPeek } from '@/components/inbox/HeaderPeek'
 import { ForkLineageDialog, useForkLineageCount } from '@/components/inbox/ForkLineageDialog'
@@ -454,7 +454,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
           <Button variant="ghost" size="icon" aria-label="Find in the thread" title="Find in the thread" data-testid="inbox-thread-find" className="text-fg-muted" onClick={find}>
             <Search className="h-3.5 w-3.5" />
           </Button>
-          <CompactChatToggle />
+          <ChatViewMenu />
           {!removed && thread.target.kind !== 'sandbox' && <OpenButton thread={thread} />}
         </div>
         <HeaderPeek thread={thread} />

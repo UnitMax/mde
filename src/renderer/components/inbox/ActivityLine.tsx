@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  BookOpen, Brain, ChevronRight, CircleAlert, FilePen, FileText, Globe, Info, ListChecks, MessageCircleQuestion, MessageSquareText, Search, Split, SquareTerminal, Wrench,
+  BookOpen, Brain, ChevronRight, CircleAlert, FilePen, FileText, Globe, Info, ListChecks, MessageCircleQuestion, Search, Split, SquareTerminal, Wrench,
   type LucideIcon,
 } from 'lucide-react'
 import { Chip, StepDisc } from '@/components/inbox/chat-ui'
@@ -28,7 +28,6 @@ const ICONS: Record<ActivityIcon, LucideIcon> = {
   skill: BookOpen,
   todo: ListChecks,
   question: MessageCircleQuestion,
-  said: MessageSquareText,
   notice: Info,
   thought: Brain,
 }

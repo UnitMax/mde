@@ -10,8 +10,8 @@ import {
   pickCommands,
   quietSummary,
   answeredQuestions,
-  compactFlow,
-  compactPlans,
+  activityFlow,
+  activityPlans,
   humanizeTool,
   isFeaturedTool,
   markMatches,
@@ -30,7 +30,6 @@ import {
   splitPath,
   todoView,
   toolFailed,
-  textHeadline,
   toolKind,
   urlParts,
   type FlowStep,
@@ -39,13 +38,15 @@ import {
 } from '../src/renderer/lib/chat-tools'
 
 type ToolPart = Extract<ChatPart, { kind: 'tool' }>
+/** What a line of steps is made of: anything but the agent's words. */
+type WorkPart = Exclude<ChatPart, { kind: 'text' }>
 
 function tool(name: string, input: unknown = {}, extra: Partial<ToolPart> = {}): ToolPart {
   return { kind: 'tool', id: `call_${name}`, name, status: 'completed', input: typeof input === 'string' ? input : JSON.stringify(input), ...extra }
 }
 
 describe('activityNow', () => {
-  const now = (parts: ChatPart[]) => {
+  const now = (parts: WorkPart[]) => {
     const { verb, subject, work } = activityNow(parts)
     return [verb, subject, work]
   }
@@ -64,10 +65,6 @@ describe('activityNow', () => {
     expect(now([tool('bash', {}, { id: 'a' })])).toEqual(['Thinking', null, 'think'])
     expect(now([{ kind: 'reasoning', text: 'Hmm' }])).toEqual(['Thinking', null, 'think'])
     expect(activityNow([{ kind: 'reasoning', text: 'Hmm' }]).key).toBe(activityNow([tool('bash', {}, { id: 'a' })]).key)
-  })
-
-  it('says an update is being written when the words come last', () => {
-    expect(now([tool('bash', {}, { id: 'a' }), { kind: 'text', text: 'Now the build.' }])).toEqual(['Writing an update', null, 'write'])
   })
 })
 
@@ -445,20 +442,11 @@ describe('reasoning', () => {
   })
 })
 
-describe('the headline of words', () => {
-  it('is the first line without its markup, cut when long', () => {
-    expect(textHeadline('\n\nI will check `src/app.ts` first.\nThen more.')).toBe('I will check src/app.ts first.')
-    expect(textHeadline('## Plan\n- one')).toBe('Plan')
-    expect(textHeadline('   ')).toBe('')
-    expect(textHeadline('x'.repeat(300), 20)).toHaveLength(20)
-  })
-})
-
 describe('activity groups', () => {
-  const read = (id: string, extra: Partial<ToolPart> = {}): ChatPart => tool('read', { path: `/app/${id}.ts` }, { id, ...extra })
-  const shell = (id: string, extra: Partial<ToolPart> = {}): ChatPart => tool('shell', { command: 'ls' }, { id, ...extra })
-  const thought: ChatPart = { kind: 'reasoning', text: 'Hmm' }
-  const edit = (id: string): ChatPart => tool('edit', { filePath: 'a.ts', oldString: 'a', newString: 'b' }, { id })
+  const read = (id: string, extra: Partial<ToolPart> = {}): ToolPart => tool('read', { path: `/app/${id}.ts` }, { id, ...extra })
+  const shell = (id: string, extra: Partial<ToolPart> = {}): ToolPart => tool('shell', { command: 'ls' }, { id, ...extra })
+  const thought: WorkPart = { kind: 'reasoning', text: 'Hmm' }
+  const edit = (id: string): ToolPart => tool('edit', { filePath: 'a.ts', oldString: 'a', newString: 'b' }, { id })
 
   it('draws a failed edit as a row, with its reason', () => {
     expect(isFeaturedTool(edit('e1'))).toBe(true)
@@ -498,24 +486,22 @@ describe('activity groups', () => {
       'Searched once, fetched 1 page, loaded 1 skill, called 1 tool and updated the to-do list',
     )
     expect(activitySummary([thought])).toBe('Thought')
-    expect(activitySummary([{ kind: 'text', text: 'a' }, thought, read('a'), { kind: 'text', text: 'b' }])).toBe('Thought, wrote 2 updates and read 1 file')
-    expect(activitySummary([{ kind: 'text', text: 'a' }])).toBe('Wrote an update')
     expect(activitySummary([])).toBe('Activity')
   })
 })
 
-describe('the compact layout', () => {
-  const read = (id: string): ChatPart => tool('read', { path: `/app/${id}.ts` }, { id })
-  const shell = (id: string, extra: Partial<ToolPart> = {}): ChatPart => tool('shell', { command: 'ls' }, { id, ...extra })
+describe('the grouped layout', () => {
+  const read = (id: string): ToolPart => tool('read', { path: `/app/${id}.ts` }, { id })
+  const shell = (id: string, extra: Partial<ToolPart> = {}): ToolPart => tool('shell', { command: 'ls' }, { id, ...extra })
   const thought = (words = 'Hmm'): ChatPart => ({ kind: 'reasoning', text: words })
   const text = (words = 'Done'): ChatPart => ({ kind: 'text', text: words })
-  const edit = (id: string): ChatPart => tool('edit', { filePath: 'a.ts', oldString: 'a', newString: 'b' }, { id })
+  const edit = (id: string): ToolPart => tool('edit', { filePath: 'a.ts', oldString: 'a', newString: 'b' }, { id })
   const step = (id: string, parts: ChatPart[], live = false): FlowStep => ({ id, parts, live })
 
   /** What is drawn for each step, as short words: `group:3` for a group of three. */
   const draw = (steps: FlowStep[]): Record<string, string[]> =>
     Object.fromEntries(
-      [...compactFlow(steps)].map(([id, blocks]) => [
+      [...activityFlow(steps)].map(([id, blocks]) => [
         id,
         blocks.map((block) => block.kind === 'activity' ? `group:${block.items.length}` : block.kind === 'subagents' ? 'subagents' : block.part.kind === 'tool' ? block.part.id : block.part.kind),
       ]),
@@ -526,77 +512,36 @@ describe('the compact layout', () => {
     expect(draw([step('a', [thought(), read('r1'), shell('s1'), text()])])).toEqual({ a: ['group:3', 'text'] })
   })
 
-  it('folds the words the agent wrote on its way into the group, and draws only the answer', () => {
-    // The text before the last piece of work is the agent talking its way through it; the text after, the answer.
-    expect(draw([step('a', [text('I will look.'), read('r1'), text('Now the fix.'), shell('s1'), text('All done.')])])).toEqual({ a: ['group:4', 'text'] })
-    expect(draw([step('a', [text('I will look.'), read('r1')])])).toEqual({ a: ['group:2'] })
-    // A thought after the words is work too, so the words are before it.
-    expect(draw([step('a', [text('Hmm.'), thought()])])).toEqual({ a: ['group:2'] })
-    // Several texts after the last work are all the answer.
-    expect(draw([step('a', [shell('s1'), text('One.'), text('Two.')])])).toEqual({ a: ['group:1', 'text', 'text'] })
-    // Without any work, what the agent wrote is the answer.
+  it('draws every text the agent writes, and folds only the thoughts and tool calls between them', () => {
+    expect(draw([step('a', [text('I will look.'), thought(), read('r1'), text('Now the fix.'), shell('s1'), edit('e1'), text('All done.')])]))
+      .toEqual({ a: ['text', 'group:2', 'text', 'group:2', 'text'] })
+    expect(draw([step('a', [text('Hmm.'), thought()])])).toEqual({ a: ['text', 'group:1'] })
     expect(draw([step('a', [text('Just words.')])])).toEqual({ a: ['text'] })
-    expect(draw([step('a', [thought(), text('The answer.')])])).toEqual({ a: ['group:1', 'text'] })
   })
 
-  describe('with the text between steps shown', () => {
-    const drawText = (steps: FlowStep[]): Record<string, string[]> =>
-      Object.fromEntries(
-        [...compactFlow(steps, { showText: true })].map(([id, blocks]) => [
-          id,
-          blocks.map((block) => block.kind === 'activity' ? `group:${block.items.length}` : block.kind === 'part' && block.part.kind === 'tool' ? block.part.id : block.kind === 'part' ? block.part.kind : block.kind),
-        ]),
-      )
-
-    it('draws every text the agent writes, and folds only the thoughts and tool calls between them', () => {
-      expect(drawText([step('a', [text('I will look.'), thought(), read('r1'), text('Now the fix.'), shell('s1'), edit('e1'), text('All done.')])]))
-        .toEqual({ a: ['text', 'group:2', 'text', 'group:2', 'text'] })
-      expect(drawText([step('a', [text('Hmm.'), thought()])])).toEqual({ a: ['text', 'group:1'] })
-    })
-
-    it('still runs a stretch with no words in it on across the steps', () => {
-      expect(drawText([step('a', [shell('s1')]), step('b', [read('r1'), thought()]), step('c', [text('Found it.')]), step('d', [read('r2')])]))
-        .toEqual({ a: ['group:3'], b: [], c: ['text'], d: ['group:1'] })
-    })
-
-    it('keeps the live line at the end of what the agent is doing', () => {
-      const flow = compactFlow([step('a', [text('Looking.'), read('r1')], true)], { showText: true })
-      expect(flow.get('a')!.map((block) => block.kind === 'activity' ? block.live : 'text')).toEqual(['text', true])
-    })
-  })
-
-  it('keeps file changes and subagents inside the same stretch of activity', () => {
-    expect(draw([step('a', [read('r1'), text('Fixing it.'), edit('e1'), shell('s1'), text('Done.')])])).toEqual({ a: ['group:4', 'text'] })
-    expect(draw([step('a', [text('Fixing it.'), edit('e1'), text('Done.')])])).toEqual({ a: ['group:2', 'text'] })
-    const subagent = tool('subagent', { agent: 'general', description: 'd', prompt: 'p' }, { id: 'sub' })
-    expect(draw([step('a', [read('r1'), subagent, read('r2')])])).toEqual({ a: ['group:3'] })
-  })
-
-  it('draws subagents as their cards when asked, ending the stretch before them', () => {
+  it('draws subagents as their cards, ending the stretch before them', () => {
     const subagent = (id: string) => tool('subagent', { agent: 'general', description: id, prompt: 'p' }, { id })
-    const drawCards = (steps: FlowStep[], showText = false): Record<string, string[]> =>
+    const drawCards = (steps: FlowStep[]): Record<string, string[]> =>
       Object.fromEntries(
-        [...compactFlow(steps, { showSubagents: true, showText })].map(([id, blocks]) => [
+        [...activityFlow(steps)].map(([id, blocks]) => [
           id,
           blocks.map((block) => block.kind === 'activity' ? `group:${block.items.length}` : block.kind === 'subagents' ? `subagents:${block.parts.map((part) => part.id).join(',')}` : block.part.kind),
         ]),
       )
     expect(drawCards([step('a', [read('r1'), subagent('s1'), subagent('s2'), read('r2'), text('Done.')])]))
       .toEqual({ a: ['group:1', 'subagents:s1,s2', 'group:1', 'text'] })
-    // Plain compact still folds the words before a subagent; with text they are drawn.
-    expect(drawCards([step('a', [text('Asking for help.'), subagent('s1'), text('Done.')])])).toEqual({ a: ['group:1', 'subagents:s1', 'text'] })
-    expect(drawCards([step('a', [text('Asking for help.'), subagent('s1'), text('Done.')])], true)).toEqual({ a: ['text', 'subagents:s1', 'text'] })
+    expect(drawCards([step('a', [text('Asking for help.'), subagent('s1'), text('Done.')])])).toEqual({ a: ['text', 'subagents:s1', 'text'] })
     // Subagents in separate steps are separate groups; a stretch does not run on across them.
     expect(drawCards([step('a', [shell('x'), subagent('s1')]), step('b', [subagent('s2'), read('r1')])]))
       .toEqual({ a: ['group:1', 'subagents:s1'], b: ['subagents:s2', 'group:1'] })
   })
 
-  it.each(['read', 'write', 'edit', 'patch', 'apply_patch', 'subagent', 'task', 'shell', 'bash', 'grep', 'glob', 'webfetch', 'websearch', 'lookup', 'todo', 'skill', 'execute', 'custom-tool'])(
-    'keeps %s in one compact group across pending, running, completed and failed states', (name) => {
+  it.each(['read', 'write', 'edit', 'patch', 'apply_patch', 'shell', 'bash', 'grep', 'glob', 'webfetch', 'websearch', 'lookup', 'todo', 'skill', 'execute', 'custom-tool'])(
+    'keeps %s in one group across pending, running, completed and failed states', (name) => {
       for (const status of ['pending', 'running', 'completed', 'error'] as const) {
         const call = tool(name, { patchText: '*** Begin Patch\n*** Add File: a.ts\n+hello\n*** End Patch', questions: [{ question: 'Which?' }] }, { id: 'call', status, answers: [['A']] })
-        expect(draw([step('a', [thought(), text('Working.'), call]), step('b', [thought(), text('Done.')])]))
-          .toEqual({ a: ['group:4'], b: ['text'] })
+        expect(draw([step('a', [thought(), call]), step('b', [thought(), text('Done.')])]))
+          .toEqual({ a: ['group:3'], b: ['text'] })
       }
     },
   )
@@ -616,14 +561,7 @@ describe('the compact layout', () => {
         step('a', [text('Looking.'), read('r1'), text('Found two causes.'), question('q')]),
         step('b', [thought(), edit('e1'), shell('s1')]),
         step('c', [text('Fixed.')]),
-      ])).toEqual({ a: ['group:2', 'text', 'q'], b: ['group:3'], c: ['text'] })
-    })
-
-    it('shows only the words since the last tool call before the question', () => {
-      expect(draw([step('a', [text('I will look.'), read('r1'), text('The cause is X.'), text('Which fix?'), question('q')])]))
-        .toEqual({ a: ['group:2', 'text', 'text', 'q'] })
-      // The words may end one step and the question start the next.
-      expect(draw([step('a', [shell('s1'), text('Pick one.')]), step('b', [question('q')])])).toEqual({ a: ['group:1', 'text'], b: ['q'] })
+      ])).toEqual({ a: ['text', 'group:1', 'text', 'q'], b: ['group:3'], c: ['text'] })
     })
 
     it('keeps a thought between the words and the question as a line of its own', () => {
@@ -636,7 +574,7 @@ describe('the compact layout', () => {
     })
 
     it('has no live group while the agent waits for an answer, and a new live one once it works on', () => {
-      const groups = (steps: FlowStep[]) => [...compactFlow(steps).values()].flat()
+      const groups = (steps: FlowStep[]) => [...activityFlow(steps).values()].flat()
         .filter((block): block is Extract<RenderBlock, { kind: 'activity' }> => block.kind === 'activity')
         .map((group) => group.live)
       expect(groups([step('a', [read('r1'), text('Which?'), question('q', { status: 'running' })], true)])).toEqual([false])
@@ -645,25 +583,18 @@ describe('the compact layout', () => {
   })
 
   it('runs a stretch on across the steps of the agent, and draws it where it starts', () => {
-    const flow = compactFlow([
-      step('a', [text('Looking.'), shell('s1'), shell('s2')]),
+    const flow = activityFlow([
+      step('a', [shell('s1'), shell('s2')]),
       step('b', [read('r1'), thought()]),
       step('c', [read('r2')]),
       step('d', [text('Done.')]),
     ])
     const group = flow.get('a')![0] as Extract<RenderBlock, { kind: 'activity' }>
     expect(group.kind).toBe('activity')
-    expect(group.items.map((item) => [item.messageId, item.index])).toEqual([['a', 0], ['a', 1], ['a', 2], ['b', 0], ['b', 1], ['c', 0]])
+    expect(group.items.map((item) => [item.messageId, item.index])).toEqual([['a', 0], ['a', 1], ['b', 0], ['b', 1], ['c', 0]])
     expect(flow.get('b')).toEqual([])
     expect(flow.get('c')).toEqual([])
     expect(flow.get('d')!.map((block) => block.kind)).toEqual(['part'])
-  })
-
-  it('folds the words between the steps into the stretch, and shows the answer in the last one', () => {
-    const steps = [step('a', [text('I will look.'), read('r1')]), step('b', [text('Now the tests.'), shell('s1')]), step('c', [text('All done.')])]
-    expect(draw(steps)).toEqual({ a: ['group:4'], b: [], c: ['text'] })
-    const group = compactFlow(steps).get('a')![0] as Extract<RenderBlock, { kind: 'activity' }>
-    expect(group.items.map((item) => item.part.kind)).toEqual(['text', 'tool', 'text', 'tool'])
   })
 
   it('continues across file changes in later steps and keeps the final answer visible', () => {
@@ -676,7 +607,7 @@ describe('the compact layout', () => {
   })
 
   it('has the group the agent is at the end of live while the last step is being written', () => {
-    const lastGroup = (steps: FlowStep[], id = 'a') => [...compactFlow(steps).get(id)!].reverse().find((block) => block.kind === 'activity') as Extract<RenderBlock, { kind: 'activity' }>
+    const lastGroup = (steps: FlowStep[], id = 'a') => [...activityFlow(steps).get(id)!].reverse().find((block) => block.kind === 'activity') as Extract<RenderBlock, { kind: 'activity' }>
     expect(lastGroup([step('a', [text('Looking.'), shell('s1')], true)]).live).toBe(true)
     // The new step has nothing yet: the agent is still at work on what came before.
     expect(lastGroup([step('a', [shell('s1')]), step('b', [], true)]).live).toBe(true)
@@ -684,15 +615,8 @@ describe('the compact layout', () => {
     expect(lastGroup([step('a', [shell('s1'), text('Now')], true)]).live).toBe(false)
     expect(lastGroup([step('a', [shell('s1')], false)]).live).toBe(false)
     // A file change no longer splits the live activity into separate groups.
-    const groups = compactFlow([step('a', [shell('s1'), edit('e1'), shell('s2')], true)]).get('a')!.filter((block) => block.kind === 'activity') as Array<Extract<RenderBlock, { kind: 'activity' }>>
+    const groups = activityFlow([step('a', [shell('s1'), edit('e1'), shell('s2')], true)]).get('a')!.filter((block) => block.kind === 'activity') as Array<Extract<RenderBlock, { kind: 'activity' }>>
     expect(groups.map((group) => group.live)).toEqual([true])
-  })
-
-  it('shows the words being written as they are until more work follows, and folds them then', () => {
-    // The agent is writing text after its work: it is the answer so far.
-    expect(draw([step('a', [shell('s1'), text('I think the')], true)])).toEqual({ a: ['group:1', 'text'] })
-    // A new tool call arrives, and the words before it were not the answer after all.
-    expect(draw([step('a', [shell('s1'), text('I think the cause is X.'), shell('s2')], true)])).toEqual({ a: ['group:3'] })
   })
 
   describe('of a conversation', () => {
@@ -705,18 +629,18 @@ describe('the compact layout', () => {
     it('joins routine notifications without splitting work and keeps their order and details', () => {
       const notice: ChatMessage = { kind: 'note', id: 'n1', time: 1, tone: 'info', text: 'python3 server.py', detail: 'Exited cleanly.', activity: 'notice' }
       const messages = [user('u1'), assistant('a1', [shell('s1')]), notice, assistant('a2', [thought(), text('Stopped.')])]
-      const plans = compactPlans(messages, undefined)
+      const plans = activityPlans(messages, undefined)
       expect(shape(plans)).toEqual({ a1: ['activity'], n1: [], a2: ['part'] })
       const group = plans.get('a1')![0] as Extract<RenderBlock, { kind: 'activity' }>
       expect(group.items.map((item) => item.part.kind)).toEqual(['tool', 'note', 'reasoning'])
       expect(group.items[1]?.part).toBe(notice)
       expect(activitySummary(group.items.map((item) => item.part))).toBe('Thought, ran 1 command and received 1 update')
-      expect(compactPlans(messages, undefined, plans).get('a1')).toBe(plans.get('a1'))
+      expect(activityPlans(messages, undefined, plans).get('a1')).toBe(plans.get('a1'))
     })
 
     it('keeps live activity live when a routine notification follows it', () => {
       const notice: ChatMessage = { kind: 'note', id: 'n1', time: 1, tone: 'info', text: 'Process update', activity: 'notice' }
-      const plans = compactPlans([assistant('a1', [thought()], false), notice], 'a1')
+      const plans = activityPlans([assistant('a1', [thought()], false), notice], 'a1')
       expect((plans.get('a1')![0] as Extract<RenderBlock, { kind: 'activity' }>).live).toBe(true)
     })
 
@@ -728,14 +652,14 @@ describe('the compact layout', () => {
         { ...base, goal: 'set' },
       ]
       for (const notice of notices) {
-        const plans = compactPlans([assistant('a1', [shell('s1')]), notice, assistant('a2', [thought()])], undefined)
+        const plans = activityPlans([assistant('a1', [shell('s1')]), notice, assistant('a2', [thought()])], undefined)
         expect(shape(plans)).toEqual({ a1: ['activity'], a2: ['activity'] })
         expect(plans.has('n1')).toBe(false)
       }
     })
 
     it('lays out each run of steps together, and ends a run at the person or at a note', () => {
-      const plans = compactPlans(
+      const plans = activityPlans(
         [user('u1'), assistant('a1', [shell('s1')]), assistant('a2', [shell('s2')]), user('u2'), assistant('a3', [shell('s3')]), note('n1'), assistant('a4', [shell('s4')])],
         undefined,
       )
@@ -746,7 +670,7 @@ describe('the compact layout', () => {
 
     it('has only the live step of the agent live', () => {
       const messages = [assistant('a1', [shell('s1')]), assistant('a2', [shell('s2')], false)]
-      const group = (id: string | undefined) => (compactPlans(messages, id).get('a1')![0] as Extract<RenderBlock, { kind: 'activity' }>).live
+      const group = (id: string | undefined) => (activityPlans(messages, id).get('a1')![0] as Extract<RenderBlock, { kind: 'activity' }>).live
       expect(group('a2')).toBe(true)
       expect(group(undefined)).toBe(false)
       // A step that was left unfinished, and is not the one being written, is not live.
@@ -755,7 +679,7 @@ describe('the compact layout', () => {
 
     it('keeps the group live between two steps, until the answer begins or the person writes', () => {
       const live = (messages: ChatMessage[], id: string | undefined) =>
-        [...compactPlans(messages, id).values()].flat().filter((block) => block.kind === 'activity').map((block) => (block as Extract<RenderBlock, { kind: 'activity' }>).live)
+        [...activityPlans(messages, id).values()].flat().filter((block) => block.kind === 'activity').map((block) => (block as Extract<RenderBlock, { kind: 'activity' }>).live)
       // The step is finished and the next one has not begun: the agent is still at work.
       expect(live([user('u1'), assistant('a1', [shell('s1')])], 'a1')).toEqual([true])
       expect(live([user('u1'), assistant('a1', [shell('s1')]), assistant('a2', [shell('s2')])], 'a2')).toEqual([true])
@@ -770,15 +694,15 @@ describe('the compact layout', () => {
 
     it('keeps the earlier layout of a step whose layout did not change', () => {
       const first = [assistant('a1', [text('Hi'), shell('s1')]), assistant('a2', [text('Next')], false)]
-      const before = compactPlans(first, 'a2')
+      const before = activityPlans(first, 'a2')
       // The conversation streams on: a2 gets longer, and a1's parts are the same objects.
       const second = [first[0]!, assistant('a2', [text('Next, and more')], false)]
-      const after = compactPlans(second, 'a2', before)
+      const after = activityPlans(second, 'a2', before)
       expect(after.get('a1')).toBe(before.get('a1'))
       expect(after.get('a2')).not.toBe(before.get('a2'))
       // A change that reaches an earlier step (the group grows) is a new layout for it.
       const third = [first[0]!, assistant('a2', [shell('s2')], false)]
-      const grown = compactPlans(third, 'a2', after)
+      const grown = activityPlans(third, 'a2', after)
       expect(grown.get('a1')).not.toBe(after.get('a1'))
       expect(samePlan(grown.get('a1')!, after.get('a1')!)).toBe(false)
       expect(grown.get('a2')).toEqual([])
@@ -818,7 +742,7 @@ describe('the names of the commands a line ran', () => {
         { tool: 'mde.show_view', status: 'completed', input: '{}' },
       ],
     })
-    const parts: ChatPart[] = [{ kind: 'reasoning', text: 'Hmm' }, script, tool('shell', { command: 'echo a' }), tool('mde_open_terminal', {})]
+    const parts: WorkPart[] = [{ kind: 'reasoning', text: 'Hmm' }, script, tool('shell', { command: 'echo a' }), tool('mde_open_terminal', {})]
     expect(activitySummary(parts)).toBe('Thought, ran 1 command and called 4 tools')
     expect(commandResults(parts).map((entry) => entry.name)).toEqual(['tool.search', 'mde.show_view', 'echo', 'mde_open_terminal'])
     // A script that has not called anything yet is one tool, with no name to give.
@@ -827,8 +751,8 @@ describe('the names of the commands a line ran', () => {
     expect(quietSummary([tool('execute', { code: '' })])).toBe('Called 1 tool')
   })
 
-  const shell = (command: string, extra: Partial<Extract<ChatPart, { kind: 'tool' }>> = {}): ChatPart => tool('shell', { command }, { exitCode: 0, ...extra })
-  const said = (parts: ChatPart[]): string[] => commandResults(parts).map(({ name, count, problem }) => `${name} ×${count} ${problem ?? 'ok'}`)
+  const shell = (command: string, extra: Partial<Extract<ChatPart, { kind: 'tool' }>> = {}): ToolPart => tool('shell', { command }, { exitCode: 0, ...extra })
+  const said = (parts: WorkPart[]): string[] => commandResults(parts).map(({ name, count, problem }) => `${name} ×${count} ${problem ?? 'ok'}`)
 
   it('has one entry a name for what went well, counting different commands, not runs of the same', () => {
     expect(said([shell('npx vitest run a.test.ts'), shell('npx vitest run b.test.ts'), shell('npm test'), shell('npm test')])).toEqual(['vitest ×2 ok', 'npm test ×1 ok'])
@@ -852,14 +776,14 @@ describe('the names of the commands a line ran', () => {
   })
 
   it('counts the rest, changes first, and thoughts only where there is nothing else', () => {
-    const thought: ChatPart = { kind: 'reasoning', text: 'Hmm' }
+    const thought: WorkPart = { kind: 'reasoning', text: 'Hmm' }
     expect(quietSummary([thought, tool('read', { path: 'a.ts' }), tool('edit', {}), shell('ls')])).toBe('Edited 1 file and read 1 file')
     expect(quietSummary([thought, shell('ls')])).toBeNull()
     expect(quietSummary([thought, thought])).toBe('Thought 2 times')
   })
 
   it('has an icon for each kind of work, five at most', () => {
-    const thought: ChatPart = { kind: 'reasoning', text: 'Hmm' }
+    const thought: WorkPart = { kind: 'reasoning', text: 'Hmm' }
     expect(activityIcons([thought, tool('read', {}), tool('list', {}), shell('ls'), tool('write', {}), tool('edit', {})])).toEqual(['command', 'edit', 'read'])
     expect(activityIcons([thought])).toEqual(['thought'])
     const everything = [thought, tool('todowrite', {}), tool('skill', {}), tool('read', {}), tool('grep', {}), tool('webfetch', {}), tool('mde_open_terminal', {}), tool('subagent', {}), tool('edit', {}), shell('ls')]
@@ -883,7 +807,7 @@ describe('turnFolds', () => {
       user('u2'),
       step('a3', [call('c3')]),
     ]
-    const plans = compactPlans(messages, undefined)
+    const plans = activityPlans(messages, undefined)
     const folds = turnFolds(messages, plans, new Set(['u1']))
     expect(folds.turnOf.get('a1')).toBe('u1')
     expect(folds.turnOf.has('a3')).toBe(false)
@@ -892,7 +816,7 @@ describe('turnFolds', () => {
     expect(folds.folded.get('a2')).toEqual(plans.get('a2'))
     expect(folds.foldable.has('u1')).toBe(true)
     // The same layout again is the same arrays, so nothing is drawn again.
-    const again = turnFolds(messages, compactPlans(messages, undefined, plans), new Set(['u1']), folds)
+    const again = turnFolds(messages, activityPlans(messages, undefined, plans), new Set(['u1']), folds)
     expect(again.folded.get('a2')).toBe(folds.folded.get('a2'))
   })
 
@@ -902,7 +826,7 @@ describe('turnFolds', () => {
       user('u1'), step('a1', [{ kind: 'reasoning', text: 'Formulas, then.' }, text('Here is a gallery.')]), notice,
       user('u2'), step('a2', [text('You are welcome!')]),
     ]
-    const plans = compactPlans(messages, undefined)
+    const plans = activityPlans(messages, undefined)
     const folds = turnFolds(messages, plans, new Set(['u1', 'u2']))
     // The thought and the note fold away; the answer stays.
     expect(folds.folded.get('a1')).toEqual([plans.get('a1')![1]])
@@ -916,12 +840,32 @@ describe('turnFolds', () => {
   it('has nothing to open in a reply whose only company is a routine note after it', () => {
     const notice = { kind: 'note', id: 'n1', time: 3, tone: 'info', text: 'Instructions updated', activity: 'notice' } as ChatMessage
     const messages = [user('u1'), step('a1', [text('Here is the Rust code.')]), notice, user('u2')]
-    const plans = compactPlans(messages, undefined)
+    const plans = activityPlans(messages, undefined)
     const folds = turnFolds(messages, plans, new Set(['u1']))
     expect(folds.foldable.has('u1')).toBe(false)
     // The note still folds away, and the answer stays.
     expect(folds.folded.get('n1')).toEqual([])
     expect(folds.folded.get('a1')).toEqual(plans.get('a1'))
+  })
+
+  it('keeps the last words of a turn that ended before its answer', () => {
+    const messages = [
+      user('u1'),
+      step('a1', [text('Looking.'), call('c1')]),
+      step('a2', [text('The cause is the cache.'), text('Fixing it.'), call('c2')]),
+      step('a3', [{ kind: 'reasoning', text: 'Next.' }, call('c3')]),
+      user('u2'),
+      step('a4', [call('c4')]),
+    ]
+    const plans = activityPlans(messages, undefined)
+    const folds = turnFolds(messages, plans, new Set(['u1', 'u2']))
+    expect(folds.folded.get('a1')).toEqual([])
+    expect(folds.folded.get('a2')).toEqual(plans.get('a2')!.slice(0, 2))
+    expect(folds.folded.get('a3')).toEqual([])
+    expect(folds.foldable.has('u1')).toBe(true)
+    // One that wrote nothing has only its work, behind the line.
+    expect(folds.folded.get('a4')).toEqual([])
+    expect(folds.foldable.has('u2')).toBe(true)
   })
 
   it('keeps a view the agent drew in a shut turn, as it does the answer', () => {
@@ -933,7 +877,7 @@ describe('turnFolds', () => {
       step('a2', [{ kind: 'reasoning', text: 'Now draw it.' }, view, failed]),
       step('a3', [text('The view is up.')]),
     ]
-    const plans = compactPlans(messages, undefined)
+    const plans = activityPlans(messages, undefined)
     const folds = turnFolds(messages, plans, new Set(['u1']))
     expect(folds.folded.get('a1')).toEqual([])
     // The drawn view stays; the thought before it and a view that failed fold away with the work.

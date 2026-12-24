@@ -3,11 +3,9 @@ import {
   clampInboxSidebarWidth,
   clampInboxThreadListWidth,
   getInboxCommandNames,
-  getInboxCompactChat,
   getInboxExpandFileChanges,
   getInboxFullFilePaths,
   getInboxGroupSteps,
-  getInboxCompactSubagents,
   getInboxDraftsCollapsed,
   getInboxNextSuggestion,
   getInboxProjectFilter,
@@ -22,11 +20,9 @@ import {
   getInboxStepTransition,
   getInboxWorkStyle,
   saveInboxCommandNames,
-  saveInboxCompactChat,
   saveInboxExpandFileChanges,
   saveInboxFullFilePaths,
   saveInboxGroupSteps,
-  saveInboxCompactSubagents,
   saveInboxDraftsCollapsed,
   saveInboxNextSuggestion,
   saveInboxProjectFilter,
@@ -55,19 +51,12 @@ interface Store {
   previews: boolean
   setPreviews: (on: boolean) => void
   /**
-   * The Compact layout rather than Every step: chat conversations fold each stretch of activity (thinking, commands,
-   * reads, searches) into one line, a finished turn shuts under its time with the answer showing, and file changes
-   * start shut (a preference, on by default).
-   */
-  compactChat: boolean
-  setCompactChat: (on: boolean) => void
-  /**
-   * In the Every step layout, the thoughts and tool calls between the agent's words fold into one line each, as Compact
-   * folds them while the agent works; the words stay (a preference, off by default).
+   * The thoughts and tool calls between the agent's words are grouped into one line each; off, each is a row of its own
+   * (a preference, on by default).
    */
   groupSteps: boolean
   setGroupSteps: (on: boolean) => void
-  /** In the Every step layout, file writes and edits show their diffs open (a preference, off by default). */
+  /** While steps are not grouped, file writes and edits start with their diffs open (a preference, off by default). */
   expandFileChanges: boolean
   setExpandFileChanges: (on: boolean) => void
   /** A file a reply names shows its folders too, not its name alone (a preference, off by default). */
@@ -79,11 +68,8 @@ interface Store {
   /** How a line of activity goes from one step to the next (a preference, a wave through it by default). */
   stepTransition: InboxStepTransition
   setStepTransition: (transition: InboxStepTransition) => void
-  /** The lines of either layout draw subagents as their cards rather than folding them in. */
-  compactSubagents: boolean
-  setCompactSubagents: (on: boolean) => void
   /**
-   * In compact mode, a panel at the end of each turn lists the files the turn changed, with its diffs a click away
+   * A panel at the end of each turn lists the files the turn changed, with its diffs a click away
    * (a preference, on by default).
    */
   turnChanges: boolean
@@ -151,12 +137,6 @@ export const useInboxView = create<Store>((set) => ({
     saveInboxProjectFilter(projectId)
     set({ projectFilter: projectId })
   },
-  compactChat: getInboxCompactChat(),
-  setCompactChat: (on) => {
-    saveInboxCompactChat(on)
-    set({ compactChat: on })
-  },
-  // Read after the layout, which carries Compact with text over to it.
   groupSteps: getInboxGroupSteps(),
   setGroupSteps: (on) => {
     saveInboxGroupSteps(on)
@@ -181,11 +161,6 @@ export const useInboxView = create<Store>((set) => ({
   setExpandFileChanges: (on) => {
     saveInboxExpandFileChanges(on)
     set({ expandFileChanges: on })
-  },
-  compactSubagents: getInboxCompactSubagents(),
-  setCompactSubagents: (on) => {
-    saveInboxCompactSubagents(on)
-    set({ compactSubagents: on })
   },
   turnChanges: getInboxTurnChanges(),
   setTurnChanges: (on) => {

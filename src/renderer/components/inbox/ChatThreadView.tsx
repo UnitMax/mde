@@ -40,7 +40,7 @@ import { revealFolded } from '@/lib/chat-find'
 import { findQuoteRange, flashQuoteSource, quoteOccurrence, quoteSearchElements } from '@/lib/chat-quote-marks'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
 import { scrollBehavior, TIMELINE_MIN_PROMPTS, timelineEntries } from '@/lib/chat-timeline'
-import { compactPlans, type RenderBlock } from '@/lib/chat-tools'
+import { activityPlans, type RenderBlock } from '@/lib/chat-tools'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
 import { turnChanges } from '@/lib/turn-changes'
 import { cn } from '@/lib/utils'
@@ -580,30 +580,26 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
   }, [dismissAside, thread.id])
 
   const running = state?.running ?? thread.status === 'working'
-  // Only the newest step of the agent can be live; one before it that never finished was cut short. In the compact
-  // layouts it stays live between the agent's steps, until the agent is done.
+  // Only the newest step of the agent can be live; one before it that never finished was cut short. It
+  // stays live between the agent's steps, until the agent is done.
   const lastAssistantId = useMemo(() => [...messages].reverse().find((message) => message.kind === 'assistant')?.id, [messages])
-  // The compact layout folds the activity of the agent's steps together, across steps. A step whose layout did not
-  // change keeps the one it had, so that streaming a new step does not draw all the earlier ones again.
-  const compact = useInboxView((view) => view.compactChat)
-  // Every step folds nothing, unless its steps are grouped: then the thoughts and tool calls between the agent's words
-  // are lines, as Compact draws them while the agent works, and the words stay.
+  // The thoughts and tool calls between the agent's words are lines, together across its steps, unless the person turned
+  // grouping off: then each is a row, and may show its diff at once. Finished turns are folded by the layout either way.
   const groupSteps = useInboxView((view) => view.groupSteps)
-  const showSubagents = useInboxView((view) => view.compactSubagents)
-  const fileChangesOpen = useInboxView((view) => !view.compactChat && view.expandFileChanges)
+  const fileChangesOpen = useInboxView((view) => !view.groupSteps && view.expandFileChanges)
+  // A step whose layout did not change keeps the one it had, so that streaming a new step does not draw all the earlier
+  // ones again.
   const lastPlans = useRef<ReadonlyMap<string, RenderBlock[]>>()
   const plans = useMemo(() => {
-    const next = compact || groupSteps
-      ? compactPlans(messages, running ? lastAssistantId : undefined, lastPlans.current, { showText: !compact, showSubagents })
-      : undefined
+    const next = activityPlans(messages, running ? lastAssistantId : undefined, lastPlans.current)
     lastPlans.current = next
     return next
-  }, [compact, groupSteps, showSubagents, messages, running, lastAssistantId])
-  // In compact mode, each finished turn ends with the files it changed, which its compact line folds away.
+  }, [messages, running, lastAssistantId])
+  // Each finished turn ends with the files it changed, which its line folds away.
   const showTurnChanges = useInboxView((view) => view.turnChanges)
   const changesByTurn = useMemo(
-    () => (compact && showTurnChanges ? turnChanges(messages, thread.directory, running) : undefined),
-    [compact, showTurnChanges, messages, thread.directory, running],
+    () => (showTurnChanges ? turnChanges(messages, thread.directory, running) : undefined),
+    [showTurnChanges, messages, thread.directory, running],
   )
 
   // Compacting summarizes the conversation to free up context. OpenCode does it in the background and writes it
@@ -680,8 +676,8 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
   // The time under each turn comes from the service's clock; the count for the turn in progress prefers
   // this computer's own, which the sidebar's pill also counts from, so a clock that is off cannot skew it.
   const turns = useMemo(() => turnStats(messages, running), [messages, running])
-  // In the Compact layout a finished turn is shut under its line, the answer alone showing, as Codex shows it.
-  const folding = useTurnFolding(messages, plans, turns, compact, thread.id)
+  // A finished turn is shut under its line, the answer alone showing, as Codex shows it.
+  const folding = useTurnFolding(messages, plans, turns, groupSteps, thread.id)
   const busySince = thread.status === 'working' || thread.status === 'attention' ? thread.workingSince : undefined
 
   // The next message is guessed once per finished turn, after the turn has stood still for a while with the box

@@ -13,8 +13,8 @@ import { cn } from '@/lib/utils'
  */
 
 /**
- * Whether a file change starts with its diff open: never in the Compact layout, and in Every step when the person
- * chose so. Provided by the thread's view; anything drawn outside of one shows its diffs.
+ * Whether a file change starts with its diff open: only when the person chose so, for steps that are not
+ * grouped. Provided by the thread's view; anything drawn outside of one shows its diffs.
  */
 export const FileChangesOpenContext = createContext(true)
 

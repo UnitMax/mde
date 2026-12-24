@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PREVIEW_HOLD_MS, ThoughtRow } from '../src/renderer/components/inbox/ChatActivity'
 import { ChatMessageView } from '../src/renderer/components/inbox/ChatMessageView'
 import { FileChangesOpenContext } from '../src/renderer/components/inbox/chat-ui'
-import { compactPlans } from '../src/renderer/lib/chat-tools'
+import { activityPlans } from '../src/renderer/lib/chat-tools'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { ToolCallView } from '../src/renderer/components/inbox/ChatTools'
 import type { ChatMessage, ChatPart } from '../src/shared/types'
@@ -589,9 +589,9 @@ describe('the preview of a thought being written', () => {
   })
 })
 
-/** A message as the compact layout draws it, where runs of steps fold; `working` makes it the live step. */
-function compacted(msg: ChatMessage, working = false): ReturnType<typeof createElement> {
-  const plan = compactPlans([msg], working ? msg.id : undefined).get(msg.id)
+/** A message as the grouped layout draws it, where runs of steps fold; `working` makes it the live step. */
+function grouped(msg: ChatMessage, working = false): ReturnType<typeof createElement> {
+  const plan = activityPlans([msg], working ? msg.id : undefined).get(msg.id)
   return createElement(FileChangesOpenContext.Provider, { value: false }, createElement(ChatMessageView, { message: msg, directory: DIR, plan, working }))
 }
 
@@ -600,7 +600,7 @@ describe('a run of steps', () => {
   const steps = (): ChatPart[] => [read('a.ts'), read('b.ts'), tool('shell', { command: 'ls' }, { exitCode: 0, output: 'a' }), { kind: 'text', text: 'Done.' }]
 
   it('folds into one line that sums it up, shut once the message is complete', async () => {
-    const view = await mount(compacted(assistant(steps())))
+    const view = await mount(grouped(assistant(steps())))
     const group = q('[data-testid="chat-activity"]', view)!
     expect(text(q('[data-testid="chat-activity-summary"]', group))).toBe('ls read 2 files')
     expect(q('[role="img"][aria-label="passed"]', group)).not.toBeNull()
@@ -611,7 +611,7 @@ describe('a run of steps', () => {
   })
 
   it('opens on a click, and shows its steps', async () => {
-    const view = await mount(compacted(assistant(steps())))
+    const view = await mount(grouped(assistant(steps())))
     await open(q('[data-testid="chat-activity"]', view)!)
     expect(all('[data-testid^="chat-tool-"]', view)).toHaveLength(3)
     expect(q('[data-testid="chat-activity"]', view)!.hasAttribute('data-open')).toBe(true)
@@ -620,7 +620,7 @@ describe('a run of steps', () => {
   it('spins while the agent is at it, shut until it is opened', async () => {
     const running = tool('shell', { command: 'npm test' }, { status: 'running' })
     const parts: ChatPart[] = [read('a.ts'), read('b.ts'), running]
-    const view = await mount(compacted(assistant(parts, { completed: false }), true))
+    const view = await mount(grouped(assistant(parts, { completed: false }), true))
     const group = q('[data-testid="chat-activity"]', view)!
     expect(group.hasAttribute('data-open')).toBe(false)
     expect(group.hasAttribute('data-live')).toBe(true)
@@ -633,14 +633,14 @@ describe('a run of steps', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
     try {
       const test = tool('shell', { command: 'npm test' }, { id: 'call_test', status: 'running' })
-      const view = await mount(compacted(assistant([read('a.ts'), test], { completed: false }), true))
+      const view = await mount(grouped(assistant([read('a.ts'), test], { completed: false }), true))
       const line = () => text(q('[data-testid="chat-activity-summary"]', view))
       const under = () => q('[data-testid="chat-activity-now"]', view)
       const mark = q('[data-testid="work-mark"]', view)
       expect(line()).toBe('Running npm test')
       // The next action waits until the last one has been up long enough to read.
       const build = tool('shell', { command: 'npm run build' }, { id: 'call_build', status: 'running' })
-      await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, build], { completed: false }), true))
+      await rerender(grouped(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, build], { completed: false }), true))
       expect(line()).toBe('Running npm test')
       await act(async () => vi.advanceTimersByTime(900))
       // The command that is over leaves its result where it ran, and the next goes on under it.
@@ -653,14 +653,14 @@ describe('a run of steps', () => {
       const working = q('[data-testid="work-mark"]', view)
       const lint = tool('shell', { command: 'npm run lint' }, { id: 'call_lint', status: 'running' })
       const done = { ...build, status: 'completed' as const, exitCode: 1 }
-      await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, done, lint], { completed: false }), true))
+      await rerender(grouped(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, done, lint], { completed: false }), true))
       await act(async () => vi.advanceTimersByTime(0))
       expect(line()).toBe('npm run build exit 1 npm test read 1 file')
       expect(text(under())).toBe('Running npm run lint')
       expect(all('[data-leaving].swap-word', view).map((word) => word.textContent)).toEqual(['npm run build'])
       expect(q('[data-testid="work-mark"]', view)).toBe(working)
       // Done, only the results are left, once the line under them has folded away.
-      await rerender(compacted(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, { ...build, status: 'completed', exitCode: 0 }])))
+      await rerender(grouped(assistant([read('a.ts'), { ...test, status: 'completed', exitCode: 0 }, { ...build, status: 'completed', exitCode: 0 }])))
       expect(line()).toBe('npm test npm run build read 1 file')
       expect(under()!.hasAttribute('data-leaving')).toBe(true)
       await act(async () => vi.advanceTimersByTime(300))
@@ -672,24 +672,24 @@ describe('a run of steps', () => {
 
   it('keeps what the person chose when the work goes on', async () => {
     const parts: ChatPart[] = [read('a.ts'), read('b.ts'), read('c.ts')]
-    const view = await mount(compacted(assistant(parts, { completed: false }), true))
+    const view = await mount(grouped(assistant(parts, { completed: false }), true))
     // Opened by hand while it is still live.
     await open(q('[data-testid="chat-activity"]', view)!)
     expect(q('[data-testid="chat-activity"]', view)!.hasAttribute('data-open')).toBe(true)
-    await rerender(compacted(assistant([...parts, read('d.ts')], { completed: false }), true))
+    await rerender(grouped(assistant([...parts, read('d.ts')], { completed: false }), true))
     expect(q('[data-testid="chat-activity"]', view)!.hasAttribute('data-open')).toBe(true)
   })
 
   it('counts the steps that went wrong', async () => {
     const parts: ChatPart[] = [read('a.ts'), tool('read', { path: `${DIR}/b.ts` }, { status: 'error', error: 'nope' }), tool('shell', { command: 'false' }, { exitCode: 1 })]
-    const view = await mount(compacted(assistant(parts)))
+    const view = await mount(grouped(assistant(parts)))
     // A command says so itself; the count is for the steps that have no name on the line.
     expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('false exit 1 read 2 files')
     expect(text(q('[data-testid="chat-activity"]', view))).toContain('1 failed')
   })
 
   it('is the step itself when there is only one, which opens in one click', async () => {
-    const view = await mount(compacted(assistant([{ kind: 'reasoning', text: 'Check **the config** first.' }, { kind: 'text', text: 'Done.' }])))
+    const view = await mount(grouped(assistant([{ kind: 'reasoning', text: 'Check **the config** first.' }, { kind: 'text', text: 'Done.' }])))
     expect(q('[data-testid="chat-activity"]', view)).toBeNull()
     const row = q('[data-testid="chat-reasoning"]', view)!
     await open(row)
@@ -698,7 +698,7 @@ describe('a run of steps', () => {
   })
 
   it('shows a lone command as every other, and its output in one click', async () => {
-    const view = await mount(compacted(assistant([tool('shell', { command: 'npm test' }, { exitCode: 0, output: '3 passed' }), { kind: 'text', text: 'Done.' }])))
+    const view = await mount(grouped(assistant([tool('shell', { command: 'npm test' }, { exitCode: 0, output: '3 passed' }), { kind: 'text', text: 'Done.' }])))
     expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('npm test')
     await open(q('[data-testid="chat-activity"]', view)!)
     expect(text(q('[data-testid="chat-shell"]', view))).toContain('3 passed')
@@ -706,29 +706,29 @@ describe('a run of steps', () => {
 
   it('keeps the row of a lone call of another tool, and does not show a result it will take back', async () => {
     const lone = tool('mde_open_terminal', {}, { output: 'ok' })
-    const live = await mount(compacted(assistant([lone], { completed: false }), true))
+    const live = await mount(grouped(assistant([lone], { completed: false }), true))
     expect(text(q('[data-testid="chat-activity-summary"]', live))).toBe('Thinking')
     expect(q('[data-testid="chat-activity-now"]', live)).toBeNull()
-    await rerender(compacted(assistant([lone, { kind: 'text', text: 'Done.' }])))
+    await rerender(grouped(assistant([lone, { kind: 'text', text: 'Done.' }])))
     expect(q('[data-testid="chat-activity"]', live)).toBeNull()
     expect(q(`[data-testid="chat-tool-${lone.id}"]`, live)).not.toBeNull()
   })
 
   it('names the commands it ran, unless that is turned off', async () => {
     const parts: ChatPart[] = [{ kind: 'reasoning', text: 'Hmm' }, tool('shell', { command: 'echo "step 2"' }, { exitCode: 0 }), tool('shell', { command: 'cd app && curl -s x' }, { exitCode: 0 })]
-    const view = await mount(compacted(assistant(parts)))
+    const view = await mount(grouped(assistant(parts)))
     expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('echo curl')
 
     useInboxView.setState({ commandNames: false })
     try {
-      await rerender(compacted(assistant(parts)))
+      await rerender(grouped(assistant(parts)))
       expect(text(q('[data-testid="chat-activity-summary"]', view))).toBe('Thought and ran 2 commands')
     } finally {
       useInboxView.setState({ commandNames: true })
     }
   })
 
-  it('is not folded in the Every step layout, however many steps there are', async () => {
+  it('is not folded with grouping off, however many steps there are', async () => {
     const view = await message(assistant([read('a.ts'), read('b.ts'), read('c.ts'), read('d.ts')]))
     expect(q('[data-testid="chat-activity"]', view)).toBeNull()
     expect(all('[data-testid^="chat-tool-"]', view)).toHaveLength(4)
@@ -782,7 +782,7 @@ describe('shutting a long panel from far down in it', () => {
 
   /** The run of steps inside a conversation that scrolls, with the boxes a browser would give them. */
   async function scrolled(parts: ChatPart[]): Promise<{ scroller: HTMLElement; group: HTMLElement }> {
-    const view = await mount(createElement('div', { 'data-chat-scroller': '' }, compacted(assistant(parts))))
+    const view = await mount(createElement('div', { 'data-chat-scroller': '' }, grouped(assistant(parts))))
     const scroller = view.firstElementChild as HTMLElement
     let scrollTop = SCROLLED
     Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => scrollTop, set: (value: number) => { scrollTop = value } })

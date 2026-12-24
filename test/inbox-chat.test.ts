@@ -130,7 +130,7 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('api', api)
   // These draw every step with its diffs open, as the layout menu can set it.
-  useInboxView.setState({ compactChat: false, groupSteps: false, expandFileChanges: true })
+  useInboxView.setState({ groupSteps: false, expandFileChanges: true })
   for (const group of Object.values(api)) for (const fn of Object.values(group)) fn.mockClear()
   page = { messages: [], older: null, running: false }
   requests = { permissions: [], forms: [] }
