@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import type {
   MoveTodoTaskRequest,
@@ -16,6 +15,7 @@ import type {
 } from '@shared/types'
 import { TODO_DONE_COLUMN_ID, TODO_OPEN_COLUMN_ID, TODO_STARTED_COLUMN_ID } from '@shared/todo'
 import { writeJsonAtomic } from './atomic-json'
+import { parseStoredObject, readStoredText } from './stored-file'
 
 const FILE_NAME = 'workspace.json'
 
@@ -199,31 +199,15 @@ export function validateWorkspace(raw: unknown): WorkspaceData {
   return { todoProjects, todoTasks }
 }
 
+/**
+ * Reads the file once; a missing one is an empty To Do. Throws a `StoredFileError` when it is there but cannot be used,
+ * so nothing is saved over it, and the next call reads it again.
+ */
 export async function loadWorkspace(): Promise<WorkspaceData> {
   if (cache) return cache
-
-  let text: string
-  try {
-    text = await fs.readFile(storeFile(), 'utf8')
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code !== 'ENOENT') {
-      console.warn('[workspace] could not read workspace.json, starting empty:', error)
-    }
-    cache = { todoProjects: [], todoTasks: [] }
-    return cache
-  }
-
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch (error) {
-    console.warn('[workspace] workspace.json is not valid JSON, starting empty:', error)
-    cache = { todoProjects: [], todoTasks: [] }
-    return cache
-  }
-
-  cache = validateWorkspace(parsed)
+  const file = storeFile()
+  const text = await readStoredText(file)
+  cache = validateWorkspace(text === null ? {} : parseStoredObject(file, text, ['todoProjects', 'todoTasks']))
   return cache
 }
 

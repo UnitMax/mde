@@ -174,17 +174,16 @@ describe('inbox thread validation', () => {
 })
 
 describe('inbox store', () => {
-  it('starts empty without a file or with invalid JSON', async () => {
+  it('starts empty without a file, but not with one that is damaged', async () => {
     const directory = await temporaryDirectory()
     const store = new InboxStore(join(directory, 'inbox.json'))
     await store.load()
     expect(store.list()).toEqual([])
 
     await fs.writeFile(join(directory, 'inbox.json'), '{not json')
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await store.load()
-    expect(store.list()).toEqual([])
-    warn.mockRestore()
+    await expect(store.load()).rejects.toMatchObject({ reason: 'damaged' })
+    await store.flush()
+    expect(await fs.readFile(join(directory, 'inbox.json'), 'utf8')).toBe('{not json')
   })
 
   it('debounces writes and saves atomically in the stored order', async () => {
@@ -231,10 +230,7 @@ describe('inbox store', () => {
     await store.load()
     expect(store.list()).toHaveLength(INBOX_MAX_THREADS)
     source = '{not json'
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    await store.load()
-    warn.mockRestore()
-    expect(store.list()).toEqual([])
+    await expect(store.load()).rejects.toMatchObject({ reason: 'damaged' })
     expect(evicted).not.toHaveBeenCalled()
   })
 

@@ -1,8 +1,8 @@
-import { promises as fs } from 'node:fs'
 import { join, posix, win32 } from 'node:path'
 import type { Session } from '@shared/types'
 import { INBOX_TERMINAL_SESSION_ID } from '@shared/inbox-terminal'
 import { writeJsonAtomic } from '../store/atomic-json'
+import { readStoredText } from '../store/stored-file'
 import { isPlainAbsolutePath } from '../wsl/paths'
 
 export const TERMINAL_DIRECTORIES_FILE = 'terminal-directories.json'
@@ -41,16 +41,26 @@ export class TerminalDirectoryStore {
   private writing: Promise<void> = Promise.resolve()
 
   async configure(userData: string): Promise<void> {
-    this.file = join(userData, TERMINAL_DIRECTORIES_FILE)
+    const file = join(userData, TERMINAL_DIRECTORIES_FILE)
+    let raw: string | null
     try {
-      const value: unknown = JSON.parse(await fs.readFile(this.file, 'utf8'))
+      raw = await readStoredText(file)
+    } catch (error) {
+      // Without `file` nothing is written, so what the file holds is there again at the next start.
+      console.warn(`[terminal] ${(error as Error).message} Terminal directories are not saved until MDE restarts.`)
+      return
+    }
+    this.file = file
+    if (raw === null) return
+    try {
+      const value: unknown = JSON.parse(raw)
       if (!value || typeof value !== 'object' || !('terminals' in value) || !Array.isArray(value.terminals)) return
       for (const entry of value.terminals) {
         // Folders of the workspace sessions MDE used to have are dropped.
         if (savedDirectory(entry) && entry.sessionId === INBOX_TERMINAL_SESSION_ID) this.entries.set(entry.terminalId, entry)
       }
     } catch {
-      // Missing or damaged records mean fresh shells start at home.
+      // Damaged records mean fresh shells start at home.
     }
   }
 

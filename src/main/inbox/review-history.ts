@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import { writeJsonAtomic } from '../store/atomic-json'
+import { readStoredText } from '../store/stored-file'
 import { isInboxThreadId } from './store'
 
 /** How many decisions a thread keeps, newest kept. */
@@ -104,6 +105,8 @@ export class ReviewHistory {
   /** Removals still under way, so quitting waits for them. */
   private readonly removals = new Set<Promise<void>>()
   private failing = false
+  /** Threads whose file is there but could not be read: it is left as it is, and new decisions are kept in memory only. */
+  private readonly unread = new Set<string>()
 
   constructor(private readonly directory: string | null) {}
 
@@ -119,9 +122,10 @@ export class ReviewHistory {
       loading = (async () => {
         if (!this.directory || !isInboxThreadId(threadId)) return []
         try {
-          return parseReviewHistory(await fs.readFile(this.file(threadId), 'utf8'))
-        } catch {
-          // No file yet, or one that cannot be read: start empty.
+          return parseReviewHistory(await readStoredText(this.file(threadId)) ?? '')
+        } catch (error) {
+          this.unread.add(threadId)
+          console.warn(`[inbox] ${(error as Error).message} The thread's new review decisions are kept in memory only until MDE restarts.`)
           return []
         }
       })()
@@ -169,7 +173,7 @@ export class ReviewHistory {
   }
 
   private save(threadId: string): void {
-    if (!this.directory || !isInboxThreadId(threadId)) return
+    if (!this.directory || !isInboxThreadId(threadId) || this.unread.has(threadId)) return
     const pending = this.writes.get(threadId)
     if (pending) {
       pending.again = true

@@ -19,7 +19,8 @@ import { WslResourceMonitor } from './wsl/resources'
 import { BADGE_SIZE, badgeBitmap } from './taskbar-badge'
 import { PtyManager } from './pty/manager'
 import { TerminalDirectoryStore } from './pty/directories'
-import { initWorkspaceStore } from './store/workspace'
+import { openStore } from './store/stored-file'
+import { initWorkspaceStore, loadWorkspace } from './store/workspace'
 import { InboxStore, INBOX_FILE } from './inbox/store'
 import { InboxRecorder } from './inbox/recorder'
 import { readThreadPreview } from './inbox/preview'
@@ -394,8 +395,19 @@ if (bridgeLaunch) {
       powerMonitor.on('shutdown', () => { systemQuitAt = Date.now() })
     }
     await terminalDirectories.configure(app.getPath('userData'))
-    inboxStore = new InboxStore(join(app.getPath('userData'), INBOX_FILE))
-    await inboxStore.load()
+    const store = inboxStore = new InboxStore(join(app.getPath('userData'), INBOX_FILE))
+    // There is no window yet, so these questions stand on their own.
+    const ask = (options: MessageBoxOptions): Promise<MessageBoxReturnValue> => dialog.showMessageBox(options)
+    if (!await openStore({
+      name: 'your Inbox',
+      startingOver: 'The Inbox is then empty: OpenCode keeps the conversations, but their unsent drafts and side questions are deleted.',
+      load: () => store.load(),
+      ask,
+    }) || !await openStore({ name: 'To Do', startingOver: 'To Do is then empty.', load: loadWorkspace, ask })) {
+      // Not `quit`, which asks about OpenCode and can be cancelled: without its data MDE has nothing to go back to.
+      app.exit(0)
+      return
+    }
     // The service client is made below; until then a preview has nothing to be read from.
     let previewClient: OpenCodeServiceClient | null = null
     inboxRecorder = new InboxRecorder(inboxStore, {
@@ -551,9 +563,8 @@ if (bridgeLaunch) {
     })
     // Automations run where the Inbox does. What came due while MDE was closed runs once, shortly after the start.
     if (inboxEnabled()) {
-      const store = inboxStore
       const chat = inboxChat
-      inboxAutomations = new InboxAutomations(join(app.getPath('userData'), AUTOMATIONS_FILE), {
+      const automations = inboxAutomations = new InboxAutomations(join(app.getPath('userData'), AUTOMATIONS_FILE), {
         now: () => Date.now(),
         folderExists: (folderId) => store.folders().some((folder) => folder.id === folderId),
         threadExists: (threadId) => Boolean(store.get(threadId)),
@@ -581,8 +592,12 @@ if (bridgeLaunch) {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.automationsChanged, automations)
         },
       })
-      await inboxAutomations.load()
-      inboxAutomations.start()
+      if (!await openStore({ name: 'your automations', startingOver: 'You then have no automations.', load: () => automations.load(), ask })) {
+        await store.flush()
+        app.exit(0)
+        return
+      }
+      automations.start()
       powerMonitor.on('resume', () => inboxAutomations?.check())
     }
     // The MDE browser has its own session, so its pages share no cookies, storage or permissions with the window.

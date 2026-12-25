@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
 import { dirname, join } from 'node:path'
 import {
   Menu,
@@ -33,6 +32,7 @@ import { safeExternalWebUrl } from './external-links'
 import { installPermissionPolicy } from './permissions'
 import { ShortcutKeys } from './shortcut-keys'
 import { writeJsonAtomic } from './store/atomic-json'
+import { readStoredText } from './store/stored-file'
 
 /** The browser's own session, kept on disk so logins to the apps being developed last; never the window's. */
 export const BROWSER_PARTITION = 'persist:mde-browser'
@@ -45,6 +45,8 @@ export const BROWSER_FILE = 'browser.json'
 const QUIET_LOAD_ERRORS = new Set([-3, -20])
 
 const HOST_LIMIT = `The MDE browser keeps up to ${BROWSER_ALLOWED_HOST_LIMIT} allowed hosts.`
+
+const UNREAD = 'MDE could not read the browser settings when it started, so it does not replace them. Restart MDE and try again.'
 
 const UNSAVED_OFF = 'WebRTC is off, but the choice could not be saved, so MDE will start with it on next time. Try again.'
 
@@ -196,6 +198,8 @@ export class MdeBrowser {
   private workerAttempt = 0
   private installed = false
   private readonly visited: BrowserHistory
+  /** browser.json is there but could not be read: saving would replace the settings and hosts it holds. */
+  private unread = false
 
   private readonly shortcuts: ShortcutKeys
 
@@ -204,13 +208,25 @@ export class MdeBrowser {
     this.visited = new BrowserHistory(options.historyFile ?? join(dirname(options.file), BROWSER_HISTORY_FILE))
   }
 
-  /** Reads whether the browser is on and the allowed hosts. A missing or unreadable file is off, with no hosts. */
+  /** Reads whether the browser is on and the allowed hosts. Without a file that can be used it is off, with no hosts. */
   async load(): Promise<void> {
     this.enabled = false
     this.webrtc = false
+    this.unread = false
     await this.visited.load()
+    let text: string | null = null
     try {
-      const raw = JSON.parse(await fs.readFile(this.options.file, 'utf8')) as {
+      text = await readStoredText(this.options.file)
+    } catch (error) {
+      this.unread = true
+      console.warn(`[browser] ${(error as Error).message} The browser is off, and its settings cannot be changed until MDE restarts.`)
+    }
+    if (text === null) {
+      this.allowed = []
+      return
+    }
+    try {
+      const raw = JSON.parse(text) as {
         enabled?: unknown
         webrtc?: unknown
         allowedHosts?: unknown
@@ -658,6 +674,7 @@ export class MdeBrowser {
    */
   private save(next: { webrtc?: boolean; hosts?: (current: string[]) => string[]; written?: () => void } = {}): Promise<void> {
     const write = this.writing.catch(() => undefined).then(async () => {
+      if (this.unread) throw new Error(UNREAD)
       const webrtc = next.webrtc ?? this.webrtc
       const hosts = next.hosts ? next.hosts(this.allowed) : this.allowed
       const removals = this.unsavedRemovals
