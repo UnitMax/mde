@@ -8,12 +8,15 @@ import { createReadStream, existsSync, promises as fs } from 'node:fs'
 import { basename, extname, isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { maxRecordingSeconds, type VoiceGpuStatus, type VoiceOptions } from '@shared/voice'
+import type { Database } from './store/database'
 
 const helper = (gpu = false): string => join(
   app.isPackaged ? process.resourcesPath : join(app.getAppPath(), 'resources'),
   'voice', gpu ? 'gpu' : 'cpu', process.platform === 'win32' ? 'voice.exe' : 'voice',
 )
-const settings = (): string => join(app.getPath('userData'), 'voice-model.json')
+/** The path of the chosen model. */
+const SETTING = 'voice-model'
+let settings: Database | undefined
 const micError = 'Cannot record. Check microphone permissions and the selected input.'
 const modelError = 'Cannot load this model. Import a compatible local GGUF or Whisper BIN file.'
 const maxBytes = maxRecordingSeconds * 16000 * 4
@@ -61,13 +64,9 @@ export async function verifyImport(path: string): Promise<void> {
   if (code !== 0) throw new Error(modelError)
 }
 
-async function selected(): Promise<string> {
-  try {
-    const path: unknown = JSON.parse(await fs.readFile(settings(), 'utf8'))
-    return typeof path === 'string' ? path : ''
-  } catch {
-    return ''
-  }
+function selected(): string {
+  const path = settings?.setting(SETTING)
+  return typeof path === 'string' ? path : ''
 }
 
 function launch(mode: 'cpu' | 'gpu' | 'capture') {
@@ -300,11 +299,15 @@ async function finishStream(job: Recording): Promise<{ text: string; backend: st
 }
 
 export const voice = {
+  /** Called once from main/index.ts with the open database. */
+  configure(db: Database): void {
+    settings = db
+  },
   cancel,
   async model(action: 'current' | 'import' | 'forget') {
     if (action === 'forget') {
       cancel()
-      await fs.rm(settings(), { force: true })
+      settings?.saveSetting(SETTING, undefined)
       return ''
     }
     if (action === 'import') {
@@ -317,10 +320,10 @@ export const voice = {
         const path = result.filePaths[0]!
         await verifyImport(path)
         cancel()
-        await fs.writeFile(settings(), JSON.stringify(path), { mode: 0o600 })
+        settings?.saveSetting(SETTING, path)
       }
     }
-    return basename(await selected())
+    return basename(selected())
   },
 
   async gpuStatus(): Promise<VoiceGpuStatus> {
@@ -360,7 +363,7 @@ export const voice = {
       }, 1000)
     }
     try {
-      job.path = await selected()
+      job.path = selected()
       if (!job.path) throw new Error('Import a model in Settings → Voice first.')
       await checkVoiceModel(job.path).catch(() => { throw new Error(modelError) })
       if (active !== job) throw new Error('Recording cancelled.')

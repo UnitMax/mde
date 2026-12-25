@@ -1,10 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { SandboxManager } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 import { localDocker } from './helpers/local-docker'
+import { listed, memoryDatabase, refuseWrites } from './helpers/database'
 
 const image = 'sha256:' + 'b'.repeat(64)
 const container = 'c'.repeat(64)
@@ -16,10 +17,10 @@ afterEach(() => {
 async function setup(platform: NodeJS.Platform = 'linux') {
   const dir = mkdtempSync(join(tmpdir(), 'mde-creation-'))
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
-  const file = join(dir, 'sandboxes.json')
+  const db = memoryDatabase()
   const binary = join(dir, 'proxy')
   writeFileSync(binary, 'proxy')
-  const settings = new SandboxSettingsStore(join(dir, 'settings.json'), {
+  const settings = new SandboxSettingsStore(db, {
     available: () => false, encrypt: () => { throw new Error() }, decrypt: () => { throw new Error() },
   })
   await settings.save({
@@ -34,7 +35,7 @@ async function setup(platform: NodeJS.Platform = 'linux') {
   const result = (stdout = '', code = 0) => ({ stdout, code, stderr: '' })
   function open() {
     const manager = new SandboxManager({
-      file, settings, proxyBinary: () => binary, opencodeBinary: async () => 'opencode', emit: () => undefined,
+      db, settings, proxyBinary: () => binary, opencodeBinary: async () => 'opencode', emit: () => undefined,
       platform,
       git: () => async (args) => {
         gitCalls += 1
@@ -73,13 +74,13 @@ async function setup(platform: NodeJS.Platform = 'linux') {
   const create = () => manager.create({
     id: 'fld_test', name: 'repo', directory: '/repo', target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0,
   }, 'main', 'base')
-  return { manager, create, file, commands, fail, open, docker, argvs, gitCalls: () => gitCalls }
+  return { manager, create, db, commands, fail, open, docker, argvs, gitCalls: () => gitCalls }
 }
 
 it('allocates no sandbox resources when the initial record cannot be saved', async () => {
-  const { manager, create, file, commands } = await setup()
+  const { manager, create, db, commands } = await setup()
   await manager.list()
-  mkdirSync(file)
+  refuseWrites(db)
   await expect(create()).rejects.toThrow()
   expect(commands).not.toContain('network')
   expect(await manager.list()).toEqual([])
@@ -94,14 +95,14 @@ it('retains a failed launch across restart without deleting the checkout', async
 })
 
 it('keeps partially cleaned resources discoverable for a later deletion', async () => {
-  const { open, create, fail, file } = await setup()
+  const { open, create, fail, db } = await setup()
   fail.build = fail.cleanup = true
   await expect(create()).rejects.toThrow(/retry deletion/)
   const retry = open()
   const [entry] = await retry.list()
   fail.cleanup = false
   await retry.remove(entry!.sandboxId)
-  expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([])
+  expect(listed(db, 'sandbox')).toEqual([])
 })
 
 it('drops a failed setup record when cleanup succeeds', async () => {
@@ -112,31 +113,31 @@ it('drops a failed setup record when cleanup succeeds', async () => {
 })
 
 it('offers no sandbox on macOS and refuses one before touching Docker or Git', async () => {
-  const { manager, create, argvs, gitCalls, file } = await setup('darwin')
+  const { manager, create, argvs, gitCalls, db } = await setup('darwin')
   expect(await manager.availability({ kind: 'native' })).toEqual({
     available: false, configured: true, reason: 'Sandboxes run only in WSL on Windows for now.',
   })
   await expect(create()).rejects.toThrow('Sandboxes run only in WSL on Windows for now.')
   expect(argvs).toEqual([])
   expect(gitCalls()).toBe(0)
-  expect(() => readFileSync(file, 'utf8')).toThrow()
+  expect(listed(db, 'sandbox')).toEqual([])
 })
 
 it('refuses a Docker on another machine before reading or sending anything of the project', async () => {
   for (const endpoint of ['ssh://me@buildserver', 'tcp://10.0.0.5:2376', 'tcp://docker.example:2375']) {
-    const { create, docker, argvs, gitCalls, file } = await setup()
+    const { create, docker, argvs, gitCalls, db } = await setup()
     docker.endpoint = endpoint
     await expect(create()).rejects.toThrow(/Docker points to another machine/)
     expect(argvs.map((argv) => argv.slice(0, 3).join(' '))).toEqual(['docker context inspect'])
     expect(gitCalls()).toBe(0)
-    expect(() => readFileSync(file, 'utf8')).toThrow()
+    expect(listed(db, 'sandbox')).toEqual([])
   }
 })
 
 it('keeps every later Docker command on the daemon the sandbox was made on', async () => {
-  const { open, create, docker, argvs, file } = await setup()
+  const { open, create, docker, argvs, db } = await setup()
   await expect(create()).rejects.toThrow(/start the sandbox proxy/)
-  const [saved] = JSON.parse(readFileSync(file, 'utf8')) as { docker: string }[]
+  const [saved] = listed(db, 'sandbox')
   expect(saved!.docker).toBe('unix:///var/run/docker.sock')
   const made = argvs.filter((argv) => argv[0] === 'docker' && argv[1] !== 'context')
   expect(made.length).toBeGreaterThan(5)
@@ -153,9 +154,9 @@ it('keeps every later Docker command on the daemon the sandbox was made on', asy
 })
 
 it('takes the ID from the bundled proxy build even when the expected tag already exists', async () => {
-  const { create, argvs, file } = await setup()
+  const { create, argvs, db } = await setup()
   await expect(create()).rejects.toThrow(/start the sandbox proxy/)
-  const [record] = JSON.parse(readFileSync(file, 'utf8'))
+  const [record] = listed(db, 'sandbox')
   expect(record).toMatchObject({ proxyContainer: container, proxyImage: image })
   expect(argvs.some((args) => args.includes('build') && args.includes('mde.sandbox.image=proxy'))).toBe(true)
   const proxy = argvs.find((args) => args.includes('mde.sandbox.policy=lease-v1'))!

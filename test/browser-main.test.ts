@@ -1,7 +1,3 @@
-import { promises as fs } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const electron = vi.hoisted(() => {
@@ -40,6 +36,8 @@ const electron = vi.hoisted(() => {
 vi.mock('electron', () => electron)
 
 import { MdeBrowser } from '../src/main/browser'
+import type { Database } from '../src/main/store/database'
+import { memoryDatabase, refuseWrites } from './helpers/database'
 import type { BrowserState } from '../src/shared/browser'
 
 interface RequestDetails {
@@ -89,7 +87,7 @@ function fakeWindow() {
   }
 }
 
-let dir: string
+let db: Database
 let session: ReturnType<typeof fakeSession>
 let window: ReturnType<typeof fakeWindow>
 let openExternal: ReturnType<typeof vi.fn<(url: string) => void>>
@@ -99,7 +97,7 @@ function make(): MdeBrowser {
   const browser = new MdeBrowser({
     session: session as never,
     window: () => window as never,
-    file: join(dir, 'browser.json'),
+    db,
     openExternal,
     send: (state) => sent.push(state),
   })
@@ -151,7 +149,7 @@ function serviceWorkerClears(): number {
 }
 
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'mde-browser-'))
+  db = memoryDatabase()
   session = fakeSession()
   window = fakeWindow()
   openExternal = vi.fn<(url: string) => void>()
@@ -161,53 +159,30 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.useRealTimers()
-  await rm(dir, { recursive: true, force: true })
 })
 
 describe('MDE browser (main process)', () => {
   it('requires a persisted opt-in and closes every page when disabled', async () => {
     const browser = make()
-    await browser.load()
+    browser.load()
     expect(browser.state().enabled).toBe(false)
     expect(() => browser.open('localhost:3000')).toThrow(/Enable/)
     expect(request('http://localhost:3000', undefined)).toBe(false)
     await browser.setEnabled(true)
     const restored = make()
-    await restored.load()
+    restored.load()
+    // The service workers of earlier pages are removed first.
+    await settle()
     restored.open('localhost:3000')
     await restored.allowHost('staging.test')
     await restored.setEnabled(false)
     expect(electron.views[0]!.webContents.close).toHaveBeenCalled()
     expect(restored.state()).toMatchObject({ enabled: false, tabs: [] })
     expect(() => restored.newTab()).toThrow(/Enable/)
-    await browser.load()
+    browser.load()
     expect(browser.state().enabled).toBe(false)
-    // The choice is kept in browser.json, with the allowed hosts, which turning it off leaves alone.
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toEqual({ version: 1, enabled: false, webrtc: false, allowedHosts: ['staging.test'] })
-  })
-
-  it('is off and changes nothing while its settings are there but cannot be read', async () => {
-    const before = make()
-    await before.load()
-    await before.setEnabled(true)
-    await before.allowHost('staging.test')
-    const file = join(dir, 'browser.json')
-    const saved = await readFile(file, 'utf8')
-
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const read = fs.readFile
-    const refused = vi.spyOn(fs, 'readFile').mockImplementation(((path: string, ...rest: []) =>
-      path === file ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' })) : read(path, ...rest)) as typeof fs.readFile)
-    const browser = make()
-    await browser.load()
-    refused.mockRestore()
-    expect(browser.state()).toMatchObject({ enabled: false, webrtc: false, allowedHosts: [] })
-    await expect(browser.setEnabled(true)).rejects.toThrow(/Restart MDE/)
-    await expect(browser.allowHost('other.test')).rejects.toThrow(/Restart MDE/)
-    expect(browser.state()).toMatchObject({ enabled: false, allowedHosts: [] })
-    expect(await readFile(file, 'utf8')).toBe(saved)
-    await browser.load()
-    expect(browser.state()).toMatchObject({ enabled: true, allowedHosts: ['staging.test'] })
+    // The choice is kept, with the allowed hosts, which turning it off leaves alone.
+    expect(db.setting('browser')).toEqual({ enabled: false, webrtc: false, allowedHosts: ['staging.test'] })
   })
 
   it('puts its own policy on its session: no permissions, no spell check, every request filtered', () => {
@@ -297,7 +272,7 @@ describe('MDE browser (main process)', () => {
     expect(state.tabs.find((tab) => tab.id === blocked.id)!.blocked).toBeNull()
     expect(electron.views[1]!.webContents.loadURL).toHaveBeenCalledWith('https://staging.test/app')
     expect(local.reload).toHaveBeenCalled()
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toEqual({ version: 1, enabled: true, webrtc: false, allowedHosts: ['staging.test'] })
+    expect(db.setting('browser')).toEqual({ enabled: true, webrtc: false, allowedHosts: ['staging.test'] })
     expect(request('https://staging.test/api', local.id)).toBe(true)
     await browser.removeHost('staging.test')
     expect(request('https://staging.test/api', local.id)).toBe(false)
@@ -308,9 +283,7 @@ describe('MDE browser (main process)', () => {
     browser.open('http://localhost:3000/')
     const local = electron.views[0]!.webContents
     request('https://staging.test/api', local.id)
-    // browser.json cannot be written: its folder is now a file.
-    await rm(dir, { recursive: true, force: true })
-    await writeFile(dir, '')
+    const allow = refuseWrites(db)
     const allowing = browser.allowHost('staging.test')
     // Not allowed while it is being saved.
     expect(request('https://staging.test/api', local.id)).toBe(false)
@@ -319,10 +292,9 @@ describe('MDE browser (main process)', () => {
     expect(request('https://staging.test/api', local.id)).toBe(false)
     expect(local.reload).not.toHaveBeenCalled()
     // A later save that works writes only what is allowed.
-    await rm(dir, { force: true })
-    await mkdir(dir)
+    allow()
     await browser.setWebRTC(true)
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toMatchObject({ allowedHosts: [] })
+    expect(db.setting('browser')).toMatchObject({ allowedHosts: [] })
   })
 
   it('refuses a removed host at once, and says so when the removal could not be saved', async () => {
@@ -330,61 +302,55 @@ describe('MDE browser (main process)', () => {
     await browser.allowHost('staging.test')
     browser.open('http://localhost:3000/')
     const local = electron.views[0]!.webContents
-    await rm(dir, { recursive: true, force: true })
-    await writeFile(dir, '')
+    const allow = refuseWrites(db)
     await expect(browser.removeHost('staging.test')).rejects.toThrow(/could not be saved/)
     expect(browser.state()).toMatchObject({ allowedHosts: [], unsavedRemovals: ['staging.test'] })
     expect(request('https://staging.test/api', local.id)).toBe(false)
     // Any later save that works keeps the removal.
-    await rm(dir, { force: true })
-    await mkdir(dir)
+    allow()
     await browser.allowHost('a.test')
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toMatchObject({ allowedHosts: ['a.test'] })
+    expect(db.setting('browser')).toMatchObject({ allowedHosts: ['a.test'] })
   })
 
   it('saves a removal that could not be saved when it is removed again', async () => {
     const browser = await enabledBrowser()
     await browser.allowHost('staging.test')
-    await rm(dir, { recursive: true, force: true })
-    await writeFile(dir, '')
+    const allow = refuseWrites(db)
     await expect(browser.removeHost('staging.test')).rejects.toThrow(/could not be saved/)
     // Trying again while saving still fails tries the save again.
     await expect(browser.removeHost('staging.test')).rejects.toThrow(/could not be saved/)
     expect(browser.state().unsavedRemovals).toEqual(['staging.test'])
-    await rm(dir, { force: true })
-    await mkdir(dir)
+    allow()
     expect((await browser.removeHost('staging.test')).unsavedRemovals).toEqual([])
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toMatchObject({ allowedHosts: [] })
+    expect(db.setting('browser')).toMatchObject({ allowedHosts: [] })
   })
 
   it('forgets an unsaved removal once the host is allowed again', async () => {
     const browser = await enabledBrowser()
     await browser.allowHost('staging.test')
-    await rm(dir, { recursive: true, force: true })
-    await writeFile(dir, '')
+    const allow = refuseWrites(db)
     await expect(browser.removeHost('staging.test')).rejects.toThrow(/could not be saved/)
-    await rm(dir, { force: true })
-    await mkdir(dir)
+    allow()
     expect(await browser.allowHost('staging.test')).toMatchObject({ allowedHosts: ['staging.test'], unsavedRemovals: [] })
   })
 
   it('reads whether it is on and the allowed hosts back, dropping local, invalid and repeated entries', async () => {
-    await writeFile(join(dir, 'browser.json'), JSON.stringify({ enabled: true, allowedHosts: ['a.test', 'localhost', '*.bad', 'A.test', 42, 'b.test:9000'] }))
+    db.saveSetting('browser', { enabled: true, allowedHosts: ['a.test', 'localhost', '*.bad', 'A.test', 42, 'b.test:9000'] })
     const browser = make()
-    await browser.load()
+    browser.load()
     expect(browser.state()).toMatchObject({ enabled: true, allowedHosts: ['a.test', 'b.test'] })
     // Only a literal true turns it on.
-    await writeFile(join(dir, 'browser.json'), JSON.stringify({ enabled: 'true', webrtc: 'true', allowedHosts: [] }))
-    await browser.load()
+    db.saveSetting('browser', { enabled: 'true', webrtc: 'true', allowedHosts: [] })
+    browser.load()
     expect(browser.state()).toMatchObject({ enabled: false, webrtc: false })
-    await writeFile(join(dir, 'browser.json'), JSON.stringify({ enabled: true, webrtc: true, allowedHosts: [] }))
-    await browser.load()
+    db.saveSetting('browser', { enabled: true, webrtc: true, allowedHosts: [] })
+    browser.load()
     expect(browser.state()).toMatchObject({ enabled: true, webrtc: true })
   })
 
   it('blocks WebRTC by default: every response carries an allowlist, keeping the server\'s own rules', async () => {
     const browser = make()
-    await browser.load()
+    browser.load()
     expect(browser.state().webrtc).toBe(false)
     expect(responseHeaders({ 'Content-Type': ['text/html'] })).toEqual({
       'Content-Type': ['text/html'],
@@ -406,7 +372,7 @@ describe('MDE browser (main process)', () => {
 
   it('keeps a malformed later member, so Chromium still refuses the list rather than finding it permissive', async () => {
     const browser = make()
-    await browser.load()
+    browser.load()
     expect(responseHeaders({ 'Connection-Allowlist': ["(response-origin), ('single-quoted')"] })).toEqual({
       'Connection-Allowlist': ["(response-origin);webrtc=block, ('single-quoted')"],
     })
@@ -414,7 +380,7 @@ describe('MDE browser (main process)', () => {
 
   it('registers no service worker while WebRTC is off and removes those registered before', async () => {
     const browser = make()
-    await browser.load()
+    browser.load()
     // A service worker could answer a page load itself, without the allowlist.
     expect(serviceWorkerClears()).toBe(1)
     expect(sends({ 'Service-Worker': 'script' })).toBe(false)
@@ -460,7 +426,7 @@ describe('MDE browser (main process)', () => {
     expect(browser.state().activeId).toBe(first.id)
     expect(responseHeaders({ 'Content-Type': ['text/html'] })).toEqual({ 'Content-Type': ['text/html'] })
     expect(sends({ 'Service-Worker': 'script' })).toBe(true)
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toMatchObject({ webrtc: true })
+    expect(db.setting('browser')).toMatchObject({ webrtc: true })
     const clears = serviceWorkerClears()
     await browser.setWebRTC(false)
     expect(serviceWorkerClears()).toBe(clears + 1)
@@ -468,7 +434,7 @@ describe('MDE browser (main process)', () => {
     expect(electron.views).toHaveLength(6)
     expect(responseHeaders({})).toHaveProperty('Connection-Allowlist')
     expect(sends({ 'service-worker': 'script' })).toBe(false)
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toMatchObject({ webrtc: false })
+    expect(db.setting('browser')).toMatchObject({ webrtc: false })
   })
 
   it('closes a page kept under the "allow this host?" page when WebRTC is turned off, and Go back opens it anew', async () => {
@@ -495,62 +461,54 @@ describe('MDE browser (main process)', () => {
     const browser = await enabledBrowser()
     browser.open('http://localhost:3000/')
     const old = electron.views.at(-1)!.webContents
-    // browser.json cannot be written: its folder is now a file.
-    await rm(dir, { recursive: true, force: true })
-    await writeFile(dir, '')
+    const allow = refuseWrites(db)
     const turning = browser.setWebRTC(true)
     // A page loading while the choice is being saved still gets the block, and may not register a service worker.
     expect(responseHeaders({})).toHaveProperty('Connection-Allowlist')
     expect(sends({ 'Service-Worker': 'script' })).toBe(false)
     await expect(turning).rejects.toThrow()
-    await rm(dir, { force: true })
+    allow()
     expect(browser.state().webrtc).toBe(false)
     expect(old.close).not.toHaveBeenCalled()
     expect(responseHeaders({})).toHaveProperty('Connection-Allowlist')
   })
 
-  it('writes browser.json one change at a time, so a host saved alongside cannot put back an earlier WebRTC choice', async () => {
+  it('saves one change at a time, so a host saved alongside cannot put back an earlier WebRTC choice', async () => {
     const browser = await enabledBrowser()
     await browser.setWebRTC(true)
-    const saved = (): Promise<{ webrtc: boolean; allowedHosts: string[] }> =>
-      readFile(join(dir, 'browser.json'), 'utf8').then((text) => JSON.parse(text))
     await Promise.all([browser.allowHost('a.test'), browser.setWebRTC(false), browser.allowHost('b.test')])
-    expect(await saved()).toMatchObject({ webrtc: false, allowedHosts: ['a.test', 'b.test'] })
+    expect(db.setting('browser')).toMatchObject({ webrtc: false, allowedHosts: ['a.test', 'b.test'] })
     await Promise.all([browser.setWebRTC(true), browser.removeHost('a.test')])
-    expect(await saved()).toMatchObject({ webrtc: true, allowedHosts: ['b.test'] })
+    expect(db.setting('browser')).toMatchObject({ webrtc: true, allowedHosts: ['b.test'] })
     const restored = make()
-    await restored.load()
+    restored.load()
     expect(restored.state()).toMatchObject({ webrtc: true, webrtcUnsaved: false })
   })
 
   it('saves a WebRTC opt-out that could not be saved when tried again, without allowing WebRTC in between', async () => {
     const browser = await enabledBrowser()
     await browser.setWebRTC(true)
-    await rm(dir, { recursive: true, force: true })
-    await writeFile(dir, '')
+    const allow = refuseWrites(db)
     await expect(browser.setWebRTC(false)).rejects.toThrow(/could not be saved/)
     expect(browser.state()).toMatchObject({ webrtc: false, webrtcUnsaved: true })
     // Still failing: it says so again, and stays off.
     await expect(browser.setWebRTC(false)).rejects.toThrow(/could not be saved/)
     expect(browser.state()).toMatchObject({ webrtc: false, webrtcUnsaved: true })
     expect(responseHeaders({})).toHaveProperty('Connection-Allowlist')
-    await rm(dir, { force: true })
-    await mkdir(dir)
+    allow()
     expect((await browser.setWebRTC(false)).webrtcUnsaved).toBe(false)
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toMatchObject({ webrtc: false })
+    expect(db.setting('browser')).toMatchObject({ webrtc: false })
   })
 
-  it('counts any later save of browser.json as saving a WebRTC opt-out that failed', async () => {
+  it('counts any later save as saving a WebRTC opt-out that failed', async () => {
     const browser = await enabledBrowser()
     await browser.setWebRTC(true)
-    await rm(dir, { recursive: true, force: true })
-    await writeFile(dir, '')
+    const allow = refuseWrites(db)
     await expect(browser.setWebRTC(false)).rejects.toThrow(/could not be saved/)
-    await rm(dir, { force: true })
-    await mkdir(dir)
+    allow()
     await browser.allowHost('a.test')
     expect(browser.state().webrtcUnsaved).toBe(false)
-    expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toMatchObject({ webrtc: false, allowedHosts: ['a.test'] })
+    expect(db.setting('browser')).toMatchObject({ webrtc: false, allowedHosts: ['a.test'] })
   })
 
   it('takes WebRTC away at once, and keeps it away when the choice could not be saved', async () => {
@@ -558,14 +516,13 @@ describe('MDE browser (main process)', () => {
     await browser.setWebRTC(true)
     browser.open('http://localhost:3000/')
     const old = electron.views.at(-1)!.webContents
-    await rm(dir, { recursive: true, force: true })
-    await writeFile(dir, '')
+    const allow = refuseWrites(db)
     const turning = browser.setWebRTC(false)
     // In force before the save, and the page under the old rule is already closed.
     expect(responseHeaders({})).toHaveProperty('Connection-Allowlist')
     expect(old.close).toHaveBeenCalled()
     await expect(turning).rejects.toThrow(/could not be saved/)
-    await rm(dir, { force: true })
+    allow()
     expect(browser.state().webrtc).toBe(false)
     expect(electron.views.at(-1)!.webContents.loadURL).toHaveBeenCalledWith('http://localhost:3000/')
     expect(responseHeaders({})).toHaveProperty('Connection-Allowlist')
@@ -697,11 +654,9 @@ describe('MDE browser (main process)', () => {
       { url: 'http://localhost:3000/#/settings', title: 'App' },
       { url: 'http://localhost:3000/', title: 'App' },
     ])
-    await browser.flush()
-    expect(JSON.parse(await readFile(join(dir, 'browser-history.json'), 'utf8')).entries).toHaveLength(2)
     await browser.clearData()
     expect(browser.history()).toEqual([])
-    await expect(readFile(join(dir, 'browser-history.json'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(db.all('SELECT url FROM browser_page')).toEqual([])
   })
 
   it('lays the active page over the panel in window units, and takes it off for null, a refused page or a closed tab', async () => {

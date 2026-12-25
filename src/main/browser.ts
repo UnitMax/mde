@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { dirname, join } from 'node:path'
 import {
   Menu,
   WebContentsView,
@@ -27,26 +26,23 @@ import {
   type BrowserState,
   type BrowserTab,
 } from '@shared/browser'
-import { BROWSER_HISTORY_FILE, BrowserHistory } from './browser-history'
+import { BrowserHistory } from './browser-history'
 import { safeExternalWebUrl } from './external-links'
 import { installPermissionPolicy } from './permissions'
 import { ShortcutKeys } from './shortcut-keys'
-import { writeJsonAtomic } from './store/atomic-json'
-import { readStoredText } from './store/stored-file'
+import type { Database } from './store/database'
 
 /** The browser's own session, kept on disk so logins to the apps being developed last; never the window's. */
 export const BROWSER_PARTITION = 'persist:mde-browser'
 /** Float noise below this is not a pixel: 125.0000001 stays 125 rather than growing to 126. */
 const EDGE_SLACK = 0.001
 
-export const BROWSER_FILE = 'browser.json'
+const BROWSER_SETTING = 'browser'
 
 /** Chromium's net error codes the browser does not report: a load it cancelled itself, or one it refused. */
 const QUIET_LOAD_ERRORS = new Set([-3, -20])
 
 const HOST_LIMIT = `The MDE browser keeps up to ${BROWSER_ALLOWED_HOST_LIMIT} allowed hosts.`
-
-const UNREAD = 'MDE could not read the browser settings when it started, so it does not replace them. Restart MDE and try again.'
 
 const UNSAVED_OFF = 'WebRTC is off, but the choice could not be saved, so MDE will start with it on next time. Try again.'
 
@@ -128,10 +124,8 @@ export interface MdeBrowserOptions {
   session: Session
   /** The window the browser is drawn in; null while there is none. */
   window: () => BrowserWindow | null
-  /** Where the allowed hosts are kept. */
-  file: string
-  /** Where the pages opened are kept; `browser-history.json` beside `file` unless given. */
-  historyFile?: string
+  /** Where the choices, the allowed hosts and the pages opened are kept. */
+  db: Database
   /** Opens an address in the system browser. */
   openExternal: (url: string) => void
   /** The browser changed; carries all of it. */
@@ -183,13 +177,11 @@ export class MdeBrowser {
   private enabled = false
   private changingEnabled = false
   private webrtc = false
-  /** What browser.json says about WebRTC, which differs from `webrtc` after a choice that could not be saved. */
+  /** What is saved about WebRTC, which differs from `webrtc` after a choice that could not be saved. */
   private savedWebRTC = false
-  /** Hosts refused now whose removal could not be saved yet, so browser.json still allows them. */
+  /** Hosts refused now whose removal could not be saved yet, so the saved ones still have them. */
   private unsavedRemovals: string[] = []
   private changingWebRTC = false
-  /** The write of browser.json under way; writes run one after another, so the last one written is the newest. */
-  private writing: Promise<void> = Promise.resolve()
   /**
    * Whether the service workers of earlier pages are gone. While WebRTC is off no page loads until they are: one
    * could serve a page without the allowlist.
@@ -198,52 +190,26 @@ export class MdeBrowser {
   private workerAttempt = 0
   private installed = false
   private readonly visited: BrowserHistory
-  /** browser.json is there but could not be read: saving would replace the settings and hosts it holds. */
-  private unread = false
 
   private readonly shortcuts: ShortcutKeys
 
   constructor(private readonly options: MdeBrowserOptions) {
     this.shortcuts = options.shortcuts ?? new ShortcutKeys()
-    this.visited = new BrowserHistory(options.historyFile ?? join(dirname(options.file), BROWSER_HISTORY_FILE))
+    this.visited = new BrowserHistory(options.db)
   }
 
-  /** Reads whether the browser is on and the allowed hosts. Without a file that can be used it is off, with no hosts. */
-  async load(): Promise<void> {
-    this.enabled = false
-    this.webrtc = false
-    this.unread = false
-    await this.visited.load()
-    let text: string | null = null
-    try {
-      text = await readStoredText(this.options.file)
-    } catch (error) {
-      this.unread = true
-      console.warn(`[browser] ${(error as Error).message} The browser is off, and its settings cannot be changed until MDE restarts.`)
+  /** Reads whether the browser is on and the allowed hosts. Never saved, it is off, with no hosts. */
+  load(): void {
+    const raw = (this.options.db.setting(BROWSER_SETTING) ?? {}) as { enabled?: unknown; webrtc?: unknown; allowedHosts?: unknown }
+    this.enabled = raw.enabled === true
+    this.webrtc = raw.webrtc === true
+    this.savedWebRTC = this.webrtc
+    const hosts: string[] = []
+    for (const entry of Array.isArray(raw.allowedHosts) ? raw.allowedHosts : []) {
+      const host = typeof entry === 'string' ? normalizeAllowedHost(entry) : null
+      if (host && !isLoopbackHost(host) && !hosts.includes(host)) hosts.push(host)
     }
-    if (text === null) {
-      this.allowed = []
-      return
-    }
-    try {
-      const raw = JSON.parse(text) as {
-        enabled?: unknown
-        webrtc?: unknown
-        allowedHosts?: unknown
-      }
-      this.enabled = raw.enabled === true
-      this.webrtc = raw.webrtc === true
-      this.savedWebRTC = this.webrtc
-      const list = Array.isArray(raw.allowedHosts) ? raw.allowedHosts : []
-      const hosts: string[] = []
-      for (const entry of list) {
-        const host = typeof entry === 'string' ? normalizeAllowedHost(entry) : null
-        if (host && !isLoopbackHost(host) && !hosts.includes(host)) hosts.push(host)
-      }
-      this.allowed = hosts.slice(0, BROWSER_ALLOWED_HOST_LIMIT)
-    } catch {
-      this.allowed = []
-    }
+    this.allowed = hosts.slice(0, BROWSER_ALLOWED_HOST_LIMIT)
   }
 
   /** Puts the policy on the browser's session: the request filter, no permissions, asked downloads, no spell check. */
@@ -355,7 +321,7 @@ export class MdeBrowser {
     this.changingWebRTC = true
     try {
       if (!allowed && !this.webrtc) {
-        // Off already, but browser.json still says on, since saving failed: only the saving is tried again.
+        // Off already, but saved as on, since saving failed: only the saving is tried again.
         try {
           await this.save()
         } catch {
@@ -626,7 +592,7 @@ export class MdeBrowser {
       session.clearStorageData(),
       session.clearCache(),
       session.clearAuthCache(),
-      this.visited.clear(),
+      (async () => this.visited.clear())(),
     ])
     // Clearing all storage removes the service workers too.
     if (results[0]?.status === 'fulfilled') {
@@ -636,11 +602,6 @@ export class MdeBrowser {
     if (results.some((result) => result.status === 'rejected')) {
       throw new Error('Some of the MDE browser\'s data could not be cleared. Try again.')
     }
-  }
-
-  /** Writes the history's last change, if it is still waiting; for quitting. */
-  flush(): Promise<void> {
-    return this.visited.flush()
   }
 
   dispose(): void {
@@ -668,24 +629,17 @@ export class MdeBrowser {
   }
 
   /**
-   * Writes browser.json after any write already under way, from the values in force when its turn comes, so a slow
-   * earlier write cannot put back a value changed since. `webrtc` and `hosts` write a choice before it is in force,
-   * and `written` puts it in force once written, before the next write starts.
+   * Saves the choices and hosts in force. `webrtc` and `hosts` save a choice before it is in force, and `written` puts
+   * it in force once saved. A promise, so that a save that fails is one that rejects.
    */
-  private save(next: { webrtc?: boolean; hosts?: (current: string[]) => string[]; written?: () => void } = {}): Promise<void> {
-    const write = this.writing.catch(() => undefined).then(async () => {
-      if (this.unread) throw new Error(UNREAD)
-      const webrtc = next.webrtc ?? this.webrtc
-      const hosts = next.hosts ? next.hosts(this.allowed) : this.allowed
-      const removals = this.unsavedRemovals
-      await writeJsonAtomic(this.options.file, { version: 1, enabled: this.enabled, webrtc, allowedHosts: hosts })
-      this.savedWebRTC = webrtc
-      // The removals made before this write are kept now; one made while it ran waits for its own write.
-      this.unsavedRemovals = this.unsavedRemovals.filter((entry) => !removals.includes(entry) || hosts.includes(entry))
-      next.written?.()
-    })
-    this.writing = write
-    return write
+  private async save(next: { webrtc?: boolean; hosts?: (current: string[]) => string[]; written?: () => void } = {}): Promise<void> {
+    const webrtc = next.webrtc ?? this.webrtc
+    const allowedHosts = next.hosts ? next.hosts(this.allowed) : this.allowed
+    this.options.db.saveSetting(BROWSER_SETTING, { enabled: this.enabled, webrtc, allowedHosts })
+    this.savedWebRTC = webrtc
+    // Removals are in force before they are saved, so all of them are saved now, but for a host allowed again.
+    this.unsavedRemovals = this.unsavedRemovals.filter((entry) => allowedHosts.includes(entry))
+    next.written?.()
   }
 
   /**

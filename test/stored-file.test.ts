@@ -3,13 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MessageBoxOptions } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Session } from '../src/shared/types'
-import { BrowserHistory } from '../src/main/browser-history'
-import { ToolReviewerSettingsStore } from '../src/main/inbox/tool-reviewer-settings'
-import { TerminalDirectoryStore, TERMINAL_DIRECTORIES_FILE } from '../src/main/pty/directories'
 import { openDatabase, type Database } from '../src/main/store/database'
 import { openStore, parseStoredObject, readStoredText, StoredFileError } from '../src/main/store/stored-file'
-import { createTodoProject, initWorkspaceStore, loadWorkspace } from '../src/main/store/workspace'
 
 let directory: string
 beforeEach(async () => { directory = await fs.mkdtemp(join(tmpdir(), 'mde-stored-')) })
@@ -19,13 +14,6 @@ afterEach(async () => {
 })
 
 const failure = (code: string): Error => Object.assign(new Error(code), { code })
-/** Refuses every read of the file called `name`, which itself stays as it is. */
-function refuse(name: string, code = 'EIO'): { mockRestore(): void } {
-  const read = fs.readFile
-  return vi.spyOn(fs, 'readFile').mockImplementation(((path: string, ...rest: []) =>
-    String(path).endsWith(name) ? Promise.reject(failure(code)) : read(path, ...rest)) as typeof fs.readFile)
-}
-
 describe('reading a stored file', () => {
   it('takes only a missing file for one that was never written', async () => {
     const file = join(directory, 'some.json')
@@ -127,86 +115,5 @@ describe('opening a store whose data cannot be made again', () => {
 
   it('does not hide any other failure', async () => {
     await expect(open(async () => { throw new Error('a bug') }, []).opened).rejects.toThrow('a bug')
-  })
-})
-
-describe('a file that cannot be read for a moment', () => {
-  it('costs To Do nothing, and the next call reads it', async () => {
-    initWorkspaceStore(directory)
-    await createTodoProject({ name: 'Kept' })
-    initWorkspaceStore(directory)
-    const refused = refuse('workspace.json')
-    await expect(loadWorkspace()).rejects.toMatchObject({ reason: 'unreadable' })
-    await expect(createTodoProject({ name: 'New' })).rejects.toMatchObject({ reason: 'unreadable' })
-    refused.mockRestore()
-    expect((await loadWorkspace()).todoProjects.map((project) => project.name)).toEqual(['Kept'])
-  })
-
-  it('refuses a damaged To Do file, and takes one from before To Do had tasks', async () => {
-    const file = join(directory, 'workspace.json')
-    initWorkspaceStore(directory)
-    await fs.writeFile(file, '{"todoProjects":')
-    await expect(loadWorkspace()).rejects.toMatchObject({ reason: 'damaged' })
-    await fs.writeFile(file, '{"sessions":[]}')
-    await expect(loadWorkspace()).resolves.toEqual({ todoProjects: [], todoTasks: [] })
-  })
-
-  it('costs the terminal none of its directories', async () => {
-    const session: Session = { id: 'inbox-terminal', name: 'Terminal', kind: 'native', createdAt: '' }
-    const before = new TerminalDirectoryStore()
-    await before.configure(directory)
-    before.remember('pane-a', session, join(directory, 'a'))
-    await before.flush()
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const refused = refuse(TERMINAL_DIRECTORIES_FILE)
-    const store = new TerminalDirectoryStore()
-    await store.configure(directory)
-    store.remember('pane-b', session, join(directory, 'b'))
-    await store.flush()
-    expect(store.get('pane-b', session)).toBe(join(directory, 'b'))
-    refused.mockRestore()
-    const next = new TerminalDirectoryStore()
-    await next.configure(directory)
-    expect(next.get('pane-a', session)).toBe(join(directory, 'a'))
-  })
-
-  it('costs the browser history nothing, and clearing it still deletes the file', async () => {
-    const file = join(directory, 'browser-history.json')
-    const before = new BrowserHistory(file)
-    await before.load()
-    before.visit('http://localhost:3000/', 'App')
-    await before.flush()
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const refused = refuse('browser-history.json')
-    const history = new BrowserHistory(file)
-    await history.load()
-    history.visit('http://localhost:4000/', 'Docs')
-    await history.flush()
-    refused.mockRestore()
-    const next = new BrowserHistory(file)
-    await next.load()
-    expect(next.list().map((entry) => entry.title)).toEqual(['App'])
-
-    await history.clear()
-    await expect(fs.stat(file)).rejects.toMatchObject({ code: 'ENOENT' })
-    // Nothing is left to protect, so what comes next is saved again.
-    history.visit('http://localhost:5000/', 'New')
-    await history.flush()
-    await next.load()
-    expect(next.list().map((entry) => entry.title)).toEqual(['New'])
-  })
-
-  it('costs the tool reviewer neither its key nor its rules: reading, saving and reviewing fail until it can be read', async () => {
-    const file = join(directory, 'tool-reviewer.json')
-    const cipher = { available: () => true, encrypt: (text: string) => Buffer.from(text), decrypt: (data: Buffer) => data.toString() }
-    const settings = { baseUrl: 'https://r.example/v1', model: 'm', askMediumRisk: true }
-    await new ToolReviewerSettingsStore(file, cipher).save({ ...settings, key: 'sk-1' })
-    const refused = refuse('tool-reviewer.json')
-    const store = new ToolReviewerSettingsStore(file, cipher)
-    await expect(store.get()).rejects.toThrow('could not read tool-reviewer.json')
-    await expect(store.endpoint()).rejects.toMatchObject({ reason: 'unreadable' })
-    await expect(store.save({ ...settings, model: 'other' })).rejects.toMatchObject({ reason: 'unreadable' })
-    refused.mockRestore()
-    await expect(store.endpoint()).resolves.toMatchObject({ model: 'm', key: 'sk-1' })
   })
 })

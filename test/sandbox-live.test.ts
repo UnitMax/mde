@@ -18,6 +18,7 @@ import { SandboxManager, sandboxNames } from '../src/main/sandbox/manager'
 import { resolveOpenCodeBinary } from '../src/main/sandbox/opencode-binary'
 import { SANDBOX_RECIPE_PRESETS } from '../src/renderer/components/inbox/sandbox-recipe-presets'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
+import { memoryDatabase } from './helpers/database'
 
 const live = process.env.MDE_SANDBOX_LIVE === '1'
 const HOST_BRIDGE = live
@@ -46,7 +47,8 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       })
     })
     await new Promise<void>((resolve) => llm.listen(18099, HOST_BRIDGE, resolve))
-    const settings = new SandboxSettingsStore(join(work, 'sandbox.json'), {
+    const db = memoryDatabase()
+    const settings = new SandboxSettingsStore(db, {
       available: () => true,
       encrypt: (text) => Buffer.from(text),
       decrypt: (data) => data.toString(),
@@ -62,7 +64,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       recipes: [SANDBOX_RECIPE_PRESETS.find((preset) => preset.key === 'go')!.recipe],
     })
     reopen = () => new SandboxManager({
-      file: join(work, 'sandboxes.json'),
+      db,
       host: defaultSandboxHost,
       settings,
       git: (host, directory) => createGitMutationRunner({ ...targetSession(host), path: directory }, directory),

@@ -22,7 +22,7 @@ import { PtyManager } from './pty/manager'
 import { TerminalDirectoryStore } from './pty/directories'
 import { DATABASE_FILE, openDatabase, type Database } from './store/database'
 import { openStore } from './store/stored-file'
-import { initWorkspaceStore, loadWorkspace } from './store/workspace'
+import { initWorkspaceStore } from './store/workspace'
 import { InboxStore } from './inbox/store'
 import { InboxRecorder } from './inbox/recorder'
 import { readThreadPreview } from './inbox/preview'
@@ -36,7 +36,7 @@ import { OpenCodeServiceClient } from './opencode/service/client'
 import { createOpenCodeConfigService } from './opencode/config'
 import { discoverOpenCodeService, hostTarget, nativeOpenCodeServiceRunning, stopNativeOpenCodeService, targetSession } from './opencode/service/discovery'
 import { decideOpenCodeQuit, type OpenCodeQuitDecision } from './quit/opencode'
-import { QUIT_SETTINGS_FILE, QuitSettingsStore } from './quit/settings'
+import { QuitSettingsStore } from './quit/settings'
 import { confirmSandboxQuit } from './sandbox/quit'
 import { SandboxManager } from './sandbox/manager'
 import { SandboxSettingsStore } from './sandbox/settings'
@@ -49,14 +49,14 @@ import { handleWindowOpen } from './external-links'
 import { installPermissionPolicy } from './permissions'
 import { installRendererProtocol, registerRendererScheme } from './renderer-protocol'
 import { isMcpBridgeLaunch, mdeMcpCommand, startMdeMcp } from './mcp'
-import { BridgeStandby, MDE_MCP_STANDBY_FILE } from './mcp/standby'
+import { BridgeStandby } from './mcp/standby'
 import { startMcpBridge } from './mcp/bridge-main'
 import { AgentTerminals } from './mcp/agent-terminals'
 import { TerminalReferences } from './mcp/terminal-references'
 import type { McpListener } from './mcp/listener'
 import { checkedInboxFolderPlace } from './ipc'
 import { toWsl } from './wsl/paths'
-import { BROWSER_FILE, BROWSER_PARTITION, MdeBrowser } from './browser'
+import { BROWSER_PARTITION, MdeBrowser } from './browser'
 import { rememberPreviews } from './image-previews'
 import { mayPreviewImage } from './image-size'
 
@@ -128,10 +128,10 @@ async function prepareQuit(): Promise<void> {
   sandboxes?.dispose()
   browser?.dispose()
   void mdeMcp?.close()
-  // Save the last pane directories and Inbox state before exiting.
+  // Changes are saved as they are made; this is for typing that is still only in memory, and for writes that failed.
   inboxStore?.flush()
   inboxAutomations?.flush()
-  await Promise.all([terminalDirectories.flush(), inboxDrafts?.flush(), browser?.flush(), bridgeStandby?.pause()])
+  await Promise.all([inboxDrafts?.flush(), bridgeStandby?.pause()])
     .catch(() => console.warn('[app] Could not finish saving local state.'))
   // After the bridges above, which are disconnected through OpenCode.
   if (openCode.stop) {
@@ -403,26 +403,26 @@ if (bridgeLaunch) {
     // so installing here, before any renderer loads, covers both.
     installPermissionPolicy(session.defaultSession)
     installRendererProtocol(session.defaultSession, join(__dirname, '../renderer'))
-    initWorkspaceStore(app.getPath('userData'))
-    if (process.platform === 'darwin') {
-      quitSettings = new QuitSettingsStore(join(app.getPath('userData'), QUIT_SETTINGS_FILE))
-      powerMonitor.on('shutdown', () => { systemQuitAt = Date.now() })
-    }
-    await terminalDirectories.configure(app.getPath('userData'))
     const databaseFile = join(app.getPath('userData'), DATABASE_FILE)
-    // There is no window yet, so these questions stand on their own.
-    const ask = (options: MessageBoxOptions): Promise<MessageBoxReturnValue> => dialog.showMessageBox(options)
     if (!await openStore({
       name: 'your data',
       startingOver: 'MDE is then as new, with no threads, drafts, to-dos or settings. OpenCode keeps the conversations.',
       load: () => { database = openDatabase(databaseFile) },
-      ask,
-    }) || !await openStore({ name: 'To Do', startingOver: 'To Do is then empty.', load: loadWorkspace, ask })) {
+      // There is no window yet, so the question stands on its own.
+      ask: (options) => dialog.showMessageBox(options),
+    })) {
       // Not `quit`, which asks about OpenCode and can be cancelled: without its data MDE has nothing to go back to.
       app.exit(0)
       return
     }
     const db = database!
+    initWorkspaceStore(db)
+    voice.configure(db)
+    if (process.platform === 'darwin') {
+      quitSettings = new QuitSettingsStore(db)
+      powerMonitor.on('shutdown', () => { systemQuitAt = Date.now() })
+    }
+    terminalDirectories.configure(db)
     const store = inboxStore = new InboxStore(db)
     store.load()
     // The service client is made below; until then a preview has nothing to be read from.
@@ -448,11 +448,11 @@ if (bridgeLaunch) {
       encrypt: (text: string) => safeStorage.encryptString(text),
       decrypt: (data: Buffer) => safeStorage.decryptString(data),
     }
-    const sandboxSettings = new SandboxSettingsStore(join(app.getPath('userData'), 'sandbox.json'), keyCipher)
+    const sandboxSettings = new SandboxSettingsStore(db, keyCipher)
     // The proxy binaries are built with MDE (scripts/build-sandbox-proxy.mjs) and shipped as resources.
     const proxyRoot = app.isPackaged ? join(process.resourcesPath, 'sandbox-proxy') : join(app.getAppPath(), 'resources', 'sandbox-proxy')
     const sandboxManager = sandboxes = new SandboxManager({
-      file: join(app.getPath('userData'), 'sandboxes.json'),
+      db,
       host: defaultSandboxHost,
       settings: sandboxSettings,
       git: (host, directory) => createGitMutationRunner({ ...targetSession(host), path: directory }, directory),
@@ -503,7 +503,7 @@ if (bridgeLaunch) {
         bridgeStandby?.refresh()
       }
     })
-    const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(join(app.getPath('userData'), 'tool-reviewer.json'), keyCipher)
+    const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(db, keyCipher)
     inboxChat = new InboxChatService({
       drafts: inboxDrafts,
       asides: new InboxAsideHistory(db),
@@ -536,7 +536,7 @@ if (bridgeLaunch) {
     // While MDE is closed its bridges are stopped, so nothing keeps the executable in use; they come back now.
     if (inboxEnabled()) {
       bridgeStandby = new BridgeStandby({
-        file: join(app.getPath('userData'), MDE_MCP_STANDBY_FILE),
+        db,
         client: serviceClient,
         owned: async (target) => {
           // A sandbox's OpenCode never gets the bridge, so it has nothing to stand by for.
@@ -552,7 +552,7 @@ if (bridgeLaunch) {
       })
       void bridgeStandby.resume()
     }
-    const agentTerminals = new AgentTerminals(app.getPath('userData'))
+    const agentTerminals = new AgentTerminals(db)
     const terminalReferences = new TerminalReferences(app.getPath('userData'))
     // Agents can only start threads where the Inbox runs; elsewhere nothing listens and no token is made.
     mdeMcp = !inboxEnabled() ? null : await startMdeMcp({
@@ -611,7 +611,7 @@ if (bridgeLaunch) {
     browser = new MdeBrowser({
       session: session.fromPartition(BROWSER_PARTITION),
       window: () => mainWindow,
-      file: join(app.getPath('userData'), BROWSER_FILE),
+      db,
       openExternal: (url) => void shell.openExternal(url),
       send: (state) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.browserChanged, state)
@@ -619,7 +619,7 @@ if (bridgeLaunch) {
       windowKey,
       shortcuts: shortcutKeys,
     })
-    await browser.load()
+    browser.load()
     browser.install()
     registerIpcHandlers(
       { getWebContents: () => mainWindow?.webContents ?? null, rendererUrl },
