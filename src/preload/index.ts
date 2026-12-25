@@ -233,6 +233,10 @@ const api: RendererApi = {
     remove: (req) => ipcRenderer.invoke(IpcChannels.sandboxRemove, req),
     onChanged: (listener) => subscribe<SandboxState>(IpcEvents.sandboxChanged, listener)
   },
+  quit: {
+    settings: () => ipcRenderer.invoke(IpcChannels.quitSettings),
+    save: (req) => ipcRenderer.invoke(IpcChannels.quitSettingsSave, req)
+  },
   toolReviewer: {
     settings: () => ipcRenderer.invoke(IpcChannels.toolReviewerSettings),
     save: (req) => ipcRenderer.invoke(IpcChannels.toolReviewerSave, req),

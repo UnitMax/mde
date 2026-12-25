@@ -194,6 +194,21 @@ describe('Settings', () => {
     for (const id of ['edits', 'file-writes', 'read-commands', 'git-reads']) expect(q(`[data-testid="tool-reviewer-rule-${id}"]`), id).not.toBeNull()
   })
 
+  it('finds what quitting does with OpenCode on macOS only, by words only its keywords have', async () => {
+    Object.assign(window.api, { quit: { settings: async () => ({ openCode: 'keep' }) } })
+    useWorkspace.setState({ platform: { platform: 'win32', isWindows: true } })
+    await show()
+    await type('when quitting')
+    expect(q('[data-testid="quit-opencode"]')).toBeNull()
+    await act(async () => useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false } }))
+    for (const query of ['when quitting', 'exit', 'dock indicator']) {
+      await type(query)
+      expect(q('[data-testid="quit-opencode"]'), query).not.toBeNull()
+      expect(q('[data-testid="opencode-executable"]'), query).toBeNull()
+    }
+    expect(q('[data-testid="quit-opencode-choice"]')?.textContent).toContain('Keep OpenCode running')
+  })
+
   it('finds keyboard shortcuts by what they do', async () => {
     await show()
     const rows = (): string[] => Array.from(document.body.querySelectorAll('[data-testid^="keyboard-shortcut-row-"]'))

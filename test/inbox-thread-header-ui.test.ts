@@ -101,7 +101,7 @@ beforeEach(() => {
   })
   useInboxHistory.setState({ back: [], forward: [] })
   useSubagentNav.setState({ stacks: {}, ahead: null })
-  useInboxView.setState({ pinned: [], peek: null, compactChat: false })
+  useInboxView.setState({ pinned: [], peek: null })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -264,11 +264,11 @@ describe('Inbox thread header', () => {
     expect(ring()).toBe('error')
   })
 
-  it('has one cluster of tools: find, the layout and open, and no sidebar button', async () => {
+  it('has one cluster of tools: find, the view options and open, and no sidebar button', async () => {
     await render()
     const tools = header().querySelector('[data-testid="inbox-thread-tools"]')!
     expect(tools.querySelector('[aria-label="Find in the thread"]')).not.toBeNull()
-    expect(tools.querySelector('[aria-label="Layout: Every step"]')).not.toBeNull()
+    expect(tools.querySelector('[aria-label="View options"]')).not.toBeNull()
     expect(tools.querySelector('[aria-label="Open folder in File Explorer"]')).not.toBeNull()
     // The sidebar's button is on the activity bar.
     expect(byLabel('Hide the sidebar')).toBeNull()

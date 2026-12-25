@@ -10,6 +10,7 @@ import { BrowserSettings } from '@/components/BrowserSettings'
 import { SandboxSettingsPanel } from '@/components/inbox/SandboxSettings'
 import { FancyModeSettings } from '@/components/FancyModeSettings'
 import { KeyboardShortcutsSettings, ResetShortcuts, ShortcutNotice } from '@/components/KeyboardShortcutsSettings'
+import { QuitSettingsRow } from '@/components/settings/QuitSettingsRow'
 import { NotificationSettings } from '@/components/NotificationSettings'
 import { InboxTerminalSettings } from '@/components/inbox/InboxTerminalSettings'
 import { ThemePicker } from '@/components/settings/ThemePicker'
@@ -405,6 +406,7 @@ export function SettingsDialog(): JSX.Element {
               </p>
             )}
           </SettingRow>
+          {platform?.platform === 'darwin' && <QuitSettingsRow />}
           <SettingRow
             testId="opencode-config-entry"
             title="OpenCode configuration"

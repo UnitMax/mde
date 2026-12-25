@@ -5,21 +5,16 @@ export const INBOX_SIDEBAR_CHANGES_STORAGE_KEY = 'mde.inbox-sidebar-changes'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
 export const INBOX_PREVIEWS_STORAGE_KEY = 'mde.inbox-previews'
-export const INBOX_COMPACT_CHAT_STORAGE_KEY = 'mde.inbox-compact-chat'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
 export const INBOX_PINNED_VIEWS_STORAGE_KEY = 'mde.inbox-pinned-views'
 export const INBOX_THREAD_LIST_HIDDEN_STORAGE_KEY = 'mde.inbox-thread-list-hidden'
 export const INBOX_TOOL_TURNS_STORAGE_KEY = 'mde.inbox-tool-turns'
 export const INBOX_COMMAND_NAMES_STORAGE_KEY = 'mde.inbox-command-names'
-/** Where the Compact with text layout was kept; read once to carry it over to Every step with grouped steps. */
-export const INBOX_COMPACT_TEXT_STORAGE_KEY = 'mde.inbox-compact-text'
 export const INBOX_GROUP_STEPS_STORAGE_KEY = 'mde.inbox-group-steps'
 export const INBOX_EXPAND_FILE_CHANGES_STORAGE_KEY = 'mde.inbox-expand-file-changes'
 export const INBOX_WORK_STYLE_STORAGE_KEY = 'mde.inbox-work-style'
 export const INBOX_STEP_TRANSITION_STORAGE_KEY = 'mde.inbox-step-transition'
 export const INBOX_FULL_FILE_PATHS_STORAGE_KEY = 'mde.inbox-full-file-paths'
-/** The folded lines (Compact, and Every step with grouped steps) draw subagents as their cards instead of folding them into the lines. */
-export const INBOX_COMPACT_SUBAGENTS_STORAGE_KEY = 'mde.inbox-compact-subagents'
 export const INBOX_NEXT_SUGGESTION_STORAGE_KEY = 'mde.inbox-next-suggestion'
 export const INBOX_PROJECT_FILTER_STORAGE_KEY = 'mde.inbox-project-filter'
 export const INBOX_SIDEBAR_WIDTH_STORAGE_KEY = 'mde.inbox-sidebar-width'
@@ -105,33 +100,7 @@ export function saveInboxPreviews(on: boolean): void {
   writeSwitch(INBOX_PREVIEWS_STORAGE_KEY, on)
 }
 
-/**
- * Whether chat conversations use the Compact layout rather than Every step. On unless turned off.
- *
- * The layout Compact with text is gone; it was Every step with its steps grouped in all but name, and a choice of it
- * is carried over to that, once.
- */
-export function getInboxCompactChat(): boolean {
-  try {
-    if (localStorage.getItem(INBOX_COMPACT_TEXT_STORAGE_KEY) !== null) {
-      const withText = readSwitch(INBOX_COMPACT_TEXT_STORAGE_KEY) && readSwitchOnByDefault(INBOX_COMPACT_CHAT_STORAGE_KEY)
-      localStorage.removeItem(INBOX_COMPACT_TEXT_STORAGE_KEY)
-      if (withText) {
-        writeSwitch(INBOX_COMPACT_CHAT_STORAGE_KEY, false)
-        writeSwitch(INBOX_GROUP_STEPS_STORAGE_KEY, true)
-      }
-    }
-  } catch {
-    // A restricted storage environment has nothing to carry over.
-  }
-  return readSwitchOnByDefault(INBOX_COMPACT_CHAT_STORAGE_KEY)
-}
-
-export function saveInboxCompactChat(on: boolean): void {
-  writeSwitch(INBOX_COMPACT_CHAT_STORAGE_KEY, on)
-}
-
-/** Whether compact mode sums up each turn's file changes in a panel at its end. On unless turned off. */
+/** Whether the conversation sums up each turn's file changes in a panel at its end. On unless turned off. */
 export function getInboxTurnChanges(): boolean {
   return readSwitchOnByDefault(INBOX_TURN_CHANGES_STORAGE_KEY)
 }
@@ -149,19 +118,16 @@ export function saveInboxCommandNames(on: boolean): void {
   writeSwitch(INBOX_COMMAND_NAMES_STORAGE_KEY, on)
 }
 
-/**
- * Whether the Every step layout groups the thoughts and tool calls between the agent's words into one line each. Off
- * unless turned on. Read after `getInboxCompactChat`, which may carry Compact with text over to it.
- */
+/** Whether the thoughts and tool calls between the agent's words are grouped into one line each. On unless turned off. */
 export function getInboxGroupSteps(): boolean {
-  return readSwitch(INBOX_GROUP_STEPS_STORAGE_KEY)
+  return readSwitchOnByDefault(INBOX_GROUP_STEPS_STORAGE_KEY)
 }
 
 export function saveInboxGroupSteps(on: boolean): void {
   writeSwitch(INBOX_GROUP_STEPS_STORAGE_KEY, on)
 }
 
-/** Whether the Every step layout shows file writes and edits with their diffs open. Off unless turned on. */
+/** Whether file writes and edits start with their diffs open while steps are not grouped. Off unless turned on. */
 export function getInboxExpandFileChanges(): boolean {
   return readSwitch(INBOX_EXPAND_FILE_CHANGES_STORAGE_KEY)
 }
@@ -219,14 +185,6 @@ export function getInboxStepTransition(): InboxStepTransition {
 
 export function saveInboxStepTransition(transition: InboxStepTransition): void {
   writeChoice(INBOX_STEP_TRANSITION_STORAGE_KEY, transition)
-}
-
-export function getInboxCompactSubagents(): boolean {
-  return readSwitch(INBOX_COMPACT_SUBAGENTS_STORAGE_KEY)
-}
-
-export function saveInboxCompactSubagents(on: boolean): void {
-  writeSwitch(INBOX_COMPACT_SUBAGENTS_STORAGE_KEY, on)
 }
 
 /**

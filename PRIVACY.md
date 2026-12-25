@@ -57,6 +57,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   field can offer them again. Written at most once a second while pages are opened, and on quit. Clear browsing data
   (Settings → Browser, or the ⋯ menu of the Browser tab) deletes it with the rest of the browsing data; turning the
   browser off keeps it.
+- `quit.json` under Electron's user-data directory, on macOS once you choose it: whether quitting MDE asks about OpenCode,
+  keeps it running or quits it too.
 - `tool-reviewer.json` under Electron's user-data directory: the tool reviewer's endpoint URL, model ID, whether
   medium-risk actions still ask, whether to review routine actions, which built-in approvals you turned off, any
   custom instructions in plain text,
@@ -97,17 +99,14 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   each thread's Git changes (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-previews`): whether the Inbox's thread list shows the start of each
   thread's last reply under its title (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-compact-chat`): whether Inbox conversations use the Compact
-  layout rather than Every step (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-turn-changes`): whether compact mode shows the files each turn
+- The renderer's local storage (`mde.inbox-turn-changes`): whether Inbox conversations show the files each turn
   changed in a panel at the end of the turn (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-command-names`): whether a folded line of steps in compact mode
+- The renderer's local storage (`mde.inbox-command-names`): whether a grouped line of steps
   names the commands and tools it ran (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-group-steps`): whether the Every step layout groups the
-  thinking and tool calls between the model's words into lines (the word `on` or `off`). A
-  `mde.inbox-compact-text` key left by an earlier version is read once to set it and then removed.
-- The renderer's local storage (`mde.inbox-expand-file-changes`): whether the Every step layout shows file
-  writes and edits with their diffs open (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-group-steps`): whether the thinking and tool calls between the
+  model's words are grouped into lines (the word `on` or `off`).
+- The renderer's local storage (`mde.inbox-expand-file-changes`): whether file writes and edits start with
+  their diffs open while steps are not grouped (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-full-file-paths`): whether the files a reply names show their
   folders, not only their names (the word `on` or `off`).
 - The renderer's local storage (`mde.inbox-work-style`): which animation stands for running work (the word
@@ -179,6 +178,9 @@ OpenCode's `service.json` state file from the command's standard output, on the 
 WSL distro. That file holds the service's local address and the password OpenCode generated for
 it. MDE keeps the password in the main process's memory, sends it only to that loopback
 address as HTTP Basic auth, and never writes it to disk, logs it or passes it to the renderer.
+On macOS, quitting MDE runs `opencode service status` to see whether to ask about OpenCode, and
+`opencode service stop` if you choose to quit it too. If you keep it running, its agents continue after
+MDE closes.
 Conversations, the messages the service is holding for a busy agent, tool input and output, permission
 requests and questions are fetched from the
 service when a thread is opened and are kept in memory only (the renderer keeps the last ten

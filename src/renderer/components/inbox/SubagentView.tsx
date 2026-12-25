@@ -8,14 +8,14 @@ import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/Cha
 import { FileChangesOpenContext } from '@/components/inbox/chat-ui'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
-import { CompactChatToggle } from '@/components/inbox/CompactChatToggle'
+import { ChatViewMenu } from '@/components/inbox/ChatViewMenu'
 import { HistoryButtons, OpenButton, THREAD_HEADER_SPACE } from '@/components/inbox/ThreadHeader'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useSubagentConversation } from '@/components/inbox/use-subagent-conversation'
 import { attachSubagentReports, turnStats } from '@/lib/chat'
 import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
-import { compactPlans, type RenderBlock } from '@/lib/chat-tools'
+import { activityPlans, type RenderBlock } from '@/lib/chat-tools'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxView } from '@/store/inbox-view'
@@ -112,7 +112,7 @@ function SubagentHeader({ thread, trail, running }: { thread: InboxThread; trail
           <Button variant="ghost" size="icon" disabled aria-label="Find in the thread" title="Find searches the thread’s own conversation" className="text-fg-muted disabled:opacity-35">
             <Search className="h-3.5 w-3.5" />
           </Button>
-          <CompactChatToggle />
+          <ChatViewMenu />
           {!removed && thread.target.kind !== 'sandbox' && <OpenButton thread={thread} />}
         </div>
       </div>
@@ -176,22 +176,17 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
   }, [back, thread.id])
 
   const lastAssistantId = useMemo(() => [...messages].reverse().find((message) => message.kind === 'assistant')?.id, [messages])
-  const compact = useInboxView((view) => view.compactChat)
-  // Every step folds nothing, unless its steps are grouped: then the thoughts and tool calls between the agent's words
-  // are lines, as Compact draws them while the agent works, and the words stay.
+  // Laid out as the conversation is (see ChatThreadView).
   const groupSteps = useInboxView((view) => view.groupSteps)
-  const showSubagents = useInboxView((view) => view.compactSubagents)
-  const fileChangesOpen = useInboxView((view) => !view.compactChat && view.expandFileChanges)
+  const fileChangesOpen = useInboxView((view) => !view.groupSteps && view.expandFileChanges)
   const lastPlans = useRef<ReadonlyMap<string, RenderBlock[]>>()
   const plans = useMemo(() => {
-    const next = compact || groupSteps
-      ? compactPlans(messages, running ? lastAssistantId : undefined, lastPlans.current, { showText: !compact, showSubagents })
-      : undefined
+    const next = activityPlans(messages, running ? lastAssistantId : undefined, lastPlans.current)
     lastPlans.current = next
     return next
-  }, [compact, groupSteps, showSubagents, messages, running, lastAssistantId])
+  }, [messages, running, lastAssistantId])
   const turns = useMemo(() => turnStats(messages, running), [messages, running])
-  const folding = useTurnFolding(messages, plans, turns, compact, crumb.sessionId)
+  const folding = useTurnFolding(messages, plans, turns, groupSteps, crumb.sessionId)
 
   // Opens at the end, where the answer is, and stays there while the subagent works, unless scrolled up. Gone back to
   // from a subagent opened in it, it opens where it was left instead, once its messages are drawn.

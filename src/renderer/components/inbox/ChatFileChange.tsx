@@ -128,8 +128,8 @@ export function DiffBody({
 
 /**
  * One file's change, as a row like any other step (what was done to which file, how many lines) with the diff open
- * under it, hung from the rail. The row shuts the diff, and a long diff starts cut short. In the Compact layout, and in
- * Every step unless the person chose otherwise, the diff starts shut, leaving the line; opening it is their choice.
+ * under it, hung from the rail. The row shuts the diff, and a long diff starts cut short. The diff starts shut,
+ * leaving the line, unless the person chose otherwise for ungrouped steps (`FileChangesOpenContext`).
  */
 function FileDiffCard({
   change,

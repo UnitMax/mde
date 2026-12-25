@@ -1,4 +1,5 @@
 import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
+import type { QuitSettings } from './quit'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
@@ -266,6 +267,8 @@ export const IpcChannels = {
   mdeMcpRemove: 'mde-mcp:remove',
   mdeMcpTerminalSettings: 'mde-mcp:terminal-settings',
   mdeMcpSetTerminalSettings: 'mde-mcp:set-terminal-settings',
+  quitSettings: 'quit:settings',
+  quitSettingsSave: 'quit:save',
   toolReviewerSettings: 'tool-reviewer:settings',
   toolReviewerSave: 'tool-reviewer:save',
   toolReviewerTest: 'tool-reviewer:test',
@@ -832,6 +835,11 @@ export interface RendererApi {
     /** Whether commands agents ask to run in a terminal they open run at once or wait for approval. */
     terminalSettings(): Promise<MdeMcpTerminalSettings>
     setTerminalSettings(req: MdeMcpTerminalSettingsUpdate): Promise<MdeMcpTerminalSettings>
+  }
+  /** What quitting MDE does with OpenCode's background service. Only macOS asks. */
+  quit: {
+    settings(): Promise<QuitSettings>
+    save(req: QuitSettings): Promise<QuitSettings>
   }
   /**
    * The tool reviewer of the "Auto (reviewed)" permission mode: its endpoint, model and key (kept encrypted in

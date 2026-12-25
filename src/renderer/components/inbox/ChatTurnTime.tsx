@@ -25,9 +25,8 @@ function Dot(): JSX.Element {
 
 /**
  * The line that opens a finished turn, as Codex and T3 Code show it: how long the agent worked on it and, when
- * OpenCode's numbers allow it, how fast the model generated, over a hairline that sets the answer apart. In the
- * Compact layout it also counts the tool calls and opens and shuts the work it folds away (`onToggle`): shut, only the
- * answer stays under the line.
+ * OpenCode's numbers allow it, how fast the model generated, over a hairline that sets the answer apart. It also
+ * counts the tool calls, and opens and shuts the work it folds away (`onToggle`): shut, only the answer stays under it.
  */
 export function TurnDuration({
   ms,
@@ -109,43 +108,32 @@ export function WorkingFor({ since }: { since: number | null }): JSX.Element {
 }
 
 export interface TurnFolding {
-  /** The layout a message draws: the folded one while its turn is shut, else its own. */
+  /** The layout a message draws: the folded one while its turn is shut, else the grouped one, or none without grouping. */
   planFor: (id: string) => readonly RenderBlock[] | undefined
-  /** What the line that opens the turn begun by `id` adds in the Compact layout: its tool calls and its toggle. */
+  /** What the line that opens the turn begun by `id` adds: its tool calls and its toggle. */
   toggleFor: (id: string) => { tools: number; open?: boolean; onToggle?: () => void } | undefined
 }
 
 /**
- * The finished turns of the Compact layout, each shut under its "Worked for" line until the person opens it. Off
- * (`enabled` false, the other layouts) every message draws its own layout and the line has no toggle. Which turns are
- * open is kept for as long as the conversation is shown; `resetKey` (the thread) starts them shut again.
+ * The finished turns, each shut under its "Worked for" line until the person opens it. Opened, a turn draws what it
+ * drew while the agent was at it: `plans`, or with grouping off (`grouped` false) each message as it is. Which turns
+ * are open is kept for as long as the conversation is shown; `resetKey` (the thread) starts them shut again.
  */
 export function useTurnFolding(
   messages: readonly ChatMessage[],
-  plans: ReadonlyMap<string, RenderBlock[]> | undefined,
+  plans: ReadonlyMap<string, RenderBlock[]>,
   turns: TurnStats,
-  enabled: boolean,
+  grouped: boolean,
   resetKey: string,
 ): TurnFolding {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   useEffect(() => setOpened(new Set()), [resetKey])
   const last = useRef<TurnFolds>()
   const folds = useMemo(() => {
-    const next = enabled && plans ? turnFolds(messages, plans, new Set(turns.startedBy.keys()), last.current) : undefined
+    const next = turnFolds(messages, plans, new Set(turns.startedBy.keys()), last.current)
     last.current = next
     return next
-  }, [enabled, plans, messages, turns])
-  // An opened turn draws its steps as rows straight away: opening the turn is the one click it takes.
-  const flattened = useRef(new WeakMap<readonly RenderBlock[], RenderBlock[]>())
-  const flat = (plan: RenderBlock[] | undefined): RenderBlock[] | undefined => {
-    if (!plan || !plan.some((block) => block.kind === 'activity')) return plan
-    let drawn = flattened.current.get(plan)
-    if (!drawn) {
-      drawn = plan.map((block) => (block.kind === 'activity' ? { ...block, flat: true } : block))
-      flattened.current.set(plan, drawn)
-    }
-    return drawn
-  }
+  }, [plans, messages, turns])
   const toggle = useCallback((id: string) => setOpened((current) => {
     const next = new Set(current)
     if (!next.delete(id)) next.add(id)
@@ -153,13 +141,13 @@ export function useTurnFolding(
   }), [])
   return {
     planFor: (id) => {
-      const turn = folds?.turnOf.get(id)
-      if (turn === undefined) return plans?.get(id)
-      return opened.has(turn) ? flat(plans?.get(id)) : folds!.folded.get(id)
+      const turn = folds.turnOf.get(id)
+      if (turn !== undefined && !opened.has(turn)) return folds.folded.get(id)
+      return grouped ? plans.get(id) : undefined
     },
     // A turn with nothing to fold (a reply and nothing else) has the line without a toggle that would do nothing.
     toggleFor: (id) => {
-      if (!folds || !turns.startedBy.has(id)) return undefined
+      if (!turns.startedBy.has(id)) return undefined
       const tools = folds.tools.get(id) ?? 0
       return folds.foldable.has(id) ? { tools, open: opened.has(id), onToggle: () => toggle(id) } : { tools }
     },

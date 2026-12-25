@@ -183,6 +183,9 @@ the validated `chat:*` channels.
   Anything else is refused. This validates the URL text, not the identity of
   the listening service or the eventual socket peer; `localhost` relies on OS
   resolution. Packaged resolver/proxy behavior still needs network verification.
+- **Quitting.** On macOS, quitting runs the same configured executable, checked the same way, with the fixed
+  arguments `service status` and, when the person chose so, `service stop`. The renderer can only read and save
+  the choice (`quit:settings`, `quit:save` with `ask`, `keep` or `quit`); it cannot stop the service.
 - **Secrets.** The password is held in memory per target, sent only as HTTP
   Basic auth to that loopback origin, and never logged, stored or put in an
   error message. A 401 or connection failure drops it and rediscovers once.

@@ -8,7 +8,7 @@ vi.mock('../src/renderer/components/inbox/InboxTerminal', () => ({
   focusInboxTerminalWhenShown: vi.fn(),
 }))
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
-import { getInboxCompactChat, getInboxGroupSteps, getInboxTurnChanges, INBOX_COMPACT_CHAT_STORAGE_KEY, INBOX_TURN_CHANGES_STORAGE_KEY, saveInboxCompactChat } from '../src/renderer/lib/inbox-settings'
+import { getInboxExpandFileChanges, getInboxGroupSteps, getInboxTurnChanges, INBOX_TURN_CHANGES_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useWorkspace } from '../src/renderer/store/workspace'
@@ -16,7 +16,7 @@ import type { ChatMessage, ChatMessagesPage, ChatPart, ChatRequests, InboxThread
 import { parseMessage } from '../src/main/opencode/service/parse'
 
 const MODEL = { id: 'free-1', providerId: 'opencode' }
-const TOGGLE = '[data-testid="chat-compact-toggle"]'
+const MENU = '[data-testid="chat-view-menu"]'
 
 function thread(overrides: Partial<InboxThread> = {}): InboxThread {
   return {
@@ -67,14 +67,6 @@ const all = (selector: string): HTMLElement[] => Array.from(container.querySelec
 const text = (element: Element | null | undefined): string => (element?.textContent ?? '').replace(/\s+/g, ' ').trim()
 const click = (element: HTMLElement | null): Promise<void> => act(async () => element!.click())
 
-/** Opens the layout menu in the thread's header and chooses a layout from it. */
-async function chooseLayout(layout: 'full' | 'compact'): Promise<void> {
-  await act(async () => { q(TOGGLE)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-  const item = document.body.querySelector<HTMLElement>(`[data-testid="chat-layout-${layout}"]`)
-  expect(item).not.toBeNull()
-  await act(async () => item!.click())
-}
-
 async function render(): Promise<void> {
   await act(async () => root.render(createElement(InboxThreadView)))
   await vi.waitFor(() => expect(q('[data-testid="inbox-thread-view"]')).not.toBeNull())
@@ -84,9 +76,9 @@ beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('api', api)
   try {
-    for (const key of [INBOX_COMPACT_CHAT_STORAGE_KEY, 'mde.inbox-compact-text', 'mde.inbox-group-steps', 'mde.inbox-expand-file-changes']) localStorage.removeItem(key)
+    for (const key of ['mde.inbox-group-steps', 'mde.inbox-expand-file-changes', 'mde.inbox-command-names', INBOX_TURN_CHANGES_STORAGE_KEY]) localStorage.removeItem(key)
   } catch { /* nothing saved */ }
-  useInboxView.setState({ compactChat: false, groupSteps: false, expandFileChanges: false, compactSubagents: false })
+  useInboxView.setState({ groupSteps: true, expandFileChanges: false, commandNames: true, turnChanges: true })
   page = { messages: turn(), older: null, running: false }
   useInboxChat.setState({ folders: [], composer: {}, foldersLoaded: true, options: {}, threads: {}, recent: [], titleRegenerations: {} })
   useWorkspace.setState({
@@ -106,116 +98,49 @@ afterEach(async () => {
   vi.unstubAllGlobals()
 })
 
-describe('the layout menu', () => {
-  const openMenu = () => act(async () => { q(TOGGLE)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
-  const entry = (id: string): HTMLElement | null => document.body.querySelector<HTMLElement>(`[data-testid="${id}"]`)
-  const grayed = (id: string): boolean => entry(id)!.hasAttribute('data-disabled')
-  const closeMenu = () => act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
+describe('the view options', () => {
+  const openMenu = () => act(async () => { q(MENU)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+  const options = (): string[] => Array.from(document.body.querySelectorAll('[role="menuitemcheckbox"]')).map((item) => item.getAttribute('data-testid')!.replace('inbox-setting-', ''))
+  const entry = (id: string): HTMLElement => document.body.querySelector<HTMLElement>(`[data-testid="inbox-setting-${id}"]`)!
 
-  it('holds the switches of the Compact layout, which turn its changes panel and names off', async () => {
-    useInboxView.setState({ compactChat: true, turnChanges: true, commandNames: true })
+  it('has three switches, and under the one for grouping the one that goes with its state', async () => {
+    await render()
+    expect(q(`[data-testid="inbox-thread-view"] ${MENU}`)!.getAttribute('aria-label')).toBe('View options')
+    await openMenu()
+    expect(options()).toEqual(['group-steps', 'command-names', 'turn-changes'])
+    expect(['group-steps', 'command-names', 'turn-changes'].map((id) => entry(id).getAttribute('aria-checked'))).toEqual(['true', 'true', 'true'])
+    // The menu stays open, so the other switch comes in where the first one was.
+    await click(entry('group-steps'))
+    expect(options()).toEqual(['group-steps', 'expand-file-changes', 'turn-changes'])
+    expect(entry('expand-file-changes').getAttribute('aria-checked')).toBe('false')
+    expect(localStorage.getItem('mde.inbox-group-steps')).toBe('off')
+  })
+
+  it('keeps the choice of a switch while it is left out', async () => {
     await render()
     await openMenu()
-    expect(entry('inbox-setting-turn-changes')!.textContent).toContain('Changes after each turn')
-    expect(entry('inbox-setting-turn-changes')!.getAttribute('aria-checked')).toBe('true')
-    // The switches of Every step keep their place, grayed out.
-    expect(grayed('inbox-setting-group-steps')).toBe(true)
-    expect(grayed('inbox-setting-expand-file-changes')).toBe(true)
-    expect(grayed('inbox-setting-turn-changes')).toBe(false)
-    expect(grayed('inbox-setting-compact-subagents')).toBe(false)
-    await act(async () => entry('inbox-setting-turn-changes')!.click())
-    expect(useInboxView.getState().turnChanges).toBe(false)
-    expect(localStorage.getItem('mde.inbox-turn-changes')).toBe('off')
-
-    await openMenu()
-    expect(entry('inbox-setting-command-names')!.textContent).toContain('Command and tool names')
-    await act(async () => entry('inbox-setting-command-names')!.click())
-    expect(useInboxView.getState().commandNames).toBe(false)
+    await click(entry('command-names'))
     expect(localStorage.getItem('mde.inbox-command-names')).toBe('off')
-
-    await openMenu()
-    expect(entry('inbox-setting-compact-subagents')!.textContent).toContain('Subagents')
-    expect(entry('inbox-setting-compact-subagents')!.getAttribute('aria-checked')).toBe('false')
-    await act(async () => entry('inbox-setting-compact-subagents')!.click())
-    expect(useInboxView.getState().compactSubagents).toBe(true)
-    expect(localStorage.getItem('mde.inbox-compact-subagents')).toBe('on')
-    useInboxView.setState({ compactSubagents: false })
-    useInboxView.setState({ turnChanges: true, commandNames: true })
-  })
-
-  it('holds the switches of Every step, and those of the lines only while it groups its steps', async () => {
-    await render()
-    await openMenu()
-    expect(grayed('inbox-setting-turn-changes')).toBe(true)
-    expect(grayed('inbox-setting-compact-subagents')).toBe(true)
-    expect(grayed('inbox-setting-command-names')).toBe(true)
-    expect(grayed('inbox-setting-group-steps')).toBe(false)
-    expect(entry('inbox-setting-expand-file-changes')!.getAttribute('aria-checked')).toBe('false')
-    expect(entry('inbox-setting-group-steps')!.getAttribute('aria-checked')).toBe('false')
-    await act(async () => entry('inbox-setting-group-steps')!.click())
-    expect(useInboxView.getState().groupSteps).toBe(true)
-    expect(localStorage.getItem('mde.inbox-group-steps')).toBe('on')
-
-    await openMenu()
-    expect(grayed('inbox-setting-compact-subagents')).toBe(false)
-    expect(grayed('inbox-setting-command-names')).toBe(false)
-    expect(grayed('inbox-setting-turn-changes')).toBe(true)
-    await act(async () => entry('inbox-setting-expand-file-changes')!.click())
-    expect(useInboxView.getState().expandFileChanges).toBe(true)
+    await click(entry('group-steps'))
+    await click(entry('expand-file-changes'))
     expect(localStorage.getItem('mde.inbox-expand-file-changes')).toBe('on')
-    await closeMenu()
+    await click(entry('group-steps'))
+    expect(entry('command-names').getAttribute('aria-checked')).toBe('false')
+    await click(entry('group-steps'))
+    expect(entry('expand-file-changes').getAttribute('aria-checked')).toBe('true')
+    await click(entry('turn-changes'))
+    expect(useInboxView.getState().turnChanges).toBe(false)
+    expect(localStorage.getItem(INBOX_TURN_CHANGES_STORAGE_KEY)).toBe('off')
   })
 
-  it('is in the header of a conversation, showing the layout chosen', async () => {
-    await render()
-    const toggle = q(`[data-testid="inbox-thread-view"] ${TOGGLE}`)!
-    expect(toggle.getAttribute('aria-label')).toBe('Layout: Every step')
-    expect(toggle.dataset.layout).toBe('full')
-  })
-
-  it('offers two layouts, and remembers the one chosen', async () => {
-    await render()
-    await openMenu()
-    expect(document.body.querySelectorAll('[data-testid^="chat-layout-"]')).toHaveLength(2)
-    await closeMenu()
-    await chooseLayout('compact')
-    expect(q(TOGGLE)!.dataset.layout).toBe('compact')
-    expect(q(TOGGLE)!.getAttribute('aria-label')).toBe('Layout: Compact')
-    expect(localStorage.getItem(INBOX_COMPACT_CHAT_STORAGE_KEY)).toBe('on')
-    expect(getInboxCompactChat()).toBe(true)
-
-    await chooseLayout('full')
-    expect(q(TOGGLE)!.dataset.layout).toBe('full')
-    expect(localStorage.getItem(INBOX_COMPACT_CHAT_STORAGE_KEY)).toBe('off')
-    expect(getInboxCompactChat()).toBe(false)
-  })
-
-  it('carries a choice of Compact with text over to Every step with its steps grouped, once', () => {
-    localStorage.setItem('mde.inbox-compact-text', 'on')
-    localStorage.setItem(INBOX_COMPACT_CHAT_STORAGE_KEY, 'on')
-    expect(getInboxCompactChat()).toBe(false)
-    expect(getInboxGroupSteps()).toBe(true)
-    expect(localStorage.getItem('mde.inbox-compact-text')).toBeNull()
-    // Every step chosen after it, with the old switch left behind: nothing to carry over.
-    localStorage.setItem('mde.inbox-compact-text', 'on')
-    localStorage.setItem(INBOX_COMPACT_CHAT_STORAGE_KEY, 'off')
-    localStorage.removeItem('mde.inbox-group-steps')
-    expect(getInboxCompactChat()).toBe(false)
-    expect(getInboxGroupSteps()).toBe(false)
-    expect(localStorage.getItem('mde.inbox-compact-text')).toBeNull()
-  })
-
-  it('is Compact when nothing was saved, and when storage cannot be read', () => {
-    expect(getInboxCompactChat()).toBe(true)
-    saveInboxCompactChat(false)
-    expect(getInboxCompactChat()).toBe(false)
+  it('groups steps and leaves diffs shut when nothing was saved, and when storage cannot be read', () => {
+    expect([getInboxGroupSteps(), getInboxExpandFileChanges()]).toEqual([true, false])
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('blocked') } })
-    expect(getInboxCompactChat()).toBe(true)
-    expect(getInboxGroupSteps()).toBe(false)
+    expect([getInboxGroupSteps(), getInboxExpandFileChanges()]).toEqual([true, false])
   })
 })
 
-describe('a conversation in compact mode', () => {
+describe('a conversation with its steps grouped', () => {
   it('folds a command, its process notification and later thinking into one activity line', async () => {
     const notice = parseMessage({
       id: 'n_process', type: 'synthetic', description: 'python3 server.py',
@@ -229,11 +154,10 @@ describe('a conversation in compact mode', () => {
         step('a_answer', [{ kind: 'reasoning', text: 'The server has stopped.' }, { kind: 'text', text: 'The server has been stopped. Port 8000 is now free.' }]),
       ], older: null, running: false,
     }
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a_answer"]')).not.toBeNull())
     expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Thought, ran 1 command and received 1 update')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('kill received 1 update')
     expect(q('[data-testid="chat-message-n_process"]')).toBeNull()
     expect(q('[data-testid="chat-reasoning"]')).toBeNull()
     expect(text(q('[data-testid="chat-message-a_answer"]'))).toContain('Port 8000 is now free.')
@@ -244,7 +168,7 @@ describe('a conversation in compact mode', () => {
     expect(text(row)).toContain('python3 server.py')
     await click(row.querySelector('button'))
     expect(text(row)).toContain('received SIGTERM and exited cleanly')
-    await chooseLayout('full')
+    await act(async () => useInboxView.getState().setGroupSteps(false))
     expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
     expect(q('[data-testid="chat-message-n_process"]')).not.toBeNull()
     expect(q('[data-testid="chat-reasoning"]')).not.toBeNull()
@@ -255,7 +179,6 @@ describe('a conversation in compact mode', () => {
       messages: [prompt, parseMessage({ id: 'n_context', type: 'system', text: 'Background job finished.', description: 'Job finished' })!, step('a_answer', [{ kind: 'text', text: 'Ready.' }])],
       older: null, running: false,
     }
-    useInboxView.setState({ compactChat: true })
     await render()
     // One step is drawn as its own row, rather than as a line that opens onto it.
     await vi.waitFor(() => expect(q('[data-testid="chat-note-n_context"]')).not.toBeNull())
@@ -264,7 +187,8 @@ describe('a conversation in compact mode', () => {
     expect(text(q('[data-testid="chat-note-n_context"]'))).toBe('Job finished')
   })
 
-  it('shows every step as it always did until compact is turned on', async () => {
+  it('shows every step as a row of its own with grouping off', async () => {
+    useInboxView.setState({ groupSteps: false })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a4"]')).not.toBeNull())
     // Each step has its own message, and two commands are two rows, not a group.
@@ -272,98 +196,40 @@ describe('a conversation in compact mode', () => {
     expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
   })
 
-  it('folds everything but the answer into one line, across the steps of the turn', async () => {
-    useInboxView.setState({ compactChat: true })
+  it('folds the work between the words into lines, across the steps of the turn', async () => {
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a4"]')).not.toBeNull())
-
-    // Only the answer is drawn as it is; what the agent said on the way is part of the line.
     const groups = all('[data-testid="chat-activity"]')
     expect(groups).toHaveLength(1)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Thought, wrote an update, read 1 file and ran 3 commands')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test ×2 git status read 1 file')
     expect(groups[0]!.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
-    expect(text(q('[data-testid="chat-message-a1"]'))).not.toContain('I will check the failing test.')
+    expect(text(q('[data-testid="chat-message-a1"]'))).toContain('I will check the failing test.')
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
     expect(q('[data-testid="chat-reasoning"]')).toBeNull()
-    expect(q('[data-testid="chat-said"]')).toBeNull()
     // The steps that only did work have nothing left to draw.
     expect(q('[data-testid="chat-message-a2"]')).toBeNull()
     expect(q('[data-testid="chat-message-a3"]')).toBeNull()
     expect(text(q('[data-testid="chat-message-a4"]'))).toBe('All fixed.')
 
-    // Opening the line shows every step, from all the messages that did them, the words among them.
+    // Opening the line shows every step, from all the messages that did them.
     await click(groups[0]!.querySelector('button'))
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(4)
     expect(q('[data-testid="chat-reasoning"]')).not.toBeNull()
-    expect(text(q('[data-testid="chat-said"]'))).toBe('Said I will check the failing test.')
-  })
-
-  it('folds the words the agent wrote between its tool calls, and shows the last ones', async () => {
-    page = {
-      messages: [
-        prompt,
-        step('a1', [{ kind: 'text', text: 'Let me look at the **handler**.' }, read('reset.ts')]),
-        step('a2', [{ kind: 'text', text: 'The cause is clear now.\n\nI will fix it.' }, shell('npm test')]),
-        step('a3', [{ kind: 'text', text: 'Fixed it.' }]),
-      ],
-      older: null,
-      running: false,
-    }
-    useInboxView.setState({ compactChat: true })
-    await render()
-    await vi.waitFor(() => expect(q('[data-testid="chat-message-a3"]')).not.toBeNull())
-    expect(text(q('[data-testid="chat-message-a1"]'))).not.toContain('Let me look')
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Wrote 2 updates, read 1 file and ran 1 command')
-    expect(text(q('[data-testid="chat-message-a3"]'))).toBe('Fixed it.')
-
-    await click(q('[data-testid="chat-activity"] button'))
-    const said = all('[data-testid="chat-said"]')
-    expect(said.map((row) => text(row))).toEqual(['Said Let me look at the handler.', 'Said The cause is clear now.'])
-    // A row opens onto all of the words, as the text it was written as.
-    await click(said[1]!.querySelector('button'))
-    expect(text(said[1]!)).toContain('I will fix it.')
-  })
-
-  it('shows the words between the tool calls with the text setting, still folding the calls and thoughts', async () => {
-    page = {
-      messages: [
-        prompt,
-        step('a1', [{ kind: 'text', text: 'Let me look at the **handler**.' }, read('reset.ts')]),
-        step('a2', [{ kind: 'reasoning', text: 'Hmm' }, { kind: 'text', text: 'The cause is clear now.' }, shell('npm test')]),
-        step('a3', [{ kind: 'text', text: 'Fixed it.' }]),
-      ],
-      older: null,
-      running: false,
-    }
-    useInboxView.setState({ compactChat: false, groupSteps: true })
-    await render()
-    await vi.waitFor(() => expect(q('[data-testid="chat-message-a3"]')).not.toBeNull())
-    expect(text(q('[data-testid="chat-message-a1"]'))).toContain('Let me look at the handler.')
-    expect(text(q('[data-testid="chat-message-a2"]'))).toContain('The cause is clear now.')
-    expect(all('[data-testid="chat-activity-summary"]').map((line) => text(line))).toEqual(['Thought and read 1 file'])
-    // A command alone is its own row, which names it.
-    expect(text(q('[data-testid="chat-message-a2"] [data-testid^="chat-tool-"]'))).toContain('Ran npm test')
-    expect(q('[data-testid="chat-said"]')).toBeNull()
-
-    // Plain compact folds the words back into one line.
-    await chooseLayout('compact')
-    expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
-    expect(text(q('[data-testid="chat-message-a3"]'))).toBe('Fixed it.')
   })
 
   it('draws the words being written as they are, while no more work has followed them', async () => {
     page = { messages: [prompt, step('a1', [shell('npm test'), { kind: 'text', text: 'The test fails because' }], false)], older: null, running: true }
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a1"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-message-a1"]'))).toContain('The test fails because')
-    expect(q('[data-testid="chat-activity"]')).toBeNull()
-    expect(q('[data-testid^="chat-tool-"]')!.getAttribute('data-status')).toBe('completed')
-    expect(q('[data-testid="chat-said"]')).toBeNull()
+    // The command before the words is over: its line says how it ended, and nothing on it is under way.
+    expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(false)
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test')
+    expect(q('[data-testid="chat-activity-now"]')).toBeNull()
   })
 
-  it('keeps the words the agent writes on its way while it works, and folds them once the turn is over', async () => {
+  it('keeps the words the agent writes on its way between the work before and after them', async () => {
     const words = { kind: 'text', text: 'The test fails because the redirect is wrong.' } as const
     page = {
       messages: [prompt, step('a1', [shell('npm test'), words, shell('git diff', { status: 'running', exitCode: undefined, output: undefined })], false)],
@@ -371,56 +237,39 @@ describe('a conversation in compact mode', () => {
       running: true,
     }
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a1"]')).not.toBeNull())
-    // While it works the words stay where they were written, between the work before and after them (one step each,
-    // so drawn as its row), so they do not flash up and fold away as the next step starts.
+    // While it works the words stay where they were written, between the work before and after them (the
+    // one that is over as its line, the one that runs as its row).
     const message = q('[data-testid="chat-message-a1"]')!
     expect(text(message)).toContain('The test fails')
-    expect(q('[data-testid="chat-activity"]')).toBeNull()
+    expect(all('[data-testid="chat-activity-summary"]').map((line) => text(line))).toEqual(['npm test'])
     const rows = all('[data-testid^="chat-tool-"][data-status]')
-    expect(rows.map((row) => row.getAttribute('data-status'))).toEqual(['completed', 'running'])
+    expect(rows.map((row) => row.getAttribute('data-status'))).toEqual(['running'])
     expect(text(message).indexOf('npm test')).toBeLessThan(text(message).indexOf('The test fails'))
     expect(text(message).indexOf('The test fails')).toBeLessThan(text(message).indexOf('git diff'))
   })
 
-  it('folds the words on the way into the line once the turn is over', async () => {
-    page = {
-      messages: [prompt, step('a1', [shell('npm test'), { kind: 'text', text: 'The test fails because the redirect is wrong.' }, shell('git diff')]), step('a2', [{ kind: 'text', text: 'Fixed it.' }])],
-      older: null,
-      running: false,
-    }
-    useInboxView.setState({ compactChat: true })
-    await render()
-    await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
-    expect(text(q('[data-testid="chat-message-a1"]'))).not.toContain('The test fails')
-    expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Wrote an update and ran 2 commands')
-  })
-
-  it('puts the steps back when compact is turned off, and folds them again when it is turned on', async () => {
-    useInboxView.setState({ compactChat: true })
+  it('gives every step its row when grouping is turned off, and folds them again when it is turned on', async () => {
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a4"]')).not.toBeNull())
     expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
 
-    await chooseLayout('full')
+    await act(async () => useInboxView.getState().setGroupSteps(false))
     expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
     for (const id of ['a1', 'a2', 'a3']) expect(q(`[data-testid="chat-message-${id}"]`)).not.toBeNull()
 
-    await chooseLayout('compact')
+    await act(async () => useInboxView.getState().setGroupSteps(true))
     expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
     expect(q('[data-testid="chat-message-a2"]')).toBeNull()
   })
 
   it('starts a file change shut, as a line with its counts, and opens it when asked', async () => {
-    page = { messages: [prompt, step('a1', [{ kind: 'text', text: 'Fixing it.' }, edit()]), step('a2', [{ kind: 'text', text: 'Done.' }])], older: null, running: false }
-    useInboxView.setState({ compactChat: true })
+    page = { messages: [prompt, step('a1', [{ kind: 'text', text: 'Fixing it.' }, edit(), read('a.ts')]), step('a2', [{ kind: 'text', text: 'Done.' }])], older: null, running: false }
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(q('[data-testid="chat-diff"]')).toBeNull()
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Wrote an update and edited 1 file')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Edited 1 file and read 1 file')
     await click(q('[data-testid="chat-activity"] button'))
     const row = q('[data-testid="chat-diff"]')!
     expect(row.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
@@ -430,12 +279,12 @@ describe('a conversation in compact mode', () => {
     await click(row.querySelector('button'))
     expect(all('.file-diff-row')).toHaveLength(3)
 
-    // Every step starts it shut too, unless its file changes are expanded.
-    await chooseLayout('full')
-    expect(all('.file-diff-row')).toHaveLength(0)
+    // Expanding them is for steps that are not grouped.
     await act(async () => useInboxView.getState().setExpandFileChanges(true))
-    await chooseLayout('compact')
-    await chooseLayout('full')
+    await click(q('[data-testid="chat-activity"] button'))
+    await click(q('[data-testid="chat-activity"] button'))
+    expect(all('.file-diff-row')).toHaveLength(0)
+    await act(async () => useInboxView.getState().setGroupSteps(false))
     expect(all('.file-diff-row')).toHaveLength(3)
   })
 
@@ -445,19 +294,18 @@ describe('a conversation in compact mode', () => {
     page = {
       messages: [
         prompt,
-        step('a1', [{ kind: 'reasoning', text: 'I will create the server.' }, { kind: 'text', text: 'Writing the file.' }, write]),
+        step('a1', [{ kind: 'reasoning', text: 'I will create the server.' }, write]),
         step('a2', [patch]),
         parseMessage({ id: 'n_process', type: 'synthetic', description: 'python3 server.py', text: 'Process started.' })!,
         step('a3', [{ kind: 'reasoning', text: 'Now test it.' }, shell('curl http://localhost:8000')]),
         step('a4', [{ kind: 'text', text: 'Done! The server works.' }]),
       ], older: null, running: false,
     }
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a4"]')).not.toBeNull())
     expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
     expect(text(q('[data-testid="chat-activity-summary"]')))
-      .toBe('Thought 2 times, wrote an update, wrote 1 file, applied 1 patch, ran 1 command and received 1 update')
+      .toBe('curl wrote 1 file, applied 1 patch and received 1 update')
     expect(q('[data-testid="chat-diff"]')).toBeNull()
     expect(q('[data-testid="chat-reasoning"]')).toBeNull()
     expect(text(q('[data-testid="chat-message-a4"]'))).toBe('Done! The server works.')
@@ -467,37 +315,19 @@ describe('a conversation in compact mode', () => {
     expect(q('[data-testid="chat-note-n_process"]')).not.toBeNull()
   })
 
-  it('keeps subagent cards inside the group with their details intact', async () => {
+  it('draws subagents as their cards between the lines, with their model', async () => {
     const subagent = (id: string) => tool('subagent', { agent: 'general', description: `Review ${id}`, prompt: 'Check the server.' }, {
-      output: 'Looks good.', subagent: { sessionId: `ses_${id}`, model: { id: 'review-model', providerId: 'p', variant: 'high' } },
+      status: 'running', subagent: { sessionId: `ses_${id}`, model: { id: 'review-model', providerId: 'p', variant: 'high' } },
     })
-    page = { messages: [prompt, step('a1', [subagent('one'), subagent('two')]), step('a2', [shell('npm test'), { kind: 'text', text: 'All done.' }])], older: null, running: false }
-    useInboxView.setState({ compactChat: true })
+    page = { messages: [prompt, step('a1', [read('server.py'), subagent('one'), subagent('two')]), step('a2', [shell('npm test'), { kind: 'text', text: 'All done.' }])], older: null, running: false }
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a2"]')).not.toBeNull())
-    expect(all('[data-testid="chat-activity"]')).toHaveLength(1)
-    expect(q('[data-testid="chat-subagents"]')).toBeNull()
-    await click(q('[data-testid="chat-activity"] button'))
     expect(all('[data-testid="chat-subagents"]')).toHaveLength(1)
     expect(all('[data-testid^="chat-subagent-"]')).toHaveLength(2)
     expect(all('[aria-label="Model: review-model · high"]')).toHaveLength(2)
-    await chooseLayout('full')
-    expect(q('[data-testid="chat-subagents"]')).not.toBeNull()
-  })
-
-  it('draws the subagent cards between the lines when the Subagents switch is on', async () => {
-    const subagent = (id: string) => tool('subagent', { agent: 'general', description: `Review ${id}`, prompt: 'Check the server.' }, {
-      status: 'running', subagent: { sessionId: `ses_${id}`, model: { id: 'review-model', providerId: 'p' } },
-    })
-    page = { messages: [prompt, step('a1', [read('server.py'), subagent('one'), subagent('two')]), step('a2', [shell('npm test'), { kind: 'text', text: 'All done.' }])], older: null, running: false }
-    useInboxView.setState({ compactChat: true, compactSubagents: true })
-    await render()
-    await vi.waitFor(() => expect(q('[data-testid="chat-message-a2"]')).not.toBeNull())
-    expect(all('[data-testid="chat-subagents"]')).toHaveLength(1)
-    expect(all('[aria-label="Model: review-model"]')).toHaveLength(2)
     expect(q('[data-testid="chat-activity"] [data-testid="chat-subagents"]')).toBeNull()
-    useInboxView.setState({ compactSubagents: false })
-    await vi.waitFor(() => expect(q('[data-testid="chat-subagents"]')).toBeNull())
+    await act(async () => useInboxView.getState().setGroupSteps(false))
+    expect(all('[data-testid="chat-subagents"]')).toHaveLength(1)
   })
 
   it('shows a question with the words that lead up to it, and starts a new line for the work after the answer', async () => {
@@ -512,17 +342,14 @@ describe('a conversation in compact mode', () => {
       older: null,
       running: false,
     }
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a3"]')).not.toBeNull())
     const groups = all('[data-testid="chat-activity"]')
-    expect(groups.map((group) => text(group.querySelector('button')))).toEqual([
-      'Wrote an update and read 1 file',
-      'Ran 2 commands · python3, npm test',
-    ])
+    // The read before the question is a row, as a step alone is.
+    expect(groups.map((group) => text(group.querySelector('button')))).toEqual(['python3 npm test'])
     const message = q('[data-testid="chat-message-a1"]')!
     expect(text(message)).toContain('The server can listen on 8000 or 9000.')
-    expect(text(message)).not.toContain('I will check the config.')
+    expect(text(message)).toContain('I will check the config.')
     const answered = q('[data-testid="chat-answered-question"]')!
     expect(text(answered)).toContain('Which port?')
     expect(text(answered)).toContain('8000')
@@ -537,7 +364,6 @@ describe('a conversation in compact mode', () => {
     api.chat.requests.mockResolvedValueOnce(answer)
     page = { messages: [prompt, step('a1', [tool('write', { filePath: '/home/me/app/server.py' }, { status: 'running' }), tool('question', {}, { status: 'running' })], false)], older: null, running: true }
     useWorkspace.setState({ inboxThreads: [thread({ status: 'attention', attentionReason: 'question' })] })
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-question-form_active"]')).not.toBeNull())
     // The write alone is its own row, and starts shut.
@@ -551,7 +377,6 @@ describe('a conversation in compact mode', () => {
 
   it.each(['write', 'edit'])('shows a failed %s alone as its own row, shut and marked failed', async (name) => {
     page = { messages: [prompt, step('a1', [tool(name, {}, { status: 'error', error: 'Operation failed.' })]), step('a2', [{ kind: 'text', text: 'It failed.' }])], older: null, running: false }
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a1"] [data-testid^="chat-tool-"]')).not.toBeNull())
     expect(q('[data-testid="chat-activity"]')).toBeNull()
@@ -560,16 +385,8 @@ describe('a conversation in compact mode', () => {
     expect(row.querySelector('button')?.getAttribute('aria-expanded') ?? 'false').toBe('false')
   })
 
-  it.each(['subagent'])('keeps failed %s activity visible in the collapsed failure count', async (name) => {
-    page = { messages: [prompt, step('a1', [tool(name, {}, { status: 'error', error: 'Operation failed.' })]), step('a2', [{ kind: 'text', text: 'It failed.' }])], older: null, running: false }
-    useInboxView.setState({ compactChat: true })
-    await render()
-    await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
-    expect(text(q('[data-testid="chat-activity"] button'))).toContain('1 failed')
-    expect(q('[data-testid="chat-activity"] button')?.getAttribute('aria-expanded')).toBe('false')
-  })
-
-  it('starts a file change shut in Every step, and open when its file changes are expanded', async () => {
+  it('starts a file change shut with grouping off, and open when file changes are expanded', async () => {
+    useInboxView.setState({ groupSteps: false })
     page = { messages: [prompt, step('a1', [edit()])], older: null, running: false }
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-diff"]')).not.toBeNull())
@@ -587,72 +404,68 @@ describe('a conversation in compact mode', () => {
   it('keeps the line working in the pause between two steps', async () => {
     page = { messages: [prompt, step('a1', [shell('npm test')]), step('a2', [shell('npm run build')])], older: null, running: true }
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(true)
-    // Nothing runs between the steps, so the dots show the model thinking.
-    expect(q('[data-testid="chat-activity"] [data-testid="work-mark"]')?.getAttribute('data-pattern')).toBe('think')
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Thinking')
+    // What the commands came to, and under it that the model is thinking, as nothing runs between the steps.
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test npm run build')
+    expect(all('[data-testid="chat-activity"] [data-testid="work-mark"]').map((mark) => mark.getAttribute('data-pattern'))).toEqual(['think'])
+    expect(text(q('[data-testid="chat-activity-now"]'))).toBe('Thinking')
   })
 
   it('draws a single finished step as the spinning line while the agent works on', async () => {
     page = { messages: [prompt, step('a1', [shell('npm test')])], older: null, running: true }
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     expect(q('[data-testid="chat-activity"]')!.hasAttribute('data-live')).toBe(true)
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
   })
 
-  it('shows the work in progress as one shut line that spins, not as the rows of each step', async () => {
+  it('shows the work in progress under the results so far, shut, not as the rows of each step', async () => {
     page = {
       messages: [prompt, step('a1', [shell('npm test')]), step('a2', [shell('npm run build', { status: 'running', exitCode: undefined, output: undefined })], false)],
       older: null,
       running: true,
     }
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
     const group = q('[data-testid="chat-activity"]')!
     expect(group.hasAttribute('data-live')).toBe(true)
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Running npm run build')
-    expect(q('[data-testid="chat-activity-commands"]')).toBeNull()
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test')
+    expect(text(q('[data-testid="chat-activity-now"]'))).toBe('Running npm run build')
     expect(group.querySelector('button')!.getAttribute('aria-expanded')).toBe('false')
     expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
   })
 
   it('keeps a failure in sight on the shut line', async () => {
     page = { messages: [prompt, step('a1', [shell('npm test', { exitCode: 1 }), read('a.ts')]), step('a2', [{ kind: 'text', text: 'It failed.' }])], older: null, running: false }
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-activity"]')).not.toBeNull())
-    expect(text(q('[data-testid="chat-activity"] button'))).toContain('1 failed')
+    expect(text(q('[data-testid="chat-activity"] button'))).toBe('npm test exit 1 read 1 file')
   })
 
   it('still shows an error a step ended with, when that step has no activity of its own', async () => {
     page = { messages: [prompt, step('a1', [shell('npm test')]), { ...step('a2', [shell('npm run build')]), error: 'The provider closed the connection.' } as ChatMessage], older: null, running: false }
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a2"]')).not.toBeNull())
     expect(text(q('[data-testid="chat-error-a2-text"]'))).toBe('The provider closed the connection.')
     // A failure: red, announced, and marked as OpenCode's.
     expect(q('[data-testid="chat-error-a2"]')!.getAttribute('role')).toBe('alert')
     expect(text(q('[data-testid="chat-error-a2-source"]'))).toBe('OpenCode')
-    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('Ran 2 commands')
+    expect(text(q('[data-testid="chat-activity-summary"]'))).toBe('npm test npm run build')
   })
 })
 
 describe('run failure messages', () => {
-  it.each(['full', 'compact', 'grouped'] as const)('shows the boxed error once in the %s layout', async (layout) => {
+  it.each([true, false])('shows the boxed error once with grouping %s', async (groupSteps) => {
     const failure = parseMessage({ id: 'n1', type: 'idle', outcome: 'failed', error: { message: 'Rate limited' }, time: { created: 3 } })!
     page = {
       messages: [prompt, { ...step('a1', []), error: 'Rate limited' } as ChatMessage, failure],
       older: null, running: false,
     }
-    useInboxView.setState({ compactChat: layout === 'compact', groupSteps: layout === 'grouped' })
+    useInboxView.setState({ groupSteps })
     await render()
     await vi.waitFor(() => expect(text(q('[data-testid="chat-error-a1-text"]'))).toBe('Rate limited'))
     expect(q('[data-testid="chat-message-n1"]')).toBeNull()
@@ -754,10 +567,6 @@ describe('the changes after each turn', () => {
     step('a3', [{ kind: 'text', text: 'Done.' }]),
   ]
 
-  beforeEach(() => {
-    useInboxView.setState({ compactChat: true, turnChanges: true })
-  })
-
   it('ends a turn with one shut line of how many files changed and the lines that came and went', async () => {
     page = { messages: changedTurn(), older: null, running: false }
     await render()
@@ -841,14 +650,13 @@ describe('the changes after each turn', () => {
     expect(q(PANEL)).toBeNull()
   })
 
-  it('is only in compact mode, and goes when the setting is turned off', async () => {
+  it('is there with grouping on or off, and goes when the setting is turned off', async () => {
     page = { messages: changedTurn(), older: null, running: false }
-    useInboxView.setState({ compactChat: false })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-message-a3"]')).not.toBeNull())
-    expect(q(PANEL)).toBeNull()
+    expect(q(PANEL)).not.toBeNull()
 
-    await chooseLayout('compact')
+    await act(async () => useInboxView.getState().setGroupSteps(false))
     expect(q(PANEL)).not.toBeNull()
     await act(async () => useInboxView.getState().setTurnChanges(false))
     expect(q(PANEL)).toBeNull()
@@ -859,7 +667,7 @@ describe('the changes after each turn', () => {
   })
 })
 
-describe('a finished turn in the Compact layout', () => {
+describe('a finished turn', () => {
   const timed = (id: string, parts: ChatPart[], time: number, completedAt: number): ChatMessage =>
     ({ kind: 'assistant', id, time, agent: 'build', model: MODEL, parts, completed: true, completedAt }) as ChatMessage
   const finished = (): ChatMessage[] => [
@@ -869,39 +677,60 @@ describe('a finished turn in the Compact layout', () => {
     timed('a3', [{ kind: 'text', text: 'All fixed.' }], 9_010, 11_000),
   ]
 
-  it('is shut under its line, which counts the tool calls, and opens onto its steps in one click', async () => {
+  const transcript = (): string => text(q('[data-testid="chat-transcript"]'))
+
+  it('is shut under its line, which counts the tool calls, and opens onto what it drew while the agent worked', async () => {
     page = { messages: finished(), older: null, running: false }
-    useInboxView.setState({ compactChat: true })
     await render()
     await vi.waitFor(() => expect(q('[data-testid="chat-turn-toggle"]')).not.toBeNull())
     const toggle = q('[data-testid="chat-turn-toggle"]')!
     expect(text(toggle)).toBe('Worked for 10s·3 tool calls')
     expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    // Shut: the answer alone, no compact line, no words written on the way.
-    expect(text(q('[data-testid="chat-transcript"]'))).toContain('All fixed.')
-    expect(text(q('[data-testid="chat-transcript"]'))).not.toContain('I will check the failing test.')
+    // Shut: the answer alone, no line of work, no words written on the way.
+    expect(transcript()).toContain('All fixed.')
+    expect(transcript()).not.toContain('I will check the failing test.')
     expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
 
     await click(toggle)
     expect(q('[data-testid="chat-turn-toggle"]')!.getAttribute('aria-expanded')).toBe('true')
-    // Its steps are rows at once, with no second line to open.
-    expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
-    expect(all('[data-testid="chat-activity-steps"]')).toHaveLength(1)
-    expect(all('[data-testid^="chat-tool-"]')).toHaveLength(3)
-    expect(q('[data-testid="chat-reasoning"]')).not.toBeNull()
-    // The words written on the way are words, as in the other layouts, not a "Said" row.
-    expect(q('[data-testid="chat-said"]')).toBeNull()
-    expect(text(q('[data-testid="chat-activity-steps"]'))).toContain('I will check the failing test.')
-    expect(text(q('[data-testid="chat-transcript"]'))).toContain('All fixed.')
+    expect(transcript()).toContain('I will check the failing test.')
+    expect(all('[data-testid="chat-activity-summary"]').map(text)).toEqual(['npm test git status read 1 file'])
+    expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
+    expect(transcript()).toContain('All fixed.')
   })
 
-  it('keeps the other layouts open, with the line and no toggle', async () => {
+  it('is shut with grouping off too, and opens onto a row for every step', async () => {
     page = { messages: finished(), older: null, running: false }
-    useInboxView.setState({ compactChat: false, groupSteps: true })
-    await render()
-    await vi.waitFor(() => expect(q('[data-testid="chat-turn-duration"]')).not.toBeNull())
-    expect(q('[data-testid="chat-turn-toggle"]')).toBeNull()
-    expect(text(q('[data-testid="chat-transcript"]'))).toContain('I will check the failing test.')
     useInboxView.setState({ groupSteps: false })
+    await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-turn-toggle"]')).not.toBeNull())
+    expect(transcript()).not.toContain('I will check the failing test.')
+    expect(all('[data-testid^="chat-tool-"]')).toHaveLength(0)
+    await click(q('[data-testid="chat-turn-toggle"]'))
+    expect(transcript()).toContain('I will check the failing test.')
+    expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
+    expect(all('[data-testid^="chat-tool-"]')).toHaveLength(3)
+    expect(q('[data-testid="chat-reasoning"]')).not.toBeNull()
+  })
+
+  it('hides its subagents with the rest, and has them as cards when opened', async () => {
+    const subagent = tool('subagent', { agent: 'general', description: 'Review', prompt: 'Check.' }, { output: 'Fine.', subagent: { sessionId: 'ses_sub' } })
+    const messages = finished()
+    page = { messages: [messages[0]!, timed('a1', [subagent, shell('npm test')], 1_010, 4_000), messages[3]!], older: null, running: false }
+    await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-turn-toggle"]')).not.toBeNull())
+    expect(q('[data-testid="chat-subagents"]')).toBeNull()
+    await click(q('[data-testid="chat-turn-toggle"]'))
+    expect(q('[data-testid="chat-subagents"]')).not.toBeNull()
+  })
+
+  it('keeps its last words when it was stopped before an answer', async () => {
+    const stopped = parseMessage({ id: 'n1', type: 'idle', outcome: 'interrupted', time: { created: 9_500 } })!
+    page = { messages: [...finished().slice(0, 3), stopped], older: null, running: false }
+    await render()
+    await vi.waitFor(() => expect(q('[data-testid="chat-turn-toggle"]')).not.toBeNull())
+    expect(transcript()).toContain('I will check the failing test.')
+    expect(all('[data-testid="chat-activity"]')).toHaveLength(0)
+    expect(text(q('[data-testid="chat-note-n1-text"]'))).toBe('Stopped')
   })
 })

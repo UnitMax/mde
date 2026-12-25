@@ -542,24 +542,16 @@ export function reasoningPreview(text: string, max = 160): string | null {
   return sentence.length > max ? `${sentence.slice(0, max - 1)}…` : sentence
 }
 
-/** The first line of the words the agent wrote, without its markup, for a row that opens onto all of them. */
-export function textHeadline(text: string, max = 160): string {
-  const line = firstLineOf(text, plainMarkdown) ?? ''
-  return line.length > max ? `${line.slice(0, max - 1)}…` : line
-}
-
 // ---------------------------------------------------------------------------------------------------------------
 // Grouping
 
 /** What a stretch of activity is counted as in the line that sums it up. */
-export type ActivityCategory = 'thinking' | 'update' | 'read' | 'search' | 'list' | 'web' | 'write' | 'edit' | 'patch' | 'shell' | 'subagent' | 'question' | 'skill' | 'todo' | 'tool' | 'notice'
+export type ActivityCategory = 'thinking' | 'read' | 'search' | 'list' | 'web' | 'write' | 'edit' | 'patch' | 'shell' | 'subagent' | 'question' | 'skill' | 'todo' | 'tool' | 'notice'
 type ActivityNote = Extract<ChatMessage, { kind: 'note' }>
-type ActivityPart = ChatPart | ActivityNote
+type ActivityPart = Exclude<ChatPart, { kind: 'text' }> | ActivityNote
 
 export function activityCategory(part: ActivityPart): ActivityCategory {
   if (part.kind === 'note') return part.activity ?? 'notice'
-  // Words the agent wrote on its way through the work, which only the compact layout folds into a group.
-  if (part.kind === 'text') return 'update'
   if (part.kind !== 'tool') return 'thinking'
   switch (toolKind(part.name)) {
     case 'read':
@@ -596,7 +588,6 @@ export function activityCategory(part: ActivityPart): ActivityCategory {
 
 const PHRASES: Record<ActivityCategory, (count: number, active: boolean) => string> = {
   thinking: (count, active) => (active ? 'thinking' : count > 1 ? `thought ${count} times` : 'thought'),
-  update: (count, active) => (active ? 'writing an update' : count === 1 ? 'wrote an update' : `wrote ${count} updates`),
   read: (count, active) => `${active ? 'reading' : 'read'} ${plural(count, 'file')}`,
   search: (count, active) => `${active ? 'searching' : 'searched'} ${count === 1 ? 'once' : `${count} times`}`,
   list: (count, active) => `${active ? 'listing' : 'listed'} ${plural(count, 'folder')}`,
@@ -613,7 +604,10 @@ const PHRASES: Record<ActivityCategory, (count: number, active: boolean) => stri
   notice: (count) => `received ${plural(count, 'update')}`,
 }
 
-const CATEGORY_ORDER: ActivityCategory[] = ['thinking', 'update', 'read', 'search', 'list', 'web', 'write', 'edit', 'patch', 'shell', 'subagent', 'question', 'skill', 'tool', 'todo', 'notice']
+const CATEGORY_ORDER: ActivityCategory[] = ['thinking', 'read', 'search', 'list', 'web', 'write', 'edit', 'patch', 'shell', 'subagent', 'question', 'skill', 'tool', 'todo', 'notice']
+
+/** The order beside the names of commands: what was changed says more than what was looked at. */
+const QUIET_ORDER: ActivityCategory[] = ['write', 'edit', 'patch', ...CATEGORY_ORDER.filter((category) => !['write', 'edit', 'patch'].includes(category))]
 
 const ACTIVE: ReadonlySet<ChatToolStatus> = new Set(['pending', 'running'])
 
@@ -632,7 +626,7 @@ export function toolFailed(part: ActivityPart): boolean {
  * One line that sums up a stretch of activity: "Read 4 files, searched 2 times and ran 3 commands". A kind of
  * work that is still going on is in the present tense, so the line is right while the agent works too.
  */
-export function activitySummary(parts: readonly ActivityPart[], live = false): string {
+export function activitySummary(parts: readonly ActivityPart[], live = false, order: readonly ActivityCategory[] = CATEGORY_ORDER): string {
   const counts = new Map<ActivityCategory, { count: number; active: boolean }>()
   parts.forEach((part, index) => {
     const category = activityCategory(part)
@@ -642,7 +636,7 @@ export function activitySummary(parts: readonly ActivityPart[], live = false): s
     entry.active ||= part.kind === 'tool' ? isActiveTool(part) : part.kind === 'reasoning' && live && index === parts.length - 1
     counts.set(category, entry)
   })
-  const phrases = CATEGORY_ORDER.flatMap((category) => {
+  const phrases = order.flatMap((category) => {
     const entry = counts.get(category)
     return entry ? [PHRASES[category](entry.count, entry.active)] : []
   })
@@ -668,7 +662,6 @@ export function categoryWork(category: ActivityCategory): WorkPattern {
     case 'write':
     case 'edit':
     case 'patch':
-    case 'update':
     case 'todo':
       return 'write'
     default:
@@ -688,7 +681,6 @@ export interface ActivityNow {
 
 const NOW_VERBS: Record<ActivityCategory, string> = {
   thinking: 'Thinking',
-  update: 'Writing an update',
   read: 'Reading',
   search: 'Searching',
   list: 'Listing',
@@ -736,8 +728,8 @@ function nowSubject(part: ToolPart, category: ActivityCategory): string | null {
 }
 
 /**
- * The one thing these steps are doing now: the latest running step, the thought or update still being written at
- * their end, or thinking when nothing runs (the pause between two rounds of steps, while the model writes the next).
+ * The one thing these steps are doing now: the latest running step, or thinking when nothing runs (the pause between two
+ * rounds of steps, while the model writes the next).
  */
 export function activityNow(parts: readonly ActivityPart[]): ActivityNow {
   for (let index = parts.length - 1; index >= 0; index--) {
@@ -746,8 +738,6 @@ export function activityNow(parts: readonly ActivityPart[]): ActivityNow {
     const category = activityCategory(part)
     return { key: part.id, verb: NOW_VERBS[category], subject: nowSubject(part, category), work: categoryWork(category) }
   }
-  const last = parts[parts.length - 1]
-  if (last?.kind === 'text') return { key: `update:${parts.length - 1}`, verb: NOW_VERBS.update, subject: null, work: 'write' }
   // One thought after another, or the pause after one, is still the same "Thinking": the line stays put.
   return { key: 'thinking', verb: NOW_VERBS.thinking, subject: null, work: 'think' }
 }
@@ -763,8 +753,8 @@ const COMMAND_SUBCOMMANDS = new Set([
 ])
 /** Subcommands that are themselves followed by what is run: `npm run build`. */
 const COMMAND_RUNNERS = new Set(['run', 'exec', 'x', 'dlx'])
-/** How many commands a line names before it says how many more there are. */
-export const COMMAND_NAMES_SHOWN = 3
+/** How many commands a line shows before it says how many more there are. */
+export const COMMANDS_SHOWN = 3
 
 /** The first words of a piece of shell, with quotes taken off and a word that holds one cut short; enough for its name. */
 function leadingWords(text: string, count: number): string[] {
@@ -824,28 +814,127 @@ function toolNames(part: Extract<ActivityPart, { kind: 'tool' }>): string[] {
   return toolKind(part.name) === 'execute' ? [] : [part.name]
 }
 
-/**
- * The names of the commands and tools among these steps, each once, in the order they were first run: `echo`, `git
- * status`, `mde.show_view`.
- */
-export function activityNames(parts: readonly ActivityPart[]): string[] {
-  const names: string[] = []
-  const add = (name: string | null): void => {
-    if (name && !names.includes(name)) names.push(name)
-  }
-  for (const part of parts) {
-    if (part.kind !== 'tool') continue
-    const category = activityCategory(part)
-    if (category === 'shell') add(commandName(shellInfo(part).command))
-    else if (category === 'tool') toolNames(part).forEach(add)
-  }
-  return names
+/** A command or tool a stretch ran, as its line shows it: the name, and how it ended. */
+export interface CommandResult {
+  /** Stays the same while the result does. One that failed and then passed is another entry, so the line changes it over. */
+  key: string
+  name: string
+  /** The icon it belongs to, which turns red with it. */
+  icon: 'command' | 'tool'
+  /** What went wrong ("exit 1", "failed"), or null when it went well. */
+  problem: string | null
+  /** How many different commands the entry stands for: `vitest` on two files is one entry of two. */
+  count: number
+  /** How long the longest of them took, in milliseconds. */
+  durationMs: number
+  /** The commands in full. */
+  full: string[]
 }
 
-/** "echo, curl", or "echo, curl, git status +2" when there are more than `COMMAND_NAMES_SHOWN`. */
-export function activityNamesText(names: readonly string[]): string {
-  const shown = names.slice(0, COMMAND_NAMES_SHOWN).join(', ')
-  return names.length > COMMAND_NAMES_SHOWN ? `${shown} +${names.length - COMMAND_NAMES_SHOWN}` : shown
+/** The commands and tools a finished step ran, in full and by name; none for a step that ran neither, or still runs. */
+function ranBy(part: ActivityPart): { full: string; name: string }[] {
+  if (part.kind !== 'tool' || isActiveTool(part)) return []
+  const category = activityCategory(part)
+  if (category === 'shell') {
+    const command = shellInfo(part).command.trim()
+    // What fetches and runs a program (`npx vitest`) says nothing about it.
+    return [{ full: command, name: commandName(command)?.replace(/^(?:npx|bunx|uvx) /, '') ?? 'command' }]
+  }
+  return category === 'tool' ? toolNames(part).map((name) => ({ full: name, name })) : []
+}
+
+/** Whether the line of a stretch shows this step by its name and result rather than counting it. */
+export function isCommandStep(part: ActivityPart): boolean {
+  return ranBy(part).length > 0
+}
+
+/** The last file a command names, without its folder. */
+function commandFile(command: string): string | null {
+  return Array.from(command.matchAll(/(?:^|[\s/\\'"=])([\w.-]+\.[a-z]\w*)(?=$|[\s'":])/gi), (match) => match[1]!).pop() ?? null
+}
+
+/**
+ * What the commands and tools among these steps came to. Only the latest run of a command counts, so one that failed
+ * and passes now has passed. Failures come first, each on its own and with its file where the same program ran on
+ * several; what went well is one entry a name. Otherwise they are in the order they were first run.
+ */
+export function commandResults(parts: readonly ActivityPart[]): CommandResult[] {
+  const latest = new Map<string, { name: string; icon: CommandResult['icon']; problem: string | null; durationMs: number }>()
+  for (const part of parts) {
+    for (const { full, name } of ranBy(part)) {
+      const tool = part as Extract<ActivityPart, { kind: 'tool' }>
+      const problem = !toolFailed(tool) ? null : tool.exitCode ? `exit ${tool.exitCode}` : 'failed'
+      latest.set(full, { name, icon: activityCategory(part) === 'shell' ? 'command' : 'tool', problem, durationMs: tool.durationMs ?? 0 })
+    }
+  }
+  const runs = Array.from(latest, ([full, run]) => ({ full, ...run }))
+  const entries = new Map<string, CommandResult>()
+  for (const run of runs) {
+    const shared = runs.some((other) => other !== run && other.name === run.name)
+    const file = run.problem && shared ? commandFile(run.full) : null
+    const name = file ? `${run.name} ${file}` : run.name
+    const key = `${run.problem ?? 'ok'}:${name}`
+    const entry = entries.get(key)
+    if (entry) {
+      entry.count += 1
+      entry.durationMs = Math.max(entry.durationMs, run.durationMs)
+      entry.full.push(run.full)
+    } else entries.set(key, { key, name, icon: run.icon, problem: run.problem, count: 1, durationMs: run.durationMs, full: [run.full] })
+  }
+  const results = Array.from(entries.values())
+  return [...results.filter((entry) => entry.problem), ...results.filter((entry) => !entry.problem)]
+}
+
+/**
+ * The entries a line shows when there is room for `count`, in their order: failures before anything else, then what took
+ * longest, which is what a person waits for (tests, builds).
+ */
+export function pickCommands(results: readonly CommandResult[], count: number): CommandResult[] {
+  const ranked = [...results].sort((a, b) => Number(b.problem !== null) - Number(a.problem !== null) || b.durationMs - a.durationMs)
+  const picked = new Set(ranked.slice(0, count))
+  return results.filter((entry) => picked.has(entry))
+}
+
+/**
+ * Everything a line does not name, as counts: "edited 2 files and read 9 files". Thoughts are left out unless there is
+ * nothing else; null when the names say it all.
+ */
+export function quietSummary(parts: readonly ActivityPart[]): string | null {
+  const rest = parts.filter((part) => !isCommandStep(part))
+  const work = rest.filter((part) => activityCategory(part) !== 'thinking')
+  if (work.length > 0) return activitySummary(work, false, QUIET_ORDER)
+  return rest.length > 0 && rest.length === parts.length ? activitySummary(rest) : null
+}
+
+/** What an icon at the start of a line stands for. */
+export type ActivityIcon = 'command' | 'tool' | 'edit' | 'subagent' | 'web' | 'search' | 'read' | 'skill' | 'todo' | 'question' | 'notice' | 'thought'
+
+/** The kinds in the order their icons stand, which is also which of them go first when there are too many. */
+const ICON_ORDER: ActivityIcon[] = ['command', 'edit', 'subagent', 'tool', 'web', 'search', 'read', 'skill', 'todo', 'question', 'notice']
+/** The most icons one line has. */
+export const ACTIVITY_ICONS_SHOWN = 5
+
+function activityIcon(category: ActivityCategory): ActivityIcon {
+  switch (category) {
+    case 'thinking':
+      return 'thought'
+    case 'list':
+      return 'read'
+    case 'write':
+    case 'patch':
+      return 'edit'
+    case 'shell':
+      return 'command'
+    default:
+      return category
+  }
+}
+
+/** The icons of a stretch, one for each kind of work in it. A thought has one only where there is nothing else. */
+export function activityIcons(parts: readonly ActivityPart[]): ActivityIcon[] {
+  const kinds = new Set(parts.map((part) => activityIcon(activityCategory(part))))
+  const icons = ICON_ORDER.filter((kind) => kinds.has(kind)).slice(0, ACTIVITY_ICONS_SHOWN)
+  return icons.length > 0 ? icons : ['thought']
 }
 
 /** "a", "a and b", "a, b and c". */
@@ -872,19 +961,11 @@ export type ActivityItem = { part: ActivityPart; index: number; messageId?: stri
 export type RenderBlock =
   | Exclude<MessageBlock, { kind: 'part' }>
   | { kind: 'part'; part: ChatPart; index: number }
-  | { kind: 'activity'; items: ActivityItem[]; index: number; live?: boolean; flat?: boolean }
+  | { kind: 'activity'; items: ActivityItem[]; index: number; live?: boolean }
 
 type ActivityBlock = Extract<RenderBlock, { kind: 'activity' }>
 
-/** How the compact layout is set up. */
-export interface CompactOptions {
-  /** Draw the text the agent writes between its steps instead of folding it into the line (the Inbox setting "Text between steps"). */
-  showText?: boolean
-  /** Draw subagents as their cards, as Every step does, instead of folding them into the line (the "Subagents" switch). */
-  showSubagents?: boolean
-}
-
-/** One step of the agent (an assistant message) as the compact layout sees it. */
+/** One step of the agent (an assistant message) as the layout of a conversation sees it. */
 export interface FlowStep {
   id: string
   parts: readonly ChatPart[]
@@ -894,71 +975,29 @@ export interface FlowStep {
   note?: ActivityNote
 }
 
-/** Whether a part is work the agent did, as against words it wrote: a tool call, or a thought. */
-function isWork(part: ChatPart): boolean {
-  return part.kind === 'tool' || (part.kind === 'reasoning' && part.text.trim() !== '')
-}
-
 /**
  * Whether a part is a question the agent asked the person, or a view it showed them. Either is said to the person,
- * so the compact layout draws it, with the words that lead up to it, rather than folding it among the work.
+ * so it is drawn as it is rather than folded among the work.
  */
 function isQuestion(part: ChatPart): boolean {
   return part.kind === 'tool' && (toolKind(part.name) === 'question' || isShownView(part))
 }
 
 /**
- * The texts of a stretch that are the agent talking its way through its work rather than saying something to the
- * person, as `step:part` keys: those with more work after them. Thoughts and further words do not count, but a text
- * with a thought after it and nothing more is talking too (it thought on after it). A question is not more work: the
- * words just before it are what it asks about.
- */
-function talkingTexts(steps: readonly FlowStep[]): Set<string> {
-  const talking = new Set<string>()
-  // What comes next, looking back from the end: no tool call, a question, or other work; and whether a thought is first.
-  let next: 'none' | 'question' | 'work' = 'none'
-  let thought = false
-  for (let stepIndex = steps.length - 1; stepIndex >= 0; stepIndex--) {
-    const step = steps[stepIndex]!
-    if (step.note) {
-      if (step.note.activity === 'shell' || step.note.activity === 'skill') [next, thought] = ['work', false]
-      continue
-    }
-    for (let index = step.parts.length - 1; index >= 0; index--) {
-      const part = step.parts[index]!
-      if (part.kind === 'tool') [next, thought] = [isQuestion(part) ? 'question' : 'work', false]
-      else if (part.kind === 'reasoning') thought ||= part.text.trim() !== ''
-      else if (part.kind === 'text' && part.text.trim() && (next === 'work' || (next === 'none' && thought))) talking.add(`${stepIndex}:${index}`)
-    }
-  }
-  return talking
-}
-
-/**
- * The compact layout of consecutive steps of the agent, with nothing from the person between them. Everything that is
- * not said to the person is folded into one group per stretch, however short: thoughts and tool calls, and also the
- * words the agent wrote on its way, since models often think out loud in their text rather than in their thinking.
- * What is drawn as it is: the answer (the text after the last piece of work), and each question the agent asked with
- * the words that lead up to it (the text since the last tool call before it), which the question is usually about.
- * A question ends the stretch, so the work before it and the work after the answer are two lines. All other tools join
- * the group, including file changes and subagents; their full views remain inside it. A stretch runs on across the
- * steps: the agent starts a new step for every round of tool calls, so a turn is many steps, and its activity should
- * still read as one line. The group is drawn in the step where it starts, and the steps that contributed the rest draw
+ * The grouped layout of consecutive steps of the agent, with nothing from the person between them. Every stretch of
+ * thoughts and tool calls is folded into one group, however short, file changes included. What the agent says is drawn
+ * as it is and ends the stretch before it: every text it writes, a question it asks and a view it shows. So do
+ * subagents, which are drawn as their cards, those started together as one group. A stretch runs on across the steps:
+ * the agent starts a new step for every round of tool calls, so a turn is many steps, and its activity should still
+ * read as one line. The group is drawn in the step where it starts, and the steps that contributed the rest draw
  * whatever else they hold (an empty one draws nothing). Returns the blocks to draw by step.
- *
- * With `showText`, no words are folded: every text the agent wrote is drawn as it is, and ends the stretch before it,
- * so only the thoughts and tool calls between the texts fold into their lines.
- *
- * With `showSubagents`, subagents are drawn as their cards (those started together as one group) and end the stretch
- * before them, as a text does; they still count as work, so plain compact folds the words before them.
  */
-export function compactFlow(steps: readonly FlowStep[], options: CompactOptions = {}): Map<string, RenderBlock[]> {
-  const talking = options.showText ? new Set<string>() : talkingTexts(steps)
+export function activityFlow(steps: readonly FlowStep[]): Map<string, RenderBlock[]> {
   const plan = new Map<string, RenderBlock[]>()
   let open: ActivityBlock | null = null
   let last: RenderBlock | null = null
   let live = false
-  for (const [stepIndex, step] of steps.entries()) {
+  for (const step of steps) {
     const blocks: RenderBlock[] = []
     plan.set(step.id, blocks)
     if (step.note) {
@@ -973,8 +1012,8 @@ export function compactFlow(steps: readonly FlowStep[], options: CompactOptions 
     live = step.live
     for (const [index, part] of step.parts.entries()) {
       // Empty text or thinking has nothing to show yet, and does not end the stretch.
-      if ((part.kind === 'text' || part.kind === 'reasoning') && !part.text.trim()) continue
-      if (options.showSubagents && isSubagentCall(part)) {
+      if (part.kind !== 'tool' && !part.text.trim()) continue
+      if (isSubagentCall(part)) {
         open = null
         const previous = blocks[blocks.length - 1]
         if (previous?.kind === 'subagents' && previous === last) previous.parts.push(part)
@@ -985,7 +1024,7 @@ export function compactFlow(steps: readonly FlowStep[], options: CompactOptions 
         }
         continue
       }
-      if (!isQuestion(part) && (isWork(part) || talking.has(`${stepIndex}:${index}`))) {
+      if (part.kind !== 'text' && !isQuestion(part)) {
         if (!open) {
           open = { kind: 'activity', items: [], index, live: false }
           blocks.push(open)
@@ -1027,31 +1066,26 @@ export function samePlan(a: readonly RenderBlock[], b: readonly RenderBlock[]): 
 }
 
 /**
- * The compact layout of a whole conversation, by the id of each assistant message: runs of consecutive steps are laid
- * out together (`compactFlow`), including routine notifications. Other notes and user messages end a run. A layout that is the same as the one
- * in `previous` is that one, so that a message whose layout did not change is not drawn again as the conversation streams.
+ * The grouped layout of a whole conversation, by the id of each assistant message: runs of consecutive steps are laid
+ * out together (`activityFlow`), including routine notifications. Other notes and user messages end a run. A layout that
+ * is the same as the one in `previous` is that one, so that a message whose layout did not change is not drawn again as
+ * the conversation streams.
  *
  * `liveId` is the agent's newest step while the agent is at work. Its activity is live whether or not the step is
  * finished: the agent finishes a step with every round of tool calls and takes a moment to start the next, and a line
  * that stopped for each of those moments would look done many times before it is. Only when it is in the last run,
  * though: with a message from the person or a note after it, the agent is no longer at that work.
- *
- * The run the agent is at work in keeps its words as they are (`showText`), whatever the options: a text it writes on
- * its way would otherwise show while it is the last thing written and fold away as soon as the next tool call starts,
- * a flash on every step. They fold with the rest once the turn is over.
  */
-export function compactPlans(
+export function activityPlans(
   messages: readonly ChatMessage[],
   liveId: string | undefined,
   previous?: ReadonlyMap<string, RenderBlock[]>,
-  options: CompactOptions = {},
 ): Map<string, RenderBlock[]> {
   const plans = new Map<string, RenderBlock[]>()
   let run: FlowStep[] = []
   const flush = (last = false): void => {
     const steps = last ? run : run.map((step) => (step.live ? { ...step, live: false } : step))
-    const working = last && steps.some((step) => step.live)
-    for (const [id, blocks] of compactFlow(steps, working ? { ...options, showText: true } : options)) {
+    for (const [id, blocks] of activityFlow(steps)) {
       const before = previous?.get(id)
       plans.set(id, before && samePlan(before, blocks) ? before : blocks)
     }
@@ -1090,13 +1124,13 @@ function onlyNotes(block: RenderBlock): boolean {
 }
 
 /**
- * The compact layout of finished turns that are shut under their "Worked for" line, as Codex shows them: only the
- * answer stays, the text after the last thing that is not text, and the rest of the turn (its compact lines, the
- * questions it asked on the way) waits behind the line. `starts` are the ids of the messages that began a finished
- * turn; a turn runs from there to the next message from the person or the next goal note, as `turnStats` counts it.
- * Only the messages `plans` lays out are folded, so a note about how a run ended stays. A folded layout that is the
- * same as the one in `previous` is that one, so a message that did not change is not drawn again as the
- * conversation streams.
+ * The layout of finished turns that are shut under their "Worked for" line, as Codex shows them: only the answer stays,
+ * the last text the agent wrote, and the rest of the turn (its work, its subagents, the questions it asked on the way)
+ * waits behind the line. A turn that ended before its answer (it was stopped, or it failed) keeps its last words the
+ * same way, so that it does not look empty. `starts` are the ids of the messages that began a finished turn; a turn runs
+ * from there to the next message from the person or the next goal note, as `turnStats` counts it. Only the messages
+ * `plans` lays out are folded, so a note about how a run ended stays. A folded layout that is the same as the one in
+ * `previous` is that one, so a message that did not change is not drawn again as the conversation streams.
  */
 export function turnFolds(
   messages: readonly ChatMessage[],
@@ -1111,16 +1145,16 @@ export function turnFolds(
     if (start === null) return
     const blocks = members.flatMap((id) => (plans.get(id) ?? []).map((block) => ({ id, block })))
     // Routine notifications written after the answer (OpenCode updating its instructions) fold away, but they are not
-    // what the answer is measured from: the answer is the text before them, after the last other thing that is not text.
+    // what the turn is measured by.
     let end = blocks.length
     while (end > 0 && onlyNotes(blocks[end - 1]!.block)) end -= 1
-    let cut = end
-    while (cut > 0) {
-      const block = blocks[cut - 1]!.block
-      if (block.kind !== 'part' || block.part.kind !== 'text') break
-      cut -= 1
-    }
-    const answer = new Set(blocks.slice(cut, end).map((entry) => entry.block))
+    const isText = (block: RenderBlock): boolean => block.kind === 'part' && block.part.kind === 'text'
+    // The answer is the last text, usually what the turn ends with.
+    let last = end
+    while (last > 0 && !isText(blocks[last - 1]!.block)) last -= 1
+    let cut = last
+    while (cut > 0 && isText(blocks[cut - 1]!.block)) cut -= 1
+    const answer = new Set(blocks.slice(cut, last).map((entry) => entry.block))
     // A view the agent drew (show_view) is something it shows the person, like its answer, so a shut turn keeps it too.
     for (const { block } of blocks) if (block.kind === 'part' && isShownView(block.part)) answer.add(block)
     // Only what came before the answer makes the turn worth opening: routine notes after it fold away all the same, but

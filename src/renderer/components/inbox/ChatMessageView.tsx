@@ -188,7 +188,7 @@ export const ChatMessageView = memo(function ChatMessageView({
   models?: readonly ChatModel[]
   /** The agent is at work on this message; false for one the agent left unfinished. */
   working?: boolean
-  /** What to draw of an agent's step instead of laying it out alone: the compact layout, which reaches across steps. */
+  /** What to draw of an agent's step instead of laying it out alone: the grouped layout, which reaches across steps, or what a shut turn keeps. */
   plan?: readonly RenderBlock[]
   /** Offered on the user's own messages: asks to revert the conversation to just before this one. */
   onRevert?: (message: Extract<ChatMessage, { kind: 'user' }>) => void
@@ -268,7 +268,7 @@ export const ChatMessageView = memo(function ChatMessageView({
     return (
       <div data-testid={`chat-message-${message.id}`} data-chat-message={message.id} {...flowAttrs('step', 'step', true)}>
         {plan ? plan.map((block) => block.kind === 'activity'
-          ? <ActivityGroup key={`activity-${block.index}`} items={block.items} directory={directory} models={models} live={block.live ?? false} flat={block.flat} />
+          ? <ActivityGroup key={`activity-${block.index}`} items={block.items} directory={directory} live={block.live ?? false} />
           : null) : message.runFailure || message.runStopped ? (
           <ChatNotice
             testId={`chat-note-${message.id}`}
@@ -343,7 +343,7 @@ function AssistantMessage({
     () => blocks.filter((block) => block.kind !== 'part' || block.part.kind === 'tool' || block.part.text.trim()),
     [blocks],
   )
-  // In the compact layout the activity of a step may be drawn with an earlier one; a step left with nothing draws nothing.
+  // In the grouped layout the activity of a step may be drawn with an earlier one; a step left with nothing draws nothing.
   if (plan && drawn.length === 0 && !message.error) return null
   const kinds = drawn.map(blockFlow)
   return (
@@ -360,7 +360,7 @@ function AssistantMessage({
         let body: JSX.Element
         if (block.kind === 'subagents') body = <SubagentGroup parts={block.parts} models={models} />
         else if (block.kind === 'activity') {
-          body = <ActivityGroup items={block.items} directory={directory} models={models} live={block.live ?? (live && tail)} flat={block.flat} />
+          body = <ActivityGroup items={block.items} directory={directory} live={block.live ?? (live && tail)} />
         } else {
           const { part, index } = block
           if (part.kind === 'text') body = <ChatMarkdown text={part.text} truncated={part.truncated} />

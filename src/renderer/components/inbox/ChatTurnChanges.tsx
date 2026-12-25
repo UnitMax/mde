@@ -104,7 +104,7 @@ function TurnFileRow({ change }: { change: FileChange }): JSX.Element {
 }
 
 /**
- * The files one turn changed, as the line that closes it (compact mode): the counterpart of the "Worked for" line that
+ * The files one turn changed, as the line that closes it: the counterpart of the "Worked for" line that
  * opens it, under a hairline of its own. Shut, it names the first files and says how many lines came and went. Open, it
  * lists each file, and a file opens onto its diff, every change the turn made to it one after the other; the only file
  * of a turn opens onto its diff at once. Open, the line stays at the top of the conversation while the rest scrolls
