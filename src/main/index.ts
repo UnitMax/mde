@@ -24,6 +24,8 @@ import { BADGE_SIZE, badgeBitmap } from './taskbar-badge'
 import { PtyManager } from './pty/manager'
 import { TerminalDirectoryStore } from './pty/directories'
 import { DATABASE_FILE, openDatabase, type Database } from './store/database'
+import { finishImport, importOldData } from './store/import'
+import { clearOldWindow, readOldWindow } from './store/import/window'
 import { openStore } from './store/stored-file'
 import { initWorkspaceStore } from './store/workspace'
 import { InboxStore } from './inbox/store'
@@ -65,6 +67,7 @@ import { mayPreviewImage } from './image-size'
 
 let mainWindow: BrowserWindow | null = null
 let database: Database | null = null
+let windowCreated = false
 let inboxStore: InboxStore | null = null
 let inboxRecorder: InboxRecorder | null = null
 let inboxDrafts: InboxDraftStore | null = null
@@ -271,6 +274,7 @@ function windowKey(input: Electron.Input): boolean {
 }
 
 function createWindow(): void {
+  windowCreated = true
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -409,22 +413,41 @@ if (bridgeLaunch) {
     // plaintext DNS. Electron requires this call after `ready`.
     app.configureHostResolver({ secureDnsMode: 'off' })
     // The window uses the default session in development and production alike,
-    // so installing here, before any renderer loads, covers both.
-    installPermissionPolicy(session.defaultSession)
-    installRendererProtocol(session.defaultSession, join(__dirname, '../renderer'))
-    const databaseFile = join(app.getPath('userData'), DATABASE_FILE)
-    if (!await openStore({
+    // so installing here, before any renderer loads, covers both. Using the session makes Chromium open its storage, so
+    // the import, which copies that storage first, says when.
+    let sessionReady = false
+    const prepareSession = (): void => {
+      if (sessionReady) return
+      sessionReady = true
+      installPermissionPolicy(session.defaultSession)
+      installRendererProtocol(session.defaultSession, join(__dirname, '../renderer'))
+    }
+    const dataFolder = app.getPath('userData')
+    const databaseFile = join(dataFolder, DATABASE_FILE)
+    // There is no window yet, so these questions stand on their own.
+    const ask = (options: MessageBoxOptions): Promise<MessageBoxReturnValue> => dialog.showMessageBox(options)
+    const ready = await importOldData({
+      folder: dataFolder,
+      ask,
+      saveAs: async (options) => (await dialog.showSaveDialog({ ...options, defaultPath: join(app.getPath('documents'), options.defaultPath ?? '') })).filePath || undefined,
+      readWindow: () => {
+        prepareSession()
+        return readOldWindow(dataFolder, rendererUrl)
+      },
+    }) && await openStore({
       name: 'your data',
       startingOver: 'MDE is then as new, with no threads, drafts, to-dos or settings. OpenCode keeps the conversations.',
       load: () => { database = openDatabase(databaseFile) },
-      // There is no window yet, so the question stands on its own.
-      ask: (options) => dialog.showMessageBox(options),
-    })) {
+      ask,
+    })
+    if (!ready) {
       // Not `quit`, which asks about OpenCode and can be cancelled: without its data MDE has nothing to go back to.
       app.exit(0)
       return
     }
+    prepareSession()
     const db = database!
+    await finishImport(db, dataFolder, () => clearOldWindow(rendererUrl))
     initWorkspaceStore(db)
     voice.configure(db)
     if (process.platform === 'darwin') {
@@ -562,7 +585,7 @@ if (bridgeLaunch) {
       void bridgeStandby.resume()
     }
     const agentTerminals = new AgentTerminals(db)
-    const terminalReferences = new TerminalReferences(app.getPath('userData'))
+    const terminalReferences = new TerminalReferences()
     // Agents can only start threads where the Inbox runs; elsewhere nothing listens and no token is made.
     mdeMcp = !inboxEnabled() ? null : await startMdeMcp({
       userData: app.getPath('userData'),
@@ -663,7 +686,8 @@ if (bridgeLaunch) {
   })
 
   app.on('window-all-closed', () => {
-    app.quit()
+    // Not for the hidden page the import closes before there is a window.
+    if (windowCreated) app.quit()
   })
 
   app.on('before-quit', requestQuit)

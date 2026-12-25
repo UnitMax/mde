@@ -1,20 +1,21 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { STANDBY_SETTING } from './mcp/standby'
+import { DATABASE_FILE, openDatabase } from './store/database'
+import { isOldFile, LOCAL_STORAGE, OLD_DATA, PREFERENCES } from './store/import/old-files'
 
 /** Where a development build keeps its data, beside the installed app's `mde` folder. */
 export const DEV_DATA_FOLDER = 'mde-dev'
 
 /**
- * What a development build starts with from the installed app: MDE's own data. Chromium's caches are left behind, and
- * so are the MCP token and the bridges waiting to be connected again, which belong to one running MDE.
+ * What a development build starts with from the installed app: MDE's own data, in the database or in the files of an
+ * earlier version. Chromium's caches are left behind, and so are the MCP token and the bridges waiting to be connected
+ * again, which belong to one running MDE.
  */
-const COPIED = [
-  'workspace.json', 'inbox.json', 'inbox-drafts', 'inbox-asides.json', 'inbox-reviews', 'inbox-automations.json',
-  'terminal-directories.json', 'browser.json', 'browser-history.json', 'quit.json', 'tool-reviewer.json', 'sandbox.json',
-  'sandboxes.json', 'mde-mcp.json', 'voice-model.json',
-  // The window's settings and its zoom level.
-  'Local Storage', 'Preferences',
-]
+function copied(name: string, database: boolean): boolean {
+  if (database) return name === DATABASE_FILE || name === `${DATABASE_FILE}-wal`
+  return (isOldFile(name) && name !== OLD_DATA.standby) || name === LOCAL_STORAGE || name === PREFERENCES
+}
 
 /** Whether an MDE is running with this data folder, going by the marks Chromium leaves while it does. */
 export function dataFolderInUse(folder: string, platform: NodeJS.Platform = process.platform): boolean {
@@ -38,7 +39,15 @@ export function dataFolderInUse(folder: string, platform: NodeJS.Platform = proc
 
 /** Both apps would start the same threads if the copy's automations ran too. */
 function pauseAutomations(folder: string): void {
-  const file = join(folder, 'inbox-automations.json')
+  const database = join(folder, DATABASE_FILE)
+  if (existsSync(database)) {
+    const db = openDatabase(database)
+    db.run("UPDATE automation SET data = json_set(data, '$.enabled', json('false'))")
+    db.saveSetting(STANDBY_SETTING, undefined)
+    db.close()
+    return
+  }
+  const file = join(folder, OLD_DATA.automations)
   if (!existsSync(file)) return
   const stored = JSON.parse(readFileSync(file, 'utf8')) as { automations?: { enabled?: boolean }[] }
   if (!Array.isArray(stored.automations)) return
@@ -63,8 +72,9 @@ export function prepareDevData(appData: string, platform: NodeJS.Platform = proc
   rmSync(partial, { recursive: true, force: true })
   try {
     mkdirSync(partial, { recursive: true, mode: 0o700 })
-    const there = new Set(readdirSync(installed))
-    for (const name of COPIED) if (there.has(name)) cpSync(join(installed, name), join(partial, name), { recursive: true })
+    const names = readdirSync(installed)
+    const database = names.includes(DATABASE_FILE)
+    for (const name of names) if (copied(name, database)) cpSync(join(installed, name), join(partial, name), { recursive: true })
     pauseAutomations(partial)
     renameSync(partial, folder)
   } catch (error) {

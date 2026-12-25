@@ -54,7 +54,8 @@ export default defineConfig(({ command }) => ({
       rollupOptions: {
         input: {
           index: resolve(__dirname, 'src/renderer/index.html'),
-          toasts: resolve(__dirname, 'src/renderer/toasts.html')
+          toasts: resolve(__dirname, 'src/renderer/toasts.html'),
+          oldSettings: resolve(__dirname, 'src/renderer/old-settings.html')
         }
       }
     }

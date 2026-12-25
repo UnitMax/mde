@@ -23,7 +23,7 @@ import type { Database } from '../store/database'
  * never failed, so it stays off.
  */
 
-const SETTING = 'mcp-standby'
+export const STANDBY_SETTING = 'mcp-standby'
 /** How long quitting waits for OpenCode at most. */
 export const STANDBY_PAUSE_BUDGET_MS = 2000
 const LIST_TIMEOUT_MS = 800
@@ -170,7 +170,7 @@ export class BridgeStandby {
   }
 
   private write(places: StandbyPlace[]): void {
-    this.options.db.saveSetting(SETTING, places.length > 0 ? { places } : undefined)
+    this.options.db.saveSetting(STANDBY_SETTING, places.length > 0 ? { places } : undefined)
   }
 
   /**
@@ -187,7 +187,7 @@ export class BridgeStandby {
   }
 
   private async resumeAll(): Promise<void> {
-    const places = standbyPlaces(this.options.db.setting(SETTING))
+    const places = standbyPlaces(this.options.db.setting(STANDBY_SETTING))
     if (places.length === 0) return
     for (const place of places) this.waiting.set(placeKey(place), place)
     this.resuming = true
