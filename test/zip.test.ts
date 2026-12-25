@@ -49,7 +49,8 @@ describe('the backup ZIP file', () => {
       }
     }
     for (const [name, data] of files) expect((await fs.readFile(join(out, ...name.split('/')))).equals(data), name).toBe(true)
-  })
+  // PowerShell takes its time to start.
+  }, 30_000)
 
   it('leaves nothing behind, and an earlier file alone, when a file cannot be read', async () => {
     const path = join(directory, 'backup.zip')

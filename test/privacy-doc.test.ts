@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { WINDOW_SETTINGS } from '../src/shared/window-settings'
 
 const root = join(__dirname, '..')
 const privacy = readFileSync(join(root, 'PRIVACY.md'), 'utf8')
@@ -14,9 +15,13 @@ it('names every local storage key the window uses in PRIVACY.md, and none it no 
   const named = new Set([...privacy.matchAll(/`(mde\.[A-Za-z.-]+)`/g)].map((match) => match[1]!))
   expect(used.size).toBeGreaterThan(30)
   expect([...used].filter((key) => !named.has(key))).toEqual([])
-  // The database, and an example of what older versions left behind.
-  for (const other of ['mde.db', 'mde.inbox-compact-chat']) named.delete(other)
-  expect([...named].filter((key) => !used.has(key))).toEqual([])
+  // The database's files have names of the same shape.
+  expect([...named].filter((key) => !used.has(key) && !key.startsWith('mde.db'))).toEqual([])
+})
+
+it('uses only settings of the window that are on the list main accepts', () => {
+  const used = new Set([...sources('src/renderer').matchAll(/'(mde\.[A-Za-z.-]+)'/g)].map((match) => match[1]!))
+  expect([...used].sort()).toEqual([...WINDOW_SETTINGS].sort())
 })
 
 it('names every file main keeps in the user-data folder in PRIVACY.md', () => {

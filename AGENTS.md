@@ -51,7 +51,15 @@ The application version is authoritative in `package.json` and must stay synchro
 
 ## Data Migrations
 
-Versions in development usually have no users yet, so changing stored data (`inbox.json`, `workspace.json`, settings, and so on) normally needs no migration, and breaking old data is fine. Still ask when a change would affect existing data, but expect the answer to be "no migration"; only write one when told that a released version is affected.
+Everything MDE stores is in one database (see **Stored data** in `docs/architecture.md`), and released versions have users: data saved by any release from 0.2.0 on must survive an update. A change to what is stored therefore needs a way for existing data:
+
+- A new optional field in a JSON record or setting needs none: readers must accept its absence.
+- Anything else (a table, a column, a renamed or reinterpreted field) is a new step at the end of `STEPS` in `src/main/store/database.ts`, with a test that takes a database from the version before through it. Never change a step that was in a release.
+- What was never in a release can change freely; fold it into the step that is not released yet.
+
+New stored data also belongs in `PRIVACY.md`, and a new window setting on the list in `src/shared/window-settings.ts`. Do not keep data in a file of its own in the user-data directory.
+
+A development build keeps its data in `mde-dev`, apart from the installed app's.
 
 ## Security & Configuration Tips
 

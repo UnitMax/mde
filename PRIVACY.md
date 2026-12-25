@@ -4,8 +4,8 @@ This document describes the privacy and network behavior of the released MDE app
 
 ## Voice dictation
 
-Dictation is off by default. Import saves the chosen file path in `voice-model.json` in MDE's
-user data. The `mde.voice` local storage entry records preferences, including the selected input name.
+Dictation is off by default. Import saves the chosen file path in MDE's
+database. The `mde.voice` setting records preferences, including the selected input name.
 **Find inputs** enumerates audio devices. Recording uses the host microphone. Toggle recordings
 continue when MDE is minimized or another app has focus, for up to five minutes. Hold-to-record
 stops and transcribes on focus loss. During capture MDE shows a recording icon on supported
@@ -32,168 +32,152 @@ only to local addresses and to hosts you allowed; the network section explains t
 
 ## What MDE stores locally
 
-MDE writes the following data to filesystem and Chromium application storage. Its actual location
+MDE keeps its own data in one file, the SQLite database `mde.db` in Electron's user-data directory. Its actual location
 depends on the operating system and account configuration; mounted, redirected, synchronized or
-backed-up locations can place copies elsewhere. These stores are not encrypted by MDE, except for the API keys and
-the proxy password you save, as noted below.
+backed-up locations can place copies elsewhere. The file is readable only by your account, and is not encrypted by MDE,
+except for the API keys and the proxy password you save, as noted below. While MDE runs, the newest changes are in
+`mde.db-wal` beside it.
 
-- `mde.db` under Electron's user-data directory: MDE's database.
-- `workspace.json` under Electron's user-data directory: To Do projects with their task titles and
+The database holds:
+
+- **Inbox conversations**, one record for each
+  OpenCode conversation you started in the Inbox, with its session ID, OpenCode title, optional custom name, folder, target (Mac,
+  WSL distro or sandbox), Git branch, model and provider identifiers and the selected model variant (reasoning effort), last status and whether it waits for a permission or an answer, timestamps (including,
+  while a conversation is working, when its current run began), read, archived and pinned flags, when a snoozed conversation comes back and whether it came back from a snooze, for a forked conversation the session ID of the one it was forked from, the permission mode you gave a conversation when it is not the default (only its name, such as `read-only`; OpenCode keeps the rules themselves with its session), and for a conversation an agent started through the MDE MCP a mark saying so with the session ID of the conversation that asked. A conversation an automation started holds that automation's ID, and one in a sandbox the sandbox's ID, its stack, its branch and the branch it started from. For a conversation started in a Git worktree it also holds that worktree's root path, the repository's path, and the names of the new branch and the branch it was cut from, and, once you delete that worktree, when you did.
+  While the thread list's **Preview line** is on (it is off by default), each
+  conversation's record also holds the start of the agent's last reply as plain text, at most 160 characters, which
+  the list shows under the title; turning the line off deletes all of them. Apart from that it never holds prompts,
+  messages or tool data. MDE keeps at
+  most 5,000 conversations; the one with the oldest activity drops out when another is started. Dropping out, like deleting a conversation from the Inbox, leaves OpenCode's conversation alone.
+- **Inbox projects**: the folders you add (path, target, name, the icon you picked for it — the name of a built-in icon and its color, or one emoji — and timestamps; at most 200), the worktrees MDE created for you (the same record and a name made from the folder and branch; at most 100, so that more conversations can be started in them) and the folder, model and agent
+  you last chose in the Inbox composer (kept apart for sandbox threads).
+- **Unsent messages** and copies of their attachments (see **Inbox attachments and saved drafts**).
+- **Side questions**: the answered `/btw` side questions of each
+  Inbox thread (the question, the answer and when it arrived, the newest 20 per thread), so they can
+  be read again after their card is closed and after a restart. They do not expire otherwise.
+- **Review decisions**: for each tool call in an "Auto (reviewed)" thread, who
+  decided about it (the reviewer's rules or model, or you), what (allowed once, always allowed or
+  rejected), when, the model's name and how long the review took, and the reviewer's reason, at most 300 characters,
+  which can quote parts of a command, file or message. MDE stores the call ID without separate fields for the
+  command, file contents or messages. The call itself stays in OpenCode's conversation. The newest 500 decisions per
+  thread are kept, so a call's row still says who let it through after a restart. They are history only: nothing reads
+  them to approve an action.
+- **Automations**. For each, the
+  message every run sends, the project folder's ID, the agent and model, the permission mode and
+  worktree base branch if chosen, the schedule, whether it is on, when it was made, when it runs next and
+  last ran, when a run was last left out, how many runs it has made, the ID of the thread the last run started, and
+  the reason the last run failed if it did. A run sends its message to OpenCode exactly as
+  starting a thread by hand does, on its schedule and without asking again, while MDE is open.
+- **To Do**: projects with their task titles and
   descriptions, when each was created, changed and finished, and the ID of the Inbox thread or draft started from it.
-- `terminal-directories.json` under Electron's user-data directory: the last reported directory of
+- **Terminal directories**: the last reported directory of
   each terminal pane, its terminal ID, and its native/WSL target (including the
-  distro name). These plain-text records reopen fresh shells in the same folders after restarting
-  MDE. Removed panes are forgotten. Commands, terminal output and conversation content are not saved
-  in these records.
-- `browser.json` under Electron's user-data directory: whether the MDE browser is turned on (it is off until you
+  distro name). They reopen fresh shells in the same folders after restarting
+  MDE. Removed panes are forgotten. Commands, terminal output and conversation content are not saved.
+- **The MDE browser's settings**: whether it is turned on (it is off until you
   enable it in Settings → Browser), whether its pages may use WebRTC (off unless you allow it there) and the host
-  names you allowed it to open besides local addresses. Written when you change either switch and when you allow or
-  remove a host. Turning it off closes its tabs and keeps the allowed
+  names you allowed it to open besides local addresses. Turning it off closes its tabs and keeps the allowed
   hosts and the browsing data.
-- The MDE browser's own Chromium storage (the `persist:mde-browser` partition under Electron's user-data
-  directory): cookies, local storage, IndexedDB, cache and similar data of the pages opened in the Browser tab,
-  kept so that logins to the apps you develop last. It is separate from MDE's own storage. Settings → Browser →
-  Clear browsing data deletes it. Which tabs are open is not saved.
-- `browser-history.json` under Electron's user-data directory: the history of the MDE browser, the addresses of the
+- **The MDE browser's history**: the addresses of the
   pages opened in it (each once, the newest 500) with their titles and when each was last opened, so the address
-  field can offer them again. Written at most once a second while pages are opened, and on quit. Clear browsing data
+  field can offer them again. Clear browsing data
   (Settings → Browser, or the ⋯ menu of the Browser tab) deletes it with the rest of the browsing data; turning the
   browser off keeps it.
-- `quit.json` under Electron's user-data directory, on macOS once you choose it: whether quitting MDE asks about OpenCode,
-  keeps it running or quits it too.
-- `tool-reviewer.json` under Electron's user-data directory: the tool reviewer's endpoint URL, model ID, whether
+- **The tool reviewer's settings**: its endpoint URL, model ID, whether
   medium-risk actions still ask, whether to review routine actions, which built-in approvals you turned off, any
   custom instructions in plain text,
   and its API key, which is stored only encrypted by the operating system (Electron
   `safeStorage`: the Keychain on macOS, DPAPI on Windows) and is never sent to the window; where the system offers no
-  encryption, MDE refuses to save a key. Written when you save the reviewer settings; changing the endpoint origin removes
+  encryption, MDE refuses to save a key. Changing the endpoint origin removes
   the old key. Emptying the URL and model turns the reviewer off.
-- `inbox-reviews/<thread>.json` under Electron's user-data directory, one file per "Auto (reviewed)" thread: who
-  decided about each tool call (the reviewer's rules or model, or you), what (allowed once, always allowed or
-  rejected), when, the model's name and how long the review took, and the reviewer's reason, at most 300 characters,
-  which can quote parts of a command, file or message. MDE stores the call ID without separate fields for the
-  command, file contents or messages. The call itself stays in OpenCode's conversation. The newest 500 decisions per
-  thread are kept, unencrypted, so a call's row still says who let it through after a restart. Written after each
-  decision; removing a thread in MDE deletes its file, and so does the thread dropping out of the Inbox as the
-  oldest beyond its 5,000-thread limit. They are history only: nothing reads them to approve an action.
-- `inbox-asides.json` under Electron's user-data directory: the answered `/btw` side questions of each
-  Inbox thread (the question, the answer and when it arrived, the newest 20 per thread), so they can
-  be read again after their card is closed and after a restart. Written when a side question is
-  answered or a thread is removed. Removing a thread removes its side questions; they do not expire
-  otherwise.
-- `inbox-automations.json` under Electron's user-data directory: the Inbox automations. For each, the
-  message every run sends, the project folder's ID, the agent and model, the permission mode and
-  worktree base branch if chosen, the schedule, whether it is on, when it was made, when it runs next and
-  last ran, when a run was last left out, how many runs it has made, the ID of the thread the last run started, and
-  the reason the last run failed if it did. Plain text, unencrypted. Written when an automation is saved, changed, paused, run
-  or deleted; deleting one removes it from the file. A run sends its message to OpenCode exactly as
-  starting a thread by hand does, on its schedule and without asking again, while MDE is open.
-- The renderer's local storage (`mde.terminal-settings`): the theme, the terminal and code fonts, the font size and
+- **Sandboxes**: their settings and one record for each sandbox (see **Inbox sandboxes**).
+- **Other choices**: whether quitting MDE asks about OpenCode, keeps it running or quits it too (macOS); whether commands
+  in terminals agents open wait for you (`ask` or `run`; "Allow for an hour" is not written down); the path of the speech
+  model you imported; and the window's zoom level.
+- **MCP bridges to connect again**, from quitting MDE until its next start, when
+  the MDE MCP is installed: the project directories (and, on Windows, their WSL distribution) whose MDE MCP
+  bridge MDE asked OpenCode to stop, so it can ask OpenCode to start them again. Nothing else.
+- **The window's settings**, listed below.
+
+What belongs to an Inbox conversation (its unsent message with the attachments, its side questions and its review
+decisions) is deleted together with it, also when it drops out beyond the limit. What MDE deletes from the database is
+overwritten in the file, at the latest when MDE is closed; copies that a file system, an SSD or a backup keeps are out of
+its reach.
+
+### The window's settings
+
+These are short texts under the following names:
+
+- `mde.terminal-settings`: the theme, the terminal and code fonts, the font size and
   line height, whether panes are cards, whether Escape leaves the fullscreen terminal, whether the WSL meter is shown,
   how much confirmation a terminal program needs to set the clipboard, which browser web links open in, whether
   search reads parked threads, and the command that starts OpenCode for the Inbox (Settings, OpenCode, Executable: a
-  program name or path, without arguments). An older `agents` entry from a removed launcher is ignored.
-- The renderer's local storage (`mde.voice`): the voice dictation preferences: whether it is on, whether the key is
-  held, the name of the chosen input, the backend, the language and how long the model stays loaded.
-- The renderer's local storage (`mde.markdown-preview-width`): whether the Markdown preview is a
-  centered column or fills the page (the word `centered` or `full`).
-- The renderer's local storage (`mde.code-viewer-wrap`): whether the file viewer breaks long lines (the word `on` or
-  `off`).
-- The renderer's local storage (`mde.imageBackdrop`): what the image file view shows behind a picture (the word
-  `checker`, `dark` or `light`).
-- The renderer's local storage (`mde.inbox.gitGraph.scope`, `mde.gitGraph.columns` and `mde.gitGraph.threads`): whose
-  history the Git graph shows (the word `all`, `local` or `head`), whether it shows its columns and whether it marks the
-  threads on their commits (the word `on` or `off`).
-- The renderer's local storage (`mde.shortcuts`): the keyboard shortcuts you changed.
-- The renderer's local storage (`mde.workspace-navigation`): the selected Inbox thread's
-  session ID, or `null` for the new-thread page. MDE opens the saved thread on startup only if it is
-  still in the Inbox. Also the ID of the To Do project that was open.
-- The renderer's local storage (`mde.inbox-sidebar-changes`): whether the Inbox's thread list shows
-  each thread's Git changes (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-previews`): whether the Inbox's thread list shows the start of each
-  thread's last reply under its title (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-thread-list-hidden`, `mde.inbox-drafts-collapsed` and
-  `mde.inbox-snoozed-open`): whether the thread list is hidden, whether its Drafts section is folded and whether its
-  Snoozed section is open (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-next-suggestion`): whether MDE suggests your next message (the word `on` or
-  `off`). The suggestions themselves are not stored.
-- The renderer's local storage (`mde.inbox-turn-changes`): whether Inbox conversations show the files each turn
-  changed in a panel at the end of the turn (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-command-names`): whether a grouped line of steps
-  names the commands and tools it ran (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-group-steps`): whether the thinking and tool calls between the
-  model's words are grouped into lines (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-expand-file-changes`): whether file writes and edits start with
-  their diffs open while steps are not grouped (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-full-file-paths`): whether the files a reply names show their
-  folders, not only their names (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-work-style`): which animation stands for running work (the word
-  `stroke`, `morph` or `dots`).
-- The renderer's local storage (`mde.inbox-step-transition`): how a line of activity goes from one step to the
-  next (the word `sweep`, `roll` or `dissolve`).
-- The renderer's local storage (`mde.model-favorites`): provider and model identifiers for models
-  starred in the Inbox model chooser. This does not store prompts or credentials.
-- The renderer's local storage (`mde.inbox-project-filter`): the project the Inbox's thread list is
-  narrowed to, as that project's folder ID (`fld_…`), or absent when it shows all projects.
-- The renderer's local storage (`mde.inbox-pinned-views`): which of the views Changes, Tools, Subagents and Images are
-  pinned into the Inbox's right-hand sidebar.
-- The renderer's local storage (`mde.inbox-tool-turns`): whether the Inbox's Tools tab groups tool calls
-  under the messages they answered (the word `on` or `off`).
-- The renderer's local storage (`mde.inbox-sidebar-width`, `mde.inbox-thread-list-width`,
-  `mde.inbox-beside-file-share` and `mde.inbox-terminal-layout`): how wide the Inbox's right-hand sidebar and its thread
-  list are (numbers of pixels), the share of the conversation's room a file opened beside it takes (a number), and the tabs of the Inbox terminal: the names you gave them and each one's arrangement
-  (a tree of pane IDs, split IDs, horizontal or vertical directions, and numeric divider ratios).
-  None holds terminal content or pane titles; the terminal's shells are not restored on the next run.
-- The renderer's local storage (`mde.fancy-mode`): whether fancy mode is on, whether its animated
-  background is shown and which one is chosen, whether the Inbox's unread and working threads are animated,
-  and whether terminals are struck by lightning when a command is entered (a small JSON object of four
-  booleans and a background name). Nothing is recorded about the commands themselves. Nothing leaves the device; the animations are drawn locally.
-- The renderer's local storage (`mde.inbox-terminal-place`): whether the Inbox terminal is in the sidebar, in the
-  bottom panel or drops down, how tall the bottom panel is and whether it was hidden.
-- The renderer's local storage (`mde.inbox-terminal-distro`): the WSL distribution chosen for the
-  Inbox sidebar terminal. No entry means the Windows default distribution.
-- The renderer's local storage (`mde.alert-settings`): the Notifications choices: whether and how loudly
+  program name or path, without arguments).
+- `mde.shortcuts`: the keyboard shortcuts you changed.
+- `mde.alert-settings`: the Notifications choices: whether and how loudly
   sounds play, the sound for each of Done, Needs input and Failed, whether they play only while MDE is in the
   background, whether the taskbar flashes, whether it is coloured and badged, and whether toasts are shown in the window
   and, on Windows, on the desktop. The sounds are generated on the device; nothing is downloaded or sent.
-- `inbox.json` under Electron's user-data directory, once you use the Inbox: one record for each
-  OpenCode conversation you started in the Inbox, with its session ID, OpenCode title, optional custom name, folder, target (Mac
-  WSL distro or sandbox), Git branch, model and provider identifiers and the selected model variant (reasoning effort), last status and whether it waits for a permission or an answer, timestamps (including,
-  while a conversation is working, when its current run began), read, archived and pinned flags, when a snoozed conversation comes back and whether it came back from a snooze, for a forked conversation the session ID of the one it was forked from, the permission mode you gave a conversation when it is not the default (only its name, such as `read-only`; OpenCode keeps the rules themselves with its session), and for a conversation an agent started through the MDE MCP a mark saying so with the session ID of the conversation that asked. A conversation an automation started holds that automation's ID, and one in a sandbox the sandbox's ID, its stack, its branch and the branch it started from. For a conversation started in a Git worktree it also holds that worktree's root path, the repository's path, and the names of the new branch and the branch it was cut from, and, once you delete that worktree, when you did. It also holds the Inbox folders (projects) you add (path, target, name, the icon you picked for it — the name of a built-in icon and its color, or one emoji — and timestamps; at most 200), the worktrees MDE created for you (the same record and a name made from the folder and branch; at most 100, so that more conversations can be started in them) and the folder, model and agent
-  you last chose in the Inbox composer (kept apart for sandbox threads). While the thread list's **Preview line** is on (it is off by default), each
-  conversation's record also holds the start of the agent's last reply as plain text, at most 160 characters, which
-  the list shows under the title; turning the line off deletes all of them. Apart from that it never holds prompts,
-  messages or tool data. It keeps at
-  most 5,000 conversations; the one with the oldest activity drops out when another is started, and its review
-  decisions are deleted with it. Dropping out, like deleting a conversation from the Inbox, leaves OpenCode's conversation alone.
+- `mde.voice`: the voice dictation preferences: whether it is on, whether the key is
+  held, the name of the chosen input, the backend, the language and how long the model stays loaded.
+- `mde.workspace-navigation`: the selected Inbox thread's
+  session ID, or `null` for the new-thread page. MDE opens the saved thread on startup only if it is
+  still in the Inbox. Also the ID of the To Do project that was open.
+- `mde.model-favorites`: provider and model identifiers for models
+  starred in the Inbox model chooser. This does not store prompts or credentials.
+- `mde.fancy-mode`: whether fancy mode is on, whether its animated
+  background is shown and which one is chosen, whether the Inbox's unread and working threads are animated,
+  and whether terminals are struck by lightning when a command is entered. Nothing is recorded about the commands
+  themselves. Nothing leaves the device; the animations are drawn locally.
+- `mde.inbox-terminal-layout`: the tabs of the Inbox terminal: the names you gave them and each one's arrangement
+  (a tree of pane IDs, split IDs, horizontal or vertical directions, and numeric divider ratios). It holds no terminal
+  content or pane titles; the terminal's shells are not restored on the next run.
+- `mde.inbox-terminal-place` and `mde.inbox-terminal-distro`: whether the Inbox terminal is in the sidebar, in the
+  bottom panel or drops down, how tall the bottom panel is and whether it was hidden; and the WSL distribution chosen for
+  it. No entry means the Windows default distribution.
+- `mde.inbox-project-filter`: the project the Inbox's thread list is
+  narrowed to, as that project's folder ID (`fld_…`), or absent when it shows all projects.
+- `mde.inbox-sidebar-width`, `mde.inbox-thread-list-width`, `mde.inbox-beside-file-share`, `mde.inbox-pinned-views`,
+  `mde.inbox-thread-list-hidden`, `mde.inbox-drafts-collapsed` and `mde.inbox-snoozed-open`: how wide the Inbox's two
+  sidebars are, the share of the conversation's room a file opened beside it takes, which views are pinned into the
+  right-hand sidebar, whether the thread list is hidden, whether its Drafts section is folded and whether its
+  Snoozed section is open.
+- `mde.inbox-sidebar-changes`, `mde.inbox-previews`, `mde.inbox-turn-changes`, `mde.inbox-command-names`,
+  `mde.inbox-group-steps`, `mde.inbox-expand-file-changes`, `mde.inbox-full-file-paths`, `mde.inbox-tool-turns` and
+  `mde.inbox-next-suggestion`: switches (the word `on` or `off`) for what the Inbox shows: Git changes and the preview
+  line in the thread list, the files each turn changed, the names of commands on a grouped line, grouping steps,
+  opening file changes, the folders of files a reply names, grouping the Tools tab, and suggesting your next message. The
+  suggestions themselves are not stored.
+- `mde.inbox-work-style` and `mde.inbox-step-transition`: which animation stands for running work, and how a line of
+  activity goes from one step to the next.
+- `mde.inbox.gitGraph.scope`, `mde.gitGraph.columns` and `mde.gitGraph.threads`: whose
+  history the Git graph shows, whether it shows its columns and whether it marks the
+  threads on their commits.
+- `mde.code-viewer-wrap`, `mde.imageBackdrop` and `mde.markdown-preview-width`: whether the file viewer breaks long lines,
+  what it shows behind a picture, and whether the Markdown preview is a centered column or fills the page.
+- `mde.background-tasks-hide-unavailable`: whether the message about background tasks that cannot be listed is hidden.
+
+### Other files
 
 - `mcp-token` under Electron's user-data directory, once MDE has started on the Mac or Windows: a random
   secret (64 hex characters, readable only by your account) that the MDE MCP bridge must present. It
   identifies nothing. On the Mac, `mcp.sock` beside it is the socket the bridge connects to while MDE runs; when the
   user-data path is too long for a socket it is `mde-mcp-<hash>.sock` in the temporary folder instead.
-- `mde-mcp-standby.json` under Electron's user-data directory, from quitting MDE until its next start, when
-  the MDE MCP is installed: the project directories (and, on Windows, their WSL distribution) whose MDE MCP
-  bridge MDE asked OpenCode to stop, so it can ask OpenCode to start them again. Nothing else.
-- `mde-mcp.json` under Electron's user-data directory, once you change **Commands in terminals agents open**
-  (Settings, OpenCode, MDE MCP): only that choice (`ask` or `run`). "Allow for an hour" is not written down.
+- `mde.db.before-<version>` beside the database, when an update of MDE changes how it stores data: the database as it was,
+  in case the update has to be undone. It holds everything the database held, and the start after the next deletes it.
+- `mde.db.damaged-<time>`, only when the database is damaged and you choose **Start Over**: MDE keeps the damaged file under
+  this name. MDE never reads or deletes it, also not when you remove things later; delete it yourself once you no
+  longer need it.
+- The MDE browser's own Chromium storage (the `persist:mde-browser` partition under Electron's user-data
+  directory): cookies, local storage, IndexedDB, cache and similar data of the pages opened in the Browser tab,
+  kept so that logins to the apps you develop last. It is separate from MDE's own storage. Settings → Browser →
+  Clear browsing data deletes it. Which tabs are open is not saved.
+- The window's own Chromium storage in Electron's user-data directory: what Chromium keeps by itself, such as caches of
+  MDE's own page and a second copy of the zoom level (in the file `Preferences`).
 - OpenCode's own global configuration file (`opencode.jsonc`, or `opencode.json`, in OpenCode's
   configuration folder), only when you use the **OpenCode configuration** editor (Settings, OpenCode) and
   press Save, or press Install or Remove for the **MDE MCP**. This is OpenCode's file, not an MDE store; see the paragraph on the editor below for what
   is read and written.
-- `inbox-drafts/` under Electron's user-data directory: unsent messages and copies of their attachments (see **Inbox
-  attachments and saved drafts**).
-- `sandbox.json` and `sandboxes.json` under Electron's user-data directory: the sandbox settings and one record per
-  sandbox (see **Inbox sandboxes**).
-- `voice-model.json` under Electron's user-data directory: the path of the speech model you imported (see **Voice
-  dictation**).
-- `<name>.damaged-<time>` beside one of these files: when `inbox.json`, `workspace.json` or `inbox-automations.json` is
-  damaged and you choose **Start Over**, MDE keeps the damaged file under this name. It holds what the file held,
-  including conversations or tasks you remove later. MDE never reads or deletes it; delete it yourself once you no
-  longer need it.
-- The window's own Chromium storage in Electron's user-data directory. Besides the local storage above it holds the
-  window's zoom level (in the file `Preferences`) and what Chromium keeps by itself, such as caches of MDE's own page.
-
-Each file is replaced through a temporary copy beside it (`<name>.….tmp`), which an abrupt end can leave behind.
 
 Outside the user-data directory MDE creates:
 
@@ -205,11 +189,26 @@ Outside the user-data directory MDE creates:
 - On the Mac the system itself keeps a preferences file for MDE (`dev.mde.app.plist` in `~/Library/Preferences`), for
   example with the folder last shown in a file dialog.
 
-Older versions may have left files and local storage entries behind: status-plugin files, temporary snapshots,
-reporting and alert preferences, and the choices of views that are gone (such as `mde.inbox-compact-chat`). MDE no longer
+### Data of earlier versions
+
+MDE up to 0.2.1 kept its data in separate JSON files and folders, and the window's settings in Chromium's local storage.
+The first start of a later version moves all of it into the database and then deletes it there, together with files that
+still older versions left (`opencode-tui.json`, `opencode-notifications.json`, `codex-status.json` and
+`terminal-references.json`). Chromium can keep remains of the old local storage entries in its files until it tidies them.
+
+Before that, MDE offers to save a backup. It is a ZIP file, where you choose to put it, with those files as they were and
+Chromium's `Local Storage` folder and `Preferences`. It is not encrypted, apart from the API keys, and holds your unsent
+messages and their attachments. MDE does not note where it is, and never reads, changes or deletes it, also not when you
+remove things later. Files that were damaged, and that you chose to leave out, stay where they are, as do
+`<name>.damaged-<time>` copies that 0.2.1 made.
+
+Versions before 0.2 may have left status-plugin files and temporary snapshots elsewhere. MDE no longer
 reads or writes them; removal is manual (see the upgrade notes in `docs/architecture.md`).
 
-Apart from explicitly added Inbox draft attachments described below, MDE does not copy file contents or terminal output into these stores. Terminal scrollback is held
+A development build started from the source keeps its data in `mde-dev`, which starts as a copy of the installed MDE's
+database or files.
+
+Apart from explicitly added Inbox draft attachments described below, MDE does not copy file contents or terminal output into its database. Terminal scrollback is held
 in memory only.
 
 The Files sidebar can list the active terminal directory or Inbox folder before you open it.
@@ -246,7 +245,7 @@ far for later searches.
 While the thread list's **Preview line** is on, the main process reads a conversation's newest 20 messages (3 when
 those are too large) from the same service after each turn ends, fails, is stopped or asks something, and once per
 run of MDE for a conversation in the list that has no preview yet. It keeps only the start of the last reply (see
-`inbox.json` above) and drops the rest of what it read. Nothing is read for it while the line is off.
+**Inbox conversations** above) and drops the rest of what it read. Nothing is read for it while the line is off.
 
 Subagent cards also read the selected model and variant from their child sessions through the same
 local service. These details stay in memory; MDE does not read the child conversation's messages
@@ -269,7 +268,7 @@ any attachment, and returns it with the conversation. The draft keeps only the t
 The message box's `/btw` side question sends the question to the same local service, which answers it
 from the conversation as it stands and may send that conversation and the question to the model provider
 you chose, as it does for any message. It does not add either to the conversation. MDE keeps each
-answered question and its answer for the thread in `inbox-asides.json` (see above), unencrypted, so they
+answered question and its answer for the thread in its database (see above), unencrypted, so they
 can be read again; a question that failed is not kept.
 
 The next-message suggestion (off by default; Inbox settings → "Suggest next message") works the same way:
@@ -297,7 +296,7 @@ memory while displayed; MDE does not store them separately on disk. The list is 
 not stop or otherwise change the listed tasks. MDE does not scan the operating
 system's process list or infer detached processes from commands. Refreshes use the same loopback
 connection, including while the agent is idle, and do not make model requests.
-Hiding the unavailable-task message saves a boolean preference in `localStorage`
+Hiding the unavailable-task message saves a boolean preference
 (`mde.background-tasks-hide-unavailable`); it contains no task or conversation data.
 
 The Inbox's MCP list asks the same local service which MCP servers OpenCode has for the folder or
@@ -341,9 +340,8 @@ receives that text as a tool result, so it goes to the model provider like the r
 OpenCode keeps it in the conversation. Only panes you dragged into a message can be read, and only while they
 run the shell you shared: when you close a pane, restart its shell, change the Inbox terminal's WSL
 distribution or restart MDE, its reference stops working, and a new pane or shell never takes its place (drag
-the pane in again to share the new one). MDE keeps these references in memory only, never on disk (earlier
-versions kept them in `terminal-references.json` under Electron's user-data directory, which MDE now removes
-when it starts), and logs nothing about it.
+the pane in again to share the new one). MDE keeps these references in memory only, never on disk,
+and logs nothing about it.
 An agent can also show you a view in the chat (`show_view`): a chart, table or dashboard described as data
 in the call's arguments, which OpenCode keeps in the conversation like any tool call. The bridge checks it
 and answers without contacting MDE; MDE draws it from the conversation and stores nothing more. A view
@@ -387,8 +385,8 @@ The **Git graph** (a button in the Inbox Changes tab, or a terminal's Git chip) 
 checkout's commit history, branches,
 remote-tracking branches and tags with local Git commands when it opens, and a commit's message and
 changed files when you choose one. Author names, messages and hashes stay in memory and are not
-saved; only the branches you chose to show (All, Local or Current) are kept, in the renderer's
-`localStorage`. Its **Fetch** button runs `git fetch --all --prune` in that checkout, which contacts
+saved; only the branches you chose to show (All, Local or Current) are kept, in the window's
+settings. Its **Fetch** button runs `git fetch --all --prune` in that checkout, which contacts
 every remote the repository names, over the network, with your own Git credential helper and SSH
 setup. It runs only when you press it. It updates the repository's remote-tracking branches and
 removes those deleted on the remote, as a fetch in a terminal would; it does not change your
@@ -399,7 +397,7 @@ The Inbox's **Regenerate title** button asks that same local service to run Open
 native title agent on the current conversation. OpenCode may send conversation context
 to the model provider selected by its title-agent configuration. MDE does not make that
 provider request itself, create an additional conversation, or persist the context.
-The resulting title replaces the existing title in `inbox.json`; loading and error
+The resulting title replaces the existing title in MDE's record; loading and error
 feedback stays in memory.
 
 ## Inbox worktrees
@@ -418,13 +416,13 @@ names to fill the picker and never contacts a remote.
 
 ## Inbox sandboxes
 
-Sandbox threads keep their settings in `sandbox.json` in MDE's user-data directory: the model endpoints (with their
+Sandbox threads keep their settings in MDE's database: the model endpoints (with their
 API keys encrypted by the operating system's key store), the allowed and refused hosts, an upstream proxy (its
-password encrypted), extra certificates, image settings, your image recipes (base image, packages, variables and files) and limits. `sandboxes.json` records each sandbox: its
+password encrypted), extra certificates, image settings, your image recipes (base image, packages, variables and files) and limits. A record of each sandbox holds its
 project, branch, stack, the Docker endpoint it was made on, Docker proxy image and container IDs, the hosts allowed
 for it, whether Direct model access is on, the branch and commit of the last Bring back, and, in plain text, the random
 password and token MDE uses to reach it on this computer. A recipe's variables and files are plain text too, so keep
-secrets out of them. `inbox.json` remembers the agent and model you last chose for sandbox threads apart
+secrets out of them. MDE remembers the agent and model you last chose for sandbox threads apart
 from the ones for other threads. Sandboxes are supported only in WSL on Windows.
 
 When you save a different provider ID or base URL (including its path), MDE clears the saved API key.
@@ -460,11 +458,11 @@ MDE keeps the last few hundred in memory only.
 
 ## Inbox attachments and saved drafts
 
-The Inbox paperclip, image paste, and file drops save copies under `inbox-drafts/` in
-Electron's user-data directory. `index.json` stores unsent prompt text, filenames, MIME hints,
-sizes, revisions and generated attachment IDs; `attachments/` holds the copied contents.
+The Inbox paperclip, image paste, and file drops save copies in MDE's
+database, with the unsent prompt text, filenames, MIME hints,
+sizes, revisions and generated attachment IDs.
 These local drafts are not encrypted. They survive app restarts and changes to the original
-files. Text being typed is held in memory and written to `index.json` when typing pauses for a few
+files. Text being typed is held in memory and written to the database when typing pauses for a few
 seconds, when a draft is opened, when the window loses focus and when MDE quits, so an abrupt
 shutdown can lose the last few seconds of typing. Each thread has its own draft, and any number of unsent new threads are kept as drafts of
 their own. Each records the folder, agent, model, permissions and last change time. Worktree drafts
@@ -472,9 +470,8 @@ also record the base and new branch name. Sandbox drafts record the existing san
 branch and stack or recipe ID for a new sandbox. The Inbox lists drafts in its sidebar and marks the
 threads that have an unsent message. Removing an attachment, successfully sending its draft, deleting a new-thread
 draft from the sidebar, or removing a thread deletes the relevant copies. Removing a folder from the
-Inbox leaves its drafts. Startup removes orphaned copies and new-thread drafts with nothing in them. Valid drafts do not expire automatically. Saved attachment
-contents are capped at 200 MiB total, with 10 files and 20 MiB per draft. File removal is best effort;
-failed deletion, abrupt shutdown, filesystem snapshots and backups can retain copies. These limits
+Inbox leaves its drafts. Startup removes new-thread drafts with nothing in them. Valid drafts do not expire automatically. Saved attachment
+contents are capped at 200 MiB total, with 10 files and 20 MiB per draft. Filesystem snapshots and backups can retain copies of what was deleted. These limits
 apply to attachment bytes; there is no aggregate count or text quota for saved new-thread drafts.
 
 Only sending a message transfers attachments to the loopback OpenCode service, as native inline
@@ -637,20 +634,20 @@ Automatic helpers started by MDE must still be considered when assessing network
 ## Retention, access and reset
 
 MDE relies on the account's filesystem permissions, OS access controls and device encryption;
-apart from saved API keys and the proxy password it provides no application encryption, and it gives no secure-erasure
-guarantee for JSON, drafts or localStorage.
+apart from saved API keys and the proxy password it provides no application encryption. It overwrites what it deletes from
+its database, but gives no guarantee that nothing of it can be recovered from the disk.
 Conversation caches and terminal scrollback are not intentionally persisted, but operating-system
 swap, diagnostics and crash dumps can contain process memory. Some console errors include paths or
 command diagnostics; no remote MDE log uploader is configured.
 
 Parking a thread does not delete it. Removing a thread removes MDE's record, its draft, its side questions and its review decisions, not
 OpenCode's conversation history, provider data, shell history or backups. A thread that drops out beyond the 5,000-thread limit
-loses its review decisions at once, and its draft and side questions when MDE next loads them after a restart. Removing a project leaves
+loses all of these at once. Removing a project leaves
 its drafts. Worktrees and their branches have the separate lifecycle described above.
 
 To reset MDE's own storage, quit the app and its terminals, identify its actual Electron user-data
-directory for the account, back up anything needed, then remove that application's JSON files (with any
-`.damaged-…` and `.tmp` copies), `mcp-token`, the `inbox-drafts` and `inbox-reviews` directories and Chromium storage. Separately manage worktrees, OpenCode history/configuration,
+directory for the account, back up anything needed, then remove `mde.db` with any files whose names start like it,
+`mcp-token` and Chromium storage. A backup you saved when MDE moved its data is where you put it. Separately manage worktrees, OpenCode history/configuration,
 legacy plugins/status files, clipboard history, OS backups and third-party data. Do not delete
 shared directories merely because their name resembles an MDE artifact.
 

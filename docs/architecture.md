@@ -71,8 +71,8 @@ lazily; the PTYs themselves do not survive application restart.
 
 On Windows every shell runs in WSL; MDE starts no Windows shell. New shells start in the user's home
 directory: the native home directory or `~` in the chosen WSL distro. Each terminal pane remembers
-its own last reported directory across MDE restarts. The main process stores these records in
-`terminal-directories.json` under Electron's user-data directory, keyed by terminal identity
+its own last reported directory across MDE restarts. The main process stores these records
+(`terminal_directory`, see **Stored data**), keyed by terminal identity
 and native/WSL target. Layout edits cannot overwrite them. A restored directory is checked
 before launch; missing, invalid or unavailable folders fall back to home. The reopened process is
 a fresh shell; running commands and scrollback are not restored. Directory reports are saved during
@@ -103,30 +103,68 @@ automations paused, since both would start the same threads. Deleting `mde-dev` 
 OpenCode, Git worktrees and sandboxes are not copied: both apps show the same conversations, and deleting a worktree or
 a sandbox in one deletes it for the other. `--user-data-dir=<folder>` uses that folder instead, without a copy.
 
-**Reading stored files.** `src/main/store/stored-file.ts` reads the files MDE keeps in the user-data directory. Only a
-missing file means that nothing was saved yet: a store that took any other failure for an empty one would write that over
-the data with its next save. A file another program has open is tried again for about half a second, as saves are.
+**Stored data.** What MDE keeps is in one SQLite file, `mde.db` in the user-data directory, through the SQLite that comes
+with Electron (`node:sqlite`). `src/main/store/database.ts` is the only module that opens it, and only the running MDE has
+it open: `locking_mode = EXCLUSIVE` needs no shared memory, which a network drive could not give, and a second program is
+told that the file is locked. Calls are synchronous; a row takes a few hundredths of a millisecond.
 
-- **Threads, To Do and automations** (`openStore`): MDE asks before the window opens, and writes nothing meanwhile. A file
-  that cannot be read offers Try Again and Quit; a damaged one (not the JSON MDE writes) also Start Over, which renames it
-  to `<name>.damaged-<time>`. Drafts and side questions are dropped with the threads they belong to, so they are only
-  loaded once `inbox.json` was.
-- **Drafts, sandboxes and the tool reviewer**: using them fails with the reason, and the next use reads the file again.
-- **Side questions, review decisions, terminal directories, browser history and the browser's settings**: a file that
-  cannot be read is left as it is until MDE restarts. New history is kept in memory only, and the browser stays off and
-  refuses changes to its settings. A damaged file counts as empty.
+- **Files.** While MDE runs, `mde.db-wal` beside it holds the newest changes; closing puts them into `mde.db`. A crash
+  leaves it, and the next start takes the changes from it. Copy both or neither: a copy of `mde.db` alone, made while MDE
+  runs, lacks what is in the other. A power cut can cost the last moments but does not damage the file
+  (`synchronous = NORMAL`). Deleted content is overwritten (`secure_delete`), and its room given back on closing.
+- **Tables.** `thread` is the center: a thread's `draft` with its `attachment` rows, its `aside` and its `review` rows
+  refer to it and are deleted with it, in the same step. For that reason a thread is always updated in place and never
+  written with `REPLACE`, which deletes the old row first. A new thread's draft refers to none. `folder`, `automation`,
+  `todo_project`, `todo_task`, `sandbox`, `terminal_directory` and `browser_page` are each a list of their own.
+  Most rows are an ID and the record as JSON, so an optional field needs no change to the tables, and every record is
+  checked again when it is read: one that does not pass is left out, and its row stays. `StoredList` writes only the rows
+  of a list that differ.
+- **Settings.** `setting` has one JSON value for each group of settings main uses: `browser`, `inbox.composer`,
+  `mcp-standby`, `mde-mcp`, `quit`, `sandbox`, `tool-reviewer`, `voice-model` and `zoom`. API keys in them are encrypted with
+  `safeStorage`; nothing else in the database is encrypted.
+- **The window's settings.** `window_setting` has what the window reads and changes by itself, as texts under the names in
+  `src/shared/window-settings.ts`; no other name is accepted. The preload asks for all of them synchronously before the
+  page runs, so the first drawing already has the theme, and the page reads and writes them like `localStorage` through
+  `windowSettings` (`src/renderer/lib/window-settings.ts`). Below, "the window's settings" means these. To add one, add its
+  name to the list and to PRIVACY.md; a test compares the two. The desktop toasts' window gets only the theme's setting.
+- **When a write fails.** Main's stores go on from memory, log it once without anything that is stored, and write it with
+  the next change (`Database.attempt`). Choices that must not be in force unsaved, such as an allowed host, are refused
+  instead, and so is adding a file to a draft.
+- **When the file cannot be used.** Each start checks the whole file (`quick_check`, a few milliseconds). MDE never starts
+  empty in its place: before the window opens it asks (`openStore`). A file that cannot be read offers Try Again and Quit;
+  a damaged one also Start Over, which renames it to `mde.db.damaged-<time>`; one that a newer MDE saved only Quit.
+- **Changing what is stored.** `STEPS` in `database.ts` leads from each version of the tables to the next, and
+  `user_version` in the file says which it has. A step that was released is never changed; a change is a new one. They run
+  in one transaction, so an update is whole or did not happen. The file as it was stays as `mde.db.before-<version>` until
+  MDE has started once more.
+- **Not in it.** `mcp-token` and `mcp.sock`, which the MCP bridge uses as a process of its own, and Chromium's storage.
 
-To Do is stored as `workspace.json` in Electron's user-data directory, with separate `todoProjects` and
-`todoTasks` arrays. The file also held terminal sessions while MDE had a Sessions view; they are ignored on
-load and gone with the next save, and their folder records with the next save of `terminal-directories.json`.
+**Moving from the files of earlier versions.** MDE up to 0.2.1 kept a JSON file or folder for each store, and the window's
+settings in `localStorage`. The first start without a database that finds any of them moves all of it
+(`src/main/store/import/`), before there is a window:
 
-The terminal's tabs and layouts are kept in the renderer's `localStorage`. A layout is a binary tree of
+1. It offers a backup: a ZIP file of the old files, Chromium's `Local Storage` folder and its `Preferences`, written where
+   the person chooses and read back. It has all that 0.2.1 needs to go on from there; its `READ ME.txt` says how.
+2. It reads every file as strictly as the store that wrote it, and the window's settings through a hidden, empty page on
+   the window's origin (`old-settings.html`). A file that cannot be read stops it; a damaged one can be left out, and then
+   stays in the folder with all that depends on it.
+3. It builds `mde.db.new`, counts what was written, and gives it the name `mde.db` once it is whole and on the disk. Until
+   then nothing is changed, and a failure leaves only the old files.
+4. Once the database is open it deletes the old files it took over (`finishImport`), which the database notes until it is
+   done. An interrupted start goes on from there.
+
+Files an earlier version writes afterwards, when it is started again, are left alone and not read. The import can go once
+nobody updates from 0.2 any more.
+
+To Do is in `todo_project` and `todo_task`, in the order it shows them.
+
+The terminal's tabs and layouts are kept in the window's settings (`mde.inbox-terminal-layout`). A layout is a binary tree of
 pane identities and splits (stable split ID, axis, ratio and two children), checked strictly when it is read
 back (`isTerminalLayoutTree`: unique IDs, valid ratios and a bounded node count). The renderer positions panes in
 flat slots derived from the tree, keeping existing terminal components mounted as splits are inserted, removed or
-reordered. Terminal preferences are in `localStorage` too (`mde.terminal-settings`).
+reordered. Terminal preferences are there too (`mde.terminal-settings`).
 
-The selected Inbox thread's ID is saved in the renderer's `localStorage` (`mde.workspace-navigation`) whenever it
+The selected Inbox thread's ID is saved in the window's settings (`mde.workspace-navigation`) whenever it
 changes after startup. Initialization restores the thread only when it exists in the loaded Inbox (including newer
 thread events received during startup). A missing thread opens the Inbox's new-thread page; that page's empty selection
 is also remembered. Missing, malformed or unavailable storage opens the new-thread page. The open To Do project's ID is
@@ -157,7 +195,7 @@ nothing else spells a changeable key out: `test/shortcuts.test.ts` fails on a ke
   does with the key, and when it stands back (in a terminal, under a dialog), stays with the handler.
 - **Showing.** `useShortcutLabel(id)` gives the key for a tooltip, a keycap and `aria-keyshortcuts`, and follows every
   change; it is empty for a command without a key, so the mention goes away.
-- **Storing.** Only differences from the defaults are kept, in the renderer's `localStorage` (`mde.shortcuts`), checked
+- **Storing.** Only differences from the defaults are kept, in the window's settings (`mde.shortcuts`), checked
   on reading. An empty list is a command without a key. A chosen key wins over another command's default, so a new
   default in a later version never takes a key away.
 - **The main process** (`src/main/shortcut-keys.ts`) catches the commands marked `main`, which must work in a terminal or
@@ -246,7 +284,7 @@ border and glow, and the titles of the others are muted; a lone pane is not sing
 at once.
 
 The Appearance section ends with **Fancy mode** (`src/renderer/fancy/`, `FancyModeSettings`), an opt-in extra that
-is off by default. Its settings (`enabled`, `background`, `backgroundEnabled`, `threadEffects`, `terminalStrikes`) live in the renderer's local storage under
+is off by default. Its settings (`enabled`, `background`, `backgroundEnabled`, `threadEffects`, `terminalStrikes`) live in the window's settings under
 `mde.fancy-mode`, read and written by `fancy/settings.ts` and held in the `useFancyMode` store. Turned on, it does three
 things, each a canvas drawn by the one shared animation loop in `fancy/scheduler.ts` (a single
 `requestAnimationFrame` for everything, a frame rate per task, no drawing while the page is hidden). Under the system's
@@ -413,7 +451,7 @@ Tools:
   worktree project. The new-thread page's saved agent and model are not changed. If the first message
   cannot be sent, the thread stays idle with the prompt as its draft, and the tool reports an error.
 
-A thread started this way carries `spawnedBy: { threadId? }` in `inbox.json`. The header's capsule shows a bot
+A thread started this way carries `spawnedBy: { threadId? }` in its record. The header's capsule shows a bot
 mark on the project icon, its inspector "Started by <parent>" (a link to it) or "Started by an agent", and the
 sidebar row a small bot icon. It appears like any
 other new thread, under Working, without taking focus; projects an agent adds reach the window through the
@@ -428,7 +466,7 @@ it. So MDE uses OpenCode's own switch:
 
 - **On quitting** MDE asks OpenCode for the MCP list of each directory it named in a request during this run
   (the service client reports them), and where `mde` is `connected` it calls the disconnect route. OpenCode
-  closes the bridge's stdin and the bridge exits. The directories are written to `mde-mcp-standby.json` before
+  closes the bridge's stdin and the bridge exits. The directories are saved (`mcp-standby`) before
   anything is stopped. Quitting waits at most two seconds for all of it.
 - **On starting** MDE reads that file and, for each directory, first reads OpenCode's global configuration
   again: unless `mde` there still starts this copy of MDE, the directory is not asked about at all (listing
@@ -484,7 +522,7 @@ agents may open ten terminals a minute.
 
 The command is typed by main from its own copy (`writeWhenStarted`: on the shell's first output, or after
 3 s, followed by Enter). Settings → MDE MCP → **Commands in terminals agents open** chooses **Ask
-me first** (the default) or **Run without asking**, kept in `mde-mcp.json` in the user-data folder. When
+me first** (the default) or **Run without asking**, kept with MDE's settings (`mde-mcp`). When
 asking, the pane shows an approval bar (`AgentCommandBar`, through `TerminalView`'s `paneNotice`) with the
 whole command, the thread that asked, and **Run**, **Run, and allow for an hour**, **Don't run**
 (`agent-terminal:decide`). The hour is kept in memory only, shown under the setting with **Ask again now**,
@@ -510,7 +548,7 @@ exits and replaced when it is restarted or disposed, and main reads a pane only 
 the ref was made for, checking again when the window's answer arrives. Restart, a change of the Inbox
 terminal's WSL distribution and a new start of MDE all start a fresh shell under the same terminal ID, so each
 ends every ref to the earlier one; dragging the pane in again makes a new ref. Refs are not kept between runs (no
-shell outlives MDE), and the file earlier versions kept them in (`terminal-references.json`) is removed at start.
+shell outlives MDE).
 A new pane of the Inbox terminal also gets a random key (`randomPaneId` in `src/renderer/terminal/tabs.ts`),
 never one a closed pane had, and the window tells main when a pane closes
 (`terminal-reference:forget`). An agent given a pane therefore never reads a shell the person did not share.
@@ -583,7 +621,7 @@ the menu draws once it is open.
 
 **Preview line.** A switch in the toolbar's menu and in Settings → Inbox (`mde.inbox-previews`, off by default;
 `store/inbox-view.ts`) adds a second line to every row with the start of the thread's last reply, which tells apart
-threads with the same title (agents name many "Greeting"). The main process keeps it in `inbox.json` as the thread's
+threads with the same title (agents name many "Greeting"). The main process keeps it in the thread's record as its
 `preview`: after a turn ends, fails, is stopped or stops to ask, `InboxRecorder` reads the newest 20 messages from the
 thread's OpenCode service (3 when those are more than the client accepts) and keeps the text of the last assistant
 message that has any, as plain words on one line (`plainPreview` in `src/main/inbox/preview.ts`: no code blocks,
@@ -619,19 +657,19 @@ they no longer need input. Parked threads stay under Parked. Hovering or focusin
 "Move to Inbox" instead. The context menu pins or unpins a thread, marks it read or unread, snoozes it (see **Snooze** below), parks
 it, forks it, or deletes it. Pinned threads are under **Pinned**, the most recent activity first. Pins respect the
 search and status filter, so parked pinned threads stay under Parked. The optional `pinned` flag is saved in
-`inbox.json` through `inbox:set-pinned`; older records without it are unpinned.
+the thread's record through `inbox:set-pinned`; older records without it are unpinned.
 
 The button just left of the thread's title (`ThreadListToggle`; in the top-left corner of the new-thread page, which has
 no header) hides the left-hand sidebar with the thread list so the conversation gets the full width, and shows it
 again. The sidebar is only hidden with CSS, not unmounted, because the Inbox panel also handles Ctrl+N and reads the
-drafts. The choice is kept in `localStorage` (`mde.inbox-thread-list-hidden`), off by default, and only applies in the
+drafts. The choice is kept in the window's settings (`mde.inbox-thread-list-hidden`), off by default, and only applies in the
 Inbox. Ctrl+O still switches threads while the list is hidden.
 
 Dragging the thread list's right edge makes it wider or narrower (`components/inbox/ThreadListResize.tsx`): never under
 220 px, never over 640 px or 40% of the window, and never so wide that the conversation beside it gets narrower than
 480 px. The edge is the same keyboard-operable separator as the right-hand sidebar's (`components/ui/resize-handle.tsx`:
 arrows by 16 px, 64 with Shift, Home and End for the limits, double-click back to 260 px). The width is kept in
-`localStorage` (`mde.inbox-thread-list-width`). While the
+the window's settings (`mde.inbox-thread-list-width`). While the
 list is hidden it has no handle, and peeks out at the width it was given. On screen, both sidebars are laid out by
 CSS alone: the conversation has a 480 px `min-width` and the sidebars shrink, down to their minimums, when the
 window is too narrow for the widths they were given. Each sidebar measures the room it has only to stop a drag.
@@ -673,7 +711,7 @@ search, filter, or project also clears it. If an operation fails, only the threa
 
 **Snooze.** The context menu's **Snooze** submenu takes a thread out of the list for 1 hour, 5 hours, or until
 tomorrow morning (the next calendar day at 8:00 on this computer's clock); each choice shows when that is, and the
-time is worked out on the click. A snoozed thread carries `snoozedUntil` in `inbox.json` (through
+time is worked out on the click. A snoozed thread carries `snoozedUntil` in its record (through
 `inbox:set-snoozed`, whose validator takes only a whole number of milliseconds or null; the recorder refuses a time
 not in the future or more than a year away). It leaves the list (Working included), the Parked filter, the unread
 counts and the taskbar badge, and sits in a **Snoozed** section at the foot of the sidebar, the first to come back
@@ -683,7 +721,7 @@ status filter but not the search; a snoozed thread is in it even when pinned or 
 offers **Unsnooze**, which brings it back as it was. Parking a snoozed thread ends the snooze; snoozing a parked one
 moves it out of Parked. A multi-selection snoozes or unsnoozes every selected thread.
 
-The main process wakes threads (`InboxRecorder.wakeSnoozed`): once `inbox.json` is loaded, so a snooze that ran out
+The main process wakes threads (`InboxRecorder.wakeSnoozed`): once the threads are loaded, so a snooze that ran out
 while MDE was closed wakes at start; on a timer for the next one, which looks again at least every minute, since
 timers do not count time the computer slept and the clock can change; and on Electron's `powerMonitor` `resume`. Waking
 removes `snoozedUntil`, sets `woke`, and moves the thread to the top as new activity does, unread (`lastActivityAt` is
@@ -714,7 +752,7 @@ toolbar, tinted with the accent, with an X to go back to all of them. The filter
 section and to the Drafts section, together with the status tabs and the search; a thread started in a worktree
 belongs to the project the worktree was cut from, and a thread whose project was removed from the Inbox only shows
 with no project picked. The empty messages name the project ("No unread threads in app."). The Inbox tab's unread
-badge keeps counting every project. The choice is kept in `localStorage` (`mde.inbox-project-filter`, a project's
+badge keeps counting every project. The choice is kept in the window's settings (`mde.inbox-project-filter`, a project's
 folder ID; `store/inbox-view.ts`) and is forgotten once the projects have been read and it names none of them, so a
 removed project cannot leave the list narrowed to nothing. The Project section stays in the menu, and the chip stays, while a project is picked, even
 with only one project left, so there is always a way back.
@@ -769,7 +807,7 @@ can be retried without creating another session. The shared shell in the right s
 of the threads.
 
 A thread is always a chat. Earlier versions could also show a thread as OpenCode's own terminal
-interface ("Terminal chat"); that is gone. A thread `inbox.json` still holds with `mode: "terminal"` is
+interface ("Terminal chat"); that is gone. A thread an earlier version left with `mode: "terminal"` is
 dropped when the file is read (the OpenCode conversation itself is not touched), and a draft or an
 automation that remembered that interface simply loses it.
 
@@ -804,16 +842,14 @@ thread and applies the OpenCode service events of the threads it holds:
   for threads").
 
 `src/main/inbox/store.ts` keeps the threads, the Inbox folders and the last composer choices in
-memory and in `inbox.json` in the user-data directory, written at most every 500 ms with the same
-temporary-file-and-rename write as `workspace.json`, and once more on quit. Loading validates
-every record, drops malformed ones, shows threads that were working when MDE closed as idle, and
+memory, and writes each change to its row in the database as it is made. Loading validates
+every record, leaves out malformed ones, shows threads that were working when MDE closed as idle, and
 keeps the 5,000 most recent threads and 200 most recently used folders. A thread started in a
 worktree also stores `worktree` (the folder's directory, the worktree's root, the new branch and
 the branch it was cut from); like `forkedFrom` it is optional, and a malformed one is dropped
 without losing the thread. A thread evicted by the 5,000-thread limit leaves its worktree on disk,
 for the user to remove with `git worktree remove`. `put` tells the chat service of each thread it evicts
-(`onEvicted`), which stops its reviews and deletes its review decisions; its draft and side questions are dropped when
-those files are next loaded. Threads left out while loading are not told. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
+(`onEvicted`), which stops its reviews; its draft, side questions and review decisions went with its row. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
 so opening the Inbox never waits for OpenCode or Git.
 
 **Usage.** The **Usage** button at the foot of the Inbox's thread list opens `InboxUsageDialog`, an overview of OpenCode's
@@ -889,7 +925,7 @@ box and the terminal keep their Escape) and a press anywhere else but a menu ope
 keyboard, and Escape gives it back to the count. It takes the height its list needs, up to 560 px and
 ending 16 px above the window's bottom, and the list scrolls within past that. A thread opened in its place closes it (`peek` in `useInboxView`, not kept between runs).
 
-**Pin** in the card moves the view into the sidebar for good (`pinned` in `useInboxView`, kept in `localStorage` as
+**Pin** in the card moves the view into the sidebar for good (`pinned` in `useInboxView`, kept in the window's settings as
 `mde.inbox-pinned-views`, none by default) and shows it there; its count in the header then opens the sidebar on it,
 or hides the sidebar when it already shows it. The peek and the sidebar can be open at once, so the terminal can stay
 in view while the changes are checked.
@@ -900,7 +936,7 @@ header**).
 
 ### MDE browser
 
-The MDE browser is off until it is enabled in Settings → Browser (`enabled` in `browser.json`); until then its tab,
+The MDE browser is off until it is enabled in Settings → Browser (`enabled` in the `browser` setting); until then its tab,
 the sidebar's Browser icon and "Open in MDE browser" are not shown. The Browser tab of the Inbox sidebar
 (`InboxBrowser.tsx`) opens the web apps being developed next to the conversation. It is one browser for the whole
 Inbox, like the terminal, and is offered on the new-thread page too.
@@ -924,9 +960,9 @@ animations that change nothing it observes.
 What a page may load is in [Security → MDE browser boundary](security.md#mde-browser-boundary). A tab whose host
 is not allowed shows "Allow <host>?" instead of the page, with Go back (to the page under it, or the start page),
 Allow and open, and Open in system browser; WebRTC is off unless Settings → Browser → Allow WebRTC is on
-(`webrtc` in `browser.json`; see the security notes for how), and turning it on or off closes every tab's page and opens it again under the new rule. Hosts
+(`webrtc` in the `browser` setting; see the security notes for how), and turning it on or off closes every tab's page and opens it again under the new rule. Hosts
 a page was refused are listed under the toolbar, each
-allowable from there (which reloads the page). A host is allowed only once `browser.json` with it is written; a
+allowable from there (which reloads the page). A host is allowed only once it is saved; a
 removal is in force at once and reports when it could not be saved. Local addresses are reached from within a page only when the page (the
 origin that started the request) is local too, so a local host refused to a page from an allowed host is listed
 without Allow; the tab itself may still open a local page from anywhere. A page that does not load (a dev server that is not running) or
@@ -938,16 +974,14 @@ address. F5 or Ctrl+R reloads, Alt+Left and Alt+Right go back and forward, Ctrl+
 and F11 keeps working while a page has the keyboard.
 
 **History.** The browser keeps the pages its tabs opened (`src/main/browser-history.ts`, `BrowserHistory`): each
-http(s) address once, newest first, with its last title and time, up to 500, in `<userData>/browser-history.json`.
+http(s) address once, newest first, with its last title and time, up to 500, in `browser_page`.
 A page load (`did-navigate`) and a main-frame in-page navigation (a single-page app's route) move the address to
-the top; `page-title-updated` updates its title (Chromium's stand-in title, the address itself, is not kept). Changes
-are written at most once a second and on quit. The renderer reads it over `browser:history` when an address field
+the top; `page-title-updated` updates its title (Chromium's stand-in title, the address itself, is not kept). The renderer reads it over `browser:history` when an address field
 (the toolbar's or the start page's) offers it: a click in the field or Arrow Down shows the newest 8, typing narrows
 them to the pages whose address or title contains every typed word (`matchBrowserHistory` in `src/shared/browser.ts`),
 Arrow Up/Down pick one (Arrow Down that opens the list picks the first), Enter or a click opens it, and Escape closes
 the list before it resets the address. The list is marked `data-browser-history`, one of the layers the viewport
-checks, so the page steps aside while the list is over it. Clear browsing data clears the history too and removes
-its file.
+checks, so the page steps aside while the list is over it. Clear browsing data clears the history too.
 
 Web links elsewhere in MDE (chat replies, tool rows, the transcript's right-click menu, the Markdown file viewer) go
 through `lib/web-links.ts`. A left click follows Settings → Browser → "Clicking a web link opens it in"
@@ -1042,7 +1076,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
 - **Making one** (`SandboxManager.create`). The proxy image uses `FROM scratch` plus the binary MDE ships
   (`resources/sandbox-proxy/<arch>`, built by `scripts/build-sandbox-proxy.mjs`). The manager runs the
   build even if a matching tag exists, creates the container by the returned image ID and saves both IDs
-  in `sandboxes.json`. Startup and policy delivery verify the saved IDs. A record without verified IDs
+  in the sandbox's record. Startup and policy delivery verify the saved IDs. A record without verified IDs
   remains available for offline export and deletion. The stack image starts from the configured base image, adds Git and a few
   tools, the extra certificates and package mirrors, a uid-1000 user, the start script, and the host's own Linux
   OpenCode binary (found through the login shell, like service discovery). Every base image must be Debian or
@@ -1099,7 +1133,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   model settings. When joining an existing sandbox,
   `sandbox:models` reads its generated OpenCode configuration with `docker cp`, even when stopped. The picker
   omits providers removed from the broker and blocks sending if the configuration cannot be read. The agent and
-  model picked for a sandbox thread are remembered in their own slot (`composer.sandbox` in `inbox.json`), so they
+  model picked for a sandbox thread are remembered in their own slot (`sandbox` in the `inbox.composer` setting), so they
   never replace the host's choice: the next host thread starts with the model last used on the host.
 - **Update models from Settings** (**Update and restart** while it runs). The overview sends the selected ID and restart choice to `sandbox:update-models`.
   Main reads the saved settings and serializes the operation with starts, stops and deletion. A temporary helper
@@ -1136,9 +1170,9 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   in the sandbox menu and the overview, and the chip shows "Direct model" while it is on. Turning it on only
   adds permission, so the proxy keeps open connections; turning it off is a restriction and closes them all,
   the agent's model stream included. The reservation follows the policy, so editing an endpoint moves it.
-- **Sandbox storage.** Concurrent readers share initialization for each file. Only a missing file starts with defaults.
-  Record changes and policy delivery share a queue. Settings writes include rule additions in a single queue,
-  and both stores publish changes only after atomic replacement succeeds.
+- **Sandbox storage.** Record changes and policy delivery share a queue, and a change counts only once it is saved. A
+  record that cannot be understood stops the sandboxes from being listed instead of being passed over, since the
+  containers are found by these records.
 - **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
   (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
   and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`, `model` for a model host, `once` or `deny` for an API call) is sent to the proxy. The proxy keeps the last
@@ -1151,7 +1185,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   and the manager clears the previous log, upload count and pending questions before processing it.
   The manager ignores late replies from cancelled watchers. The renderer joins a connection's `allow` and `end` (same ID) into one row
   (`lib/sandbox-network.ts`): the chip's menu sums them per host, refused hosts first; the overview lists them. "Allow in this sandbox" is kept
-  in `sandboxes.json`, "always" and "always deny" in the settings; both push the policy again.
+  in the sandbox's record, "always" and "always deny" in the settings; both push the policy again.
 - **Changes and Git graph.** A sandbox thread's checkout is in its container, so its Changes view, diffs and Git
   graph run Git there: `SandboxManager.gitRunner` is `docker exec -u 1000 -w /workspace[/<folder>] <agent> git …`
   with the same safety options and environment as any checkout (`createExecGitRunner`), and `changes.ts` takes a
@@ -1235,11 +1269,11 @@ attached files are refused), and a worktree automation keeps only the base branc
 branch of its own (`mde/<id>`).
 
 The main process owns them (`InboxAutomations` in `src/main/inbox/automations.ts`, stored in
-`inbox-automations.json`, at most 100) and runs them only
+`automation`, at most 100) and runs them only
 while MDE is open. A timer looks at most every minute (`AUTOMATION_CHECK_MS`; timers do not count sleep, and
 the clock can change), first 5 seconds after the start, and again when the computer wakes (`powerMonitor`
 `resume`). Each automation holds `nextRunAt`. When that has passed, `followingAutomationRun` moves it to the
-first time after now, the file is written, and only then is one thread started through
+first time after now, that is saved, and only then is one thread started through
 `InboxChatService.create` with `{ automationId }`. So however many runs were missed while MDE was closed or
 the computer slept, one is made up, and a crash in the middle of a run does not repeat it. An interval keeps
 its rhythm (every hour from 9:10 stays at ten past); a time of day is worked out in the computer's time zone.
@@ -1268,7 +1302,7 @@ or run.
 
 The **Tools** tab in the right-hand sidebar (between Changes and Terminal) lists every tool call of the open
 thread, for review after the fact; its label carries the number of calls. By default the calls run one
-after another; the **Show messages** button beside the search box (kept in `localStorage` as
+after another; the **Show messages** button beside the search box (kept in the window's settings as
 `mde.inbox-tool-turns`, off by default) groups them under the message of the person's they answered (`#1`, `#2`,
 …, with calls before the first loaded message under "Earlier calls"), and each such header folds. A row shows the icon of
 its kind of call and, all in code type, what it did (a command's first line, a path relative to the thread, a
@@ -1307,7 +1341,7 @@ which opens the graph on these same uncommitted changes (the dashed row chosen, 
   and removed. Resting the pointer on it (or pressing Enter, or clicking, which keeps it open)
   lists the changed files in a popover beside the sidebar. A checkout with no changes, or
   without Git, leaves no line. This is off by default; the ⋯ menu at the end of the Inbox
-  toolbar has a **Git changes** switch, kept in the renderer's `localStorage`
+  toolbar has a **Git changes** switch, kept in the window's settings
   (`mde.inbox-sidebar-changes`). Off, the list itself reads no Git status.
 
 These are uncommitted changes against HEAD: staged and unstaged tracked changes plus untracked
@@ -1373,7 +1407,7 @@ width and the names' lengths, `fitRefChips`); the rest go behind a `+N` chip tha
 the checkout has uncommitted changes, a dashed row above HEAD says how many files and lines.
 
 **Show** chooses the history read: all branches (local, remote-tracking and tags), local branches and tags, or the
-current branch (what HEAD reaches); kept in `localStorage` (`mde.inbox.gitGraph.scope`). It also switches the threads
+current branch (what HEAD reaches); kept in the window's settings (`mde.inbox.gitGraph.scope`). It also switches the threads
 on their commits and the author and hash columns. Rows are drawn only near the visible part of the list. The first
 400 commits are read, and 400 more when the list scrolls near its end, up to 5,000. **Find** (Ctrl+F) is a bar under
 the header like the conversation's: commits whose message, author, ref or hash prefix does not match are dimmed, Enter
@@ -1405,7 +1439,7 @@ opening its thread. The toolbar's Threads button (shown when the repository has 
 thread by checkout, the graph's own first; a checkout's line goes to its commit, or says *not
 shown* when that commit is not among those read (the Current scope, or further down than the
 commits loaded). The Show menu's switch **Threads on their commits** takes the markers off or puts them back
-and is kept in `localStorage` (`mde.gitGraph.threads`, on by default). Opening a thread closes the
+and is kept in the window's settings (`mde.gitGraph.threads`, on by default). Opening a thread closes the
 graph. The graph is read again when a listed thread changes state or the number of threads
 changes, since an agent that stopped may have committed. `git:graph` takes an optional `threads`
 flag (sent by a thread's and a terminal's graph alike); the main process then also runs
@@ -1436,7 +1470,7 @@ against the first parent, capped at 64 KiB like an uncommitted file's. **Fetch**
 
 Right-click a thread and choose **Rename** to set a custom Inbox name, or
 **Clear custom name** (there only while it has one) to restore its current OpenCode title. The optional `customTitle`
-is saved in `inbox.json` through `inbox:set-custom-title`. It overrides the title in the
+is saved in the thread's record through `inbox:set-custom-title`. It overrides the title in the
 Inbox list and header; search matches both names. OpenCode title updates
 continue independently, including title regeneration. Setting or clearing the custom
 name preserves activity, unread status, pinning and parking and sends nothing to OpenCode.
@@ -1456,7 +1490,7 @@ Newer rename events take precedence over an in-flight readback; deleted threads 
 Updating a title preserves the thread's status, activity time, read state and parked flag (`archived`).
 
 The Inbox keeps its list
-of folders in `inbox.json`. An Inbox folder is a directory and a
+of folders (`folder`). An Inbox folder is a directory and a
 target: the Mac, or a WSL distro on Windows, where only WSL paths are accepted because OpenCode
 runs there. The Inbox calls these folders projects. In the Add a project form the path can be typed or chosen with Browse. On the Mac that
 opens the system folder dialog. On Windows it opens MDE's own folder browser, which lists only the
@@ -1492,7 +1526,7 @@ Inbox sidebar (with the project's name, so a rename is seen there), on draft row
 in the new-thread page's heading and project menu. A worktree thread or draft
 takes the picture of the project it was cut from. There are no image files: nothing is read from disk
 or fetched, an emoji or monogram is only ever drawn as text, and a stored icon that does not validate is dropped
-when `inbox.json` is read, leaving the plain folder.
+when the folder is read, leaving the plain folder.
 
 The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal, Browser and To Do. The Files tab shows the open thread's folder, or the folder a new thread starts in. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store.
 
@@ -1502,9 +1536,9 @@ The Inbox also shows a right-hand sidebar whose views are chosen in its activity
 
 The same menu has **Open in Terminal** (on a file, **Open containing folder in Terminal**): it adds a pane to the terminal's open tab (below the last-used pane in the sidebar, beside it where the terminal is wide) and brings the terminal into view. Before the new terminal mounts, the renderer sends its terminal ID, its session and the tree folder (`pty:start-in-folder`). Main accepts only a terminal ID of that session that is not running yet (never a thread's own terminal), resolves the folder exactly as for File Explorer, refuses a folder in another environment than the terminal's (a Windows folder for a WSL terminal, or another distro), and records it as the terminal's saved directory, so the ordinary launch checks it once more and starts the shell there. The pane is added only after main has accepted the folder; if main refuses it, no pane is added and the reason is shown under the tree. If the layout changed meanwhile so that the new pane would get another ID than the one main was told about, nothing is added.
 
-**Resizing.** Dragging the sidebar's left edge makes it wider (up to 70% of the window, and never so wide that the conversation beside it gets narrower than 480 px) or narrower (never under 260 px). A width set on a bigger window is kept and shows only as wide as the current window allows. The edge is a keyboard-operable separator: Left and Right arrows change the width by 16 px (64 with Shift), Home and End go to the limits, and a double-click restores 260 px. One width serves every view and is kept in the renderer's `localStorage` (`mde.inbox-sidebar-width`).
+**Resizing.** Dragging the sidebar's left edge makes it wider (up to 70% of the window, and never so wide that the conversation beside it gets narrower than 480 px) or narrower (never under 260 px). A width set on a bigger window is kept and shows only as wide as the current window allows. The edge is a keyboard-operable separator: Left and Right arrows change the width by 16 px (64 with Shift), Home and End go to the limits, and a double-click restores 260 px. One width serves every view and is kept in the window's settings (`mde.inbox-sidebar-width`).
 
-**Terminal tab.** The Inbox has one terminal, shared by every thread: it is the same whichever thread (or the new-thread page) is open, and it keeps running while the sidebar shows another tab. `TerminalView` draws the open tab's panes; its Ctrl split controls, Ctrl+Shift+Enter and the pane-switch shortcuts act only while the keyboard is inside it, so typing in the composer is never intercepted. Each pane reopens in its last reported directory, falling back to home: `~` in the chosen WSL distro on Windows, the home directory on the Mac. The layout and its dividers are kept in `localStorage` (`mde.inbox-terminal-layout`) and come back as fresh shells on the next run; the shell processes themselves are not restored. Directories are saved separately in the main-process terminal records. The layout edits live in `src/renderer/terminal/layout-edits.ts`, and the state in `src/renderer/store/inbox-terminal.ts`.
+**Terminal tab.** The Inbox has one terminal, shared by every thread: it is the same whichever thread (or the new-thread page) is open, and it keeps running while the sidebar shows another tab. `TerminalView` draws the open tab's panes; its Ctrl split controls, Ctrl+Shift+Enter and the pane-switch shortcuts act only while the keyboard is inside it, so typing in the composer is never intercepted. Each pane reopens in its last reported directory, falling back to home: `~` in the chosen WSL distro on Windows, the home directory on the Mac. The layout and its dividers are kept in the window's settings (`mde.inbox-terminal-layout`) and come back as fresh shells on the next run; the shell processes themselves are not restored. Directories are saved separately in the main-process terminal records. The layout edits live in `src/renderer/terminal/layout-edits.ts`, and the state in `src/renderer/store/inbox-terminal.ts`.
 
 **Tabs.** The terminal has tabs of its own, up to 20 (`tabs` and `activeTabId` in `store/inbox-terminal.ts`; `layout` is always the open tab's). A tab is only a tab: the panes are what is split, inside it. The header holds them (`TerminalTabs`): a strip where it is wide, and in a narrow sidebar the open tab's name, which opens a list of them. **+** opens a tab at home; the menu beside it offers the folder of the open thread (or of the project a new thread starts in) and Home, and is not there for a sandbox thread, a deleted worktree or where the Inbox cannot be used. A tab is named after its folder, or its only pane's title, until it is given a name (double-click or F2; clearing it goes back). Opening a tab gives the keyboard to the pane last used in it. The shells of the other tabs keep running. Closing a tab ends its shells; a tab also goes when its last shell ends, except the only one, whose pane stays to be restarted. A pane an agent opens goes into the tab that was open when it asked, its limit counts the panes of all tabs, and a tab holding a command that waits for approval carries a dot while another is shown. The tabs' names and arrangements are kept in `mde.inbox-terminal-layout`; what was saved before there were tabs is not read.
 
@@ -1516,10 +1550,10 @@ While the terminal is not in the sidebar, the activity bar keeps its Terminal ic
 
 **Drop-down and full window.** `TerminalOverlay` draws the terminal over everything. Dropped down, it hangs from the top of the window over two thirds of the height, with a veil beside it: a click on the veil puts it away. Filling the window (`full`) works from every place and ends with the same button, a place chosen, or the terminal hidden; the terminal then is where it was. Neither is kept between runs, so a restart never covers the conversation. Whatever opens beneath it goes in front by putting it away (`uncover`): a pane's or the thread's Git graph, a diff under review, a file from the tree, F9 to the message box, text or a pane sent to a message. A pane can be dropped into the message box through the veil. MDE browser pages, which are native views above the window, step aside while it is there.
 
-**Bottom panel.** The terminal can also sit in a panel along the bottom of the conversation, like an editor's bottom panel: the header's switch puts it there from any place. Only the terminal can go there; the other sidebar tabs stay in the sidebar. The panel sits inside the conversation's `<main>` column, below the conversation area (`components/inbox/BottomTerminal.tsx`, mounted in `App.tsx`), so the thread list and the right-hand sidebar keep their full height, and what opens over the conversation (a Git graph, a diff, a file) covers only the area above it. Its top edge drags it taller or shorter (arrow keys, Home and End work on it, a double-click resets it to 300 px); it is never shorter than 120 px and never so tall that the conversation above gets under 200 px, and a height set in a taller window is kept but shown only as tall as this one allows. The placement, the height and whether the panel was hidden are kept in `localStorage` (`mde.inbox-terminal-place`). The panel covers nothing, so it opens as it was left, without taking the keyboard. While the terminal is there or over the window, new panes from the Files tree or an agent split to the right.
+**Bottom panel.** The terminal can also sit in a panel along the bottom of the conversation, like an editor's bottom panel: the header's switch puts it there from any place. Only the terminal can go there; the other sidebar tabs stay in the sidebar. The panel sits inside the conversation's `<main>` column, below the conversation area (`components/inbox/BottomTerminal.tsx`, mounted in `App.tsx`), so the thread list and the right-hand sidebar keep their full height, and what opens over the conversation (a Git graph, a diff, a file) covers only the area above it. Its top edge drags it taller or shorter (arrow keys, Home and End work on it, a double-click resets it to 300 px); it is never shorter than 120 px and never so tall that the conversation above gets under 200 px, and a height set in a taller window is kept but shown only as tall as this one allows. The placement, the height and whether the panel was hidden are kept in the window's settings (`mde.inbox-terminal-place`). The panel covers nothing, so it opens as it was left, without taking the keyboard. While the terminal is there or over the window, new panes from the Files tree or an agent split to the right.
 
 On Windows, Settings → Terminal → Inbox sidebar terminal chooses an installed WSL distribution or follows the
-Windows default. The choice is kept in `localStorage` (`mde.inbox-terminal-distro`, absent for default)
+Windows default. The choice is kept in the window's settings (`mde.inbox-terminal-distro`, absent for default)
 and sent through `pty:configure-inbox` before any sidebar shell is launched. The main process checks the
 installed distributions and owns the resulting session, which also supplies the target for Git, file
 access, drops and external editor actions. Applying a different distribution stops all sidebar terminal
@@ -1576,7 +1610,7 @@ or the selection; if neither is visible, Down enters the first result and Up the
 Tab or Shift+Tab moves between a model and its star, where Enter toggles the favorite.
 Right moves from a model to its reasoning effort choices; Left returns to the model.
 Favorites apply to the provider/model pair, independently of effort, and are kept across restarts in
-the renderer's `localStorage` (`mde.model-favorites`).
+the window's settings (`mde.model-favorites`).
 Its menu includes a reasoning-effort pane when OpenCode offers model variants. Browsing a model
 shows that model's choices; choosing an effort selects both the model and the variant. Selecting
 a model uses its defaults, or retains the effort when reselecting the current model. The menu stays
@@ -1588,7 +1622,7 @@ The chosen effort appears beside the model in the composer and is remembered for
 new threads and drafts; a remembered variant no longer offered by the model falls back to its defaults.
 Effort-only changes are applied through OpenCode's model-switch operation before sending a message
 or starting a goal, including when returning to defaults.
-The folder, model and agent last used are remembered in `inbox.json`; otherwise the composer
+The folder, model and agent last used are remembered (`inbox.composer`); otherwise the composer
 starts with OpenCode's default model and the Build agent. The agents and models are read in that order
 (cached for a minute per place): a folder OpenCode has not loaded yet lists no agents and no models, the
 next model list can still miss some providers, and a default asked for meanwhile is one of OpenCode's own
@@ -2221,13 +2255,12 @@ the card appears.
 
 **Side question history.** Dismissing the card only closes it: every answered side question is kept per
 thread, so it can be looked at again. The main process keeps them (`InboxAsideHistory`,
-`src/main/inbox/asides.ts`) in one file, `inbox-asides.json` in the user data folder: the question, the
+`src/main/inbox/asides.ts`, the `aside` table): the question, the
 answer and when it arrived, the newest 20 per thread (an answer is cut at 100,000 characters). It records
 an answer as part of `chat:aside` and returns the kept entry; `chat:aside-history` reads a thread's list.
-The file is written only when a question is answered or a thread is removed, never while typing; a write
-that fails does not fail the question (one warning without the path, and the next change writes again).
-Removing a thread removes its side questions, and entries of threads that no longer exist are dropped when
-the file is first read. Failed questions are not kept. The renderer (`store/inbox-aside.ts`) holds, per
+A write that fails does not fail the question (one warning in the log). They go with their thread, and one
+answered after its thread was removed is only shown.
+Failed questions are not kept. The renderer (`store/inbox-aside.ts`) holds, per
 thread, the history (read once when the thread is first opened), the question being asked, and which one
 the card shows. With more than one, the card's header has a pager (earlier / later, "2 / 5"); asking a new
 question shows it in the same card, and an answer that arrives while the card is closed or on an earlier
@@ -2812,7 +2845,7 @@ removed only with the last thread that uses it.
 
 The new thread's header has a fork mark on its project icon, its inspector says "Forked from" with the original's title, a link while the original is
 still in the Inbox, and the sidebar row shows a small fork icon. `forkedFrom` is stored in
-`inbox.json` as a thread ID and dropped if it is not one; it is not otherwise used.
+the thread's record as a thread ID and dropped if it is not one; it is not otherwise used.
 
 **Saved approvals.** "Always allow" on a permission request makes OpenCode save an approval for the project (a Git
 repository and its worktrees are one project): the action (`shell`, `edit`, an MCP tool's `<server>_<tool>`) and the
@@ -2861,7 +2894,7 @@ sends them with `PATCH` (an empty list for the default) and records the mode, wh
 step since OpenCode reads the rules at every check; a subagent already running keeps the rules it started with. The
 menu says so while the agent works, stays open while the change is on its way and shows the reason when it is
 refused. A fork is given its original's mode the same way after `session.fork`; if that fails it is recorded on the
-default. `inbox.json` keeps only the mode's name (`permissionMode`, absent for the default), for the chips; a bad one
+default. The thread's record keeps only the mode's name (`permissionMode`, absent for the default), for the chips; a bad one
 is dropped. A thread an agent starts through the MDE MCP takes the mode of the thread that asked (copied when it
 starts), uses the configuration when the caller is known to be outside the Inbox, and is not started when the
 caller cannot be told.
@@ -2924,22 +2957,20 @@ and Reject). In a folded compact group, a call awaiting an answer is drawn below
 its row carries a chip (`ReviewBadge`, through `RowBadgeContext` in `ActivityRow`): Reviewed, Rule, Allowed by you,
 Always allowed or Rejected by you, with the reason, model and time on hover.
 
-The decisions behind these chips are kept with the thread (`ReviewHistory`, `src/main/inbox/review-history.ts`): one
-file per thread, `inbox-reviews/<thread ID>.json` in the user data folder, each record holding the call ID, who decided
+The decisions behind these chips are kept with the thread (`ReviewHistory`, `src/main/inbox/review-history.ts`) in
+the `review` table, each holding the call ID, who decided
 (`rules`, `model` or `you`), the decision (the reviewer's always `once`), the reason (cut to 300 characters), the model,
 when and how long. Only main writes them: the gate's approvals through its `remember` dependency, and the person's
 answers in `replyPermission` once OpenCode took them, for threads in this mode (a rejection reads the request for its
 call ID only on a best-effort basis, so it is never refused for it); an open conversation is then sent `requests`.
 `requests()` reads them back as `reviewedCalls` and `answeredCalls` (the latest per call wins); the renderer has no way
-to write one. Writes are whole and atomic (`writeJsonAtomic`), changes during a write go out together after it, and a
-failed write is warned about once (without the path) and kept in memory. Reading is strict: a file over 2 MB, or any
-record with an unknown field value, a reviewer decision other than `once` or an over-long reason, is dropped, and the
-newest 500 are kept. File names come only from checked thread IDs. Removing a thread (its own delete, or with its
-sandbox) deletes its file in `forgetThread`, and evicting it beyond the limit in `forgetEvicted`, after any write still running, and a decision arriving late for it is
-dropped. The records are history only: nothing reads them to answer a request. Animations stop under reduced motion. Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
+to write one. A failed write is warned about once. Reading is strict: any record with an unknown field value, a
+reviewer decision other than `once` or an over-long reason is left out, and the newest 500 are kept. They go with
+their thread's row, and a decision arriving late for one is not kept.
+The records are history only: nothing reads them to answer a request. Animations stop under reduced motion. Settings → OpenCode → Tool reviewer (`ToolReviewerSettings`) edits the URL,
 model, key, risk threshold, one switch per built-in approval rule (greyed out while routine actions go to the model),
 review instructions and routine action switch through `tool-reviewer:settings`/`save`/`test`; main keeps them in
-`tool-reviewer.json` (`ToolReviewerSettingsStore`), the key encrypted with `safeStorage`. Saving a new origin drops the previous key.
+the `tool-reviewer` setting (`ToolReviewerSettingsStore`), the key encrypted with `safeStorage`. Saving a new origin drops the previous key.
 The editor starts with `DEFAULT_REVIEW_PROMPT`. It tells the model to rate possible disclosure of confidential
 data as high risk and ask for approval, including when a file’s contents or the recipient’s trustworthiness are
 uncertain. The model judges these transfers. Use "Ask first" for manual review of every permission request.
@@ -2978,7 +3009,7 @@ five seconds, after reconnecting, and on focus or becoming visible; polling stop
 A later failed read retains the previous list and marks its status unknown. Unsupported API versions
 show an unavailable state with an update hint; MDE does not infer background work from shell text.
 **Hide** in the card dismisses the unavailable chip ("Tasks unknown") when there are no listed tasks. This choice is remembered in
-`localStorage` (`mde.background-tasks-hide-unavailable`) across threads and restarts; tracking continues
+the window's settings (`mde.background-tasks-hide-unavailable`) across threads and restarts; tracking continues
 and running or last-seen tasks remain visible regardless of the preference.
 
 The list is read-only: it exposes no process-stop controls or IPC operations. Stopping a managed shell
@@ -3015,8 +3046,8 @@ read that service's server list again.
 
 **Quitting on macOS.** The service outlives MDE, and macOS shows a quit app as running in the background while a
 process it started still runs. So when the service runs, quitting asks "Quit OpenCode too?"
-(`src/main/quit/opencode.ts`): keep it running (default), quit both, or cancel. **Don't ask again** saves the answer in
-`quit.json`, which Settings → OpenCode → **When quitting MDE** (`QuitSettingsRow`) changes. The question is the same
+(`src/main/quit/opencode.ts`): keep it running (default), quit both, or cancel. **Don't ask again** saves the answer
+(`quit`), which Settings → OpenCode → **When quitting MDE** (`QuitSettingsRow`) changes. The question is the same
 whoever started the service and whatever it does; it is skipped only when `opencode service status` says the service is
 stopped or gives no answer within five seconds, and while macOS logs out or shuts down. The sandbox question follows it,
 because that one can stop containers. Quitting both runs `opencode service stop` last, after the MCP bridges were
@@ -3115,7 +3146,7 @@ changed thread with its earlier self (`alertKind`): a thread that moves into `co
 (a new reason counts) is an alert; a thread seen for the first time, such as the list loaded at startup, is
 not. A thread being read in the focused window in Inbox view never alerts. A second sound within 1.5 s is
 dropped unless it is more urgent (Failed over Needs input over Done), so several threads ending together make
-one sound. The settings (`lib/alert-settings.ts`) live in the renderer's `localStorage` as `mde.alert-settings`.
+one sound. The settings (`lib/alert-settings.ts`) live in the window's settings as `mde.alert-settings`.
 
 The sounds are made by MDE (`lib/alert-sound.ts`): a tune per state (Done rises, Needs input pings twice, Failed
 falls to a low minor third) rendered from sine partials into an `AudioBuffer`, in one of three voices (chime,
@@ -3373,7 +3404,7 @@ root (`besideFiles` in the workspace store, beside `openFiles`): opening another
 Ctrl+P keeps it there, and closing it forgets it, so the next plain click opens over the conversation again. Beside
 the chat the viewer is a column at the right of the conversation area (`components/inbox/BesideFilePane.tsx`), its
 header as tall as the Files sidebar's; dragging the column's left edge (or the arrow keys, Home and End on it; a
-double-click resets it) sets its share of the area, between 20% and 80%, kept in `localStorage`
+double-click resets it) sets its share of the area, between 20% and 80%, kept in the window's settings
 (`mde.inbox-beside-file-share`), and neither side gets narrower than 280 px while the area has room for both. The
 conversation stays mounted in the same place either way. The floating sidebar card lies over the file column
 there, and the conversation then makes no way for it. Beside the chat, Escape closes the viewer only when pressed
@@ -3601,8 +3632,8 @@ Dock/taskbar attention and sound. Inbox status uses the OpenCode API.
 Previously installed `plugins/mde-status/` directories (or the older `plugins/mde-status.js` file)
 can be removed from each target's OpenCode configuration after closing old MDE terminals.
 The unused `opencode-tui.json` and `opencode-notifications.json` files in MDE's user-data directory
-and old `mde-opencode` temporary snapshots are no longer read or written. They are not removed
-automatically; workspace and Inbox data are unchanged.
+are removed when MDE moves its data into the database. Old `mde-opencode` temporary snapshots are no
+longer read or written, and are not removed automatically.
 
 ### Removing previously installed Codex hooks
 
@@ -3624,8 +3655,8 @@ you installed them:
 4. Check that `hooks/mde-status.sh` in the same directory contains the
    `mde-codex-status-hook-v1` marker, then delete that MDE-owned script.
 
-The old `codex-status.json` in MDE's user-data directory is ignored and can optionally be
-deleted. After closing the old terminals, the unused `/tmp/mde-codex` runtime snapshots in the
+The old `codex-status.json` in MDE's user-data directory is ignored, and removed when MDE moves its
+data into the database. After closing the old terminals, the unused `/tmp/mde-codex` runtime snapshots in the
 affected distro can also be deleted. Codex itself and unrelated Codex configuration remain intact.
 
 ### Pictures
@@ -3682,7 +3713,7 @@ full-window image viewer. Nothing is fetched from the web for it, and no instruc
   of them as tiles grouped like the filmstrip (`InboxImages`), which can be pinned into the right-hand sidebar as the
   other views can (`images` among the pinnable views). A tile opens the viewer there.
 - **The file viewer** shows a picture instead of "Binary file" (`ImageFileView`): Fit or 100%, a checkerboard, dark or
-  light background (kept in `localStorage`), the size, kind and bytes, Copy and **Full screen**. Left and Right open the
+  light background (kept in the window's settings), the size, kind and bytes, Copy and **Full screen**. Left and Right open the
   folder's other pictures in the tree's order and Space opens the viewer with them; the tree keeps its file icons.
 
 ### Inbox attachments and drafts
@@ -3697,18 +3728,16 @@ reads only browser-provided File objects; source-tree reads remain in the main p
 same real-path containment checks as the viewer. Binary attachment reads have a separate 20 MiB
 limit and do not enlarge the text viewer's limit.
 
-`InboxDraftStore` serializes mutations and keeps the drafts in memory; `inbox-drafts/index.json` in
-user data is a copy of them that is replaced atomically at a few moments only. A change that is not
+`InboxDraftStore` serializes mutations and keeps the drafts in memory; the `draft` table has a copy of
+them that is written at a few moments only, and `attachment` the bytes of their files. A change that is not
 typing (a file added or removed, a draft sent, moved or deleted, a quote put above the text) writes it
 at once. Typing does not: text is written when a draft is opened or looked at again (the `load` and
 `flush` draft actions), when the main window loses focus, before MDE quits, and once typing has
 paused for five seconds (`DRAFT_IDLE_SAVE_MS`). A crash can therefore lose the last few seconds of
-typing. A write that fails is never an error for the change that caused it: the index stays marked
-as unsaved, the failure is logged once without the path, and the next of those moments, or the
-five-second timer, writes it again. This matters on Windows, where a security scanner that has the
-file open makes the replacing rename fail with `EPERM`; `renameOver` in `store/atomic-json.ts`, which
-the other JSON stores share through `writeTextAtomic`, also tries such a refused rename a few more
-times over about half a second. Copies use opaque filenames and private permissions. Drafts
+typing. A write that fails is never an error for the change that caused it: the draft stays marked
+as unsaved, the failure is logged once, and the next of those moments, or the five-second timer, writes
+it again. Only a file that cannot be written is refused, since its bytes are held nowhere else. A draft
+that becomes a thread's keeps its row, which gets the new key, so its files are not copied again. Drafts
 belong to a thread (`thread:<id>`) or are a new thread not yet started (`draft:drf_<uuid>`), and
 survive restart. Native create/send requests carry attachment IDs and a draft revision; a create
 also names the draft it starts from (`draftId`). The main process validates ownership, sends copied

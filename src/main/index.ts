@@ -395,7 +395,7 @@ if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
 
 if (bridgeLaunch) {
   startMcpBridge(process.argv)
-// Two instances would race each other writing workspace.json.
+// The database is open in one process only.
 } else if (!dataFolderReady || !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
