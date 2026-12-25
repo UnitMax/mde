@@ -83,6 +83,8 @@ describe('the MDE browser\'s data', () => {
     write('Service Worker/ScriptCache/index-dir/the-real-index', 'x'.repeat(48))
     write('WebStorage/QuotaManager', 'x'.repeat(40_960))
     write('Code Cache/js/index', 'x'.repeat(24))
+    write('Network Persistent State', '{"net":{"http_server_properties":{"servers":[],"version":5},"network_qualities":{"CAIS":"4G"}}}')
+    write('TransportSecurity', '{"sts":[],"version":2}')
     mkdirSync(join(folder, 'IndexedDB'))
   }
 
@@ -108,6 +110,8 @@ describe('the MDE browser\'s data', () => {
       ['IndexedDB/http_localhost_3000.indexeddb.leveldb/000003.log', 'rows'],
       ['Code Cache/js/20db13db9185b399_0', 'compiled'],
       ['WebStorage/1/CacheStorage/index.txt', 'c'],
+      ['Network Persistent State', '{"net":{"http_server_properties":{"servers":[{"server":"https://app.example.com"}],"version":5}}}'],
+      ['TransportSecurity', '{"sts":[{"host":"aGFzaA=="}],"version":2}'],
     ] as const) {
       const before = await bytes()
       write(name, text)

@@ -43,6 +43,18 @@ export async function removeSiteLogs(dataFolder: string, partition: string): Pro
     fs.rm(join(folder, name), { force: true }).catch(() => undefined))))
 }
 
+/** What Chromium remembers of servers it reached over HTTPS, by their names or a hash of them; the files are always there. */
+async function serverRecordBytes(root: string): Promise<number> {
+  const read = async (name: string): Promise<{ text: string; json: any }> => {
+    const text = await fs.readFile(join(root, name), 'utf8').catch(() => '')
+    try { return { text, json: JSON.parse(text) } } catch { return { text: '', json: null } }
+  }
+  const [network, transport] = await Promise.all([read('Network Persistent State'), read('TransportSecurity')])
+  const known = Object.values(network.json?.net?.http_server_properties ?? {}).some((list) => Array.isArray(list) && list.length > 0)
+  const strict = Array.isArray(transport.json?.sts) && transport.json.sts.length > 0
+  return (known ? Buffer.byteLength(network.text) : 0) + (strict ? Buffer.byteLength(transport.text) : 0)
+}
+
 /**
  * How much of the MDE browser's storage is what pages left there: cookies, the cache and what they stored. What Chromium
  * keeps for itself, from empty databases to compiled graphics programs, is not counted, so cleared data is none.
@@ -56,5 +68,5 @@ export async function browserDataBytes(session: Pick<Session, 'cookies' | 'getCa
     const files = await filesBelow(folder)
     return await used(folder, files) ? files.reduce((sum, file) => sum + file.bytes, 0) : 0
   }))
-  return stored.reduce((sum, bytes) => sum + bytes, cookies + await session.getCacheSize())
+  return stored.reduce((sum, bytes) => sum + bytes, cookies + await session.getCacheSize() + (root ? await serverRecordBytes(root) : 0))
 }

@@ -599,6 +599,8 @@ export class MdeBrowser {
       session.clearCache(),
       // The compiled scripts of the pages, with their addresses, which neither of the others removes.
       session.clearCodeCaches({}),
+      // Also removes the names of servers reached over HTTPS, which the others leave.
+      session.clearData(),
       session.clearAuthCache(),
       (async () => this.visited.clear())(),
     ])
