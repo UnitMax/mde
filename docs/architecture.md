@@ -96,6 +96,13 @@ under the pointer; the only tab has none. Double-click or F2 renames a tab. When
 more tabs than fit, they scroll sideways (the mouse wheel included) under a fade at the ends that have
 more, and the tab being shown is brought into view, so a new tab is never added out of sight.
 
+**Development data.** A build started from the source (`npm run dev`, `npm start`) keeps its data in `mde-dev` beside
+the installed app's `mde`, so it can run at the same time and cannot change what the installed version reads
+(`src/main/dev-data.ts`). Its first start copies the installed app's data, for which that app must be closed, with the
+automations paused, since both would start the same threads. Deleting `mde-dev` makes a new copy at the next start.
+OpenCode, Git worktrees and sandboxes are not copied: both apps show the same conversations, and deleting a worktree or
+a sandbox in one deletes it for the other. `--user-data-dir=<folder>` uses that folder instead, without a copy.
+
 **Reading stored files.** `src/main/store/stored-file.ts` reads the files MDE keeps in the user-data directory. Only a
 missing file means that nothing was saved yet: a store that took any other failure for an empty one would write that over
 the data with its next save. A file another program has open is tried again for about half a second, as saves are.
@@ -375,7 +382,8 @@ An MDE started with its own data folder (`--user-data-dir`, as a second, develop
 `--mcp-user-data=<that folder>`, since its socket and token live there; Electron does not apply
 `--user-data-dir` to the bridge, which never becomes ready. OpenCode starts that command once per project folder (in that folder) when it first needs the folder's MCP
 servers. In WSL `<MDE>` is the Windows executable's `/mnt/...` path, run through WSL's interop; in
-development it is Electron followed by the app folder. MDE in bridge mode (`src/main/mcp/bridge-main.ts`) does
+development it is Electron followed by the app folder; both then use the development data folder (see **Development
+data**), so no folder is named. MDE in bridge mode (`src/main/mcp/bridge-main.ts`) does
 nothing but serve MCP on stdio (`protocol.ts`, JSON-RPC 2.0, newline-framed): it answers `initialize`,
 `ping` and `tools/list` from the fixed list in `src/shared/mde-mcp.ts`, and passes each `tools/call` to the
 running MDE over a local socket or named pipe (`bridge.ts`, `endpoint.ts`), one connection per call, so the

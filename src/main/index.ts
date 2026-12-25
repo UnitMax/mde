@@ -2,6 +2,7 @@ import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
+import { DEV_DATA_FOLDER, prepareDevData } from './dev-data'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { IpcEvents } from '@shared/ipc'
 import { registerIpcHandlers } from './ipc'
@@ -366,10 +367,22 @@ app.commandLine.appendSwitch('max-active-webgl-contexts', '32')
 const bridgeLaunch = isMcpBridgeLaunch(process.argv)
 if (!bridgeLaunch) registerRendererScheme()
 
+// A development build keeps its data apart from the installed app's, and can run beside it.
+let dataFolderReady = true
+if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
+  try {
+    const appData = app.getPath('appData')
+    app.setPath('userData', bridgeLaunch ? join(appData, DEV_DATA_FOLDER) : prepareDevData(appData))
+  } catch (error) {
+    console.error(`[app] ${error instanceof Error ? error.message : String(error)}`)
+    dataFolderReady = false
+  }
+}
+
 if (bridgeLaunch) {
   startMcpBridge(process.argv)
 // Two instances would race each other writing workspace.json.
-} else if (!app.requestSingleInstanceLock()) {
+} else if (!dataFolderReady || !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
