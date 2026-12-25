@@ -129,6 +129,7 @@ import type {
   TerminalReferenceCreated,
   TerminalReferenceCreateRequest
 } from './terminal-references'
+import type { WindowSetting, WindowSettings } from './window-settings'
 
 export interface WorkspaceData {
   todoProjects: TodoProject[]
@@ -309,6 +310,7 @@ export const IpcChannels = {
   todoKeyActive: 'todo-key:active',
   fileViewerOpen: 'file-viewer:open',
   shortcutsSet: 'shortcuts:set',
+  windowSettingsSave: 'window-settings:save',
   shortcutsRecording: 'shortcuts:recording',
 
   browserState: 'browser:state',
@@ -601,6 +603,12 @@ export interface MoveTodoTaskRequest {
  * consumed in the renderer, and mirrored by the main-process handlers.
  */
 export interface RendererApi {
+  windowSettings: {
+    /** All of them, as they were when the page was loaded. */
+    initial: WindowSettings
+    /** Keeps a changed one; null takes it back to never saved. */
+    save(setting: WindowSetting, value: string | null): Promise<void>
+  }
   voice: import('./voice').VoiceApi
   clipboard: {
     writeText(text: string): Promise<void>

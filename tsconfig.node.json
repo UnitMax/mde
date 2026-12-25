@@ -94,6 +94,7 @@
     "src/renderer/lib/file-find.ts",
     "src/renderer/lib/code-find.ts",
     "src/renderer/lib/inbox-settings.ts",
+    "src/renderer/lib/window-settings.ts",
     "src/renderer/lib/workspace-navigation.ts",
     "src/renderer/lib/skills.ts",
     "src/renderer/lib/file-mentions.ts",

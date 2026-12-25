@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   defaultTerminalSettings,
   getTerminalSettings,
-  LEGACY_TERMINAL_FONT_STORAGE_KEY,
   listTerminalFonts,
   resolveTerminalSettings,
   saveTerminalSettings,
@@ -152,11 +151,11 @@ describe('terminal settings', () => {
     expect(resolveTerminalSettings({ showTerminalInstances: true }, available)).not.toHaveProperty('showTerminalInstances')
   })
 
-  it('loads legacy font settings and supplies the line-height default', () => {
+  it('reads what an earlier version saved and supplies the line-height default', () => {
     vi.stubGlobal(
       'localStorage',
       createStorage({
-        [LEGACY_TERMINAL_FONT_STORAGE_KEY]: JSON.stringify({ family: 'monospace', size: 14 })
+        [TERMINAL_SETTINGS_STORAGE_KEY]: JSON.stringify({ family: 'monospace', size: 14 })
       })
     )
 

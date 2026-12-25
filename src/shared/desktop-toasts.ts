@@ -62,14 +62,25 @@ export const ToastWindowChannels = {
   pointer: 'toast-window:pointer',
 } as const
 
+/**
+ * Asked by the desktop window's preload, synchronously, before its page runs: the setting the theme is in. It is here and
+ * not beside the main window's, since a sandboxed preload cannot load a file that both preloads share.
+ */
+export const TOAST_SETTINGS_LOAD = 'toast-window:settings-load'
+
 export const ToastWindowEvents = {
   /** What to draw now. */
   state: 'toast-window:state',
+  /** The theme's setting was changed. */
+  settings: 'toast-window:settings',
 } as const
 
 /** What the desktop window's preload gives its page. */
 export interface ToastWindowApi {
   onState(listener: (state: DesktopToastsState) => void): () => void
+  /** The setting the theme is in, as the main window saved it; null when it never did. */
+  settings: string | null
+  onSettings(listener: (settings: string | null) => void): () => void
   open(id: string): Promise<void>
   dismiss(id: string): Promise<void>
   pointer(over: boolean): Promise<void>

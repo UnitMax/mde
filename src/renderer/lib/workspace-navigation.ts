@@ -1,3 +1,5 @@
+import { windowSettings } from '@/lib/window-settings'
+
 export interface WorkspaceNavigation {
   selectedInboxThreadId: string | null
   selectedTodoProjectId: string | null
@@ -8,7 +10,7 @@ export const WORKSPACE_NAVIGATION_STORAGE_KEY = 'mde.workspace-navigation'
 /** A missing or unreadable preference opens the new-thread page, as on a fresh install. */
 export function getWorkspaceNavigation(): WorkspaceNavigation {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(WORKSPACE_NAVIGATION_STORAGE_KEY) ?? 'null')
+    const value: unknown = JSON.parse(windowSettings.getItem(WORKSPACE_NAVIGATION_STORAGE_KEY) ?? 'null')
     if (value && typeof value === 'object' && !Array.isArray(value)) {
       const record = value as Record<string, unknown>
       return {
@@ -25,6 +27,6 @@ export function getWorkspaceNavigation(): WorkspaceNavigation {
 /** Save on navigation, so closing the window needs no final asynchronous write. */
 export function saveWorkspaceNavigation(navigation: WorkspaceNavigation): void {
   try {
-    localStorage.setItem(WORKSPACE_NAVIGATION_STORAGE_KEY, JSON.stringify(navigation))
+    windowSettings.setItem(WORKSPACE_NAVIGATION_STORAGE_KEY, JSON.stringify(navigation))
   } catch { /* Navigation still works when storage is unavailable. */ }
 }

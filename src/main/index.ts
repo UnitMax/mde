@@ -11,6 +11,9 @@ import { TitleBarController } from './window-chrome'
 import { TaskbarAttention } from './taskbar-attention'
 import { DesktopToasts } from './desktop-toasts'
 import { registerToastWindowIpc, toastPageUrl, toastWindowFactory } from './toast-window'
+import { registerWindowSettingsLoad, WindowSettingsStore } from './window-settings'
+import { ToastWindowEvents } from '@shared/desktop-toasts'
+import { THEME_SETTING } from '@shared/window-settings'
 import { ShortcutKeys } from './shortcut-keys'
 import { TerminalKey } from './terminal-key'
 import { ComposerKey } from './composer-key'
@@ -44,7 +47,7 @@ import { defaultSandboxHost } from './sandbox/host'
 import { resolveOpenCodeBinary } from './sandbox/opencode-binary'
 import { createGitMutationRunner, readGitTerminalInfo } from './git'
 import { readGitIgnoredPaths } from './inbox/changes'
-import { adjustZoomFactor, DEFAULT_ZOOM_FACTOR, getZoomAction } from './zoom'
+import { adjustZoomFactor, DEFAULT_ZOOM_FACTOR, getZoomAction, savedZoomFactor, ZOOM_SETTING } from './zoom'
 import { handleWindowOpen } from './external-links'
 import { installPermissionPolicy } from './permissions'
 import { installRendererProtocol, registerRendererScheme } from './renderer-protocol'
@@ -350,8 +353,14 @@ function createWindow(): void {
     if (!action) return
 
     event.preventDefault()
-    const current = mainWindow?.webContents.getZoomFactor() ?? DEFAULT_ZOOM_FACTOR
-    mainWindow?.webContents.setZoomFactor(adjustZoomFactor(current, action))
+    const factor = adjustZoomFactor(mainWindow?.webContents.getZoomFactor() ?? DEFAULT_ZOOM_FACTOR, action)
+    mainWindow?.webContents.setZoomFactor(factor)
+    database?.attempt('the zoom level', () => database?.saveSetting(ZOOM_SETTING, factor))
+  })
+  // Chromium keeps a zoom level for each site as well; MDE's own is the one that counts.
+  mainWindow.webContents.on('did-navigate', () => {
+    const factor = savedZoomFactor(database?.setting(ZOOM_SETTING))
+    if (factor !== null) mainWindow?.webContents.setZoomFactor(factor)
   })
 
   void mainWindow.loadURL(rendererUrl)
@@ -621,11 +630,17 @@ if (bridgeLaunch) {
     })
     browser.load()
     browser.install()
+    const windowSettings = new WindowSettingsStore(db)
+    const mainPage = { getWebContents: () => mainWindow?.webContents ?? null, rendererUrl }
+    registerWindowSettingsLoad(windowSettings, mainPage, { getWebContents: () => toastWindows.webContents(), rendererUrl: toastPage })
     registerIpcHandlers(
-      { getWebContents: () => mainWindow?.webContents ?? null, rendererUrl },
+      mainPage,
       ptyManager,
       titleBar,
-      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
+      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, saveWindowSetting: (setting, value) => {
+        windowSettings.save(setting, value)
+        if (setting === THEME_SETTING) toastWindows.webContents()?.send(ToastWindowEvents.settings, value)
+      }, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
       taskbarAttention,
       terminalKey,
       wslResources,

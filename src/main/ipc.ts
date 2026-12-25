@@ -216,6 +216,7 @@ import {
   updateTodoTask,
   moveTodoTask,
 } from './store/workspace'
+import type { WindowSetting } from '@shared/window-settings'
 
 function hostPlatform(): HostPlatform {
   switch (process.platform) {
@@ -429,6 +430,8 @@ export function registerIpcHandlers(
     toolReviewer?: ToolReviewerSettingsStore
     /** What quitting does with OpenCode; absent where quitting does not ask (anywhere but macOS). */
     quitSettings?: QuitSettingsStore
+    /** Keeps a setting the window changed. */
+    saveWindowSetting?: (setting: WindowSetting, value: string | null) => void
     /** Sandbox threads; absent where the Inbox does not run. */
     sandboxes?: { manager: SandboxManager }
   },
@@ -898,6 +901,7 @@ export function registerIpcHandlers(
   }))
   handle<DesktopToastsUpdate, void>(IpcChannels.desktopToastsUpdate, (req) => desktopToasts?.update(req.toasts))
   handle<{ active: boolean }, void>(IpcChannels.terminalKeyActive, ({ active }) => terminalKey?.setActive(active))
+  handle<{ setting: WindowSetting; value: string | null }, void>(IpcChannels.windowSettingsSave, ({ setting, value }) => inbox.saveWindowSetting?.(setting, value))
   handle<{ overrides: ShortcutOverrides }, void>(IpcChannels.shortcutsSet, ({ overrides }) => shortcutKeys?.setOverrides(overrides))
   handle<{ active: boolean }, void>(IpcChannels.shortcutsRecording, ({ active }) => shortcutKeys?.setRecording(active))
   handle<{ open: boolean }, void>(IpcChannels.fileViewerOpen, ({ open }) => fileViewerKey?.setOpen(open))

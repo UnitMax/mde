@@ -1,3 +1,5 @@
+import { windowSettings } from '@/lib/window-settings'
+
 /** The animated backgrounds fancy mode can draw behind the app. */
 export const FANCY_BACKGROUNDS = ['aurora', 'constellation', 'contours'] as const
 export type FancyBackgroundId = (typeof FANCY_BACKGROUNDS)[number]
@@ -56,7 +58,7 @@ export function resolveFancySettings(value: unknown): FancySettings {
 
 export function getFancySettings(): FancySettings {
   try {
-    const stored = localStorage.getItem(FANCY_SETTINGS_STORAGE_KEY)
+    const stored = windowSettings.getItem(FANCY_SETTINGS_STORAGE_KEY)
     return resolveFancySettings(stored ? JSON.parse(stored) : null)
   } catch {
     return DEFAULT_FANCY_SETTINGS
@@ -65,7 +67,7 @@ export function getFancySettings(): FancySettings {
 
 export function saveFancySettings(settings: FancySettings): void {
   try {
-    localStorage.setItem(FANCY_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+    windowSettings.setItem(FANCY_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }

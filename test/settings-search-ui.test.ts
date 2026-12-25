@@ -6,6 +6,7 @@ import { SettingsDialog } from '../src/renderer/components/SettingsDialog'
 import { SHORTCUT_COMMANDS } from '../src/shared/shortcuts'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useWorkspace } from '../src/renderer/store/workspace'
+import { windowSettings } from '../src/renderer/lib/window-settings'
 
 vi.mock('../src/renderer/terminal/sessions', () => ({
   applyTerminalSettings: vi.fn(),
@@ -130,7 +131,7 @@ describe('Settings', () => {
     expect(q('[data-testid="work-style-stroke"]')!.getAttribute('aria-checked')).toBe('true')
     await act(async () => q('[data-testid="work-style-morph"]')!.click())
     expect(useInboxView.getState().workStyle).toBe('morph')
-    expect(localStorage.getItem('mde.inbox-work-style')).toBe('morph')
+    expect(windowSettings.getItem('mde.inbox-work-style')).toBe('morph')
     expect(q('[data-testid="work-style-morph"]')!.getAttribute('aria-checked')).toBe('true')
     // Each tile plays its own look, whichever is chosen.
     expect(q('[data-testid="work-style-dots"] [data-testid="work-mark"]')!.getAttribute('data-look')).toBe('dots')
@@ -146,7 +147,7 @@ describe('Settings', () => {
     expect(q('[data-testid="step-transition-sweep"]')!.getAttribute('aria-checked')).toBe('true')
     await act(async () => q('[data-testid="step-transition-roll"]')!.click())
     expect(useInboxView.getState().stepTransition).toBe('roll')
-    expect(localStorage.getItem('mde.inbox-step-transition')).toBe('roll')
+    expect(windowSettings.getItem('mde.inbox-step-transition')).toBe('roll')
     // Each tile plays its own.
     expect(q('[data-testid="step-transition-dissolve"] .swap-words')!.dataset.transition).toBe('dissolve')
     useInboxView.setState({ stepTransition: 'sweep' })

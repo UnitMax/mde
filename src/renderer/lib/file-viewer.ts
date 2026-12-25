@@ -1,3 +1,5 @@
+import { windowSettings } from '@/lib/window-settings'
+
 /** C0 and C1 controls, including DEL. */
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f]/
 
@@ -67,7 +69,7 @@ export const CODE_WRAP_STORAGE_KEY = 'mde.code-viewer-wrap'
 /** Whether the file viewer's source breaks long lines: on unless turned off, and on when unreadable. */
 export function getCodeWrap(): boolean {
   try {
-    return localStorage.getItem(CODE_WRAP_STORAGE_KEY) !== 'off'
+    return windowSettings.getItem(CODE_WRAP_STORAGE_KEY) !== 'off'
   } catch {
     return true
   }
@@ -75,7 +77,7 @@ export function getCodeWrap(): boolean {
 
 export function saveCodeWrap(on: boolean): void {
   try {
-    localStorage.setItem(CODE_WRAP_STORAGE_KEY, on ? 'on' : 'off')
+    windowSettings.setItem(CODE_WRAP_STORAGE_KEY, on ? 'on' : 'off')
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }

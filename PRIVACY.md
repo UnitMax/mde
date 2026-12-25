@@ -93,8 +93,6 @@ the proxy password you save, as noted below.
   how much confirmation a terminal program needs to set the clipboard, which browser web links open in, whether
   search reads parked threads, and the command that starts OpenCode for the Inbox (Settings, OpenCode, Executable: a
   program name or path, without arguments). An older `agents` entry from a removed launcher is ignored.
-- The renderer's local storage (`mde.terminal-font-settings`): the same preferences as an older version saved them. It
-  is read only while there is no `mde.terminal-settings`, and no longer written.
 - The renderer's local storage (`mde.voice`): the voice dictation preferences: whether it is on, whether the key is
   held, the name of the chosen input, the backend, the language and how long the model stays loaded.
 - The renderer's local storage (`mde.markdown-preview-width`): whether the Markdown preview is a

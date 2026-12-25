@@ -5,6 +5,7 @@ import type { TerminalReadRequest } from '@shared/terminal-references'
 import type { InboxAutomation } from '@shared/automations'
 import type { BrowserState } from '@shared/browser'
 import type { SandboxState } from '@shared/sandbox'
+import { WINDOW_SETTINGS_LOAD, type WindowSettings } from '@shared/window-settings'
 import type {
   ChatEvent,
   InboxThread,
@@ -20,6 +21,10 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: RendererApi = {
+  windowSettings: {
+    initial: (ipcRenderer.sendSync(WINDOW_SETTINGS_LOAD) as WindowSettings | null) ?? {},
+    save: (setting, value) => ipcRenderer.invoke(IpcChannels.windowSettingsSave, { setting, value }),
+  },
   voice: {
     onInterrupted: (listener) => subscribe(IpcEvents.voiceInterrupted, listener),
     model: (action) => ipcRenderer.invoke(IpcChannels.voiceModel, action),
