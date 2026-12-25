@@ -238,6 +238,15 @@ const api: RendererApi = {
     remove: (req) => ipcRenderer.invoke(IpcChannels.sandboxRemove, req),
     onChanged: (listener) => subscribe<SandboxState>(IpcEvents.sandboxChanged, listener)
   },
+  storedData: {
+    read: () => ipcRenderer.invoke(IpcChannels.storedData),
+    drafts: () => ipcRenderer.invoke(IpcChannels.storedDrafts),
+    openCode: () => ipcRenderer.invoke(IpcChannels.storedOpenCode),
+    reveal: () => ipcRenderer.invoke(IpcChannels.storedReveal),
+    revealOpenCode: (target) => ipcRenderer.invoke(IpcChannels.storedOpenCodeReveal, target),
+    clearSideChats: () => ipcRenderer.invoke(IpcChannels.storedSideChatsClear),
+    removeDamaged: (req) => ipcRenderer.invoke(IpcChannels.storedDamagedRemove, req)
+  },
   quit: {
     settings: () => ipcRenderer.invoke(IpcChannels.quitSettings),
     save: (req) => ipcRenderer.invoke(IpcChannels.quitSettingsSave, req)

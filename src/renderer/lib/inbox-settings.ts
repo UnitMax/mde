@@ -7,6 +7,7 @@ export const INBOX_SIDEBAR_CHANGES_STORAGE_KEY = 'mde.inbox-sidebar-changes'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
 export const INBOX_PREVIEWS_STORAGE_KEY = 'mde.inbox-previews'
+export const INBOX_DELETE_CONVERSATION_STORAGE_KEY = 'mde.inbox-delete-conversation'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
 export const INBOX_PINNED_VIEWS_STORAGE_KEY = 'mde.inbox-pinned-views'
 export const INBOX_THREAD_LIST_HIDDEN_STORAGE_KEY = 'mde.inbox-thread-list-hidden'
@@ -199,6 +200,18 @@ export function getInboxNextSuggestion(): boolean {
 
 export function saveInboxNextSuggestion(on: boolean): void {
   writeSwitch(INBOX_NEXT_SUGGESTION_STORAGE_KEY, on)
+}
+
+/**
+ * Whether deleting a thread starts out with its OpenCode conversation going too. Off unless it was turned on: that cannot
+ * be undone.
+ */
+export function getInboxDeleteConversation(): boolean {
+  return readSwitch(INBOX_DELETE_CONVERSATION_STORAGE_KEY)
+}
+
+export function saveInboxDeleteConversation(on: boolean): void {
+  writeSwitch(INBOX_DELETE_CONVERSATION_STORAGE_KEY, on)
 }
 
 /** The project the thread list is narrowed to, as the user last left it: its folder ID, or none. */

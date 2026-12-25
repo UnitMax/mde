@@ -133,7 +133,9 @@ interface InboxChatStore {
    * shows it reads the draft again and takes focus. `caret` is where the added text ends. It stays
    * until a composer has taken it, so it does not matter whether the box was there yet.
    */
-  draftReloads: Record<string, { id: number; caret: number }>
+  draftReloads: Record<string, { id: number; caret: number | null }>
+  /** Deletes a thread's unsent message with its files; an open box empties. */
+  clearDraft: (threadId: string) => Promise<void>
 
   /** Lets go of a draft reload a composer has taken, unless a newer one has been set since. */
   clearDraftReload: (threadId: string, id: number) => void
@@ -588,6 +590,12 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
           notice: `The conversation was reverted, but the message could not be put back in the box: ${ipcErrorMessage(error, 'the draft could not be saved.')}`,
         })
       }
+    },
+
+    clearDraft: async (threadId) => {
+      await window.api.chat.draft({ key: `thread:${threadId}`, action: 'clear' })
+      // No caret: whoever deletes it from elsewhere is not about to type here.
+      set((state) => ({ draftReloads: { ...state.draftReloads, [threadId]: { id: (state.draftReloads[threadId]?.id ?? 0) + 1, caret: null } } }))
     },
 
     clearDraftReload: (threadId, id) => {

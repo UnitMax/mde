@@ -103,6 +103,14 @@ automations paused, since both would start the same threads. Deleting `mde-dev` 
 OpenCode, Git worktrees and sandboxes are not copied: both apps show the same conversations, and deleting a worktree or
 a sandbox in one deletes it for the other. `--user-data-dir=<folder>` uses that folder instead, without a copy.
 
+**Data folder.** The user-data directory is Electron's, except on Windows: `%LOCALAPPDATA%\mde` instead of `%APPDATA%\mde`,
+which is the roaming part of the profile (`src/main/data-folder.ts`). MDE up to 0.2.1 was there, so before Electron opens the
+folder the first start moves it whole, with the key of the saved API keys (`Local State`) and the MDE browser's storage. It
+is a rename; from another drive or a network share it is a copy, after which the old folder is deleted. While an earlier MDE is
+open or a file is in use, MDE goes on in the old folder and tries again at the next start. The MCP bridge, a process of its
+own, works out the same folder without moving it. A folder with data in the new place always wins, so what an earlier version
+writes when it is used again is left alone. `--user-data-dir` switches all of this off.
+
 **Stored data.** What MDE keeps is in one SQLite file, `mde.db` in the user-data directory, through the SQLite that comes
 with Electron (`node:sqlite`). `src/main/store/database.ts` is the only module that opens it, and only the running MDE has
 it open: `locking_mode = EXCLUSIVE` needs no shared memory, which a network drive could not give, and a second program is
@@ -111,7 +119,9 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
 - **Files.** While MDE runs, `mde.db-wal` beside it holds the newest changes; closing puts them into `mde.db`. A crash
   leaves it, and the next start takes the changes from it. Copy both or neither: a copy of `mde.db` alone, made while MDE
   runs, lacks what is in the other. A power cut can cost the last moments but does not damage the file
-  (`synchronous = NORMAL`). Deleted content is overwritten (`secure_delete`), and its room given back on closing.
+  (`synchronous = NORMAL`). Deleted content is overwritten (`secure_delete`), and its room given back on closing. It would
+  stay readable in `mde.db-wal` until SQLite gets around to it, so a second after a `DELETE` that file is emptied
+  (`Database.run`, `TIDY_MS`).
 - **Tables.** `thread` is the center: a thread's `draft` with its `attachment` rows, its `aside` and its `review` rows
   refer to it and are deleted with it, in the same step. For that reason a thread is always updated in place and never
   written with `REPLACE`, which deletes the old row first. A new thread's draft refers to none. `folder`, `automation`,
@@ -137,6 +147,11 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
   `user_version` in the file says which it has. A step that was released is never changed; a change is a new one. They run
   in one transaction, so an update is whole or did not happen. The file as it was stays as `mde.db.before-<version>` until
   MDE has started once more.
+- **Settings → Stored data** (`StoredDataSettings.tsx`, `src/main/stored-data.ts`) counts and measures each kind with
+  `octet_length`, adds the size of the MDE browser's folder, and lists copies that were set aside as damaged. The sizes of
+  OpenCode's data folders come from `du`, run where OpenCode runs (`src/main/opencode/data-folder.ts`), and never start a
+  WSL distribution. Something new that says anything about the person or their work belongs on that page too. Its list of
+  unsent messages deletes through the drafts' own calls, so an open message box empties as well.
 - **Not in it.** `mcp-token` and `mcp.sock`, which the MCP bridge uses as a process of its own, and Chromium's storage.
 
 **Moving from the files of earlier versions.** MDE up to 0.2.1 kept a JSON file or folder for each store, and the window's
@@ -838,9 +853,13 @@ thread and applies the OpenCode service events of the threads it holds:
 - The branch is read with the same background Git query as the terminal header, for the thread's
   folder, when the thread is first recorded and after each activity. A failed read keeps the
   previous branch.
-- Deleting a thread removes only MDE's record; later events for it are ignored. For a thread that
-  runs in a worktree MDE made, the delete dialog can also remove the worktree (see "Git worktrees
-  for threads").
+- Deleting a thread removes MDE's record; later events for it are ignored. The dialog (`DeleteThreadsDialog`, for one
+  thread or all selected ones) can also delete the conversation from OpenCode (`session.remove`), which takes its subagents'
+  along, stops it when it runs, and leaves its forks. That box starts unticked, or as Settings → Stored data says
+  (`mde.inbox-delete-conversation`); the button says which of the two it does. For a single thread that runs in a worktree MDE
+  made, the dialog can also remove the worktree (see "Git worktrees for threads"). Main does the worktree first, since Git may
+  refuse, then OpenCode, then its own record (`inbox:remove`), and stops at what fails: the thread then stays, to try again.
+  A conversation OpenCode no longer has counts as deleted. A sandbox's is only offered while its containers run.
 
 `src/main/inbox/store.ts` keeps the threads, the Inbox folders and the last composer choices in
 memory, and writes each change to its row in the database as it is made. Loading validates

@@ -668,7 +668,7 @@ if (bridgeLaunch) {
       mainPage,
       ptyManager,
       titleBar,
-      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, saveWindowSetting: (setting, value) => {
+      { db, dataFolder, recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, saveWindowSetting: (setting, value) => {
         windowSettings.save(setting, value)
         if (setting === THEME_SETTING) toastWindows.webContents()?.send(ToastWindowEvents.settings, value)
       }, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },

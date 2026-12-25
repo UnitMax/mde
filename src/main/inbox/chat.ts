@@ -1,4 +1,5 @@
 import type { ChatDraftList, ChatDraftRequest, ImageReadResponse } from '@shared/types'
+import type { StoredDraftSize } from '@shared/stored-data'
 import type { ChatImageRequest } from '@shared/ipc'
 import type { InboxAsideHistory } from './asides'
 import { ReviewHistory } from './review-history'
@@ -754,6 +755,21 @@ export class InboxChatService {
     return imageResponse(bytes)
   }
 
+  /** Writes typing that is still only in memory. */
+  async saveDrafts(): Promise<void> {
+    await this.dependencies.drafts?.save()
+  }
+
+  /** Deletes the kept side questions of every thread. */
+  clearAsides(): void {
+    this.dependencies.asides?.clear()
+  }
+
+  /** Every draft that holds something, with the room it takes. */
+  async draftSizes(): Promise<StoredDraftSize[]> {
+    return (await this.dependencies.drafts?.sizes()) ?? []
+  }
+
   /** The new-thread drafts that have something in them, newest change first, and the threads with an unsent message. */
   async drafts(): Promise<ChatDraftList> {
     this.assertEnabled()
@@ -761,6 +777,22 @@ export class InboxChatService {
     if (!store) return { drafts: [], threads: [] }
     const threads = (await store.threadIds()).filter((id) => this.dependencies.store.get(id))
     return { drafts: await store.list(), threads }
+  }
+
+  /**
+   * Deletes a thread's conversation from OpenCode, with those of its subagents. One that is already gone there counts as
+   * deleted. Only the person's own choice does this, and the thread itself stays: `forgetThread` is the next step.
+   */
+  async deleteConversation(threadId: string): Promise<void> {
+    this.assertEnabled()
+    const thread = this.thread(threadId)
+    try {
+      await this.dependencies.client.request(thread.target, 'session.remove', { params: { sessionID: thread.id } })
+    } catch (error) {
+      if (!(error instanceof OpenCodeServiceError) || error.status !== 404) throw error
+      // A route the service does not know answers 404 with no body; a missing session says so by name.
+      if (error.tag === undefined) throw new Error('This OpenCode cannot delete conversations. Update OpenCode and try again.')
+    }
   }
 
   /**

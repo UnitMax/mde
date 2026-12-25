@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatCreateRequest, ChatDraft, ChatDraftChoice, ChatDraftKey, ChatDraftSummary } from '@shared/types'
+import type { StoredDraftSize } from '@shared/stored-data'
 import { isSandboxId, isSandboxStack } from '@shared/sandbox'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { databaseProblem, parsed, type Database } from '../store/database'
@@ -388,6 +389,22 @@ export class InboxDraftStore {
         }]
       })
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)))
+  }
+
+  /** Every draft that holds something, a thread's own too, with the room it takes: the largest first. */
+  sizes(): Promise<StoredDraftSize[]> {
+    return this.run(async () => Object.entries(this.drafts)
+      .filter(([, draft]) => hasContent(draft))
+      .map(([key, draft]) => ({
+        key: key as ChatDraftKey,
+        preview: draft.text.trimStart().slice(0, DRAFT_PREVIEW_LIMIT),
+        files: draft.attachments.length,
+        ...(draft.attachments[0] ? { attachmentName: draft.attachments[0].name } : {}),
+        bytes: Buffer.byteLength(draft.text) + draft.attachments.reduce((sum, file) => sum + file.size, 0),
+        ...(draft.folderId ? { folderId: draft.folderId } : {}),
+        ...(draft.updatedAt ? { updatedAt: draft.updatedAt } : {}),
+      }))
+      .sort((a, b) => b.bytes - a.bytes || a.key.localeCompare(b.key)))
   }
 
   /**

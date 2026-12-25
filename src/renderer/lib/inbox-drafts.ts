@@ -8,7 +8,7 @@ export function newDraftId(): string {
 }
 
 /** What a draft's row is called: the first line that says something, or the first file when there is no text. */
-export function draftTitle(draft: ChatDraftSummary): string {
+export function draftTitle(draft: Pick<ChatDraftSummary, 'preview' | 'attachments' | 'attachmentName'>): string {
   const line = draft.preview.split(/\r?\n/).map((part) => part.replace(/\s+/g, ' ').trim()).find(Boolean)
   if (line) return line
   if (draft.attachmentName) {

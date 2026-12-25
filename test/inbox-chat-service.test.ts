@@ -2435,6 +2435,23 @@ describe('Inbox chat service worktrees', () => {
       service.stop()
     })
 
+    it('deletes a conversation from OpenCode by its thread, and takes one that is gone there for deleted', async () => {
+      const { service, store, request, folder } = setup({ 'session.create': { data: { id: 'ses_new' } } })
+      await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
+      request.mockClear()
+      await service.deleteConversation('ses_new')
+      expect(request.mock.calls).toEqual([[wsl, 'session.remove', { params: { sessionID: 'ses_new' } }]])
+      expect(store.get('ses_new')).toBeDefined()
+      request.mockRejectedValueOnce(new OpenCodeServiceError('Session not found', 404, 'SessionNotFoundError'))
+      await expect(service.deleteConversation('ses_new')).resolves.toBeUndefined()
+      request.mockRejectedValueOnce(new OpenCodeServiceError('OpenCode answered with status 404.', 404))
+      await expect(service.deleteConversation('ses_new')).rejects.toThrow('Update OpenCode')
+      request.mockRejectedValueOnce(new Error('Could not reach the OpenCode background service.'))
+      await expect(service.deleteConversation('ses_new')).rejects.toThrow('Could not reach')
+      await expect(service.deleteConversation('ses_unknown')).rejects.toThrow()
+      service.stop()
+    })
+
     it('keeps the folder when the worktree cannot be removed, and leaves other worktrees alone', async () => {
       const worktrees = fake()
       const { service, store, folder } = setup({ 'session.create': { data: { id: 'ses_new' } } }, undefined, worktrees)

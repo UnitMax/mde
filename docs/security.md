@@ -216,7 +216,8 @@ the validated `chat:*` channels.
   request; its live changes are passed on by `chat:watch-subagent` under the same check), prompt, interrupt, agent and model switch, permission and form
   list/reply (a subagent's found in the directory's pending lists and answered in its session only when its parents
   lead to the thread), the project's saved "Always allow" approvals (listed by the thread's folder; one is removed only when
-  that list holds it), session update, staging or clearing a revert, fork, compact, one-off text generation for a
+  that list holds it), session update, deleting a session (only that of a recorded
+  thread, when the person ticked it in the delete dialog), staging or clearing a revert, fork, compact, one-off text generation for a
   side question, running a slash command of the session, reading the goal plugin's state, listing or cancelling the inbox items the service holds for a busy agent, changing their
   delivery, and listing, connecting and disconnecting MCP servers). The skill list (`GET /api/skill`)
   takes only the `location[directory]` query. OpenCode answers with each skill's full text and file path;

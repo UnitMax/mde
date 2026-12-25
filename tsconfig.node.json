@@ -71,6 +71,8 @@
     "src/renderer/lib/window-chrome.ts",
     "src/renderer/components/WslResourceMeter.tsx",
     "src/renderer/components/settings/settings-ui.tsx",
+    "src/renderer/components/settings/StoredDataSettings.tsx",
+    "src/renderer/components/settings/StoredDraftsDialog.tsx",
     "src/renderer/components/settings/QuitSettingsRow.tsx",
     "src/renderer/components/settings/ThemePicker.tsx",
     "src/renderer/components/settings/WorkStylePicker.tsx",

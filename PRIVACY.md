@@ -32,11 +32,18 @@ only to local addresses and to hosts you allowed; the network section explains t
 
 ## What MDE stores locally
 
-MDE keeps its own data in one file, the SQLite database `mde.db` in Electron's user-data directory. Its actual location
-depends on the operating system and account configuration; mounted, redirected, synchronized or
-backed-up locations can place copies elsewhere. The file is readable only by your account, and is not encrypted by MDE,
+MDE keeps its own data in one file, the SQLite database `mde.db` in its user-data directory:
+`~/Library/Application Support/mde` on the Mac, `%LOCALAPPDATA%\mde` on Windows and `~/.config/mde` on Linux. On Windows
+that is the part of the profile that stays on the computer. Versions up to 0.2.1 used `%APPDATA%\mde`, which companies can
+have copied to a server; the first start of a later version moves the whole folder, and one that finds a file in it in use
+goes on there and tries again at the next start. Copies a server made earlier are out of MDE's reach. Mounted, redirected,
+synchronized or backed-up locations can still place copies elsewhere. The file is readable only by your account, and is not encrypted by MDE,
 except for the API keys and the proxy password you save, as noted below. While MDE runs, the newest changes are in
 `mde.db-wal` beside it.
+
+**Settings → Stored data** shows how much there is of each kind, with the size of OpenCode's own data folder, and ways to
+delete it. It counts and measures only on this computer, when it is opened, and reads no text. For OpenCode it runs `du` on
+that folder, in WSL only in distributions that are already running.
 
 The database holds:
 
@@ -48,7 +55,7 @@ The database holds:
   conversation's record also holds the start of the agent's last reply as plain text, at most 160 characters, which
   the list shows under the title; turning the line off deletes all of them. Apart from that it never holds prompts,
   messages or tool data. MDE keeps at
-  most 5,000 conversations; the one with the oldest activity drops out when another is started. Dropping out, like deleting a conversation from the Inbox, leaves OpenCode's conversation alone.
+  most 5,000 conversations; the one with the oldest activity drops out when another is started. Dropping out leaves OpenCode's conversation alone. So does deleting a thread, unless you tick **Also delete the conversation in OpenCode**; MDE then asks OpenCode's service to delete it with those of its subagents, which cannot be undone. Forks are conversations of their own and stay. OpenCode takes a deleted conversation out of its database at once, but its text can stay readable in OpenCode's files (`opencode.db` and `opencode.db-wal`) for a while; in a test it was gone once OpenCode had been started again. What a model provider received, or a share link shows, is not affected.
 - **Inbox projects**: the folders you add (path, target, name, the icon you picked for it — the name of a built-in icon and its color, or one emoji — and timestamps; at most 200), the worktrees MDE created for you (the same record and a name made from the folder and branch; at most 100, so that more conversations can be started in them) and the folder, model and agent
   you last chose in the Inbox composer (kept apart for sandbox threads).
 - **Unsent messages** and copies of their attachments (see **Inbox attachments and saved drafts**).
@@ -101,7 +108,7 @@ The database holds:
 
 What belongs to an Inbox conversation (its unsent message with the attachments, its side questions and its review
 decisions) is deleted together with it, also when it drops out beyond the limit. What MDE deletes from the database is
-overwritten in the file, at the latest when MDE is closed; copies that a file system, an SSD or a backup keeps are out of
+overwritten in the file, and gone from `mde.db-wal` too, about a second later; copies that a file system, an SSD or a backup keeps are out of
 its reach.
 
 ### The window's settings
@@ -155,6 +162,7 @@ These are short texts under the following names:
   threads on their commits.
 - `mde.code-viewer-wrap`, `mde.imageBackdrop` and `mde.markdown-preview-width`: whether the file viewer breaks long lines,
   what it shows behind a picture, and whether the Markdown preview is a centered column or fills the page.
+- `mde.inbox-delete-conversation`: whether the box that deletes a thread's OpenCode conversation too starts ticked.
 - `mde.background-tasks-hide-unavailable`: whether the message about background tasks that cannot be listed is hidden.
 
 ### Other files
@@ -166,8 +174,8 @@ These are short texts under the following names:
 - `mde.db.before-<version>` beside the database, when an update of MDE changes how it stores data: the database as it was,
   in case the update has to be undone. It holds everything the database held, and the start after the next deletes it.
 - `mde.db.damaged-<time>`, only when the database is damaged and you choose **Start Over**: MDE keeps the damaged file under
-  this name. MDE never reads or deletes it, also not when you remove things later; delete it yourself once you no
-  longer need it.
+  this name. MDE never reads it again or deletes it by itself, also not when you remove things later; Settings → Stored
+  data lists it and can delete it.
 - The MDE browser's own Chromium storage (the `persist:mde-browser` partition under Electron's user-data
   directory): cookies, local storage, IndexedDB, cache and similar data of the pages opened in the Browser tab,
   kept so that logins to the apps you develop last. It is separate from MDE's own storage. Settings → Browser →

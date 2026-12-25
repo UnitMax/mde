@@ -24,6 +24,11 @@ export class InboxAsideHistory {
     ).map(({ id, question, answer, asked_at: askedAt }) => ({ id, question, answer, askedAt }))
   }
 
+  /** Deletes the side questions of every thread. */
+  clear(): void {
+    this.db.run('DELETE FROM aside')
+  }
+
   /** Keeps an answered question, and gives it back as it is kept. Nothing is kept for a thread that is gone. */
   add(threadId: string, question: string, answer: string): ChatAsideEntry {
     const added: ChatAsideEntry = { id: randomUUID(), question, answer: answer.slice(0, ASIDE_ANSWER_LIMIT), askedAt: this.now() }

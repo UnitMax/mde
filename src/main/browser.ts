@@ -581,6 +581,11 @@ export class MdeBrowser {
     return this.state()
   }
 
+  /** Where Chromium keeps the browser's cookies, storage and cache; null when it keeps them in memory only. */
+  storageFolder(): string | null {
+    return this.options.session.storagePath
+  }
+
   /**
    * Forgets the browser's cookies, storage, cache and history: every login to the apps opened in it and every page
    * opened. Every step is tried; if any failed, this throws, so nothing reports the data cleared when part of it is

@@ -1,5 +1,6 @@
 import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
 import type { QuitSettings } from './quit'
+import type { OpenCodeData, StoredData, StoredDraftSize } from './stored-data'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
@@ -20,6 +21,7 @@ import type {
   Distro,
   GitTerminalInfoResponse,
   HostPlatform,
+  HostTarget,
   NewTodoProject,
   NewTodoTask,
   PathCheckResult,
@@ -270,6 +272,13 @@ export const IpcChannels = {
   mdeMcpSetTerminalSettings: 'mde-mcp:set-terminal-settings',
   quitSettings: 'quit:settings',
   quitSettingsSave: 'quit:save',
+  storedData: 'stored-data:read',
+  storedDrafts: 'stored-data:drafts',
+  storedOpenCode: 'stored-data:opencode',
+  storedReveal: 'stored-data:reveal',
+  storedOpenCodeReveal: 'stored-data:reveal-opencode',
+  storedSideChatsClear: 'stored-data:clear-side-chats',
+  storedDamagedRemove: 'stored-data:remove-damaged',
   toolReviewerSettings: 'tool-reviewer:settings',
   toolReviewerSave: 'tool-reviewer:save',
   toolReviewerTest: 'tool-reviewer:test',
@@ -843,6 +852,19 @@ export interface RendererApi {
     /** Whether commands agents ask to run in a terminal they open run at once or wait for approval. */
     terminalSettings(): Promise<MdeMcpTerminalSettings>
     setTerminalSettings(req: MdeMcpTerminalSettingsUpdate): Promise<MdeMcpTerminalSettings>
+  }
+  /** What is kept on this computer, for its page in Settings, and the ways to remove it that are not elsewhere. */
+  storedData: {
+    read(): Promise<StoredData>
+    /** The unsent messages with the room they take, the largest first. */
+    drafts(): Promise<StoredDraftSize[]>
+    /** OpenCode's data folder in each place the Inbox uses it. Nothing is started to measure it. */
+    openCode(): Promise<OpenCodeData[]>
+    /** Shows MDE's data folder in the file manager. */
+    reveal(): Promise<void>
+    revealOpenCode(target: HostTarget): Promise<void>
+    clearSideChats(): Promise<void>
+    removeDamaged(req: { name: string }): Promise<void>
   }
   /** What quitting MDE does with OpenCode's background service. Only macOS asks. */
   quit: {
