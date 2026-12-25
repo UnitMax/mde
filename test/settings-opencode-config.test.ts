@@ -42,7 +42,7 @@ describe('Settings → OpenCode', () => {
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    vi.stubGlobal('api', { pty: { resize: vi.fn() }, wsl: { distros: vi.fn(async () => []) }, mdeMcp, toolReviewer })
+    vi.stubGlobal('api', { pty: { resize: vi.fn() }, wsl: { distros: vi.fn(async () => []) }, mdeMcp, toolReviewer, quit: { settings: async () => ({ openCode: 'ask' }), save: async (req: unknown) => req } })
     container = document.createElement('div')
     document.body.append(container)
     root = createRoot(container)

@@ -18,6 +18,8 @@ const folder = {
 
 const model = { id: 'model-1', providerId: 'provider-1' }
 
+const nativeFolder = { ...folder, id: 'fld_mac', target: { kind: 'native' as const } }
+
 function setup(options: { branch?: () => Promise<string | null> } = {}) {
   let now = 1_000
   const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
@@ -368,4 +370,18 @@ describe('custom Inbox names', () => {
     expect(recorder.setCustomTitle('ses_missing', 'Name')).toBeNull()
     expect(() => recorder.setCustomTitle(original.id, '  ')).toThrow()
   })
+})
+
+it('leaves no thread of this computer at work once MDE stopped its OpenCode', () => {
+  const { recorder, emit, thread, start } = setup()
+  for (const id of ['ses_busy', 'ses_waiting', 'ses_done']) recorder.recordChatThread({ id, title: id, folder: nativeFolder, model })
+  start('ses_wsl')
+  emit('ses_waiting', 'permission.asked')
+  emit('ses_done', 'session.execution.succeeded')
+  recorder.markNativeStopped()
+  expect(thread('ses_busy')).toMatchObject({ status: 'idle' })
+  expect(thread('ses_busy')).not.toHaveProperty('workingSince')
+  expect(thread('ses_waiting')).toMatchObject({ status: 'idle' })
+  expect(thread('ses_done')?.status).toBe('completed')
+  expect(thread('ses_wsl')?.status).toBe('working')
 })

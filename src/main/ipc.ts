@@ -8,6 +8,8 @@ import { sandboxTerminalSpec } from './sandbox/terminal'
 import { resolveWslExecutable } from './windows-executable'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from '@shared/tool-reviewer'
 import type { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
+import type { QuitSettings } from '@shared/quit'
+import type { QuitSettingsStore } from './quit/settings'
 import { testToolReviewer } from './inbox/tool-reviewer'
 import { constants, promises as fs } from 'node:fs'
 import type {
@@ -425,6 +427,8 @@ export function registerIpcHandlers(
     automations?: InboxAutomations
     /** The tool reviewer's settings; absent where the Inbox does not run. */
     toolReviewer?: ToolReviewerSettingsStore
+    /** What quitting does with OpenCode; absent where quitting does not ask (anywhere but macOS). */
+    quitSettings?: QuitSettingsStore
     /** Sandbox threads; absent where the Inbox does not run. */
     sandboxes?: { manager: SandboxManager }
   },
@@ -703,6 +707,12 @@ export function registerIpcHandlers(
     if (!agentTerminals) throw new Error('The MDE MCP is not available in this build.')
     return agentTerminals.setSettings(req)
   })
+  const quitSettings = (): QuitSettingsStore => {
+    if (!inbox.quitSettings) throw new Error('This setting is not available here.')
+    return inbox.quitSettings
+  }
+  handle<void, QuitSettings>(IpcChannels.quitSettings, () => quitSettings().get())
+  handle<QuitSettings, QuitSettings>(IpcChannels.quitSettingsSave, (req) => quitSettings().save(req))
   const reviewerSettings = (): ToolReviewerSettingsStore => {
     if (!inbox.toolReviewer) throw new Error('The tool reviewer is not available here.')
     return inbox.toolReviewer

@@ -1,7 +1,7 @@
 import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { IpcEvents } from '@shared/ipc'
 import { registerIpcHandlers } from './ipc'
@@ -31,7 +31,9 @@ import { InboxChatService } from './inbox/chat'
 import { InboxWorktrees } from './inbox/worktree'
 import { OpenCodeServiceClient } from './opencode/service/client'
 import { createOpenCodeConfigService } from './opencode/config'
-import { discoverOpenCodeService, hostTarget, targetSession } from './opencode/service/discovery'
+import { discoverOpenCodeService, hostTarget, nativeOpenCodeServiceRunning, stopNativeOpenCodeService, targetSession } from './opencode/service/discovery'
+import { decideOpenCodeQuit, type OpenCodeQuitDecision } from './quit/opencode'
+import { QUIT_SETTINGS_FILE, QuitSettingsStore } from './quit/settings'
 import { confirmSandboxQuit } from './sandbox/quit'
 import { SandboxManager } from './sandbox/manager'
 import { SandboxSettingsStore } from './sandbox/settings'
@@ -69,6 +71,13 @@ let mdeMcp: McpListener | null = null
 let browser: MdeBrowser | null = null
 let bridgeStandby: BridgeStandby | null = null
 let quitPhase: 'idle' | 'checking' | 'saving' | 'ready' = 'idle'
+/** What quitting does with OpenCode; only macOS shows a quit app as running for it, and only there MDE asks. */
+let quitSettings: QuitSettingsStore | null = null
+/** When macOS last said it is logging out or shutting down. Another app can still cancel that, so it does not count for long. */
+let systemQuitAt = -Infinity
+const SYSTEM_QUIT_MS = 60_000
+/** Set once OpenCode is being stopped, so that a late request does not start it again. */
+let openCodeStopping = false
 
 // Window close precedes before-quit on the last window. Keep it alive until Cancel is no longer possible.
 function requestQuit(event: { preventDefault(): void }): void {
@@ -82,17 +91,32 @@ function requestQuit(event: { preventDefault(): void }): void {
   })
 }
 
+const openCodeExecutable = (): string => inboxChat?.executable() ?? 'opencode'
+
+/** A question about quitting, on the window. Quitting from the Dock can find the window hidden or minimized. */
+async function askBeforeQuit(options: MessageBoxOptions): Promise<MessageBoxReturnValue> {
+  if (!mainWindow || mainWindow.isDestroyed()) return dialog.showMessageBox(options)
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  return dialog.showMessageBox(mainWindow, options)
+}
+
 async function prepareQuit(): Promise<void> {
-  if (sandboxes && !await confirmSandboxQuit(sandboxes, async (options) => {
-    const result = mainWindow && !mainWindow.isDestroyed()
-      ? await dialog.showMessageBox(mainWindow, options)
-      : await dialog.showMessageBox(options)
-    return result.response
-  })) {
+  const openCode: OpenCodeQuitDecision | null = quitSettings
+    ? await decideOpenCodeQuit({
+        settings: quitSettings,
+        running: () => nativeOpenCodeServiceRunning(openCodeExecutable()),
+        systemQuitting: () => Date.now() - systemQuitAt < SYSTEM_QUIT_MS,
+        ask: askBeforeQuit,
+      })
+    : { stop: false, remember: async () => undefined }
+  // The sandboxes come last: their question can stop containers, after which nothing may cancel quitting.
+  if (!openCode || (sandboxes && !await confirmSandboxQuit(sandboxes, async (options) => (await askBeforeQuit(options)).response))) {
     quitPhase = 'idle'
     return
   }
   quitPhase = 'saving'
+  await openCode.remember().catch(() => console.warn('[app] Could not save the choice for quitting.'))
   voice.cancel()
   ptyManager.disposeAll()
   wslResources.dispose()
@@ -105,6 +129,22 @@ async function prepareQuit(): Promise<void> {
   // Save the last pane directories and Inbox state before exiting.
   await Promise.all([terminalDirectories.flush(), inboxStore?.flush(), inboxDrafts?.flush(), inboxAsides?.flush(), inboxReviews?.flush(), inboxAutomations?.flush(), browser?.flush(), bridgeStandby?.pause()])
     .catch(() => console.warn('[app] Could not finish saving local state.'))
+  // After the bridges above, which are disconnected through OpenCode.
+  if (openCode.stop) {
+    openCodeStopping = true
+    try {
+      await stopNativeOpenCodeService(openCodeExecutable())
+      inboxRecorder?.markNativeStopped()
+      await inboxStore?.flush().catch(() => console.warn('[app] Could not finish saving local state.'))
+    } catch {
+      await askBeforeQuit({
+        type: 'warning',
+        message: 'MDE couldn’t quit OpenCode',
+        detail: 'It may still be running in the background.',
+        buttons: ['Quit MDE'],
+      })
+    }
+  }
   quitPhase = 'ready'
   app.quit()
 }
@@ -349,6 +389,10 @@ if (bridgeLaunch) {
     installPermissionPolicy(session.defaultSession)
     installRendererProtocol(session.defaultSession, join(__dirname, '../renderer'))
     initWorkspaceStore(app.getPath('userData'))
+    if (process.platform === 'darwin') {
+      quitSettings = new QuitSettingsStore(join(app.getPath('userData'), QUIT_SETTINGS_FILE))
+      powerMonitor.on('shutdown', () => { systemQuitAt = Date.now() })
+    }
     await terminalDirectories.configure(app.getPath('userData'))
     inboxStore = new InboxStore(join(app.getPath('userData'), INBOX_FILE))
     await inboxStore.load()
@@ -399,9 +443,11 @@ if (bridgeLaunch) {
     void sandboxManager.refreshPolicies().catch(() => console.warn('[app] Could not reconcile sandbox policies.'))
     const serviceClient = new OpenCodeServiceClient({
       // A sandbox thread's OpenCode runs in its container, reached through the sandbox's published port.
-      discover: (target, executable) => target.kind === 'sandbox'
-        ? sandboxManager.endpoint(target.sandbox)
-        : discoverOpenCodeService(hostTarget(target), executable),
+      discover: async (target, executable) => {
+        if (target.kind === 'sandbox') return sandboxManager.endpoint(target.sandbox)
+        if (openCodeStopping) throw new Error('MDE is quitting.')
+        return discoverOpenCodeService(hostTarget(target), executable)
+      },
       executable: () => inboxChat?.executable() ?? 'opencode',
       onDirectory: (target, directory) => bridgeStandby?.use(target, directory)
     })
@@ -557,7 +603,7 @@ if (bridgeLaunch) {
       { getWebContents: () => mainWindow?.webContents ?? null, rendererUrl },
       ptyManager,
       titleBar,
-      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
+      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
       taskbarAttention,
       terminalKey,
       wslResources,

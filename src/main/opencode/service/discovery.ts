@@ -140,3 +140,42 @@ export const discoverOpenCodeService: OpenCodeServiceDiscover = async (anyTarget
   }
   return parseServiceState(state)
 }
+
+/** Asking for the status is instant; the time is for the login shell. Quitting waits no longer than this. */
+const STATUS_TIMEOUT_MS = 5_000
+const STOP_TIMEOUT_MS = 10_000
+
+/** Runs `opencode service status` or `stop` on this computer through the login shell, as discovery does. */
+async function nativeServiceCommand(command: 'status' | 'stop', executable: string, timeout: number): Promise<string> {
+  if (typeof executable !== 'string' || !executable.trim() || /[\u0000-\u001f\u007f-\u009f]/.test(executable)) {
+    throw new Error('Invalid OpenCode executable.')
+  }
+  // The marker keeps a banner printed by the shell's profile out of the answer.
+  const marker = `__MDE_OPENCODE_SERVICE_${randomUUID()}__`
+  const spec = buildLaunchSpec(targetSession({ kind: 'native' }), {
+    platform: 'darwin',
+    defaultShell: nativeLoginShell(),
+    workingDirectory: '/',
+    agent: {
+      executable: '/bin/sh',
+      args: ['-c', 'printf "\\n%s\\n" "$3"; exec "$1" service "$2" 2>/dev/null', 'mde-opencode-service', executable, command, marker],
+    },
+  })
+  return new Promise((resolve, reject) => {
+    execFile(spec.file, spec.args, { env: process.env, cwd: spec.cwd, encoding: 'utf8', timeout, maxBuffer: DISCOVERY_MAX_BYTES }, (error, stdout) => {
+      const start = stdout.indexOf(marker)
+      if (error || start < 0) return reject(new Error(`Could not run opencode service ${command}.`))
+      resolve(stdout.slice(start + marker.length).trim())
+    })
+  })
+}
+
+/** Whether this computer's OpenCode service runs, without starting it. `status` prints its address, or `stopped`. */
+export async function nativeOpenCodeServiceRunning(executable: string): Promise<boolean> {
+  return /^https?:\/\//m.test(await nativeServiceCommand('status', executable, STATUS_TIMEOUT_MS))
+}
+
+/** Stops this computer's OpenCode service, whoever started it. Does nothing when it is not running. */
+export async function stopNativeOpenCodeService(executable: string): Promise<void> {
+  await nativeServiceCommand('stop', executable, STOP_TIMEOUT_MS)
+}

@@ -57,6 +57,8 @@ backed-up locations can place copies elsewhere. These stores are not encrypted b
   field can offer them again. Written at most once a second while pages are opened, and on quit. Clear browsing data
   (Settings → Browser, or the ⋯ menu of the Browser tab) deletes it with the rest of the browsing data; turning the
   browser off keeps it.
+- `quit.json` under Electron's user-data directory, on macOS once you choose it: whether quitting MDE asks about OpenCode,
+  keeps it running or quits it too.
 - `tool-reviewer.json` under Electron's user-data directory: the tool reviewer's endpoint URL, model ID, whether
   medium-risk actions still ask, whether to review routine actions, which built-in approvals you turned off, any
   custom instructions in plain text,
@@ -176,6 +178,9 @@ OpenCode's `service.json` state file from the command's standard output, on the 
 WSL distro. That file holds the service's local address and the password OpenCode generated for
 it. MDE keeps the password in the main process's memory, sends it only to that loopback
 address as HTTP Basic auth, and never writes it to disk, logs it or passes it to the renderer.
+On macOS, quitting MDE runs `opencode service status` to see whether to ask about OpenCode, and
+`opencode service stop` if you choose to quit it too. If you keep it running, its agents continue after
+MDE closes.
 Conversations, the messages the service is holding for a busy agent, tool input and output, permission
 requests and questions are fetched from the
 service when a thread is opened and are kept in memory only (the renderer keeps the last ten

@@ -140,6 +140,8 @@ const validPayloads = {
   [IpcChannels.mdeMcpRemove]: { kind: 'wsl', distro: 'Ubuntu-24.04' },
   [IpcChannels.mdeMcpTerminalSettings]: undefined,
   [IpcChannels.mdeMcpSetTerminalSettings]: { commands: 'ask', allowedUntil: null },
+  [IpcChannels.quitSettings]: undefined,
+  [IpcChannels.quitSettingsSave]: { openCode: 'keep' },
   [IpcChannels.toolReviewerSettings]: undefined,
   [IpcChannels.toolReviewerSave]: { baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/model:free', askMediumRisk: true, key: null },
   [IpcChannels.toolReviewerTest]: { sample: 'curl', askMediumRisk: true },

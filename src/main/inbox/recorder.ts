@@ -364,6 +364,13 @@ export class InboxRecorder {
     if (thread) this.transition(thread, { status })
   }
 
+  /** MDE stopped this computer's OpenCode, so none of its threads work or wait any more; no event will say so. */
+  markNativeStopped(): void {
+    for (const thread of this.store.list()) {
+      if (thread.target.kind === 'native' && isBusy(thread.status)) this.markStatus(thread.id, 'idle')
+    }
+  }
+
   /** Shows how many background tasks a working thread waits for, its turn over; 0 clears it. */
   markBackground(id: string, count: number): void {
     const thread = this.store.get(id)

@@ -2993,6 +2993,17 @@ or questions update the thread's status in the Inbox. Events for sessions the In
 hold are ignored, except that a change to an MCP server, which names no session, makes the renderer
 read that service's server list again.
 
+**Quitting on macOS.** The service outlives MDE, and macOS shows a quit app as running in the background while a
+process it started still runs. So when the service runs, quitting asks "Quit OpenCode too?"
+(`src/main/quit/opencode.ts`): keep it running (default), quit both, or cancel. **Don't ask again** saves the answer in
+`quit.json`, which Settings → OpenCode → **When quitting MDE** (`QuitSettingsRow`) changes. The question is the same
+whoever started the service and whatever it does; it is skipped only when `opencode service status` says the service is
+stopped or gives no answer within five seconds, and while macOS logs out or shuts down. The sandbox question follows it,
+because that one can stop containers. Quitting both runs `opencode service stop` last, after the MCP bridges were
+disconnected through the service. MDE no longer hears events by then, so it marks its working and waiting native threads
+idle itself (`markNativeStopped`), and refuses to discover the service again, which would start it. On Windows MDE does
+not ask, and leaves the service in WSL as it is.
+
 ### Window chrome
 
 The OS title bar is hidden (`titleBarStyle: 'hidden'`) and there is none in its place: every column runs up to the top of
