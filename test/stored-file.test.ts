@@ -3,14 +3,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MessageBoxOptions } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { InboxThread, Session } from '../src/shared/types'
+import type { Session } from '../src/shared/types'
 import { BrowserHistory } from '../src/main/browser-history'
-import { InboxAsideHistory } from '../src/main/inbox/asides'
-import { InboxDraftStore } from '../src/main/inbox/drafts'
-import { ReviewHistory, type ReviewRecord } from '../src/main/inbox/review-history'
-import { InboxStore } from '../src/main/inbox/store'
 import { ToolReviewerSettingsStore } from '../src/main/inbox/tool-reviewer-settings'
 import { TerminalDirectoryStore, TERMINAL_DIRECTORIES_FILE } from '../src/main/pty/directories'
+import { openDatabase, type Database } from '../src/main/store/database'
 import { openStore, parseStoredObject, readStoredText, StoredFileError } from '../src/main/store/stored-file'
 import { createTodoProject, initWorkspaceStore, loadWorkspace } from '../src/main/store/workspace'
 
@@ -62,10 +59,10 @@ describe('reading a stored file', () => {
 })
 
 describe('opening a store whose data cannot be made again', () => {
-  const open = (load: () => Promise<unknown>, answers: string[]) => {
+  const open = (load: () => unknown, answers: string[]) => {
     const asked: MessageBoxOptions[] = []
     const opened = openStore({
-      name: 'your Inbox', startingOver: 'The Inbox is then empty.', load, now: () => 5,
+      name: 'your data', startingOver: 'MDE is then as new.', load, now: () => 5,
       ask: async (options) => {
         asked.push(options)
         return { response: options.buttons!.indexOf(answers.shift()!) }
@@ -93,22 +90,39 @@ describe('opening a store whose data cannot be made again', () => {
   })
 
   it('leaves the file alone when MDE is quit instead, also by closing the question', async () => {
-    const file = join(directory, 'inbox.json')
+    const file = join(directory, 'mde.db')
     await fs.writeFile(file, '{broken')
-    const { opened, asked } = open(() => new InboxStore(file).load(), ['Quit'])
+    const { opened, asked } = open(() => openDatabase(file), ['Quit'])
     await expect(opened).resolves.toBe(false)
     expect(asked[0]!.buttons![asked[0]!.cancelId!]).toBe('Quit')
-    expect(await fs.readdir(directory)).toEqual(['inbox.json'])
+    expect(await fs.readdir(directory)).toEqual(['mde.db'])
     expect(await fs.readFile(file, 'utf8')).toBe('{broken')
   })
 
   it('starts over a damaged file only when told to, and keeps it under another name', async () => {
-    const file = join(directory, 'inbox.json')
+    const file = join(directory, 'mde.db')
     await fs.writeFile(file, '{broken')
-    const store = new InboxStore(file)
-    await expect(open(() => store.load(), ['Start Over']).opened).resolves.toBe(true)
-    expect(store.list()).toEqual([])
+    let db: Database | undefined
+    await expect(open(() => { db = openDatabase(file) }, ['Start Over']).opened).resolves.toBe(true)
+    expect(db!.setting('quit')).toBeUndefined()
+    db!.close()
     expect(await fs.readFile(`${file}.damaged-5`, 'utf8')).toBe('{broken')
+  })
+
+  it('sets the changes SQLite had not put into a damaged file aside with it, so a new one does not get them', async () => {
+    const file = join(directory, 'mde.db')
+    await fs.writeFile(file, 'damaged')
+    await fs.writeFile(`${file}-wal`, 'changes')
+    let calls = 0
+    await expect(open(() => { if ((calls += 1) === 1) throw new StoredFileError(file, 'damaged') }, ['Start Over']).opened).resolves.toBe(true)
+    expect((await fs.readdir(directory)).sort()).toEqual(['mde.db.damaged-5', 'mde.db.damaged-5-wal'])
+  })
+
+  it('can only quit over data of a newer MDE, which this one could not keep whole', async () => {
+    const { opened, asked } = open(async () => { throw new StoredFileError(join(directory, 'mde.db'), 'newer') }, ['Quit'])
+    await expect(opened).resolves.toBe(false)
+    expect(asked[0]!.buttons).toEqual(['Quit'])
+    expect(asked[0]!.detail).toContain('saved by a newer version of MDE')
   })
 
   it('does not hide any other failure', async () => {
@@ -117,43 +131,6 @@ describe('opening a store whose data cannot be made again', () => {
 })
 
 describe('a file that cannot be read for a moment', () => {
-  const thread: InboxThread = {
-    id: 'ses_one', folderId: 'fld_app', title: 'One', directory: '/home/me/app', target: { kind: 'native' }, branch: 'main',
-    status: 'completed', createdAt: 1, lastActivityAt: 2, readAt: 2, archived: false,
-  }
-
-  it('costs the Inbox neither its threads nor their drafts, files and side questions', async () => {
-    const start = async (load = true) => {
-      const inbox = new InboxStore(join(directory, 'inbox.json'))
-      const exists = (id: string): boolean => Boolean(inbox.get(id))
-      if (load) await inbox.load()
-      return {
-        inbox,
-        drafts: new InboxDraftStore(join(directory, 'inbox-drafts'), undefined, (key) => !key.startsWith('thread:') || exists(key.slice('thread:'.length))),
-        asides: new InboxAsideHistory(join(directory, 'inbox-asides.json'), exists),
-      }
-    }
-    const first = await start()
-    first.inbox.put(thread)
-    await first.inbox.flush()
-    await first.drafts.text('thread:ses_one', 'Not sent yet')
-    await first.drafts.add('thread:ses_one', 'a.txt', 'text/plain', new Uint8Array([1, 2]))
-    await first.asides.add('ses_one', 'Why?', 'Because.')
-    await first.asides.flush()
-
-    const refused = refuse('inbox.json')
-    const blocked = await start(false)
-    // Loading fails, so MDE asks and goes no further; it used to go on with no threads and save that.
-    await expect(blocked.inbox.load()).rejects.toMatchObject({ reason: 'unreadable' })
-    await blocked.inbox.flush()
-    refused.mockRestore()
-
-    const next = await start()
-    expect(next.inbox.list().map((item) => item.id)).toEqual(['ses_one'])
-    expect(await next.drafts.get('thread:ses_one')).toMatchObject({ text: 'Not sent yet', attachments: [{ name: 'a.txt' }] })
-    expect(await next.asides.list('ses_one')).toHaveLength(1)
-  })
-
   it('costs To Do nothing, and the next call reads it', async () => {
     initWorkspaceStore(directory)
     await createTodoProject({ name: 'Kept' })
@@ -172,43 +149,6 @@ describe('a file that cannot be read for a moment', () => {
     await expect(loadWorkspace()).rejects.toMatchObject({ reason: 'damaged' })
     await fs.writeFile(file, '{"sessions":[]}')
     await expect(loadWorkspace()).resolves.toEqual({ todoProjects: [], todoTasks: [] })
-  })
-
-  it('costs the side questions nothing: this run keeps its own in memory', async () => {
-    const file = join(directory, 'inbox-asides.json')
-    const before = new InboxAsideHistory(file)
-    await before.add('ses_one', 'Why?', 'Because.')
-    await before.flush()
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const refused = refuse('inbox-asides.json')
-    const history = new InboxAsideHistory(file)
-    await history.add('ses_one', 'And now?', 'Now this.')
-    await history.remove('ses_two')
-    await history.flush()
-    expect((await history.list('ses_one')).map((entry) => entry.question)).toEqual(['And now?'])
-    refused.mockRestore()
-    expect((await new InboxAsideHistory(file).list('ses_one')).map((entry) => entry.question)).toEqual(['Why?'])
-  })
-
-  it('costs a thread none of its review decisions, and still deletes them with the thread', async () => {
-    const decision = (callId: string): ReviewRecord => ({ callId, by: 'you', decision: 'once', at: 1 })
-    const folder = join(directory, 'inbox-reviews')
-    const before = new ReviewHistory(folder)
-    await before.add('ses_one', decision('prt_1'))
-    await before.flush()
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
-    const refused = refuse('ses_one.json')
-    const history = new ReviewHistory(folder)
-    await history.add('ses_one', decision('prt_2'))
-    await history.add('ses_two', decision('prt_3'))
-    await history.flush()
-    refused.mockRestore()
-    const next = new ReviewHistory(folder)
-    expect((await next.list('ses_one')).map((item) => item.callId)).toEqual(['prt_1'])
-    // Another thread's decisions are saved as ever.
-    expect((await next.list('ses_two')).map((item) => item.callId)).toEqual(['prt_3'])
-    await history.remove('ses_one')
-    expect(await fs.readdir(folder)).toEqual(['ses_two.json'])
   })
 
   it('costs the terminal none of its directories', async () => {

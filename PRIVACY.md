@@ -37,6 +37,7 @@ depends on the operating system and account configuration; mounted, redirected, 
 backed-up locations can place copies elsewhere. These stores are not encrypted by MDE, except for the API keys and
 the proxy password you save, as noted below.
 
+- `mde.db` under Electron's user-data directory: MDE's database.
 - `workspace.json` under Electron's user-data directory: To Do projects with their task titles and
   descriptions, when each was created, changed and finished, and the ID of the Inbox thread or draft started from it.
 - `terminal-directories.json` under Electron's user-data directory: the last reported directory of

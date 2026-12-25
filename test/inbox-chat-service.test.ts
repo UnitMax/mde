@@ -1,6 +1,3 @@
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatEvent, InboxWorktreeEntry } from '../src/shared/types'
@@ -11,6 +8,7 @@ import { InboxStore } from '../src/main/inbox/store'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 import { OpenCodeServiceError, SERVICE_REQUEST_TIMEOUT_MS } from '../src/main/opencode/service/client'
 import { parsePermissions } from '../src/main/opencode/service/parse'
+import { memoryDatabase } from './helpers/database'
 
 /** The revision MDE gives a permission request, as a card would send it back. */
 const revisionOf = (request: Record<string, unknown>): string => parsePermissions({ data: [request] })[0]!.revision
@@ -22,7 +20,7 @@ function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, draft
   let now = 1_000
   let enabled = true
   let nextId = 0
-  const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+  const store = new InboxStore(memoryDatabase())
   const recorder = new InboxRecorder(store, {
     now: () => now,
     readBranch: async () => 'main',
@@ -1493,8 +1491,7 @@ describe('Inbox chat service', () => {
     })
 
     it('puts text above the thread draft through the draft channel', async () => {
-      const path = await fs.mkdtemp(join(tmpdir(), 'mde-chat-revert-draft-'))
-      const drafts = new InboxDraftStore(path)
+      const drafts = new InboxDraftStore(memoryDatabase(['ses_new']))
       const { service, folder } = setup({ 'session.create': { data: { id: 'ses_new' } } }, drafts)
       try {
         await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
@@ -1504,7 +1501,7 @@ describe('Inbox chat service', () => {
         expect((await service.draft({ key, action: 'prepend', text: 'Another' })).text).toBe('Another\n\nTyped since')
         // Only a thread MDE holds has a draft to put text in.
         await expect(service.draft({ key: 'thread:ses_unknown', action: 'prepend', text: 'x' })).rejects.toThrow('no longer in the Inbox')
-      } finally { service.stop(); await fs.rm(path, { recursive: true, force: true }) }
+      } finally { service.stop() }
     })
   })
 
@@ -2020,8 +2017,8 @@ describe('Inbox chat service', () => {
 
 describe('Inbox native attachments', () => {
   it('sends copied bytes natively and keeps a failed initial prompt on its created thread', async () => {
-    const path = await fs.mkdtemp(join(tmpdir(), 'mde-chat-attachments-'))
-    const drafts = new InboxDraftStore(path)
+    const db = memoryDatabase(['ses_new'])
+    const drafts = new InboxDraftStore(db)
     const { service, folder, calls, request } = setup({
       'session.create': { data: { id: 'ses_new' } },
       'session.prompt': new Error('Unavailable'),
@@ -2040,8 +2037,8 @@ describe('Inbox native attachments', () => {
       request.mockResolvedValue(null)
       await service.send({ threadId: thread.id, text: '', attachmentIds, draftRevision: retained.revision })
       expect((await drafts.get('thread:ses_new')).attachments).toHaveLength(0)
-      expect(await fs.readdir(join(path, 'attachments'))).toEqual([])
-    } finally { service.stop(); await fs.rm(path, { recursive: true, force: true }) }
+      expect(db.all('SELECT id FROM attachment')).toEqual([])
+    } finally { service.stop() }
   })
 
   it('reduces oversized history pages while preserving their cursor and pagination', async () => {
@@ -2065,10 +2062,10 @@ describe('Inbox native attachments', () => {
 
 describe('Inbox new-thread drafts', () => {
   async function withDrafts(responses: Partial<Record<ServiceOperation, unknown>> = {}) {
-    const path = await fs.mkdtemp(join(tmpdir(), 'mde-chat-drafts-'))
-    const drafts = new InboxDraftStore(path)
+    const db = memoryDatabase(['ses_new'])
+    const drafts = new InboxDraftStore(db)
     const made = setup(responses, drafts)
-    return { ...made, drafts, path, done: async () => { made.service.stop(); await fs.rm(path, { recursive: true, force: true }) } }
+    return { ...made, drafts, db, done: async () => { made.service.stop() } }
   }
 
   it('saves what is typed under the folder it was written for, and lists it', async () => {
@@ -2130,13 +2127,13 @@ describe('Inbox new-thread drafts', () => {
   })
 
   it('deletes a draft, and its files, with clear', async () => {
-    const { service, folder, path, done } = await withDrafts()
+    const { service, folder, db, done } = await withDrafts()
     try {
       await service.draft({ key: 'draft:drf_one', action: 'add', name: 'a.txt', mime: 'text/plain', data: new Uint8Array([1]), folderId: folder.id })
-      expect(await fs.readdir(join(path, 'attachments'))).toHaveLength(1)
+      expect(db.all('SELECT id FROM attachment')).toHaveLength(1)
       await service.draft({ key: 'draft:drf_one', action: 'clear' })
       expect((await service.drafts()).drafts).toEqual([])
-      expect(await fs.readdir(join(path, 'attachments'))).toEqual([])
+      expect(db.all('SELECT id FROM attachment')).toEqual([])
     } finally { await done() }
   })
 
@@ -2742,8 +2739,7 @@ describe('threads an agent starts through the MDE MCP', () => {
   })
 
   it('keeps the agent’s prompt as the thread’s draft when it could not be sent', async () => {
-    const path = await fs.mkdtemp(join(tmpdir(), 'mde-chat-spawn-'))
-    const drafts = new InboxDraftStore(path)
+    const drafts = new InboxDraftStore(memoryDatabase(['ses_child']))
     const { service, store, folder } = setup({
       'session.create': { data: { id: 'ses_child' } },
       'session.prompt': new Error('Model unavailable'),
@@ -2755,7 +2751,6 @@ describe('threads an agent starts through the MDE MCP', () => {
       await expect(service.draft({ key: 'thread:ses_child', action: 'load' })).resolves.toMatchObject({ text: 'Write the tests' })
     } finally {
       service.stop()
-      await fs.rm(path, { recursive: true, force: true })
     }
   })
 
@@ -3007,11 +3002,11 @@ describe('Inbox chat service sandboxes', () => {
     const allowed = () => new Response(JSON.stringify({ choices: [{ message: { content: '{"verdict":"allow","risk":"low","reason":"Runs the tests."}' } }] }))
 
     /** A reviewed sandbox thread; `before` can hold an OpenCode call back, `answer` the reviewer. */
-    async function started(options: { before?: (operation: ServiceOperation) => Promise<void> | undefined; answer?: () => Promise<Response>; drafts?: { remove: () => Promise<void> }; asides?: { remove: () => Promise<void> } } = {}) {
+    async function started(options: { before?: (operation: ServiceOperation) => Promise<void> | undefined; answer?: () => Promise<Response>; drafts?: { remove: () => Promise<void> } } = {}) {
       const sandboxes = fake()
       const fetcher = vi.fn(options.answer ?? (async () => allowed()))
       const reviewer = { ...reviewerAt('https://llm.example/v1')!, fetch: fetcher as unknown as typeof fetch }
-      const context = setup({ 'session.create': { data: { id: 'ses_box' } } }, options.drafts as unknown as InboxDraftStore, undefined, sandboxes, reviewer, options.asides as unknown as InboxChatDependencies['asides'])
+      const context = setup({ 'session.create': { data: { id: 'ses_box' } } }, options.drafts as unknown as InboxDraftStore, undefined, sandboxes, reviewer)
       await context.service.create({ folderId: context.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' }, permissionMode: 'reviewed' })
       context.request.mockImplementation(async (_target: unknown, operation: ServiceOperation, req: ServiceRequest = {}) => {
         context.calls.push({ operation, request: req })
@@ -3098,20 +3093,19 @@ describe('Inbox chat service sandboxes', () => {
       service.stop()
     })
 
-    it('deletes the draft and side questions too, and keeps the thread and its review when that fails', async () => {
+    it('deletes the draft too, and keeps the thread and its review when that fails', async () => {
       const drafts = { remove: vi.fn(async () => {}) }
-      const asides = { remove: vi.fn(async () => {}).mockRejectedValueOnce(new Error('disk')) }
       const answer = deferred<Response>()
-      const { service, store, fetcher, ask, replies } = await started({ answer: () => answer.promise, drafts, asides })
+      const { service, store, fetcher, ask, replies } = await started({ answer: () => answer.promise, drafts })
       ask(own)
       await vi.waitFor(() => expect(fetcher).toHaveBeenCalled())
+      drafts.remove.mockRejectedValueOnce(new Error('disk'))
       await expect(service.forgetThread('ses_box')).rejects.toThrow('disk')
       expect(store.get('ses_box')).toBeDefined()
       answer.resolve(allowed())
       await vi.waitFor(() => expect(replies()).toHaveLength(1))
       await service.forgetThread('ses_box')
       expect(drafts.remove).toHaveBeenLastCalledWith('thread:ses_box')
-      expect(asides.remove).toHaveBeenLastCalledWith('ses_box')
       expect(store.get('ses_box')).toBeUndefined()
       service.stop()
     })

@@ -8,6 +8,7 @@ import { InboxStore } from '../src/main/inbox/store'
 import { OpenCodeServiceError, type ServiceOperation, type ServiceRequest } from '../src/main/opencode/service/client'
 import { applyFile, describeFile, enterFolder, splitMentions } from '../src/renderer/lib/file-mentions'
 import type { ChatFileEntry } from '../src/shared/types'
+import { memoryDatabase } from './helpers/database'
 
 describe('writing a path after an @', () => {
   it('writes a plain path as it is and a path with a space or punctuation in quotes', () => {
@@ -254,7 +255,7 @@ describe('the files and folders of a project, through the chat service', () => {
   }
 
   function setup(options: { find?: (query: string) => unknown; ignored?: (paths: string[]) => Promise<Set<string>> } = {}) {
-    const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+    const store = new InboxStore(memoryDatabase())
     const recorder = new InboxRecorder(store, { now: () => 1_000, readBranch: async () => 'main', onChanged: () => {} })
     const calls: { operation: ServiceOperation; request: ServiceRequest }[] = []
     const request = vi.fn(async (_target: unknown, operation: ServiceOperation, req: ServiceRequest = {}) => {

@@ -63,6 +63,12 @@ function code(error: unknown): number {
   return ((error as { errcode?: number }).errcode ?? 0) & 0xff
 }
 
+/** A failure of the database at `file` as the question at startup needs it. */
+export function databaseError(file: string, error: unknown): StoredFileError {
+  if (error instanceof StoredFileError) return error
+  return new StoredFileError(file, DAMAGED.has(code(error)) ? 'damaged' : 'unreadable', databaseProblem(error))
+}
+
 /** What went wrong in a word for a log line, never with a path or with anything stored. */
 export function databaseProblem(error: unknown): string {
   const { errcode, errstr, code: name } = error as { errcode?: number; errstr?: string; code?: string }
@@ -204,6 +210,9 @@ export function openDatabase(file: string, steps: readonly ((db: Database) => vo
     const db = new Database(connection)
     const { user_version: version } = db.get<{ user_version: number }>('PRAGMA user_version')!
     if (version > steps.length) throw new StoredFileError(file, 'newer')
+    // Reads the whole file, a few milliseconds for each hundred megabytes, so damage shows now and not in the middle of
+    // something.
+    if (db.get<{ quick_check: string }>('PRAGMA quick_check(1)')?.quick_check !== 'ok') throw new StoredFileError(file, 'damaged')
     const before = `${file}.before-${steps.length}`
     if (!memory) rmSync(before, { force: true })
     if (version === steps.length) return db
@@ -215,7 +224,6 @@ export function openDatabase(file: string, steps: readonly ((db: Database) => vo
     return db
   } catch (error) {
     if (connection?.isOpen) connection.close()
-    if (error instanceof StoredFileError) throw error
-    throw new StoredFileError(file, DAMAGED.has(code(error)) ? 'damaged' : 'unreadable', databaseProblem(error))
+    throw databaseError(file, error)
   }
 }

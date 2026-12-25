@@ -12,6 +12,7 @@ import {
   inboxThreadGroups,
 } from '../src/renderer/lib/inbox'
 import { taskbarIndicator } from '../src/renderer/lib/alerts'
+import { memoryDatabase } from './helpers/database'
 
 const folder = {
   id: 'fld_app', name: 'app', directory: '/home/me/app',
@@ -24,15 +25,10 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-/** A recorder over a store whose file is kept in memory, so a restart can be played: a new store reads it back. */
+/** A recorder over a store in a database, so a restart can be played: a new store reads it back. */
 function setup(start = 1_000_000) {
   let now = start
-  let file = ''
-  const dependencies = {
-    readFile: async () => { if (!file) throw Object.assign(new Error('missing'), { code: 'ENOENT' }); return file },
-    writeFile: async (_path: string, value: unknown) => { file = JSON.stringify(value) },
-    writeDelayMs: 60_000,
-  }
+  const db = memoryDatabase()
   const timers: Array<{ callback: () => void; ms: number; cleared: boolean }> = []
   const open = (store: InboxStore) => {
     const changed: InboxThread[] = []
@@ -49,7 +45,7 @@ function setup(start = 1_000_000) {
     })
     return { store, recorder, changed }
   }
-  const first = open(new InboxStore('/unused', dependencies))
+  const first = open(new InboxStore(db))
   const thread = first.recorder.recordChatThread({ id: 'ses_one', title: 'Fix login', folder, model })
   first.recorder.applyServiceEvent({ type: 'session.execution.succeeded', data: { sessionID: thread.id } })
   first.recorder.setRead(thread.id, true)
@@ -59,11 +55,10 @@ function setup(start = 1_000_000) {
     pending: () => timers.filter((timer) => !timer.cleared),
     advance: (ms: number) => { now += ms },
     now: () => now,
-    /** Saves, then starts over from the file, as MDE does when it is opened again. */
+    /** Starts over from the database, as MDE does when it is opened again. */
     restart: async () => {
-      await first.store.flush()
-      const store = new InboxStore('/unused', dependencies)
-      await store.load()
+      const store = new InboxStore(db)
+      store.load()
       return open(store)
     },
   }

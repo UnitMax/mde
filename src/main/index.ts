@@ -20,14 +20,15 @@ import { WslResourceMonitor } from './wsl/resources'
 import { BADGE_SIZE, badgeBitmap } from './taskbar-badge'
 import { PtyManager } from './pty/manager'
 import { TerminalDirectoryStore } from './pty/directories'
+import { DATABASE_FILE, openDatabase, type Database } from './store/database'
 import { openStore } from './store/stored-file'
 import { initWorkspaceStore, loadWorkspace } from './store/workspace'
-import { InboxStore, INBOX_FILE } from './inbox/store'
+import { InboxStore } from './inbox/store'
 import { InboxRecorder } from './inbox/recorder'
 import { readThreadPreview } from './inbox/preview'
 import { InboxAsideHistory } from './inbox/asides'
 import { ReviewHistory } from './inbox/review-history'
-import { AUTOMATIONS_FILE, InboxAutomations } from './inbox/automations'
+import { InboxAutomations } from './inbox/automations'
 import { InboxDraftStore } from './inbox/drafts'
 import { InboxChatService } from './inbox/chat'
 import { InboxWorktrees } from './inbox/worktree'
@@ -60,11 +61,10 @@ import { rememberPreviews } from './image-previews'
 import { mayPreviewImage } from './image-size'
 
 let mainWindow: BrowserWindow | null = null
+let database: Database | null = null
 let inboxStore: InboxStore | null = null
 let inboxRecorder: InboxRecorder | null = null
 let inboxDrafts: InboxDraftStore | null = null
-let inboxAsides: InboxAsideHistory | null = null
-let inboxReviews: ReviewHistory | null = null
 let inboxAutomations: InboxAutomations | null = null
 let inboxChat: InboxChatService | null = null
 let toolReviewerSettings: ToolReviewerSettingsStore | null = null
@@ -129,7 +129,9 @@ async function prepareQuit(): Promise<void> {
   browser?.dispose()
   void mdeMcp?.close()
   // Save the last pane directories and Inbox state before exiting.
-  await Promise.all([terminalDirectories.flush(), inboxStore?.flush(), inboxDrafts?.flush(), inboxAsides?.flush(), inboxReviews?.flush(), inboxAutomations?.flush(), browser?.flush(), bridgeStandby?.pause()])
+  inboxStore?.flush()
+  inboxAutomations?.flush()
+  await Promise.all([terminalDirectories.flush(), inboxDrafts?.flush(), browser?.flush(), bridgeStandby?.pause()])
     .catch(() => console.warn('[app] Could not finish saving local state.'))
   // After the bridges above, which are disconnected through OpenCode.
   if (openCode.stop) {
@@ -137,7 +139,6 @@ async function prepareQuit(): Promise<void> {
     try {
       await stopNativeOpenCodeService(openCodeExecutable())
       inboxRecorder?.markNativeStopped()
-      await inboxStore?.flush().catch(() => console.warn('[app] Could not finish saving local state.'))
     } catch {
       await askBeforeQuit({
         type: 'warning',
@@ -408,19 +409,22 @@ if (bridgeLaunch) {
       powerMonitor.on('shutdown', () => { systemQuitAt = Date.now() })
     }
     await terminalDirectories.configure(app.getPath('userData'))
-    const store = inboxStore = new InboxStore(join(app.getPath('userData'), INBOX_FILE))
+    const databaseFile = join(app.getPath('userData'), DATABASE_FILE)
     // There is no window yet, so these questions stand on their own.
     const ask = (options: MessageBoxOptions): Promise<MessageBoxReturnValue> => dialog.showMessageBox(options)
     if (!await openStore({
-      name: 'your Inbox',
-      startingOver: 'The Inbox is then empty: OpenCode keeps the conversations, but their unsent drafts and side questions are deleted.',
-      load: () => store.load(),
+      name: 'your data',
+      startingOver: 'MDE is then as new, with no threads, drafts, to-dos or settings. OpenCode keeps the conversations.',
+      load: () => { database = openDatabase(databaseFile) },
       ask,
     }) || !await openStore({ name: 'To Do', startingOver: 'To Do is then empty.', load: loadWorkspace, ask })) {
       // Not `quit`, which asks about OpenCode and can be cancelled: without its data MDE has nothing to go back to.
       app.exit(0)
       return
     }
+    const db = database!
+    const store = inboxStore = new InboxStore(db)
+    store.load()
     // The service client is made below; until then a preview has nothing to be read from.
     let previewClient: OpenCodeServiceClient | null = null
     inboxRecorder = new InboxRecorder(inboxStore, {
@@ -491,11 +495,7 @@ if (bridgeLaunch) {
       const jpeg = `data:image/jpeg;base64,${small.toJPEG(82).toString('base64')}`
       return jpeg.length <= 180_000 ? jpeg : undefined
     })
-    inboxDrafts = new InboxDraftStore(join(app.getPath('userData'), 'inbox-drafts'), previewAttachment, (key) => {
-      // A thread's draft goes with the thread. A new thread's draft belongs to no one place: its folder may
-      // have been removed since, and it then opens in whichever folder the page shows.
-      return !key.startsWith('thread:') || Boolean(inboxStore?.get(key.slice('thread:'.length)))
-    })
+    inboxDrafts = new InboxDraftStore(db, previewAttachment)
     const openCodeConfig = createOpenCodeConfigService({
       client: serviceClient,
       onSaved: () => {
@@ -503,12 +503,10 @@ if (bridgeLaunch) {
         bridgeStandby?.refresh()
       }
     })
-    inboxAsides = new InboxAsideHistory(join(app.getPath('userData'), 'inbox-asides.json'), (threadId) => Boolean(inboxStore?.get(threadId)))
     const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(join(app.getPath('userData'), 'tool-reviewer.json'), keyCipher)
-    inboxReviews = new ReviewHistory(join(app.getPath('userData'), 'inbox-reviews'))
     inboxChat = new InboxChatService({
       drafts: inboxDrafts,
-      asides: inboxAsides,
+      asides: new InboxAsideHistory(db),
       worktrees: new InboxWorktrees(),
       thumbnail: previewAttachment,
       client: serviceClient,
@@ -524,7 +522,7 @@ if (bridgeLaunch) {
       },
       onMcpServers: (target, directory, servers) => bridgeStandby?.revive(target, directory, servers),
       reviewer: toolReviewer,
-      reviews: inboxReviews,
+      reviews: new ReviewHistory(db),
       sandboxes: sandboxManager,
     })
     // Threads that were still working when MDE last quit start receiving their events again.
@@ -577,7 +575,7 @@ if (bridgeLaunch) {
     // Automations run where the Inbox does. What came due while MDE was closed runs once, shortly after the start.
     if (inboxEnabled()) {
       const chat = inboxChat
-      const automations = inboxAutomations = new InboxAutomations(join(app.getPath('userData'), AUTOMATIONS_FILE), {
+      const automations = inboxAutomations = new InboxAutomations(db, {
         now: () => Date.now(),
         folderExists: (folderId) => store.folders().some((folder) => folder.id === folderId),
         threadExists: (threadId) => Boolean(store.get(threadId)),
@@ -605,11 +603,7 @@ if (bridgeLaunch) {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.automationsChanged, automations)
         },
       })
-      if (!await openStore({ name: 'your automations', startingOver: 'You then have no automations.', load: () => automations.load(), ask })) {
-        await store.flush()
-        app.exit(0)
-        return
-      }
+      automations.load()
       automations.start()
       powerMonitor.on('resume', () => inboxAutomations?.check())
     }
@@ -658,4 +652,6 @@ if (bridgeLaunch) {
   })
 
   app.on('before-quit', requestQuit)
+  // The last thing, so whatever still changes while MDE quits is kept, and one whole file is left.
+  app.on('quit', () => database?.close())
 }

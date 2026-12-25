@@ -1,8 +1,4 @@
-import { readFileSync } from 'node:fs'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { InboxThread } from '../src/shared/types'
 import {
   AUTOMATION_PRESETS,
@@ -13,7 +9,8 @@ import {
   type AutomationSaveRequest,
   type InboxAutomation,
 } from '../src/shared/automations'
-import { AUTOMATION_CHECK_MS, AUTOMATION_START_DELAY_MS, InboxAutomations, automationsIn } from '../src/main/inbox/automations'
+import { AUTOMATION_CHECK_MS, AUTOMATION_START_DELAY_MS, InboxAutomations } from '../src/main/inbox/automations'
+import { memoryDatabase, refuseWrites } from './helpers/database'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -68,24 +65,17 @@ describe('automation schedules', () => {
 })
 
 describe('InboxAutomations', () => {
-  let directory = ''
-  beforeEach(async () => { directory = await mkdtemp(join(tmpdir(), 'mde-automations-')) })
   /** Every store a test opened. */
   const opened: InboxAutomations[] = []
-  afterEach(async () => {
-    // A save that is still being written would put its file into the folder while that is removed.
-    for (const automations of opened.splice(0)) {
-      automations.dispose()
-      await settle(automations)
-    }
-    await rm(directory, { recursive: true, force: true })
+  afterEach(() => {
+    for (const automations of opened.splice(0)) automations.dispose()
   })
 
   const request = (patch: Partial<AutomationSaveRequest> = {}): AutomationSaveRequest => ({
     folderId: 'fld_app', text: 'Check the build', agent: 'build', model, schedule: { kind: 'interval', minutes: 60 }, ...patch,
   })
 
-  /** One MDE: its clock, its timers, and the threads its automations started. `open` starts another over the same file. */
+  /** One MDE: its clock, its timers, and the threads its automations started. `open` starts another over the same database. */
   function setup(start = at(2026, 11, 16, 8)) {
     const world = {
       now: start,
@@ -96,10 +86,11 @@ describe('InboxAutomations', () => {
       fail: null as string | null,
       sendError: false,
     }
+    const db = memoryDatabase()
     const open = () => {
       const timers: Array<{ callback: () => void; ms: number; cleared: boolean }> = []
       const changes: InboxAutomation[][] = []
-      const automations = new InboxAutomations(join(directory, 'inbox-automations.json'), {
+      const automations = new InboxAutomations(db, {
         now: () => world.now,
         folderExists: (id) => world.folders.has(id),
         busy: (id) => world.busy.has(id),
@@ -127,24 +118,21 @@ describe('InboxAutomations', () => {
         if (!timer) throw new Error('No timer is waiting.')
         timer.cleared = true
         timer.callback()
-        await settle(automations)
+        await settle()
       }
       return { automations, timers, pending, changes, tick }
     }
-    return { world, open }
+    return { world, open, db }
   }
 
-  async function settle(automations: InboxAutomations): Promise<void> {
-    for (let turn = 0; turn < 5; turn += 1) {
-      await automations.flush()
-      await new Promise((resolve) => setImmediate(resolve))
-    }
+  async function settle(): Promise<void> {
+    for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve))
   }
 
   it('runs on time, once, and waits for the next time', async () => {
     const { world, open } = setup()
     const { automations, pending, tick } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     expect(pending().map((timer) => timer.ms)).toEqual([AUTOMATION_START_DELAY_MS])
     const saved = automations.save(request())
@@ -170,13 +158,12 @@ describe('InboxAutomations', () => {
     await first.automations.load()
     first.automations.start()
     const saved = first.automations.save(request({ schedule: { kind: 'interval', minutes: 30 } }))
-    await first.automations.flush()
     first.automations.dispose()
 
     // Closed for ten days: 480 runs were due.
     world.now += 10 * DAY + 7 * MINUTE
     const second = open()
-    await second.automations.load()
+    second.automations.load()
     second.automations.start()
     await second.tick()
     expect(world.runs).toHaveLength(1)
@@ -191,25 +178,26 @@ describe('InboxAutomations', () => {
     // Started again a moment later: the made-up run is not made again.
     world.now += MINUTE
     const third = open()
-    await third.automations.load()
+    third.automations.load()
     third.automations.start()
     await third.tick()
     expect(world.runs).toHaveLength(1)
   })
 
-  it('has moved the next run on in the file before the thread starts', async () => {
+  it('has saved the next run before the thread starts', async () => {
     const { world, open } = setup()
     const { automations, tick } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     automations.save(request())
     world.now += 2 * HOUR
     let stored: InboxAutomation[] = []
-    const file = join(directory, 'inbox-automations.json')
     const original = world.runs.push.bind(world.runs)
     world.runs.push = (...items) => {
       // What a crash at this very moment would leave behind.
-      stored = automationsIn(JSON.parse(readFileSync(file, 'utf8')))
+      const next = open().automations
+      next.load()
+      stored = next.list()
       return original(...items)
     }
     await tick()
@@ -220,13 +208,13 @@ describe('InboxAutomations', () => {
   it('makes up a missed daily run once when the computer wakes', async () => {
     const { world, open } = setup(at(2026, 11, 16, 8))
     const { automations, tick } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     automations.save(request({ schedule: { kind: 'daily', time: 9 * 60 } }))
     // Asleep from Monday morning to Thursday afternoon.
     world.now = at(2026, 11, 19, 15)
     automations.check()
-    await settle(automations)
+    await settle()
     expect(world.runs).toHaveLength(1)
     expect(automations.list()[0]!.nextRunAt).toBe(at(2026, 11, 20, 9))
     await tick()
@@ -236,14 +224,14 @@ describe('InboxAutomations', () => {
   it('runs nothing while paused, and does not make up for it when turned back on', async () => {
     const { world, open } = setup()
     const { automations, tick, pending } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     const saved = automations.save(request())
     automations.setEnabled(saved.id, false)
     expect(pending()).toHaveLength(0)
     world.now += 5 * HOUR
     automations.check()
-    await settle(automations)
+    await settle()
     expect(world.runs).toHaveLength(0)
     const back = automations.setEnabled(saved.id, true)
     expect(back!.nextRunAt).toBe(world.now + HOUR)
@@ -254,7 +242,7 @@ describe('InboxAutomations', () => {
   it('leaves a run out while the thread of the one before it is still working', async () => {
     const { world, open } = setup()
     const { automations, tick } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     automations.save(request())
     world.now += HOUR
@@ -274,7 +262,7 @@ describe('InboxAutomations', () => {
   it('keeps the reason when a run fails, tries again at the next time, and pauses when its project is gone', async () => {
     const { world, open } = setup()
     const { automations, tick } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     const saved = automations.save(request())
     world.fail = 'OpenCode is not running.'
@@ -300,7 +288,7 @@ describe('InboxAutomations', () => {
   it('pulls a run back when the clock was set back', async () => {
     const { world, open } = setup()
     const { automations } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     automations.save(request())
     world.now -= 30 * DAY
@@ -311,7 +299,7 @@ describe('InboxAutomations', () => {
   it('runs now without touching the schedule, even when paused', async () => {
     const { world, open } = setup()
     const { automations } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     const saved = automations.save(request())
     automations.setEnabled(saved.id, false)
@@ -324,7 +312,7 @@ describe('InboxAutomations', () => {
   it('counts a changed schedule from now, keeps the rest, and forgets a thread that left the Inbox', async () => {
     const { world, open } = setup(at(2026, 11, 16, 8))
     const { automations, tick, changes } = open()
-    await automations.load()
+    automations.load()
     automations.start()
     const saved = automations.save(request({ permissionMode: 'default', worktree: { base: 'main' } }))
     expect(saved).toMatchObject({ worktree: { base: 'main' } })
@@ -345,29 +333,39 @@ describe('InboxAutomations', () => {
     expect(() => automations.save(request({ folderId: 'fld_gone' }))).toThrow(/project/)
   })
 
-  it('reads back what it wrote and drops what is malformed', async () => {
-    const { open } = setup()
+  it('reads back what it wrote, in its order, and drops what is malformed', () => {
+    const { open, db } = setup()
     const { automations } = open()
-    await automations.load()
+    automations.load()
     const saved = automations.save(request({ schedule: { kind: 'daily', time: 540, days: [5, 1] } }))
-    await automations.flush()
-    const file = join(directory, 'inbox-automations.json')
-    const raw = JSON.parse(await readFile(file, 'utf8')) as { automations: unknown[] }
-    expect(automationsIn(raw)).toEqual([{ ...saved, schedule: { kind: 'daily', time: 540, days: [1, 5] } }])
-    raw.automations.push({ ...saved }, { ...saved, id: 'aut_two', schedule: { kind: 'interval', minutes: 0 } }, { ...saved, id: 'bad' }, 'text')
-    await writeFile(file, JSON.stringify(raw))
+    const second = automations.save(request({ text: 'Another' }))
+    automations.setEnabled(saved.id, false)
+    const add = (id: string, value: unknown): unknown => db.run('INSERT INTO automation VALUES (?, 9, ?)', id, JSON.stringify(value))
+    add('aut_two', { ...saved, id: 'aut_two', schedule: { kind: 'interval', minutes: 0 } })
+    add('bad', { ...saved, id: 'bad' })
+    add('aut_text', 'text')
     const again = open().automations
-    await again.load()
-    expect(again.list().map((item) => item.id)).toEqual([saved.id])
-    expect(automationsIn('text')).toEqual([])
+    again.load()
+    expect(again.list()).toEqual([{ ...saved, enabled: false, schedule: { kind: 'daily', time: 540, days: [1, 5] } }, second])
+    // What it left out is gone with the next change, as is one that is deleted.
+    again.remove(second.id)
+    expect(db.all('SELECT id FROM automation')).toEqual([{ id: saved.id }])
   })
 
-  it('refuses to start with none when the file is there but cannot be used', async () => {
-    const file = join(directory, 'inbox-automations.json')
-    for (const text of ['{"automations":[', '[]', '{"automations":{}}']) {
-      await writeFile(file, text)
-      await expect(setup().open().automations.load()).rejects.toMatchObject({ reason: 'damaged' })
-      expect(await readFile(file, 'utf8')).toBe(text)
-    }
+  it('goes on in memory while saving fails, and writes all of it once it works again', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const { open, db } = setup()
+    const { automations } = open()
+    automations.load()
+    const allow = refuseWrites(db)
+    const first = automations.save(request())
+    expect(automations.list()).toEqual([first])
+    allow()
+    const second = automations.save(request({ text: 'Another' }))
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+    const again = open().automations
+    again.load()
+    expect(again.list()).toEqual([first, second])
   })
 })

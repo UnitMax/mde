@@ -1,7 +1,4 @@
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { InboxThread } from '../src/shared/types'
 import type { InboxFolder } from '../src/shared/types'
 import {
@@ -15,18 +12,17 @@ import {
   validateInboxFolder,
   validateInboxThread
 } from '../src/main/inbox/store'
+import type { Database } from '../src/main/store/database'
+import { memoryDatabase, refuseWrites } from './helpers/database'
 
-const directories: string[] = []
-
-async function temporaryDirectory(): Promise<string> {
-  const directory = await fs.mkdtemp(join(tmpdir(), 'mde-inbox-test-'))
-  directories.push(directory)
-  return directory
+const saved = (db: Database, table: 'thread' | 'folder'): string[] =>
+  db.all<{ id: string }>(`SELECT id FROM ${table} ORDER BY id`).map((row) => row.id)
+/** The Inbox as the next start finds it. */
+function reopen(db: Database): InboxStore {
+  const store = new InboxStore(db)
+  store.load()
+  return store
 }
-
-afterEach(async () => {
-  await Promise.all(directories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })))
-})
 
 function thread(overrides: Partial<InboxThread> = {}): InboxThread {
   return {
@@ -47,27 +43,21 @@ function thread(overrides: Partial<InboxThread> = {}): InboxThread {
 }
 
 describe('inbox thread validation', () => {
-  it('persists custom names and safely ignores invalid optional overrides', async () => {
-    const path = join(await temporaryDirectory(), 'inbox.json')
-    const store = new InboxStore(path)
-    store.put(thread({ customTitle: 'My task' }))
-    await store.flush()
-    const reloaded = new InboxStore(path)
-    await reloaded.load()
-    expect(reloaded.get('ses_one')).toEqual(thread({ customTitle: 'My task' }))
+  it('persists custom names and safely ignores invalid optional overrides', () => {
+    const db = memoryDatabase()
+    new InboxStore(db).put(thread({ customTitle: 'My task' }))
+    expect(reopen(db).get('ses_one')).toEqual(thread({ customTitle: 'My task' }))
     for (const customTitle of ['', 'x'.repeat(513), 'a\nb', 42]) {
       expect(validateInboxThread({ ...thread(), customTitle })).toEqual(thread())
     }
   })
 
-  it('drops a thread saved as a Terminal chat, a kind that is gone', async () => {
-    const path = join(await temporaryDirectory(), 'inbox.json')
-    const store = new InboxStore(path)
+  it('drops a thread saved as a Terminal chat, a kind that is gone', () => {
+    const db = memoryDatabase()
+    const store = new InboxStore(db)
     store.put({ ...thread(), mode: 'terminal' } as InboxThread)
     store.put(thread({ id: 'ses_legacy' }))
-    await store.flush()
-    const reloaded = new InboxStore(path)
-    await reloaded.load()
+    const reloaded = reopen(db)
     expect(reloaded.get('ses_one')).toBeUndefined()
     expect(reloaded.get('ses_legacy')).toEqual(thread({ id: 'ses_legacy' }))
     expect(validateInboxThread({ ...thread(), mode: 'gui' })).toEqual(thread())
@@ -174,68 +164,76 @@ describe('inbox thread validation', () => {
 })
 
 describe('inbox store', () => {
-  it('starts empty without a file, but not with one that is damaged', async () => {
-    const directory = await temporaryDirectory()
-    const store = new InboxStore(join(directory, 'inbox.json'))
-    await store.load()
+  it('writes each change as it is made, and only the row it is about', () => {
+    const db = memoryDatabase()
+    const store = reopen(db)
     expect(store.list()).toEqual([])
-
-    await fs.writeFile(join(directory, 'inbox.json'), '{not json')
-    await expect(store.load()).rejects.toMatchObject({ reason: 'damaged' })
-    await store.flush()
-    expect(await fs.readFile(join(directory, 'inbox.json'), 'utf8')).toBe('{not json')
-  })
-
-  it('debounces writes and saves atomically in the stored order', async () => {
-    const directory = await temporaryDirectory()
-    const file = join(directory, 'inbox.json')
-    const writeFile = vi.fn(async () => {})
-    const store = new InboxStore(file, { writeFile, writeDelayMs: 60_000 })
-    store.put(thread({ id: 'ses_a', lastActivityAt: 1 }))
-    store.put(thread({ id: 'ses_b', lastActivityAt: 2 }))
-    expect(writeFile).not.toHaveBeenCalled()
-    await store.flush()
-    expect(writeFile).toHaveBeenCalledTimes(1)
-    expect(writeFile).toHaveBeenCalledWith(file, {
-      version: 1,
-      threads: [expect.objectContaining({ id: 'ses_b' }), expect.objectContaining({ id: 'ses_a' })],
-      folders: [],
-      composer: {}
-    })
-    await store.flush()
-    expect(writeFile).toHaveBeenCalledTimes(1)
-  })
-
-  it('round-trips through the real file and leaves no temporary files behind', async () => {
-    const directory = await temporaryDirectory()
-    const file = join(directory, 'inbox.json')
-    const store = new InboxStore(file)
     store.put(thread({ pinned: true }))
     store.put(thread({ id: 'ses_two', status: 'working', lastActivityAt: 50 }))
+    expect(reopen(db).list()).toEqual([thread({ pinned: true }), thread({ id: 'ses_two', status: 'idle', lastActivityAt: 50 })])
+    const run = vi.spyOn(db, 'run')
+    store.put(thread({ id: 'ses_two', title: 'Renamed' }))
+    expect(run).toHaveBeenCalledOnce()
     expect(store.remove('ses_missing')).toBe(false)
-    await store.flush()
-    expect(await fs.readdir(directory)).toEqual(['inbox.json'])
-
-    const reloaded = new InboxStore(file)
-    await reloaded.load()
-    expect(reloaded.list()).toEqual([thread({ pinned: true }), thread({ id: 'ses_two', status: 'idle', lastActivityAt: 50 })])
+    expect(run).toHaveBeenCalledOnce()
+    store.remove('ses_one')
+    expect(saved(db, 'thread')).toEqual(['ses_two'])
+    expect(reopen(db).get('ses_two')?.title).toBe('Renamed')
   })
 
-  it('reports no eviction for threads left out while loading', async () => {
-    const many = Array.from({ length: INBOX_MAX_THREADS + 1 }, (_, index) => thread({ id: `ses_${index}`, lastActivityAt: index }))
-    let source = JSON.stringify({ version: 1, threads: many })
-    const store = new InboxStore('/unused', { readFile: async () => source, writeFile: async () => {} })
-    const evicted = vi.fn()
-    store.onEvicted(evicted)
-    await store.load()
-    expect(store.list()).toHaveLength(INBOX_MAX_THREADS)
-    source = '{not json'
-    await expect(store.load()).rejects.toMatchObject({ reason: 'damaged' })
-    expect(evicted).not.toHaveBeenCalled()
+  it('keeps what belongs to a thread when the thread changes', () => {
+    const db = memoryDatabase()
+    const store = new InboxStore(db)
+    store.put(thread())
+    db.run('INSERT INTO draft VALUES (?, ?, ?)', 'thread:ses_one', 'ses_one', '{}')
+    store.put(thread({ title: 'Renamed' }))
+    expect(db.all('SELECT key FROM draft')).toEqual([{ key: 'thread:ses_one' }])
+    store.remove('ses_one')
+    expect(db.all('SELECT key FROM draft')).toEqual([])
+  })
+
+  it('goes on in memory while saving fails, and writes everything it missed with the next change', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const db = memoryDatabase()
+    const store = new InboxStore(db)
+    store.put(thread({ id: 'ses_gone' }))
+    const allow = refuseWrites(db)
+    store.put(thread())
+    store.putFolder(folder())
+    store.setComposer({ folderId: 'fld_one', agent: 'plan' })
+    store.remove('ses_gone')
+    expect(store.list()).toEqual([thread()])
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+    expect(saved(db, 'thread')).toEqual(['ses_gone'])
+    allow()
+    store.flush()
+    expect(saved(db, 'thread')).toEqual(['ses_one'])
+    expect(reopen(db).composer()).toEqual({ folderId: 'fld_one', agent: 'plan' })
+  })
+
+  it('writes a batch of changes after it, also when it ends early', () => {
+    const db = memoryDatabase()
+    const store = new InboxStore(db)
+    expect(() => store.batch(() => {
+      store.put(thread())
+      store.put(thread({ id: 'ses_two' }))
+      expect(saved(db, 'thread')).toEqual([])
+      throw new Error('stop')
+    })).toThrow('stop')
+    expect(saved(db, 'thread')).toEqual(['ses_one', 'ses_two'])
+  })
+
+  it('leaves out rows it cannot understand, without losing the others', () => {
+    const db = memoryDatabase(['ses_bare'])
+    db.run('INSERT INTO thread VALUES (?, ?)', 'ses_bad', '{broken')
+    new InboxStore(db).put(thread())
+    expect(reopen(db).list()).toEqual([thread()])
   })
 
   it('drops the oldest threads beyond the cap', () => {
-    const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+    const db = memoryDatabase()
+    const store = new InboxStore(db)
     const evicted: string[] = []
     store.onEvicted((id) => {
       expect(store.get(id)).toBeUndefined()
@@ -253,7 +251,7 @@ describe('inbox store', () => {
     expect(evicted).toEqual(['ses_0'])
     expect(store.list()).toHaveLength(INBOX_MAX_THREADS)
     expect(store.get('ses_0')).toBeUndefined()
-    void store.flush()
+    expect(reopen(db).get('ses_0')).toBeUndefined()
   })
 })
 
@@ -322,16 +320,13 @@ describe('inbox folders', () => {
       }
     })
 
-    it('saves the icon and reads it back from the file', async () => {
-      const directory = await temporaryDirectory()
-      const file = join(directory, 'inbox.json')
-      const store = new InboxStore(file, { writeDelayMs: 60_000 })
+    it('saves the icon and reads it back', () => {
+      const db = memoryDatabase()
+      const store = new InboxStore(db)
       store.putFolder(folder({ icon: { kind: 'symbol', id: 'database', color: 'orange' } }))
       store.putFolder(folder({ id: 'fld_two', name: 'docs', directory: '/home/me/docs', icon: { kind: 'emoji', emoji: '📚' } }))
       store.putFolder(folder({ id: 'fld_three', name: 'plain', directory: '/home/me/plain' }))
-      await store.flush()
-      const reloaded = new InboxStore(file)
-      await reloaded.load()
+      const reloaded = reopen(db)
       expect(reloaded.folder('fld_one')?.icon).toEqual({ kind: 'symbol', id: 'database', color: 'orange' })
       expect(reloaded.folder('fld_two')?.icon).toEqual({ kind: 'emoji', emoji: '📚' })
       expect(reloaded.folder('fld_three')).not.toHaveProperty('icon')
@@ -361,8 +356,10 @@ describe('inbox folders', () => {
       expect(kept.some((item) => item.id === 'fld_tree0')).toBe(false)
       expect(kept.some((item) => item.id === `fld_tree${INBOX_MAX_WORKTREE_FOLDERS + 4}`)).toBe(true)
 
-      const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+      const db = memoryDatabase()
+      const store = new InboxStore(db)
       for (const item of [...real, ...trees]) store.putFolder(item)
+      expect(saved(db, 'folder')).toHaveLength(INBOX_MAX_FOLDERS + INBOX_MAX_WORKTREE_FOLDERS)
       expect(store.folders().filter((item) => !item.worktree)).toHaveLength(INBOX_MAX_FOLDERS)
       expect(store.folders().filter((item) => item.worktree)).toHaveLength(INBOX_MAX_WORKTREE_FOLDERS)
       expect(store.folder('fld_real0')).toBeDefined()
@@ -377,7 +374,7 @@ describe('inbox folders', () => {
     expect(validateInboxThread(withoutFolder)).toBeNull()
   })
 
-  it('sorts and caps folders, and reads a file without any', () => {
+  it('sorts and caps folders, and reads stored data without any', () => {
     expect(normalizeInboxFolders({ version: 1, threads: [] })).toEqual([])
     const many = Array.from({ length: INBOX_MAX_FOLDERS + 3 }, (_, index) =>
       folder({ id: `fld_${index}`, lastUsedAt: index }))
@@ -386,30 +383,22 @@ describe('inbox folders', () => {
     expect(folders[0]?.id).toBe(`fld_${INBOX_MAX_FOLDERS + 2}`)
   })
 
-  it('round-trips folders and the composer, and forgets a composer folder that was removed', async () => {
-    const directory = await temporaryDirectory()
-    const file = join(directory, 'inbox.json')
-    await fs.writeFile(file, JSON.stringify({ version: 1, threads: [thread()] }))
-    const store = new InboxStore(file)
-    await store.load()
-    expect(store.list()).toEqual([thread()])
-    expect(store.folders()).toEqual([])
+  it('round-trips folders and the composer, and forgets a composer folder that was removed', () => {
+    const db = memoryDatabase()
+    const store = new InboxStore(db)
     store.putFolder(folder())
     store.putFolder(folder({ id: 'fld_two', name: 'api', lastUsedAt: 5 }))
     store.setComposer({ folderId: 'fld_one', agent: 'plan' })
-    await store.flush()
 
-    const reloaded = new InboxStore(file)
-    await reloaded.load()
+    const reloaded = reopen(db)
     expect(reloaded.folders().map((item) => item.id)).toEqual(['fld_two', 'fld_one'])
     expect(reloaded.composer()).toEqual({ folderId: 'fld_one', agent: 'plan' })
     expect(reloaded.removeFolder('fld_one')).toBe(true)
     expect(reloaded.composer()).toEqual({ agent: 'plan' })
-    await reloaded.flush()
+    expect(reopen(db).composer()).toEqual({ agent: 'plan' })
 
-    await fs.writeFile(file, JSON.stringify({ version: 1, threads: [], folders: [], composer: { folderId: 'fld_gone' } }))
-    await reloaded.load()
-    expect(reloaded.composer()).toEqual({})
+    db.saveSetting('inbox.composer', { folderId: 'fld_gone' })
+    expect(reopen(db).composer()).toEqual({})
   })
 })
 

@@ -14,13 +14,13 @@ it('names every local storage key the window uses in PRIVACY.md, and none it no 
   const named = new Set([...privacy.matchAll(/`(mde\.[A-Za-z.-]+)`/g)].map((match) => match[1]!))
   expect(used.size).toBeGreaterThan(30)
   expect([...used].filter((key) => !named.has(key))).toEqual([])
-  // Named as an example of what older versions left behind.
-  named.delete('mde.inbox-compact-chat')
+  // The database, and an example of what older versions left behind.
+  for (const other of ['mde.db', 'mde.inbox-compact-chat']) named.delete(other)
   expect([...named].filter((key) => !used.has(key))).toEqual([])
 })
 
 it('names every file main keeps in the user-data folder in PRIVACY.md', () => {
   const files = new Set([...sources('src/main').matchAll(/(?:_FILE|_FILE_NAME|FILE_NAME) = '([\w.-]+)'|getPath\('userData'\), '([\w.-]+)'\)/g)].map((match) => (match[1] ?? match[2])!))
-  expect([...files]).toEqual(expect.arrayContaining(['inbox.json', 'workspace.json', 'sandboxes.json', 'mcp-token', 'voice-model.json', 'inbox-reviews']))
+  expect([...files]).toEqual(expect.arrayContaining(['mde.db', 'mcp-token']))
   expect([...files].filter((file) => !privacy.includes(file))).toEqual([])
 })
