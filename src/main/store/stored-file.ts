@@ -4,15 +4,15 @@ import type { MessageBoxOptions } from 'electron'
 import { BUSY_RETRY_DELAYS, renameOver, whileBusy } from './atomic-json'
 
 /**
- * A store's file is there, but what it holds could not be had: MDE could not read it (`unreadable`), or it is not
- * what MDE writes (`damaged`). Only a missing file means that nothing was saved yet. A store that took any other
+ * A file of MDE's data is there, but what it holds could not be had: MDE could not read it (`unreadable`), it is not
+ * what MDE writes (`damaged`), or a later version of MDE wrote it (`newer`). Only a missing file means that nothing was saved yet. A store that took any other
  * failure for an empty one would write that over the data with its next save.
  */
 export class StoredFileError extends Error {
-  constructor(readonly file: string, readonly reason: 'unreadable' | 'damaged', readonly code = 'error') {
+  constructor(readonly file: string, readonly reason: 'unreadable' | 'damaged' | 'newer', readonly code = 'error') {
     // The name only: the path holds the user's profile folder.
-    super(reason === 'damaged'
-      ? `${basename(file)} is damaged.`
+    super(reason === 'damaged' ? `${basename(file)} is damaged.`
+      : reason === 'newer' ? `${basename(file)} was saved by a newer version of MDE.`
       : `MDE could not read ${basename(file)} (${code}). Another program may be using it, or MDE is not allowed to open it.`)
     this.name = 'StoredFileError'
   }
