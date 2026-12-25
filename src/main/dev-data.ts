@@ -56,14 +56,13 @@ function pauseAutomations(folder: string): void {
 }
 
 /**
- * The data folder of a development build. The first time it starts as a copy of the installed app's data, with the
+ * The data folder of a development build, in `home`. The first time it starts as a copy of the installed app's data, with the
  * automations paused; deleting it gives a new copy. Throws, and leaves nothing half copied, when that cannot be made.
  * It runs before Electron is ready, since Chromium opens the folder then.
  */
-export function prepareDevData(appData: string, platform: NodeJS.Platform = process.platform): string {
-  const folder = join(appData, DEV_DATA_FOLDER)
+export function prepareDevData(home: string, platform: NodeJS.Platform = process.platform, installed: string = join(home, 'mde')): string {
+  const folder = join(home, DEV_DATA_FOLDER)
   if (existsSync(folder)) return folder
-  const installed = join(appData, 'mde')
   if (!existsSync(installed)) return folder
   if (dataFolderInUse(installed, platform)) {
     throw new Error('Close MDE once, so that this first development start can copy its data.')

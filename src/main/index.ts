@@ -2,6 +2,7 @@ import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
+import { currentDataFolder, dataHome, moveDataFolder } from './data-folder'
 import { DEV_DATA_FOLDER, prepareDevData } from './dev-data'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { IpcEvents } from '@shared/ipc'
@@ -381,12 +382,18 @@ app.commandLine.appendSwitch('max-active-webgl-contexts', '32')
 const bridgeLaunch = isMcpBridgeLaunch(process.argv)
 if (!bridgeLaunch) registerRendererScheme()
 
-// A development build keeps its data apart from the installed app's, and can run beside it.
+// On Windows the data moves out of the roaming profile. A development build keeps its data apart from the installed
+// app's, and can run beside it.
 let dataFolderReady = true
-if (!app.isPackaged && !app.commandLine.hasSwitch('user-data-dir')) {
+if (!app.commandLine.hasSwitch('user-data-dir')) {
   try {
     const appData = app.getPath('appData')
-    app.setPath('userData', bridgeLaunch ? join(appData, DEV_DATA_FOLDER) : prepareDevData(appData))
+    const home = dataHome(appData)
+    const installed = (): string => currentDataFolder(appData, home)
+    const folder = app.isPackaged
+      ? bridgeLaunch ? installed() : moveDataFolder(appData, home)
+      : bridgeLaunch ? join(home, DEV_DATA_FOLDER) : prepareDevData(home, process.platform, installed())
+    if (folder !== app.getPath('userData')) app.setPath('userData', folder)
   } catch (error) {
     console.error(`[app] ${error instanceof Error ? error.message : String(error)}`)
     dataFolderReady = false

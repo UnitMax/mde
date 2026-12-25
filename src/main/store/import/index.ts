@@ -28,12 +28,12 @@ const README = `This is a backup of MDE's data, made when MDE moved it into one 
 To go back to an earlier version of MDE (0.2.1 or before):
 1. Quit MDE.
 2. In MDE's data folder, move mde.db somewhere else.
-3. Put the files and folders of this backup into the data folder.
+3. Put the files and folders of this backup into the data folder of the earlier version.
 4. Start the earlier version.
 
 The data folder is
   macOS    ~/Library/Application Support/mde
-  Windows  %APPDATA%\\mde
+  Windows  %LOCALAPPDATA%\\mde, and %APPDATA%\\mde for the earlier versions: make that one if it is not there
   Linux    ~/.config/mde
 
 Unsent messages, their attachments and your settings are in here as plain text. API keys are encrypted for your account
