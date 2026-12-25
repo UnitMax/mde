@@ -2,6 +2,7 @@ import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
+import { removeSiteLogs, SITE_LOG_FEATURES } from './browser-data'
 import { currentDataFolder, dataHome, moveDataFolder } from './data-folder'
 import { DEV_DATA_FOLDER, prepareDevData } from './dev-data'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
@@ -376,6 +377,7 @@ function createWindow(): void {
 // Terminals hold the GPU renderer only while their pane is on screen, so this is just
 // headroom for the overshoot while a layout change swaps panes.
 app.commandLine.appendSwitch('max-active-webgl-contexts', '32')
+app.commandLine.appendSwitch('disable-features', SITE_LOG_FEATURES)
 
 // OpenCode starts MDE with `--mcp-bridge` as its `mde` MCP server: that process only relays tool calls to the
 // running MDE, so it takes no lock, opens no window and registers nothing.
@@ -430,6 +432,7 @@ if (bridgeLaunch) {
       installRendererProtocol(session.defaultSession, join(__dirname, '../renderer'))
     }
     const dataFolder = app.getPath('userData')
+    await removeSiteLogs(dataFolder, BROWSER_PARTITION)
     const databaseFile = join(dataFolder, DATABASE_FILE)
     // There is no window yet, so these questions stand on their own.
     const ask = (options: MessageBoxOptions): Promise<MessageBoxReturnValue> => dialog.showMessageBox(options)

@@ -148,7 +148,8 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
   in one transaction, so an update is whole or did not happen. The file as it was stays as `mde.db.before-<version>` until
   MDE has started once more.
 - **Settings → Stored data** (`StoredDataSettings.tsx`, `src/main/stored-data.ts`) counts and measures each kind with
-  `octet_length`, adds the size of the MDE browser's folder, and lists copies that were set aside as damaged. The sizes of
+  `octet_length`, adds what pages left in the MDE browser's storage (`browserDataBytes`, without the empty databases and
+  graphics caches Chromium makes for every profile, so cleared data is none), and lists copies that were set aside as damaged. The sizes of
   OpenCode's data folders come from `du`, run where OpenCode runs (`src/main/opencode/data-folder.ts`), and never start a
   WSL distribution. Something new that says anything about the person or their work belongs on that page too. Its list of
   unsent messages deletes through the drafts' own calls, so an open message box empties as well.

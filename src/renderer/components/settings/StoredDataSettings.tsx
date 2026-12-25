@@ -223,14 +223,14 @@ export function StoredDataSettings({ onSection }: { onSection: (section: Setting
           description="Cookies, logins, cache and history of the pages opened in it"
           keywords="cookies cache history logins storage clear stored data privacy sensitive"
           control={<Amount size={size(data?.browser.bytes)} color={COLORS.browser}>
-            <RowButton data-testid="stored-browser-clear" onClick={() => setQuestion({
+            {!!data?.browser.bytes && <RowButton data-testid="stored-browser-clear" onClick={() => setQuestion({
               title: 'Clear the MDE browser’s data?',
               text: 'This signs you out of the apps opened in it and forgets the pages opened. The hosts you allowed stay.',
               action: 'Clear data',
               run: async () => {
                 if (!await useInboxBrowser.getState().clearData()) throw new Error(useInboxBrowser.getState().error ?? 'Some of the data could not be cleared. Try again.')
               },
-            })}>Clear…</RowButton>
+            })}>Clear…</RowButton>}
           </Amount>}
         />
         <SettingRow

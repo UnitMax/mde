@@ -26,6 +26,7 @@ import {
   type BrowserState,
   type BrowserTab,
 } from '@shared/browser'
+import { browserDataBytes } from './browser-data'
 import { BrowserHistory } from './browser-history'
 import { safeExternalWebUrl } from './external-links'
 import { installPermissionPolicy } from './permissions'
@@ -581,9 +582,9 @@ export class MdeBrowser {
     return this.state()
   }
 
-  /** Where Chromium keeps the browser's cookies, storage and cache; null when it keeps them in memory only. */
-  storageFolder(): string | null {
-    return this.options.session.storagePath
+  /** How much the pages opened in it left on the disk, without the history. */
+  dataBytes(): Promise<number> {
+    return browserDataBytes(this.options.session)
   }
 
   /**
@@ -596,6 +597,8 @@ export class MdeBrowser {
     const results = await Promise.allSettled([
       session.clearStorageData(),
       session.clearCache(),
+      // The compiled scripts of the pages, with their addresses, which neither of the others removes.
+      session.clearCodeCaches({}),
       session.clearAuthCache(),
       (async () => this.visited.clear())(),
     ])

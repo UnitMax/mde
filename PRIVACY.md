@@ -177,7 +177,7 @@ These are short texts under the following names:
   this name. MDE never reads it again or deletes it by itself, also not when you remove things later; Settings → Stored
   data lists it and can delete it.
 - The MDE browser's own Chromium storage (the `persist:mde-browser` partition under Electron's user-data
-  directory): cookies, local storage, IndexedDB, cache and similar data of the pages opened in the Browser tab,
+  directory): cookies, local storage, IndexedDB, cache, compiled scripts and similar data of the pages opened in the Browser tab,
   kept so that logins to the apps you develop last. It is separate from MDE's own storage. Settings → Browser →
   Clear browsing data deletes it. Which tabs are open is not saved.
 - The window's own Chromium storage in Electron's user-data directory: what Chromium keeps by itself, such as caches of

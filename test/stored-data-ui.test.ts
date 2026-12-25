@@ -98,7 +98,7 @@ describe('Settings, Stored data', () => {
     stored = empty
     await show()
     expect(row('stored-drafts')).toContain('None')
-    for (const id of ['stored-drafts', 'stored-side-chats', 'stored-keys']) expect(q(`[data-testid="${id}"] button`)).toBeNull()
+    for (const id of ['stored-drafts', 'stored-side-chats', 'stored-browser', 'stored-keys']) expect(q(`[data-testid="${id}"] button`)).toBeNull()
     expect(q('[data-testid="stored-damaged"]')).toBeNull()
     expect(q('[data-testid="stored-sandboxes"]')).toBeNull()
   })

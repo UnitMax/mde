@@ -871,8 +871,11 @@ which can be older than a current browser, so the boundary is what it loads rath
   including one kept alive under an "Allow <host>?" page, and opens it again from its address under the new rule
   (Go back on such a page loads the page under it again); a reload would leave the old page running until the new
   one committed.
-- **Clearing data.** Clear browsing data runs every step (storage, cache, HTTP auth cache) and reports a failure if
-  any step failed; the UI says "Cleared" only after all of them succeeded.
+- **Clearing data.** Clear browsing data runs every step (storage, cache, compiled scripts, HTTP auth cache) and reports a failure if
+  any step failed; the UI says "Cleared" only after all of them succeeded. Chromium's protection against tracking redirects
+  keeps a list of visited sites (`DIPS`) that none of its clearing calls removes, so that feature is off and the files are
+  deleted at the start (`src/main/browser-data.ts`). A page that is still open keeps its address in the session storage
+  until it is closed.
 - **Permissions and downloads.** The browser's session has the same deny-all permission policy as the window
   (camera, microphone, notifications, geolocation, clipboard reading, HID, serial, USB). A download is possible only
   from one of its tabs and always goes through the save dialog.

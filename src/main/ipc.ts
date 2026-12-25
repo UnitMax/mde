@@ -652,7 +652,7 @@ export function registerIpcHandlers(
     return storedData({
       db: inbox.db,
       folder: inbox.dataFolder,
-      browserFolder: browser?.storageFolder() ?? null,
+      browserBytes: async () => browser ? browser.dataBytes() : 0,
       keys: async () => {
         const settings = await inbox.sandboxes?.manager.settingsView()
         return {

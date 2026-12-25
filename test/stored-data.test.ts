@@ -6,18 +6,20 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { InboxAsideHistory } from '../src/main/inbox/asides'
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { dataFolderLaunch, parseDataFolder } from '../src/main/opencode/data-folder'
-import { folderBytes, removeDamagedCopy, storedData } from '../src/main/stored-data'
+import { browserDataBytes, removeSiteLogs } from '../src/main/browser-data'
+import { removeDamagedCopy, storedData } from '../src/main/stored-data'
 import { memoryDatabase } from './helpers/database'
 
 let folder = ''
 beforeEach(() => { folder = mkdtempSync(join(tmpdir(), 'mde-stored-data-')) })
 afterEach(() => rmSync(folder, { recursive: true, force: true }))
 
+const none = async () => 0
 const keys = async () => ({ reviewer: 1, sandboxes: 0 })
 
 describe('what is stored', () => {
   it('is nothing in a new database', async () => {
-    expect(await storedData({ db: memoryDatabase(), folder, browserFolder: null, keys })).toEqual({
+    expect(await storedData({ db: memoryDatabase(), folder, browserBytes: none, keys })).toEqual({
       drafts: { count: 0, files: 0, bytes: 0 }, sideChats: { count: 0, threads: 0, bytes: 0 }, threads: { count: 0, bytes: 0 },
       todo: { tasks: 0, automations: 0, bytes: 0 }, browser: { pages: 0, bytes: 0 }, keys: { reviewer: 1, sandboxes: 0 }, damaged: [], sandboxes: 0,
     })
@@ -36,10 +38,7 @@ describe('what is stored', () => {
     asides.add('ses_a', 'And?', 'No')
     db.run('INSERT INTO browser_page VALUES (?, ?, ?)', 'http://localhost/', 'App', 1)
     db.run('INSERT INTO sandbox VALUES (?, ?, ?)', 'sbx', 0, '{}')
-    mkdirSync(join(folder, 'browser', 'Cache'), { recursive: true })
-    writeFileSync(join(folder, 'browser', 'Cookies'), 'x'.repeat(100))
-    writeFileSync(join(folder, 'browser', 'Cache', 'a'), 'x'.repeat(20))
-    const data = await storedData({ db, folder, browserFolder: join(folder, 'browser'), keys })
+    const data = await storedData({ db, folder, browserBytes: async () => 120, keys })
     expect(data.drafts).toMatchObject({ count: 2, files: 1 })
     expect(data.drafts.bytes).toBeGreaterThan(5000)
     expect(data.sideChats).toEqual({ count: 2, threads: 1, bytes: 5 + 3 + 4 + 2 })
@@ -51,22 +50,69 @@ describe('what is stored', () => {
       { key: 'thread:ses_a', preview: 'Unsent ä', files: 0, bytes: 9 },
     ])
     asides.clear()
-    expect((await storedData({ db, folder, browserFolder: null, keys })).sideChats).toEqual({ count: 0, threads: 0, bytes: 0 })
+    expect((await storedData({ db, folder, browserBytes: none, keys })).sideChats).toEqual({ count: 0, threads: 0, bytes: 0 })
   })
 
   it('lists the damaged copies with what SQLite had beside them, and deletes only those', async () => {
     for (const [name, size] of [['mde.db', 1], ['mde.db.damaged-17', 10], ['mde.db.damaged-17-wal', 5], ['inbox.json.damaged-3', 2], ['mcp-token', 1]] as const) {
       writeFileSync(join(folder, name), 'x'.repeat(size))
     }
-    const damaged = async () => (await storedData({ db: memoryDatabase(), folder, browserFolder: null, keys })).damaged
+    const damaged = async () => (await storedData({ db: memoryDatabase(), folder, browserBytes: none, keys })).damaged
     expect(await damaged()).toEqual([{ name: 'inbox.json.damaged-3', bytes: 2 }, { name: 'mde.db.damaged-17', bytes: 15 }])
     for (const name of ['mde.db', 'mcp-token', '../mde.db.damaged-17', 'mde.db.damaged-18']) await expect(removeDamagedCopy(folder, name)).rejects.toThrow('no longer there')
     await removeDamagedCopy(folder, 'mde.db.damaged-17')
     expect(readdirSync(folder).sort()).toEqual(['inbox.json.damaged-3', 'mcp-token', 'mde.db'])
   })
+})
 
-  it('takes a folder that is not there for empty', async () => {
-    expect(await folderBytes(join(folder, 'none'))).toBe(0)
+describe('the MDE browser\'s data', () => {
+  const write = (name: string, text: string): void => {
+    mkdirSync(join(folder, ...name.split('/').slice(0, -1)), { recursive: true })
+    writeFileSync(join(folder, ...name.split('/')), text)
+  }
+  const bytes = (cookies: object[] = [], cache = 0): Promise<number> =>
+    browserDataBytes({ storagePath: folder, cookies: { get: async () => cookies }, getCacheSize: async () => cache } as never)
+  /** What a profile has that no page ever used, or whose data was cleared. */
+  const profile = (): void => {
+    write('Cookies', 'x'.repeat(20_480))
+    write('Trust Tokens', 'x'.repeat(36_864))
+    write('GPUCache/data_1', 'x'.repeat(270_336))
+    write('Local Storage/leveldb/000003.log', 'VERSION')
+    write('Local Storage/leveldb/LOG', '2026/12/25-23:46:36 Creating DB')
+    write('Service Worker/Database/000003.log', 'INITDATA_DB_VERSION')
+    write('Service Worker/ScriptCache/index-dir/the-real-index', 'x'.repeat(48))
+    write('WebStorage/QuotaManager', 'x'.repeat(40_960))
+    write('Code Cache/js/index', 'x'.repeat(24))
+    mkdirSync(join(folder, 'IndexedDB'))
+  }
+
+  it('is none in a profile with only Chromium\'s own files, or without one', async () => {
+    expect(await bytes()).toBe(0)
+    profile()
+    expect(await bytes()).toBe(0)
+  })
+
+  it('loses Chromium\'s own list of visited sites at the start, and nothing else', async () => {
+    for (const name of ['DIPS', 'DIPS-wal', 'mde.db', 'Partitions/mde-browser/DIPS', 'Partitions/mde-browser/DIPS-wal', 'Partitions/mde-browser/Cookies']) write(name, 'x')
+    await removeSiteLogs(folder, 'persist:mde-browser')
+    expect(readdirSync(folder).sort()).toEqual(['Partitions', 'mde.db'])
+    expect(readdirSync(join(folder, 'Partitions', 'mde-browser'))).toEqual(['Cookies'])
+    await expect(removeSiteLogs(join(folder, 'none'), 'persist:mde-browser')).resolves.toBeUndefined()
+  })
+
+  it('counts cookies, the cache and whatever a page stored', async () => {
+    profile()
+    expect(await bytes([{ name: 'sid', value: 'abc', domain: 'localhost', path: '/' }], 1000)).toBe(1016)
+    for (const [name, text] of [
+      ['Local Storage/leveldb/000003.log', 'META:http://localhost:3000'],
+      ['IndexedDB/http_localhost_3000.indexeddb.leveldb/000003.log', 'rows'],
+      ['Code Cache/js/20db13db9185b399_0', 'compiled'],
+      ['WebStorage/1/CacheStorage/index.txt', 'c'],
+    ] as const) {
+      const before = await bytes()
+      write(name, text)
+      expect(await bytes(), name).toBeGreaterThan(before)
+    }
   })
 })
 

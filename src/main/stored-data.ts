@@ -6,17 +6,6 @@ import type { Database } from './store/database'
 /** A file MDE set aside as damaged, `mde.db` or one of the files of 0.2.1, with the changes SQLite had beside it. */
 const DAMAGED = /^([\w.-]+\.damaged-\d+)(?:-wal)?$/
 
-/** The bytes in a folder and all it holds. What cannot be read, such as a file that is just being deleted, counts as nothing. */
-export async function folderBytes(folder: string): Promise<number> {
-  const entries = await fs.readdir(folder, { withFileTypes: true }).catch(() => [])
-  const sizes = await Promise.all(entries.map((entry) => {
-    const path = join(folder, entry.name)
-    if (entry.isDirectory()) return folderBytes(path)
-    return entry.isFile() ? fs.stat(path).then((stat) => stat.size, () => 0) : 0
-  }))
-  return sizes.reduce((sum, size) => sum + size, 0)
-}
-
 async function damagedCopies(folder: string): Promise<DamagedCopy[]> {
   const copies = new Map<string, number>()
   for (const entry of await fs.readdir(folder, { withFileTypes: true }).catch(() => [])) {
@@ -38,13 +27,13 @@ export interface StoredDataSources {
   db: Database
   /** MDE's data folder. */
   folder: string
-  /** The folder of the MDE browser's storage. */
-  browserFolder: string | null
+  /** What the pages opened in the MDE browser left on the disk. */
+  browserBytes(): Promise<number>
   keys(): Promise<StoredData['keys']>
 }
 
 /** Counts and measures what MDE keeps. The texts themselves stay in the database. */
-export async function storedData({ db, folder, browserFolder, keys }: StoredDataSources): Promise<StoredData> {
+export async function storedData({ db, folder, browserBytes, keys }: StoredDataSources): Promise<StoredData> {
   const sum = (sql: string): Record<string, number> => db.get<Record<string, number>>(sql)!
   const drafts = sum(`SELECT count(*) AS count, coalesce(sum(octet_length(data)), 0) AS bytes FROM draft
     WHERE json_array_length(data, '$.attachments') > 0 OR trim(json_extract(data, '$.text'), char(9, 10, 13, 32)) <> ''`)
@@ -62,7 +51,7 @@ export async function storedData({ db, folder, browserFolder, keys }: StoredData
     sideChats: { count: asides.count!, threads: asides.threads!, bytes: asides.bytes! },
     threads: { count: threads.count!, bytes: threads.bytes! + reviews.bytes! },
     todo: { tasks: tasks.count!, automations: automations.count!, bytes: tasks.bytes! + projects.bytes! + automations.bytes! },
-    browser: { pages: pages.count!, bytes: pages.bytes! + (browserFolder ? await folderBytes(browserFolder) : 0) },
+    browser: { pages: pages.count!, bytes: pages.bytes! + await browserBytes() },
     keys: await keys(),
     damaged: await damagedCopies(folder),
     sandboxes: sum('SELECT count(*) AS count FROM sandbox').count!,

@@ -75,6 +75,7 @@ function fakeSession() {
     clearStorageData: vi.fn(async (_options?: { storages?: string[] }) => undefined),
     clearCache: vi.fn(async () => undefined),
     clearAuthCache: vi.fn(async () => undefined),
+    clearCodeCaches: vi.fn(async () => undefined),
   }
   return session
 }
@@ -638,6 +639,7 @@ describe('MDE browser (main process)', () => {
     // Once more than the service workers' removal when the browser started.
     expect(session.clearStorageData).toHaveBeenCalledTimes(3)
     expect(session.clearAuthCache).toHaveBeenCalledTimes(2)
+    expect(session.clearCodeCaches).toHaveBeenCalledTimes(2)
   })
 
   it('keeps the pages a tab opens in the history, with their titles, and clears it with the browsing data', async () => {
