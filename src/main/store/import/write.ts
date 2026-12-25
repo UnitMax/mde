@@ -10,7 +10,7 @@ export interface OldWindow {
   zoom: number | null
 }
 
-/** Noted in the new database until the old files are deleted. */
+/** Noted in the new database until the old files and Chromium's old `localStorage` are deleted. */
 export const CLEANUP_SETTING = 'import.cleanup'
 export interface Cleanup {
   files: string[]

@@ -55,10 +55,3 @@ export async function readOldWindow(folder: string, rendererUrl: string): Promis
     webContents.executeJavaScript('Object.entries(localStorage).filter(([key]) => key.startsWith("mde."))') as Promise<[string, string][]>)
   return { settings: oldSettings(entries), zoom: oldZoom(preferences, new URL(rendererUrl).hostname) }
 }
-
-export function clearOldWindow(rendererUrl: string): Promise<void> {
-  return withPage(rendererUrl, async ({ webContents }) => {
-    await webContents.executeJavaScript('for (const key of Object.keys(localStorage)) if (key.startsWith("mde.")) localStorage.removeItem(key)')
-    webContents.session.flushStorageData()
-  })
-}

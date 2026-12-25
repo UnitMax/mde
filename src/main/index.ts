@@ -25,7 +25,7 @@ import { PtyManager } from './pty/manager'
 import { TerminalDirectoryStore } from './pty/directories'
 import { DATABASE_FILE, openDatabase, type Database } from './store/database'
 import { finishImport, importOldData } from './store/import'
-import { clearOldWindow, readOldWindow } from './store/import/window'
+import { readOldWindow } from './store/import/window'
 import { openStore } from './store/stored-file'
 import { initWorkspaceStore } from './store/workspace'
 import { InboxStore } from './inbox/store'
@@ -445,9 +445,10 @@ if (bridgeLaunch) {
       app.exit(0)
       return
     }
-    prepareSession()
     const db = database!
-    await finishImport(db, dataFolder, () => clearOldWindow(rendererUrl))
+    // Before Chromium opens its storage, unless the import just had it read there.
+    await finishImport(db, dataFolder, sessionReady)
+    prepareSession()
     initWorkspaceStore(db)
     voice.configure(db)
     if (process.platform === 'darwin') {

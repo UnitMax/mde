@@ -151,7 +151,8 @@ settings in `localStorage`. The first start without a database that finds any of
 3. It builds `mde.db.new`, counts what was written, and gives it the name `mde.db` once it is whole and on the disk. Until
    then nothing is changed, and a failure leaves only the old files.
 4. Once the database is open it deletes the old files it took over (`finishImport`), which the database notes until it is
-   done. An interrupted start goes on from there.
+   done. An interrupted start goes on from there. Chromium's `Local Storage` folder goes at the next start, before
+   Chromium opens it: MDE has no use for it any more, and Chromium keeps the text of single entries after they are deleted.
 
 Files an earlier version writes afterwards, when it is started again, are left alone and not read. The import can go once
 nobody updates from 0.2 any more.
