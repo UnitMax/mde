@@ -1,30 +1,35 @@
 import { promises as fs } from 'node:fs'
 import { dirname } from 'node:path'
 
-/** How long to wait before each further try at a rename that Windows refused, in milliseconds. */
-export const RENAME_RETRY_DELAYS = [20, 60, 150, 300]
+/** How long to wait before each further try at a file that Windows refused, in milliseconds. */
+export const BUSY_RETRY_DELAYS = [20, 60, 150, 300]
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY'])
 
 /**
- * Renames `from` over `to`. On Windows the rename is refused while another program, typically a
- * security scanner or an indexer, has either file open, which lasts a few milliseconds; so a refusal
- * of that kind is tried again a few times before it counts as a failure.
+ * Runs `action` on a file. Windows refuses it while another program, typically a security scanner or an indexer, has
+ * the file open, which lasts a few milliseconds; so a refusal of that kind is tried again a few times before it counts
+ * as a failure.
  */
-export async function renameOver(
-  from: string,
-  to: string,
-  rename: (from: string, to: string) => Promise<void> = fs.rename,
-  delays: readonly number[] = RENAME_RETRY_DELAYS,
-): Promise<void> {
+export async function whileBusy<T>(action: () => Promise<T>, delays: readonly number[] = BUSY_RETRY_DELAYS): Promise<T> {
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await rename(from, to)
+      return await action()
     } catch (error) {
       const delay = delays[attempt]
       if (delay === undefined || !BUSY.has((error as NodeJS.ErrnoException).code ?? '')) throw error
       await new Promise((resolve) => setTimeout(resolve, delay))
     }
   }
+}
+
+/** Renames `from` over `to`, trying again while either file is busy. */
+export async function renameOver(
+  from: string,
+  to: string,
+  rename: (from: string, to: string) => Promise<void> = fs.rename,
+  delays: readonly number[] = BUSY_RETRY_DELAYS,
+): Promise<void> {
+  await whileBusy(() => rename(from, to), delays)
 }
 
 /**

@@ -1,4 +1,3 @@
-import { promises as fs } from 'node:fs'
 import {
   disabledReviewRules,
   sameReviewerOrigin,
@@ -10,6 +9,7 @@ import {
   type ToolReviewerSettingsUpdate,
 } from '@shared/tool-reviewer'
 import { writeTextAtomic } from '../store/atomic-json'
+import { readStoredText } from '../store/stored-file'
 import type { ReviewEndpoint } from './tool-reviewer'
 
 /** How the API key is kept: encrypted by the operating system's keychain, through Electron's safeStorage. */
@@ -97,11 +97,16 @@ export class ToolReviewerSettingsStore {
     return { ...policy(stored), baseUrl: stored.baseUrl, model: stored.model, askMediumRisk: stored.askMediumRisk, ...(key ? { key } : {}) }
   }
 
+  /**
+   * Throws when the file is there but cannot be read, and reads it again the next time: with the defaults in its place
+   * a save would drop the key and the instructions it holds, and a review would not know which rules are off.
+   */
   private async read(): Promise<Stored> {
     if (this.cached) return this.cached
+    const source = await readStoredText(this.file)
     let parsed: unknown
     try {
-      parsed = JSON.parse(await fs.readFile(this.file, 'utf8'))
+      parsed = JSON.parse(source ?? 'null')
     } catch {
       parsed = null
     }

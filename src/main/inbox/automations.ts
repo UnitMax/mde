@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
 import type { InboxThread, OpenCodeModelRef } from '@shared/types'
 import {
   AUTOMATION_LIMIT,
@@ -15,6 +14,7 @@ import {
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { PROMPT_CONTROL_CHARACTERS, PROMPT_TEXT_LIMIT } from '@shared/prompt-text'
 import { writeJsonAtomic } from '../store/atomic-json'
+import { parseStoredObject, readStoredText } from '../store/stored-file'
 import { isChatAgentId, isInboxFolderId, isInboxThreadId } from './store'
 
 export const AUTOMATIONS_FILE = 'inbox-automations.json'
@@ -107,14 +107,8 @@ function stored(value: unknown): InboxAutomation | null {
 }
 
 /** What a file holds, with anything malformed left out. */
-export function parseAutomations(raw: string): InboxAutomation[] {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(raw)
-  } catch {
-    return []
-  }
-  const list = (parsed as Partial<Stored> | null)?.automations
+export function automationsIn(value: unknown): InboxAutomation[] {
+  const list = (value as Partial<Stored> | null)?.automations
   if (!Array.isArray(list)) return []
   const seen = new Set<string>()
   const result: InboxAutomation[] = []
@@ -148,14 +142,10 @@ export class InboxAutomations {
     private readonly dependencies: InboxAutomationsDependencies,
   ) {}
 
+  /** A missing file means none. Throws a `StoredFileError` when it is there but cannot be used, so none is not saved over it. */
   async load(): Promise<void> {
-    let raw = ''
-    try {
-      raw = await fs.readFile(this.file, 'utf8')
-    } catch {
-      // No file yet, or one that cannot be read: start with none.
-    }
-    this.automations = raw ? parseAutomations(raw) : []
+    const raw = await readStoredText(this.file)
+    this.automations = raw === null ? [] : automationsIn(parseStoredObject(this.file, raw, ['automations']))
   }
 
   list(): InboxAutomation[] {

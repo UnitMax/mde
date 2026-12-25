@@ -1,3 +1,4 @@
+import { promises as fs } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -183,6 +184,30 @@ describe('MDE browser (main process)', () => {
     expect(browser.state().enabled).toBe(false)
     // The choice is kept in browser.json, with the allowed hosts, which turning it off leaves alone.
     expect(JSON.parse(await readFile(join(dir, 'browser.json'), 'utf8'))).toEqual({ version: 1, enabled: false, webrtc: false, allowedHosts: ['staging.test'] })
+  })
+
+  it('is off and changes nothing while its settings are there but cannot be read', async () => {
+    const before = make()
+    await before.load()
+    await before.setEnabled(true)
+    await before.allowHost('staging.test')
+    const file = join(dir, 'browser.json')
+    const saved = await readFile(file, 'utf8')
+
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const read = fs.readFile
+    const refused = vi.spyOn(fs, 'readFile').mockImplementation(((path: string, ...rest: []) =>
+      path === file ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' })) : read(path, ...rest)) as typeof fs.readFile)
+    const browser = make()
+    await browser.load()
+    refused.mockRestore()
+    expect(browser.state()).toMatchObject({ enabled: false, webrtc: false, allowedHosts: [] })
+    await expect(browser.setEnabled(true)).rejects.toThrow(/Restart MDE/)
+    await expect(browser.allowHost('other.test')).rejects.toThrow(/Restart MDE/)
+    expect(browser.state()).toMatchObject({ enabled: false, allowedHosts: [] })
+    expect(await readFile(file, 'utf8')).toBe(saved)
+    await browser.load()
+    expect(browser.state()).toMatchObject({ enabled: true, allowedHosts: ['staging.test'] })
   })
 
   it('puts its own policy on its session: no permissions, no spell check, every request filtered', () => {

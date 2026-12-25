@@ -16,6 +16,7 @@ import { isThreadPermissionMode } from '@shared/permission-modes'
 import { isAutomationId } from '@shared/automations'
 import { isSandboxStack } from '@shared/sandbox'
 import { writeJsonAtomic } from '../store/atomic-json'
+import { parseStoredObject, readStoredText } from '../store/stored-file'
 
 export const INBOX_FILE = 'inbox.json'
 export const INBOX_FILE_VERSION = 1
@@ -303,29 +304,20 @@ export class InboxStore {
     this.dependencies = { ...defaultDependencies, ...dependencies }
   }
 
+  /**
+   * Reads the file; a missing one is an empty Inbox. Throws a `StoredFileError` when it is there but cannot be used:
+   * an Inbox taken for empty would be saved over it, and the drafts and side questions of its threads dropped with it.
+   */
   async load(): Promise<void> {
     this.threads.clear()
     this.folderMap.clear()
     this.composerState = {}
-    let source: string
-    try {
-      source = await this.dependencies.readFile(this.file)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        console.warn('[inbox] could not read inbox.json, starting empty:', error)
-      }
-      return
-    }
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(source)
-    } catch (error) {
-      console.warn('[inbox] inbox.json is not valid JSON, starting empty:', error)
-      return
-    }
+    const source = await readStoredText(this.file, this.dependencies.readFile)
+    if (source === null) return
+    const parsed = parseStoredObject(this.file, source, ['threads', 'folders'])
     for (const thread of normalizeInboxFile(parsed)) this.threads.set(thread.id, thread)
     for (const folder of normalizeInboxFolders(parsed)) this.folderMap.set(folder.id, folder)
-    const composer = validateComposer((parsed as Record<string, unknown> | null)?.composer)
+    const composer = validateComposer(parsed.composer)
     if (composer.folderId && !this.folderMap.has(composer.folderId)) delete composer.folderId
     this.composerState = composer
   }

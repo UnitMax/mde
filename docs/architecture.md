@@ -96,6 +96,19 @@ under the pointer; the only tab has none. Double-click or F2 renames a tab. When
 more tabs than fit, they scroll sideways (the mouse wheel included) under a fade at the ends that have
 more, and the tab being shown is brought into view, so a new tab is never added out of sight.
 
+**Reading stored files.** `src/main/store/stored-file.ts` reads the files MDE keeps in the user-data directory. Only a
+missing file means that nothing was saved yet: a store that took any other failure for an empty one would write that over
+the data with its next save. A file another program has open is tried again for about half a second, as saves are.
+
+- **Threads, To Do and automations** (`openStore`): MDE asks before the window opens, and writes nothing meanwhile. A file
+  that cannot be read offers Try Again and Quit; a damaged one (not the JSON MDE writes) also Start Over, which renames it
+  to `<name>.damaged-<time>`. Drafts and side questions are dropped with the threads they belong to, so they are only
+  loaded once `inbox.json` was.
+- **Drafts, sandboxes and the tool reviewer**: using them fails with the reason, and the next use reads the file again.
+- **Side questions, review decisions, terminal directories, browser history and the browser's settings**: a file that
+  cannot be read is left as it is until MDE restarts. New history is kept in memory only, and the browser stays off and
+  refuses changes to its settings. A damaged file counts as empty.
+
 To Do is stored as `workspace.json` in Electron's user-data directory, with separate `todoProjects` and
 `todoTasks` arrays. The file also held terminal sessions while MDE had a Sessions view; they are ignored on
 load and gone with the next save, and their folder records with the next save of `terminal-directories.json`.
@@ -792,8 +805,7 @@ the branch it was cut from); like `forkedFrom` it is optional, and a malformed o
 without losing the thread. A thread evicted by the 5,000-thread limit leaves its worktree on disk,
 for the user to remove with `git worktree remove`. `put` tells the chat service of each thread it evicts
 (`onEvicted`), which stops its reviews and deletes its review decisions; its draft and side questions are dropped when
-those files are next loaded. Threads left out while loading are not told, so an unreadable `inbox.json` never deletes
-review decisions. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
+those files are next loaded. Threads left out while loading are not told. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
 so opening the Inbox never waits for OpenCode or Git.
 
 **Usage.** The **Usage** button at the foot of the Inbox's thread list opens `InboxUsageDialog`, an overview of OpenCode's

@@ -6,6 +6,7 @@ import {
   type BrowserHistoryEntry,
 } from '@shared/browser'
 import { writeJsonAtomic } from './store/atomic-json'
+import { readStoredText } from './store/stored-file'
 
 export const BROWSER_HISTORY_FILE = 'browser-history.json'
 
@@ -23,17 +24,29 @@ export class BrowserHistory {
   private timer: ReturnType<typeof setTimeout> | null = null
   /** The write under way; writes and the removal run one after another. */
   private writing: Promise<void> = Promise.resolve()
+  /** The file is there but could not be read: it is left as it is, and this run's pages are kept in memory only. */
+  private unread = false
 
   constructor(
     private readonly file: string,
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Reads the history; a missing or unreadable file is an empty one, and entries that are not web pages are dropped. */
+  /** Reads the history; a missing or damaged file is an empty one, and entries that are not web pages are dropped. */
   async load(): Promise<void> {
     this.entries = []
+    this.unread = false
+    let text: string | null
     try {
-      const raw = JSON.parse(await fs.readFile(this.file, 'utf8')) as { entries?: unknown }
+      text = await readStoredText(this.file)
+    } catch (error) {
+      this.unread = true
+      console.warn(`[browser] ${(error as Error).message} The history is kept in memory only until MDE restarts.`)
+      return
+    }
+    if (text === null) return
+    try {
+      const raw = JSON.parse(text) as { entries?: unknown }
       const seen = new Set<string>()
       for (const item of Array.isArray(raw.entries) ? raw.entries : []) {
         if (!item || typeof item !== 'object') continue
@@ -84,6 +97,8 @@ export class BrowserHistory {
     const removal = this.writing.catch(() => undefined).then(() => fs.rm(this.file, { force: true }))
     this.writing = removal
     await removal
+    // What could not be read is gone, so there is nothing left to write over.
+    this.unread = false
   }
 
   /** Writes a change that is still waiting, now; for quitting. */
@@ -105,6 +120,7 @@ export class BrowserHistory {
   }
 
   private write(): void {
+    if (this.unread) return
     // Each write takes the entries in force when its turn comes.
     this.writing = this.writing.catch(() => undefined).then(() =>
       writeJsonAtomic(this.file, { version: 1, entries: this.entries }),

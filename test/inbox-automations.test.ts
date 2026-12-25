@@ -13,7 +13,7 @@ import {
   type AutomationSaveRequest,
   type InboxAutomation,
 } from '../src/shared/automations'
-import { AUTOMATION_CHECK_MS, AUTOMATION_START_DELAY_MS, InboxAutomations, parseAutomations } from '../src/main/inbox/automations'
+import { AUTOMATION_CHECK_MS, AUTOMATION_START_DELAY_MS, InboxAutomations, automationsIn } from '../src/main/inbox/automations'
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -209,7 +209,7 @@ describe('InboxAutomations', () => {
     const original = world.runs.push.bind(world.runs)
     world.runs.push = (...items) => {
       // What a crash at this very moment would leave behind.
-      stored = parseAutomations(readFileSync(file, 'utf8'))
+      stored = automationsIn(JSON.parse(readFileSync(file, 'utf8')))
       return original(...items)
     }
     await tick()
@@ -353,12 +353,21 @@ describe('InboxAutomations', () => {
     await automations.flush()
     const file = join(directory, 'inbox-automations.json')
     const raw = JSON.parse(await readFile(file, 'utf8')) as { automations: unknown[] }
-    expect(parseAutomations(JSON.stringify(raw))).toEqual([{ ...saved, schedule: { kind: 'daily', time: 540, days: [1, 5] } }])
+    expect(automationsIn(raw)).toEqual([{ ...saved, schedule: { kind: 'daily', time: 540, days: [1, 5] } }])
     raw.automations.push({ ...saved }, { ...saved, id: 'aut_two', schedule: { kind: 'interval', minutes: 0 } }, { ...saved, id: 'bad' }, 'text')
     await writeFile(file, JSON.stringify(raw))
     const again = open().automations
     await again.load()
     expect(again.list().map((item) => item.id)).toEqual([saved.id])
-    expect(parseAutomations('not json')).toEqual([])
+    expect(automationsIn('text')).toEqual([])
+  })
+
+  it('refuses to start with none when the file is there but cannot be used', async () => {
+    const file = join(directory, 'inbox-automations.json')
+    for (const text of ['{"automations":[', '[]', '{"automations":{}}']) {
+      await writeFile(file, text)
+      await expect(setup().open().automations.load()).rejects.toMatchObject({ reason: 'damaged' })
+      expect(await readFile(file, 'utf8')).toBe(text)
+    }
   })
 })

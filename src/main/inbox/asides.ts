@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
 import type { ChatAsideEntry } from '@shared/types'
 import { writeJsonAtomic } from '../store/atomic-json'
+import { readStoredText } from '../store/stored-file'
 
 /** How many answered side questions a thread keeps; the oldest go first. */
 export const ASIDE_HISTORY_LIMIT = 20
@@ -50,6 +50,8 @@ export class InboxAsideHistory {
   private loading: Promise<void> | null = null
   private writing: Promise<void> = Promise.resolve()
   private failing = false
+  /** The file is there but could not be read: it is left as it is, and this run's questions are kept in memory only. */
+  private unread = false
 
   constructor(
     private readonly file: string,
@@ -60,11 +62,12 @@ export class InboxAsideHistory {
 
   private load(): Promise<void> {
     this.loading ??= (async () => {
-      let raw = ''
+      let raw: string | null = null
       try {
-        raw = await fs.readFile(this.file, 'utf8')
-      } catch {
-        // No file yet, or one that cannot be read: start empty.
+        raw = await readStoredText(this.file)
+      } catch (error) {
+        this.unread = true
+        console.warn(`[inbox] ${(error as Error).message} Side questions are kept in memory only until MDE restarts.`)
       }
       const read = raw ? parseAsideHistory(raw) : {}
       const kept = Object.fromEntries(Object.entries(read).filter(([threadId]) => this.alive(threadId)))
@@ -76,6 +79,7 @@ export class InboxAsideHistory {
 
   /** Queues a write of what is held now. Never rejects. */
   private save(): Promise<void> {
+    if (this.unread) return this.writing
     this.writing = this.writing.then(async () => {
       try {
         await writeJsonAtomic(this.file, { version: 1, threads: this.threads ?? {} } satisfies Stored)
