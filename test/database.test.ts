@@ -3,7 +3,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { openDatabase, type Database } from '../src/main/store/database'
+import { openDatabase, TIDY_MS, type Database } from '../src/main/store/database'
 import { memoryDatabase, refuseWrites } from './helpers/database'
 
 let directory = ''
@@ -57,6 +57,30 @@ describe('opening the database', () => {
     const same = new DatabaseSync(file)
     expect(same.prepare('PRAGMA user_version').get()).toEqual({ user_version: 99 })
     same.close()
+  })
+
+  it('leaves nothing of a deleted thread on the disk while MDE stays open', () => {
+    vi.useFakeTimers()
+    try {
+      const db = open()
+      const onDisk = (): boolean => [file, `${file}-wal`].some((path) => existsSync(path) && readFileSync(path).includes('SECRET'))
+      db.run('INSERT INTO thread VALUES (?, ?)', 'ses_a', '{}')
+      db.run('INSERT INTO aside (id, thread_id, question, answer, asked_at) VALUES (?, ?, ?, ?, ?)', 'a', 'ses_a', 'SECRET?', 'SECRET '.repeat(2000), 1)
+      db.run('INSERT INTO draft VALUES (?, ?, ?)', 'thread:ses_a', 'ses_a', '{"text":"SECRET"}')
+      db.run('INSERT INTO attachment VALUES (?, ?, ?)', 'f', 'thread:ses_a', Buffer.from('SECRET '.repeat(50_000)))
+      expect(onDisk()).toBe(true)
+      db.run('DELETE FROM thread WHERE id = ?', 'ses_a')
+      expect(db.get('SELECT (SELECT count(*) FROM aside) + (SELECT count(*) FROM attachment) AS n')).toEqual({ n: 0 })
+      vi.advanceTimersByTime(TIDY_MS)
+      expect(onDisk()).toBe(false)
+      // It goes on working, and closing it while another is due is no trouble.
+      db.saveSetting('quit', 1)
+      db.saveSetting('quit', undefined)
+      db.close()
+      vi.advanceTimersByTime(TIDY_MS)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('leaves nothing of what was deleted in the file', () => {

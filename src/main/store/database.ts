@@ -55,6 +55,9 @@ const STEPS: readonly ((db: Database) => void)[] = [
   `),
 ]
 
+/** How long after a deletion the file beside the database is emptied: once for many deletions, and soon after the last look. */
+export const TIDY_MS = 1_000
+
 /** SQLite's result codes for a file that is not a database, or no longer a whole one. */
 const DAMAGED = new Set([11, 26])
 
@@ -83,6 +86,7 @@ export class Database {
   private readonly statements = new Map<string, StatementSync>()
   private readonly failing = new Set<string>()
   private depth = 0
+  private tidying: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly db: DatabaseSync) {}
 
@@ -93,7 +97,30 @@ export class Database {
 
   /** Runs a statement and says how many rows it changed. */
   run(sql: string, ...values: SQLInputValue[]): number {
-    return Number(this.statement(sql).run(...values).changes)
+    const changes = Number(this.statement(sql).run(...values).changes)
+    if (changes > 0 && sql.trimStart().startsWith('DELETE')) this.tidySoon()
+    return changes
+  }
+
+  /**
+   * SQLite writes changes to a file beside the database first, where a deleted text can still be read until the changes
+   * have moved on. So after a deletion they are moved and that file is emptied.
+   */
+  private tidySoon(): void {
+    if (this.tidying) return
+    this.tidying = setTimeout(() => {
+      this.tidying = undefined
+      if (this.db.isOpen) this.tidy()
+    }, TIDY_MS)
+    this.tidying.unref()
+  }
+
+  private tidy(): void {
+    try {
+      this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+    } catch {
+      // The next deletion, or closing the database, does it.
+    }
   }
 
   get<Row>(sql: string, ...values: SQLInputValue[]): Row | undefined {
@@ -152,6 +179,7 @@ export class Database {
 
   /** Gives the room of deleted rows back and closes the file, which is then the only one. */
   close(): void {
+    clearTimeout(this.tidying)
     if (!this.db.isOpen) return
     this.statements.clear()
     try {
