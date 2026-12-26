@@ -910,7 +910,8 @@ takes no more width however many views are added, so nothing in it scrolls or sh
 its count (changed files, tool calls, subagents), is in its tooltip and accessible name; the count is also a small mark on the
 icon's corner. Choosing the view already shown hides the sidebar, leaving only the bar, and choosing any view opens it
 again on that view. The views form a vertical `tablist` where Up, Down, Home and End switch views.
-The Show/Hide button sits at the bottom of the activity bar, outside the tab list. It follows the panel's actual
+The Show/Hide button sits outside the tab list: at the bottom of the activity bar on Windows and Linux, and in the
+window's top right corner on a Mac, which has no window buttons there (see **Window chrome**). It follows the panel's actual
 visibility and reopens the last available view, defaulting to Files.
 
 Each view has its name in the same title row at the top (`SIDEBAR_TITLE_ROW` in `components/ui/sidebar-title.ts`: 36 px
@@ -3088,8 +3089,8 @@ Controls Overlay), so snap layouts and resize borders keep working; macOS keeps 
 traffic lights, and `--window-row` the height of the rows at the top, never lower than the buttons. The buttons are a
 constant 44 device pixels tall (`WINDOW_BUTTONS_HEIGHT` in `src/main/window-chrome.ts`) and these are CSS lengths at the
 current page zoom, so nothing runs beneath them at any zoom, also at one Chromium restores at startup or that changes by
-mouse wheel, which the main process never sees. The activity bar starts below the buttons, and the sidebar's title row
-ends before them. With the sidebar hidden, whatever is at the top of the conversation does: `App.tsx` sets
+mouse wheel, which the main process never sees. The activity bar starts below the buttons (on a Mac, whose buttons are at
+the left, it runs up to the top edge: `ActivityBarFrame.tsx`), and the sidebar's title row ends before them. With the sidebar hidden, whatever is at the top of the conversation does: `App.tsx` sets
 `--controls-inset` and `--lights-inset` on `<main>`, and every header that can be there (the thread's, a subagent's, the
 file viewer's, the Git graph's, the change review's) pads by them; a file beside the conversation takes over the right
 one, and the terminal filling the window sets both for itself. A new header at the top has to do the same.
