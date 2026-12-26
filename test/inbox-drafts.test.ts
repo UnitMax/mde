@@ -1,17 +1,22 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { describe, expect, it, vi } from 'vitest'
 import { InboxDraftStore, ATTACHMENT_LIMIT, DRAFT_PREVIEW_LIMIT } from '../src/main/inbox/drafts'
+import type { Database } from '../src/main/store/database'
+import { memoryDatabase, refuseWrites } from './helpers/database'
 
-const directories: string[] = []
-afterEach(async () => { for (const path of directories.splice(0)) await fs.rm(path, { recursive: true, force: true }) })
+/** What the database holds for each draft. */
+const raw = (db: Database): Record<string, any> =>
+  Object.fromEntries(db.all<{ key: string; data: string }>('SELECT key, data FROM draft').map((row) => [row.key, JSON.parse(row.data)]))
+const rewrite = (db: Database, key: string, change: (draft: any) => void): void => {
+  const draft = raw(db)[key]
+  change(draft)
+  db.run('UPDATE draft SET data = ? WHERE key = ?', JSON.stringify(draft), key)
+}
+const copies = (db: Database): string[] => db.all<{ id: string }>('SELECT id FROM attachment ORDER BY id').map((row) => row.id)
 /** `clock.now` is what the store takes for the time; tests move it by hand. */
 const clock = { now: 1_000 }
-async function setup() {
-  const path = await fs.mkdtemp(join(tmpdir(), 'mde-drafts-test-'))
-  directories.push(path)
-  return { path, store: new InboxDraftStore(path, () => 'data:image/png;base64,eA==', undefined, () => clock.now) }
+function setup() {
+  const db = memoryDatabase(['ses_one', 'ses_new', 'ses_count', 'ses_a', 'ses_b', 'ses_c', 'ses_d'])
+  return { db, store: new InboxDraftStore(db, () => 'data:image/png;base64,eA==', () => clock.now) }
 }
 const key = 'thread:ses_one' as const
 /** A new thread that was started and not sent. */
@@ -23,95 +28,111 @@ describe('Inbox saved drafts', () => {
     { base: 'feature/login', stack: 'custom:go' } as const,
     { base: 'main', stack: 'python' } as const,
     { existing: 'sbx0123456789ab' },
-  ])('restores sandbox intent from disk before agent or model options are available %j', async (sandbox) => {
-    const { path, store } = await setup()
+  ])('restores sandbox intent after a restart before agent or model options are available %j', async (sandbox) => {
+    const { db, store } = setup()
     await store.text(draftKey, 'Keep isolated', { ...folder, choice: { sandbox } })
     await store.save()
-    const reopened = new InboxDraftStore(path)
+    const reopened = new InboxDraftStore(db)
     expect((await reopened.list())[0]?.choice).toEqual({ sandbox })
     await reopened.setMeta(draftKey, { choice: { agent: 'build' } })
-    expect((await new InboxDraftStore(path).list())[0]?.choice).toEqual({ agent: 'build' })
+    expect((await new InboxDraftStore(db).list())[0]?.choice).toEqual({ agent: 'build' })
   })
 
   it('keeps damaged sandbox choices blocked instead of discarding the target', async () => {
-    const { store, path } = await setup()
+    const { store, db } = setup()
     await store.text(draftKey, 'Keep isolated', { ...folder, choice: { sandbox: { existing: 'bad' } } })
     await store.save()
-    const reopened = new InboxDraftStore(path)
+    const reopened = new InboxDraftStore(db)
     expect((await reopened.list())[0]?.choice).toEqual({ sandbox: { unresolved: true } })
     await expect(reopened.checkSandbox(draftKey, folder.folderId, undefined)).rejects.toThrow(/sandbox selection/)
   })
 
   it('keeps typing in memory and writes it only when asked to save, or once typing has paused', async () => {
-    const path = await fs.mkdtemp(join(tmpdir(), 'mde-drafts-test-'))
-    directories.push(path)
-    const store = new InboxDraftStore(path, undefined, undefined, undefined, 30)
+    const db = memoryDatabase(['ses_one'])
+    const store = new InboxDraftStore(db, undefined, undefined, 30)
     await store.text(key, 'First words')
     await store.text(key, 'First words, and more')
     expect((await store.get(key)).text).toBe('First words, and more')
-    await expect(fs.access(join(path, 'index.json'))).rejects.toThrow()
+    expect(raw(db)).toEqual({})
     await store.save()
-    expect((await new InboxDraftStore(path).get(key)).text).toBe('First words, and more')
-    // Left alone, the newest text reaches the disk by itself.
+    expect((await new InboxDraftStore(db).get(key)).text).toBe('First words, and more')
+    // Left alone, the newest text is written by itself.
     await store.text(key, 'Typed and left')
-    await vi.waitFor(async () => expect((await new InboxDraftStore(path).get(key)).text).toBe('Typed and left'))
-    // The index is replaced, not added to: no temporary file stays behind.
-    expect((await fs.readdir(path)).sort()).toEqual(['attachments', 'index.json'])
+    await vi.waitFor(async () => expect((await new InboxDraftStore(db).get(key)).text).toBe('Typed and left'))
   })
 
-  it('does not fail a change when the index cannot be written, and writes it the next time', async () => {
-    const { path, store } = await setup()
+  it('does not fail a change when it cannot be written, and writes it the next time', async () => {
+    const { db, store } = setup()
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {
       await store.text(key, 'Kept')
       await store.save()
-      // A directory in the way of the index is a rename that cannot succeed.
-      await fs.rm(join(path, 'index.json'))
-      await fs.mkdir(join(path, 'index.json', 'blocked'), { recursive: true })
+      const allow = refuseWrites(db)
       await store.text(key, 'Kept and changed')
-      await store.add(key, 'note.txt', 'text/plain', new Uint8Array([1]))
       await store.save()
+      await store.move(key, 'thread:ses_new')
       await store.save()
-      expect((await store.get(key)).text).toBe('Kept and changed')
-      expect((await store.get(key)).attachments).toHaveLength(1)
-      // Said once, with no path in it.
+      expect((await store.get('thread:ses_new')).text).toBe('Kept and changed')
+      expect(raw(db)[key].text).toBe('Kept')
+      // Said once, with nothing of the draft in it.
       expect(warn).toHaveBeenCalledTimes(1)
-      expect(String(warn.mock.calls[0]![0])).not.toContain(path)
-      await fs.rm(join(path, 'index.json'), { recursive: true })
+      expect(String(warn.mock.calls[0]![0])).not.toContain('Kept')
+      allow()
       await store.flush()
-      const restored = await new InboxDraftStore(path).get(key)
-      expect(restored.text).toBe('Kept and changed')
-      expect(restored.attachments).toHaveLength(1)
+      expect(Object.entries(raw(db)).map(([owner, draft]) => [owner, draft.text])).toEqual([['thread:ses_new', 'Kept and changed']])
     } finally { warn.mockRestore() }
   })
 
+  it('does not add a file it could not write, since its bytes are held nowhere else', async () => {
+    const { db, store } = setup()
+    await store.text(key, 'Typed')
+    const allow = refuseWrites(db)
+    await expect(store.add(key, 'note.txt', 'text/plain', new Uint8Array([1]))).rejects.toThrow('Could not save a copy of note.txt')
+    expect(await store.get(key)).toMatchObject({ text: 'Typed', attachments: [] })
+    allow()
+    await store.add(key, 'note.txt', 'text/plain', new Uint8Array([1]))
+    expect(await new InboxDraftStore(db).get(key)).toMatchObject({ text: 'Typed', attachments: [{ name: 'note.txt' }] })
+  })
+
+  it('keeps the draft of a thread the database does not have from holding up the others', async () => {
+    const { db, store } = setup()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await store.text('thread:ses_gone', 'A last key after the thread was deleted')
+    await store.text(key, 'Written')
+    await store.save()
+    expect(Object.keys(raw(db))).toEqual([key])
+    expect(warn).not.toHaveBeenCalled()
+    // Once the thread is there, so is its draft.
+    db.run('INSERT INTO thread VALUES (?, ?)', 'ses_gone', '{}')
+    await store.save()
+    expect(Object.keys(raw(db)).sort()).toEqual(['thread:ses_gone', key].sort())
+    warn.mockRestore()
+  })
+
   it('restores a new thread draft with its chosen agent, and forgets a chat interface an older version saved', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     const choice = { mode: 'terminal', agent: 'plan', model: { id: 'm', providerId: 'p' } }
     await store.text(draftKey, 'Review this', { ...folder, choice })
     await store.save()
-    expect((await new InboxDraftStore(path).list())[0]?.choice).toEqual({ agent: 'plan', model: { id: 'm', providerId: 'p' } })
+    expect((await new InboxDraftStore(db).list())[0]?.choice).toEqual({ agent: 'plan', model: { id: 'm', providerId: 'p' } })
   })
 
   it('restores a new thread draft with its permission mode, and forgets one it does not know', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     await store.text(draftKey, 'Look around', { ...folder, choice: { agent: 'build', permissionMode: 'read-only' } })
     await store.save()
-    expect((await new InboxDraftStore(path).list())[0]?.choice).toEqual({ agent: 'build', permissionMode: 'read-only' })
-    const file = join(path, 'index.json')
-    const raw = JSON.parse(await fs.readFile(file, 'utf8')) as { drafts: Record<string, { choice: Record<string, unknown> }> }
-    raw.drafts[draftKey]!.choice.permissionMode = 'everything'
-    await fs.writeFile(file, JSON.stringify(raw))
-    expect((await new InboxDraftStore(path).list())[0]?.choice).toEqual({ agent: 'build' })
+    expect((await new InboxDraftStore(db).list())[0]?.choice).toEqual({ agent: 'build', permissionMode: 'read-only' })
+    rewrite(db, draftKey, (draft) => { draft.choice.permissionMode = 'everything' })
+    expect((await new InboxDraftStore(db).list())[0]?.choice).toEqual({ agent: 'build' })
   })
 
   it('restores copied contents and text after restarting, independently of the original', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     const bytes = new Uint8Array([1, 2, 3])
     await store.text(key, 'Explain this')
     await store.add(key, 'screenshot.png', 'image/png', bytes)
     bytes.fill(0)
-    const restarted = new InboxDraftStore(path)
+    const restarted = new InboxDraftStore(db)
     const draft = await restarted.get(key)
     expect(draft.text).toBe('Explain this')
     expect(draft.attachments[0]).toMatchObject({ name: 'screenshot.png', size: 3 })
@@ -119,7 +140,7 @@ describe('Inbox saved drafts', () => {
   })
 
   it('puts text above the draft in one step, and leaves an empty or oversized addition alone', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     await store.prepend(key, 'Restored message')
     expect((await store.get(key)).text).toBe('Restored message')
     const first = await store.get(key)
@@ -135,11 +156,11 @@ describe('Inbox saved drafts', () => {
     await expect(store.prepend(key, 'x'.repeat(100_000))).rejects.toThrow('too long')
     expect(await store.get(key)).toEqual(before)
     // And what was written survives a restart.
-    expect((await new InboxDraftStore(path).get(key)).text).toBe('Second restored\n\nSomething I was typing')
+    expect((await new InboxDraftStore(db).get(key)).text).toBe('Second restored\n\nSomething I was typing')
   })
 
   it('puts text above the newest text, including a keystroke saved a moment before', async () => {
-    const { store } = await setup()
+    const { store } = setup()
     await store.text(key, 'typed')
     // Neither call has finished when the other is made, as when typing and a revert overlap.
     const typed = store.text(key, 'typed more')
@@ -149,7 +170,7 @@ describe('Inbox saved drafts', () => {
   })
 
   it('rejects stale revisions and attachments from another draft', async () => {
-    const { store } = await setup()
+    const { store } = setup()
     await store.add(key, 'file.bin', 'application/octet-stream', new Uint8Array([4]))
     const draft = await store.get(key)
     await expect(store.files('thread:ses_other', [draft.attachments[0]!.id], draft.revision)).rejects.toThrow('draft changed')
@@ -160,27 +181,38 @@ describe('Inbox saved drafts', () => {
   })
 
   it('moves a new-chat draft into its created thread and cleans copies on successful send', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     await store.add(draftKey, 'file.txt', 'text/plain', new Uint8Array([4]), folder)
     await store.move(draftKey, 'thread:ses_new')
     expect((await store.get(draftKey)).attachments).toEqual([])
     expect(await store.list()).toEqual([])
     const draft = await store.get('thread:ses_new')
     await store.remove('thread:ses_new', undefined, draft.revision)
-    expect(await fs.readdir(join(path, 'attachments'))).toEqual([])
+    expect(copies(db)).toEqual([])
+  })
+
+  it('takes a file along to the created thread, over whatever its box held', async () => {
+    const { db, store } = setup()
+    await store.add('thread:ses_new', 'old.txt', 'text/plain', new Uint8Array([1]))
+    await store.add(draftKey, 'file.txt', 'text/plain', new Uint8Array([4, 5]), folder)
+    await store.move(draftKey, 'thread:ses_new')
+    const { attachments, revision } = await new InboxDraftStore(db).get('thread:ses_new')
+    expect(attachments.map((file) => file.name)).toEqual(['file.txt'])
+    expect(copies(db)).toEqual([attachments[0]!.id])
+    expect(await new InboxDraftStore(db).files('thread:ses_new', [attachments[0]!.id], revision)).toEqual([{ name: 'file.txt', uri: 'data:application/octet-stream;base64,BAU=' }])
   })
 
   it('keeps a missing attachment visible and reports it when sending', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     await store.add(key, 'gone.txt', 'text/plain', new Uint8Array([1]))
     const draft = await store.get(key)
-    await fs.unlink(join(path, 'attachments', draft.attachments[0]!.id))
-    expect((await new InboxDraftStore(path).get(key)).attachments).toHaveLength(1)
+    db.run('UPDATE attachment SET bytes = NULL WHERE id = ?', draft.attachments[0]!.id)
+    expect((await new InboxDraftStore(db).get(key)).attachments).toHaveLength(1)
     await expect(store.files(key, [draft.attachments[0]!.id], draft.revision)).rejects.toThrow('missing')
   })
 
   it('enforces combined size and count without dropping accepted files', async () => {
-    const { store } = await setup()
+    const { store } = setup()
     await store.add(key, 'large', 'application/octet-stream', new Uint8Array(ATTACHMENT_LIMIT))
     await expect(store.add(key, 'extra', 'text/plain', new Uint8Array([1]))).rejects.toThrow('20 MiB')
     expect((await store.get(key)).attachments).toHaveLength(1)
@@ -188,14 +220,16 @@ describe('Inbox saved drafts', () => {
     await expect(store.add('thread:ses_count', 'extra', 'text/plain', new Uint8Array())).rejects.toThrow('10 files')
   })
 
-  it('prunes orphaned copies and removed owners, but preserves corrupt storage for recovery', async () => {
-    const { path, store } = await setup()
-    await store.add(key, 'copy', 'text/plain', new Uint8Array([1]))
-    await new InboxDraftStore(path, undefined, () => false).get(key)
-    expect(await fs.readdir(join(path, 'attachments'))).toEqual([])
-    await fs.writeFile(join(path, 'index.json'), '{broken')
-    await expect(new InboxDraftStore(path).get(key)).rejects.toThrow('saved files have been kept')
-    expect(await fs.readFile(join(path, 'index.json'), 'utf8')).toBe('{broken')
+  it('leaves a row it cannot understand alone, and opens the other drafts', async () => {
+    const { db, store } = setup()
+    await store.text(key, 'Fine')
+    await store.save()
+    db.run('INSERT INTO draft VALUES (?, ?, ?)', 'draft:drf_bad', null, '{broken')
+    const reopened = new InboxDraftStore(db)
+    expect((await reopened.get(key)).text).toBe('Fine')
+    await reopened.text(key, 'Changed')
+    await reopened.save()
+    expect(db.get('SELECT data FROM draft WHERE key = ?', 'draft:drf_bad')).toEqual({ data: '{broken' })
   })
 })
 
@@ -204,7 +238,7 @@ describe('Inbox new-thread drafts', () => {
   const third = 'draft:drf_three' as const
 
   it('lists the new threads that hold something, the newest change first, with what a row shows', async () => {
-    const { store } = await setup()
+    const { store } = setup()
     clock.now = 1_000
     await store.text(draftKey, '\n  Fix the login redirect\nthen add a test', folder)
     clock.now = 2_000
@@ -223,7 +257,7 @@ describe('Inbox new-thread drafts', () => {
   })
 
   it('sends only the start of a long text to the list', async () => {
-    const { store } = await setup()
+    const { store } = setup()
     await store.text(draftKey, 'x'.repeat(DRAFT_PREVIEW_LIMIT + 500), folder)
     expect((await store.list())[0]!.preview).toHaveLength(DRAFT_PREVIEW_LIMIT)
     // The draft itself is whole.
@@ -231,40 +265,40 @@ describe('Inbox new-thread drafts', () => {
   })
 
   it('does not keep a new thread that was emptied, or one that never had a word', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     await store.text(draftKey, '', folder)
     expect(await store.list()).toEqual([])
     // Nothing was kept, so there is nothing to write either.
     await store.save()
-    await expect(fs.access(join(path, 'index.json'))).rejects.toThrow()
+    expect(raw(db)).toEqual({})
     await store.text(draftKey, 'Something', folder)
     await store.text(draftKey, '   \n', folder)
     expect(await store.list()).toEqual([])
     await store.save()
-    expect(JSON.parse(await fs.readFile(join(path, 'index.json'), 'utf8')).drafts).toEqual({})
+    expect(raw(db)).toEqual({})
     // Taking the last file off leaves it empty too, and the copy goes.
     await store.add(draftKey, 'a.txt', 'text/plain', new Uint8Array([1]), folder)
     const { attachments } = await store.get(draftKey)
     await store.remove(draftKey, attachments[0]!.id)
     expect(await store.list()).toEqual([])
-    expect(await fs.readdir(join(path, 'attachments'))).toEqual([])
+    expect(copies(db)).toEqual([])
     // A thread's draft is not given the same treatment: it keeps its revision count.
     await store.text(key, '')
     expect((await store.get(key)).revision).toBe(1)
   })
 
   it('remembers the folder and the time through a restart, and gives the composer only the draft', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     clock.now = 5_000
     await store.text(draftKey, 'Carry on', folder)
     expect(await store.get(draftKey)).toEqual({ revision: 1, text: 'Carry on', attachments: [] })
     await store.save()
-    const restarted = new InboxDraftStore(path, undefined, undefined, () => 9_000)
+    const restarted = new InboxDraftStore(db, undefined, () => 9_000)
     expect(await restarted.list()).toEqual([{ id: 'drf_one', folderId: 'fld_one', preview: 'Carry on', attachments: 0, updatedAt: 5_000 }])
   })
 
   it('moves a draft to another folder, and leaves a missing one or one already there alone', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     clock.now = 1_000
     await store.setMeta(draftKey, { folderId: 'fld_two' })
     expect(await store.list()).toEqual([])
@@ -274,81 +308,64 @@ describe('Inbox new-thread drafts', () => {
     expect((await store.list())[0]).toMatchObject({ folderId: 'fld_one', updatedAt: 1_000 })
     await store.setMeta(draftKey, { folderId: 'fld_two' })
     expect((await store.list())[0]).toMatchObject({ folderId: 'fld_two', updatedAt: 2_000 })
-    expect((await new InboxDraftStore(path).list())[0]).toMatchObject({ folderId: 'fld_two' })
+    expect((await new InboxDraftStore(db).list())[0]).toMatchObject({ folderId: 'fld_two' })
     // A thread's draft has no folder to move.
     await store.text(key, 'Hi')
     await store.setMeta(key, { folderId: 'fld_two' })
     await store.save()
-    expect(JSON.parse(await fs.readFile(join(path, 'index.json'), 'utf8')).drafts[key]).not.toHaveProperty('folderId')
+    expect(raw(db)[key]).not.toHaveProperty('folderId')
   })
 
-  it('keeps a draft whose folder has gone, since its owner is not a place any more', async () => {
-    const { path, store } = await setup()
+  it('keeps a new thread that belongs to no thread, and drops the draft of a thread that is deleted', async () => {
+    const { db, store } = setup()
     await store.text(draftKey, 'Still mine', folder)
-    const asked: string[] = []
+    await store.add(key, 'copy', 'text/plain', new Uint8Array([1]))
     await store.save()
-    const restarted = new InboxDraftStore(path, undefined, (owner) => { asked.push(owner); return !owner.startsWith('thread:') })
+    db.run('DELETE FROM thread WHERE id = ?', 'ses_one')
+    expect(Object.keys(raw(db))).toEqual([draftKey])
+    expect(copies(db)).toEqual([])
+    const restarted = new InboxDraftStore(db)
     expect((await restarted.list()).map((draft) => draft.id)).toEqual(['drf_one'])
-    expect(asked).toEqual(['draft:drf_one'])
-  })
-
-  it('lists the one draft a folder used to have as a new thread of its own, and drops an empty one', async () => {
-    const { path, store } = await setup()
-    await store.add('thread:ses_one', 'kept.txt', 'text/plain', new Uint8Array([7]))
-    const { attachments } = await store.get('thread:ses_one')
-    await store.save()
-    const index = JSON.parse(await fs.readFile(join(path, 'index.json'), 'utf8'))
-    index.drafts['folder:fld_old'] = { revision: 3, text: 'Written before drafts were listed', attachments }
-    index.drafts['folder:fld_blank'] = { revision: 1, text: '  ', attachments: [] }
-    delete index.drafts['thread:ses_one']
-    await fs.writeFile(join(path, 'index.json'), JSON.stringify(index))
-    const restarted = new InboxDraftStore(path, undefined, undefined, () => 7_000)
-    const [converted, ...rest] = await restarted.list()
-    expect(rest).toEqual([])
-    expect(converted).toMatchObject({ folderId: 'fld_old', preview: 'Written before drafts were listed', attachments: 1, updatedAt: 7_000 })
-    // Its file is still there, and the old key is gone from storage.
-    expect(await fs.readdir(join(path, 'attachments'))).toEqual([attachments[0]!.id])
-    expect(Object.keys(JSON.parse(await fs.readFile(join(path, 'index.json'), 'utf8')).drafts)).toEqual([`draft:${converted!.id}`])
+    expect((await restarted.get(key)).attachments).toEqual([])
   })
 
   describe('how a draft would start', () => {
     const model = { id: 'free-1', providerId: 'opencode' }
     const choice = { agent: 'build', model, worktree: { base: 'main', branch: 'topic/x' } }
-    const raw = async (path: string): Promise<Record<string, any>> => JSON.parse(await fs.readFile(join(path, 'index.json'), 'utf8')).drafts
 
     it('is kept with the draft, listed for a row, and still there after a restart', async () => {
-      const { path, store } = await setup()
+      const { db, store } = setup()
       await store.text(draftKey, 'Try it', { ...folder, choice })
       expect((await store.list())[0]).toMatchObject({ id: 'drf_one', choice })
       await store.save()
-      expect((await new InboxDraftStore(path).list())[0]!.choice).toEqual(choice)
+      expect((await new InboxDraftStore(db).list())[0]!.choice).toEqual(choice)
       // The composer is given the text and files only.
       expect(await store.get(draftKey)).toEqual({ revision: 1, text: 'Try it', attachments: [] })
     })
 
     it('is replaced as a whole by the next one, so leaving a worktree takes it away', async () => {
-      const { store } = await setup()
+      const { store } = setup()
       await store.text(draftKey, 'Try it', { ...folder, choice })
       await store.text(draftKey, 'Try it again', { ...folder, choice: { agent: 'plan', model } })
       expect((await store.list())[0]!.choice).toEqual({ agent: 'plan', model })
     })
 
     it('is kept when a change says nothing about it, as before the options were known', async () => {
-      const { store } = await setup()
+      const { store } = setup()
       await store.text(draftKey, 'Try it', { ...folder, choice })
       await store.text(draftKey, 'Try it harder', folder)
       expect((await store.list())[0]).toMatchObject({ preview: 'Try it harder', choice })
     })
 
     it('is not stored for a thread, whose box has no start to choose', async () => {
-      const { path, store } = await setup()
+      const { db, store } = setup()
       await store.text(key, 'Hi', { choice })
       await store.save()
-      expect((await raw(path))[key]).not.toHaveProperty('choice')
+      expect(raw(db)[key]).not.toHaveProperty('choice')
     })
 
     it('can be changed on its own, which counts as a change but only when it is one', async () => {
-      const { path, store } = await setup()
+      const { db, store } = setup()
       clock.now = 1_000
       await store.text(draftKey, 'Try it', { ...folder, choice })
       clock.now = 2_000
@@ -361,21 +378,19 @@ describe('Inbox new-thread drafts', () => {
       await store.setMeta('draft:drf_none', { folderId: 'fld_one', choice })
       await store.setMeta(draftKey, { folderId: 'fld_one' })
       expect((await store.list()).map((draft) => [draft.id, draft.updatedAt])).toEqual([['drf_one', 2_000]])
-      expect(Object.keys(await raw(path))).toEqual([draftKey])
+      expect(Object.keys(raw(db))).toEqual([draftKey])
     })
 
-    it('loses only what is damaged when the file was edited by hand', async () => {
-      const { path, store } = await setup()
+    it('loses only what is damaged of what was stored', async () => {
+      const { db, store } = setup()
       await store.text(draftKey, 'One', { ...folder, choice })
       await store.text(other, 'Two', { folderId: 'fld_two', choice })
       await store.text(third, 'Three', { folderId: 'fld_three', choice })
       await store.save()
-      const drafts = await raw(path)
-      drafts[draftKey].choice = { agent: 7, model: { id: 'free-1' }, worktree: { base: '' }, extra: true }
-      drafts[other].choice = 'build'
-      drafts[third].choice = { agent: 'plan', model: { id: 'x'.repeat(600), providerId: 'opencode' }, worktree: { base: 'main', branch: 5 } }
-      await fs.writeFile(join(path, 'index.json'), JSON.stringify({ version: 1, drafts }))
-      const list = await new InboxDraftStore(path).list()
+      rewrite(db, draftKey, (draft) => { draft.choice = { agent: 7, model: { id: 'free-1' }, worktree: { base: '' }, extra: true } })
+      rewrite(db, other, (draft) => { draft.choice = 'build' })
+      rewrite(db, third, (draft) => { draft.choice = { agent: 'plan', model: { id: 'x'.repeat(600), providerId: 'opencode' }, worktree: { base: 'main', branch: 5 } } })
+      const list = await new InboxDraftStore(db).list()
       const byId = Object.fromEntries(list.map((draft) => [draft.id, draft]))
       expect(Object.keys(byId).sort()).toEqual(['drf_one', 'drf_three', 'drf_two'])
       expect(byId.drf_one).not.toHaveProperty('choice')
@@ -387,7 +402,7 @@ describe('Inbox new-thread drafts', () => {
 
   describe('threads with an unsent message', () => {
     it('are the ones whose box holds text or a file, and not one a sent message emptied', async () => {
-      const { store } = await setup()
+      const { store } = setup()
       expect(await store.threadIds()).toEqual([])
       await store.text('thread:ses_b', 'Second thought')
       await store.add('thread:ses_a', 'a.txt', 'text/plain', new Uint8Array([1]))
@@ -401,12 +416,10 @@ describe('Inbox new-thread drafts', () => {
   })
 
   it('refuses a folder that is not a folder id', async () => {
-    const { path, store } = await setup()
+    const { db, store } = setup()
     await store.text(draftKey, 'Hello', folder)
     await store.save()
-    const index = JSON.parse(await fs.readFile(join(path, 'index.json'), 'utf8'))
-    index.drafts[draftKey].folderId = '../outside'
-    await fs.writeFile(join(path, 'index.json'), JSON.stringify(index))
-    await expect(new InboxDraftStore(path).list()).rejects.toThrow('saved files have been kept')
+    rewrite(db, draftKey, (draft) => { draft.folderId = '../outside' })
+    expect(await new InboxDraftStore(db).list()).toEqual([])
   })
 })

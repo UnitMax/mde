@@ -1,7 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { IpcChannels } from '../src/shared/ipc'
 import { ipcPayloadValidators } from '../src/main/ipc-validation'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
@@ -12,14 +9,10 @@ import {
   type SandboxNumber,
   type SandboxSettingsUpdate,
 } from '../src/shared/sandbox'
-
-const dirs: string[] = []
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+import { memoryDatabase } from './helpers/database'
 
 function settingsStore(): SandboxSettingsStore {
-  const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-numbers-'))
-  dirs.push(dir)
-  return new SandboxSettingsStore(join(dir, 'sandbox.json'), {
+  return new SandboxSettingsStore(memoryDatabase(), {
     available: () => true,
     encrypt: (text) => Buffer.from(text),
     decrypt: (data) => data.toString(),

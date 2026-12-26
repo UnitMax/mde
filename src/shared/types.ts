@@ -1196,6 +1196,8 @@ export interface InboxRemoveRequest {
   id: string
   /** Also remove the thread's Git worktree, which Git refuses while it has uncommitted changes. */
   removeWorktree?: boolean
+  /** Also delete the conversation from OpenCode, with those of its subagents. */
+  deleteConversation?: boolean
 }
 
 export type OpenCodeTarget =

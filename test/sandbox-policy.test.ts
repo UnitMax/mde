@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -7,6 +7,7 @@ import { SandboxManager, sandboxNames } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 import type { SandboxHost } from '../src/main/sandbox/host'
 import { localDocker } from './helpers/local-docker'
+import { fillList, listed, memoryDatabase } from './helpers/database'
 
 const first = 'sbx000000000001'
 const second = 'sbx000000000002'
@@ -23,11 +24,11 @@ afterEach(() => {
 function harness() {
   vi.useFakeTimers()
   const dir = mkdtempSync(join(tmpdir(), 'mde-policy-'))
-  const file = join(dir, 'sandboxes.json')
-  writeFileSync(file, JSON.stringify([first, second].map((id) => ({
+  const db = memoryDatabase()
+  fillList(db, 'sandbox', [first, second].map((id) => ({
     id, folderId: 'project', host: { kind: 'native' }, stack: 'base', agentImage: 'mde-sandbox-base:test', proxyImage: image, proxyContainer: proxyId(id), token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
-  }))))
-  const settings = new SandboxSettingsStore(join(dir, 'sandbox.json'), {
+  })))
+  const settings = new SandboxSettingsStore(db, {
     available: () => false, encrypt: () => { throw new Error() }, decrypt: () => { throw new Error() },
   })
   const docker: string[][] = []
@@ -67,7 +68,7 @@ function harness() {
   // A test may answer Git itself; unanswered calls get the unbundled export commit.
   const git: { handler?: (args: string[]) => { code: number; stdout: string; stderr: string } | undefined } = {}
   const manager = new SandboxManager({
-    file, settings,
+    db, settings,
     host: {
       run, tempDir: async () => dir, removeTempDir: async () => undefined,
       writeFile: async () => { throw new Error('Unexpected file write') },
@@ -113,7 +114,7 @@ function harness() {
     manager.dispose()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { manager, settings, docker, running, mode, requests, revisions, policies, polls, decisions, file, externals, git }
+  return { manager, settings, docker, running, mode, requests, revisions, policies, polls, decisions, db, externals, git }
 }
 
 /** A project repository for Bring back: its branches, which ones worktrees have open, and the branch moves asked for. */
@@ -140,7 +141,7 @@ function project(harnessGit: ReturnType<typeof harness>['git'], docker: string[]
 }
 
 it('moves the branch only while it is where the last Bring back left it and no worktree has it open (P1.7)', async () => {
-  const { manager, docker, git, file } = harness()
+  const { manager, docker, git, db } = harness()
   const repo = project(git, docker)
   const zeros = '0'.repeat(40)
   const b = 'b'.repeat(40)
@@ -148,7 +149,7 @@ it('moves the branch only while it is where the last Bring back left it and no w
   // First Bring back: the branch must not exist yet.
   await expect(manager.exportChanges(first)).resolves.toEqual({ status: 'done', branch: 'main', commit: b })
   expect(repo.moves.at(-1)?.slice(-3)).toEqual(['refs/heads/main', b, zeros])
-  expect(JSON.parse(readFileSync(file, 'utf8'))[0].exported).toEqual({ branch: 'main', commit: b })
+  expect(listed(db, 'sandbox')[0]!.exported).toEqual({ branch: 'main', commit: b })
 
   // Again, untouched: moved with the last commit as the expected old value.
   await expect(manager.exportChanges(first)).resolves.toMatchObject({ status: 'done' })
@@ -387,7 +388,7 @@ it('checks the combined proxy limit before persisting either side of a rule chan
 })
 
 it('answers a model-host question only with Deny or by turning direct model access on, which it saves and sends', async () => {
-  const { manager, polls, policies, decisions, file } = harness()
+  const { manager, polls, policies, decisions, db } = harness()
   await manager.start(first)
   polls[0]!.reply(Response.json({ runId: 'run', pending: [
     { kind: 'ask', expiresAt: Date.now() + 60_000, id: 'c0000000000000001', seq: 1, host: 'api.model.example', port: 443, model: true },
@@ -412,12 +413,12 @@ it('answers a model-host question only with Deny or by turning direct model acce
   expect(policies.at(-1)?.directModelAccess).toBe(true)
   expect(policies.at(-1)?.allow).toEqual([])
   expect((await manager.state(first)).directModel).toBe(true)
-  expect(JSON.parse(readFileSync(file, 'utf8')).find((item: { id: string }) => item.id === first).directModel).toBe(true)
+  expect(listed(db, 'sandbox').find((item) => item.id === first)!.directModel).toBe(true)
 
   await manager.setDirectModel(first, false)
   expect(policies.at(-1)).not.toHaveProperty('directModelAccess')
   expect((await manager.state(first)).directModel).toBe(false)
-  expect(JSON.parse(readFileSync(file, 'utf8')).find((item: { id: string }) => item.id === first)).not.toHaveProperty('directModel')
+  expect(listed(db, 'sandbox').find((item) => item.id === first)).not.toHaveProperty('directModel')
   // Setting what is already set sends nothing.
   const sent = policies.length
   await manager.setDirectModel(first, false)

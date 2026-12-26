@@ -1,6 +1,7 @@
 import { isApplicationThemeId, type ApplicationThemeId } from '@/theme/themes'
 import { isOsc52Policy, type Osc52Policy } from './osc52'
 import { isBrowserLinkClick, type BrowserLinkClick } from '@shared/browser'
+import { windowSettings } from '@/lib/window-settings'
 
 export interface TerminalSettings {
   family: string
@@ -43,7 +44,6 @@ export interface TerminalFontOption {
 export const TERMINAL_FONT_SIZES = [11, 12, 13, 14, 16, 18] as const
 export const TERMINAL_LINE_HEIGHTS = [1, 1.1, 1.2, 1.3, 1.4, 1.5] as const
 export const TERMINAL_SETTINGS_STORAGE_KEY = 'mde.terminal-settings'
-export const LEGACY_TERMINAL_FONT_STORAGE_KEY = 'mde.terminal-font-settings'
 export const TERMINAL_SETTINGS_CHANGE_EVENT = 'mde:terminal-settings-changed'
 
 const CURATED_FONT_OPTIONS: readonly TerminalFontOption[] = [
@@ -141,23 +141,27 @@ export function resolveTerminalSettings(
   }
 }
 
-export function getTerminalSettings(): TerminalSettings {
+/** The settings from what was stored for them; the defaults for none and for a text that is not theirs. */
+export function parseTerminalSettings(stored: string | null): TerminalSettings {
   const availableFonts = listTerminalFonts()
-  if (typeof localStorage === 'undefined') return defaultTerminalSettings(availableFonts)
-
   try {
-    const stored =
-      localStorage.getItem(TERMINAL_SETTINGS_STORAGE_KEY) ??
-      localStorage.getItem(LEGACY_TERMINAL_FONT_STORAGE_KEY)
     return resolveTerminalSettings(stored ? JSON.parse(stored) : null, availableFonts)
   } catch {
     return defaultTerminalSettings(availableFonts)
   }
 }
 
+export function getTerminalSettings(): TerminalSettings {
+  try {
+    return parseTerminalSettings(windowSettings.getItem(TERMINAL_SETTINGS_STORAGE_KEY))
+  } catch {
+    return parseTerminalSettings(null)
+  }
+}
+
 export function saveTerminalSettings(settings: TerminalSettings): void {
   try {
-    localStorage.setItem(TERMINAL_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+    windowSettings.setItem(TERMINAL_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
   } catch {
     // A restricted storage environment should not prevent terminal use.
   }

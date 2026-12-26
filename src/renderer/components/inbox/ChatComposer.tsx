@@ -223,7 +223,7 @@ export interface ChatComposerProps {
    * puts the caret at `caret`. It is applied whenever it is seen, including when the box appears
    * after it was set, and `onDraftReloaded` then lets go of it.
    */
-  draftReload?: { id: number; caret: number }
+  draftReload?: { id: number; caret: number | null }
   onDraftReloaded?: (id: number) => void
   options: OptionsState | undefined
   agent: string | null
@@ -541,7 +541,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       if (currentKey.current !== draftKey) return
       const taken = applyDraft(value)
       // The added text is at the top; the caret goes to its end, ready for changes.
-      setFocusAt(Math.max(0, Math.min(draftReload.caret - taken, value.text.length - taken)))
+      if (draftReload.caret !== null) setFocusAt(Math.max(0, Math.min(draftReload.caret - taken, value.text.length - taken)))
     }).catch((reason) => setError(ipcErrorMessage(reason, 'Could not restore the draft.')))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftReload, draftKey])

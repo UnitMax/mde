@@ -8,8 +8,7 @@ import {
   type ToolReviewerSettings,
   type ToolReviewerSettingsUpdate,
 } from '@shared/tool-reviewer'
-import { writeTextAtomic } from '../store/atomic-json'
-import { readStoredText } from '../store/stored-file'
+import type { Database } from '../store/database'
 import type { ReviewEndpoint } from './tool-reviewer'
 
 /** How the API key is kept: encrypted by the operating system's keychain, through Electron's safeStorage. */
@@ -40,20 +39,18 @@ function policy(settings: ReviewPolicy): ReviewPolicy {
   }
 }
 
-const EMPTY: Stored = { baseUrl: '', model: '', askMediumRisk: true }
+const SETTING = 'tool-reviewer'
 
 /**
- * The tool reviewer's settings, in `tool-reviewer.json` in MDE's data folder. The API key is stored only encrypted,
+ * The tool reviewer's settings, in MDE's database. The API key is stored only encrypted,
  * and only read back here, when a review needs it: the renderer learns whether one is saved, never what it is.
  * Where the system offers no encryption a key is refused rather than written in the clear.
  */
 export class ToolReviewerSettingsStore {
-  private cached: Stored | null = null
-
-  constructor(private readonly file: string, private readonly cipher: KeyCipher) {}
+  constructor(private readonly db: Database, private readonly cipher: KeyCipher) {}
 
   async get(): Promise<ToolReviewerSettings> {
-    const stored = await this.read()
+    const stored = this.read()
     return { ...policy(stored), baseUrl: stored.baseUrl, model: stored.model, askMediumRisk: stored.askMediumRisk, hasKey: Boolean(stored.key) }
   }
 
@@ -65,7 +62,7 @@ export class ToolReviewerSettingsStore {
       const problem = toolReviewerUrlError(baseUrl) ?? toolReviewerModelError(model)
       if (problem) throw new Error(problem)
     }
-    const current = await this.read()
+    const current = this.read()
     let key = sameReviewerOrigin(current.baseUrl, baseUrl) ? current.key : undefined
     if (update.key === null) key = undefined
     else if (typeof update.key === 'string' && update.key.trim()) {
@@ -76,14 +73,13 @@ export class ToolReviewerSettingsStore {
       key = this.cipher.encrypt(text).toString('base64')
     }
     const next: Stored = { ...policy(update), baseUrl, model, askMediumRisk: update.askMediumRisk, ...(key ? { key } : {}) }
-    await writeTextAtomic(this.file, `${JSON.stringify(next, null, 2)}\n`, 0o600)
-    this.cached = next
+    this.db.saveSetting(SETTING, next)
     return this.get()
   }
 
   /** What a review needs to call the model, key included; null while the reviewer is not set up. */
   async endpoint(): Promise<ReviewEndpoint | null> {
-    const stored = await this.read()
+    const stored = this.read()
     if (!stored.baseUrl || !stored.model || toolReviewerUrlError(stored.baseUrl) || toolReviewerModelError(stored.model)) return null
     let key: string | undefined
     if (stored.key) {
@@ -97,22 +93,11 @@ export class ToolReviewerSettingsStore {
     return { ...policy(stored), baseUrl: stored.baseUrl, model: stored.model, askMediumRisk: stored.askMediumRisk, ...(key ? { key } : {}) }
   }
 
-  /**
-   * Throws when the file is there but cannot be read, and reads it again the next time: with the defaults in its place
-   * a save would drop the key and the instructions it holds, and a review would not know which rules are off.
-   */
-  private async read(): Promise<Stored> {
-    if (this.cached) return this.cached
-    const source = await readStoredText(this.file)
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(source ?? 'null')
-    } catch {
-      parsed = null
-    }
-    const value = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : {}
+  private read(): Stored {
+    const saved = this.db.setting(SETTING)
+    const value = saved && typeof saved === 'object' ? saved as Record<string, unknown> : {}
     const text = (entry: unknown, limit: number) => typeof entry === 'string' && entry.length <= limit ? entry : ''
-    this.cached = {
+    return {
       ...policy({
         customPrompt: typeof value.customPrompt === 'string' ? value.customPrompt : undefined,
         reviewAll: typeof value.reviewAll === 'boolean' ? value.reviewAll : undefined,
@@ -123,6 +108,5 @@ export class ToolReviewerSettingsStore {
       askMediumRisk: value.askMediumRisk !== false,
       ...(typeof value.key === 'string' && value.key && value.key.length <= 16_384 ? { key: value.key } : {}),
     }
-    return this.cached ?? EMPTY
   }
 }

@@ -9,6 +9,12 @@ import { resolveWslExecutable } from './windows-executable'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from '@shared/tool-reviewer'
 import type { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import type { QuitSettings } from '@shared/quit'
+import type { OpenCodeData, StoredData, StoredDraftSize } from '@shared/stored-data'
+import type { Database } from './store/database'
+import { removeDamagedCopy, storedData } from './stored-data'
+import { openCodeDataFolder } from './opencode/data-folder'
+import { serviceTargetKey, targetSession } from './opencode/service/discovery'
+import type { HostTarget } from '@shared/types'
 import type { QuitSettingsStore } from './quit/settings'
 import { testToolReviewer } from './inbox/tool-reviewer'
 import { constants, promises as fs } from 'node:fs'
@@ -183,7 +189,7 @@ import type { InboxChatService } from './inbox/chat'
 import type { OpenCodeConfigService } from './opencode/config'
 import type { TitleBarController } from './window-chrome'
 import { createAppInfo } from '@shared/app-info'
-import { isWslAvailable, listDistros, runWslCommand } from './wsl/distros'
+import { isWslAvailable, listDistros, listRunningDistros, runWslCommand } from './wsl/distros'
 import {
   canonicalizeWslPath,
   canonicalWslDirectory,
@@ -216,6 +222,7 @@ import {
   updateTodoTask,
   moveTodoTask,
 } from './store/workspace'
+import type { WindowSetting } from '@shared/window-settings'
 
 function hostPlatform(): HostPlatform {
   switch (process.platform) {
@@ -414,6 +421,10 @@ export function registerIpcHandlers(
   ptyManager: PtyManager,
   titleBar: TitleBarController,
   inbox: {
+    /** What is kept, for its page in Settings. */
+    db: Database
+    /** MDE's data folder. */
+    dataFolder: string
     recorder: InboxRecorder
     chat: InboxChatService
     openCodeConfig: OpenCodeConfigService
@@ -429,6 +440,8 @@ export function registerIpcHandlers(
     toolReviewer?: ToolReviewerSettingsStore
     /** What quitting does with OpenCode; absent where quitting does not ask (anywhere but macOS). */
     quitSettings?: QuitSettingsStore
+    /** Keeps a setting the window changed. */
+    saveWindowSetting?: (setting: WindowSetting, value: string | null) => void
     /** Sandbox threads; absent where the Inbox does not run. */
     sandboxes?: { manager: SandboxManager }
   },
@@ -590,6 +603,16 @@ export function registerIpcHandlers(
     // Even the last thread leaves its sandbox intact. Sandbox deletion has its own sandbox:remove handler.
     // First, so that Git refusing (uncommitted changes) leaves the thread in place to try again.
     if (req.removeWorktree) await chat.removeThreadWorktree(req.id)
+    // Then OpenCode: when it cannot be reached, the thread is still there to try again with.
+    if (req.deleteConversation) {
+      try {
+        await chat.deleteConversation(req.id)
+      } catch (error) {
+        // Trying again must not ask Git for the worktree that is gone now.
+        if (req.removeWorktree) inboxRecorder.markWorktreeRemoved(req.id, Date.now())
+        throw error
+      }
+    }
     await chat.forgetThread(req.id)
   })
   handle<void, InboxFoldersState>(IpcChannels.inboxFolders, () => chat.folders())
@@ -621,6 +644,52 @@ export function registerIpcHandlers(
     const contents = security.getWebContents()
     if (contents && !contents.isDestroyed()) contents.send(IpcEvents.inboxFoldersChanged)
     return result
+  })
+
+  handle<void, StoredData>(IpcChannels.storedData, async () => {
+    // Typing that is still only in memory counts too.
+    await chat.saveDrafts()
+    return storedData({
+      db: inbox.db,
+      folder: inbox.dataFolder,
+      browserBytes: async () => browser ? browser.dataBytes() : 0,
+      keys: async () => {
+        const settings = await inbox.sandboxes?.manager.settingsView()
+        return {
+          reviewer: inbox.toolReviewer && (await inbox.toolReviewer.get()).hasKey ? 1 : 0,
+          sandboxes: settings ? settings.endpoints.filter((endpoint) => endpoint.hasKey).length + (settings.upstream?.hasPassword ? 1 : 0) : 0,
+        }
+      },
+    })
+  })
+  handle<void, StoredDraftSize[]>(IpcChannels.storedDrafts, () => chat.draftSizes())
+  handle<void, void>(IpcChannels.storedReveal, async () => { await shell.openPath(inbox.dataFolder) })
+  handle<void, void>(IpcChannels.storedSideChatsClear, () => chat.clearAsides())
+  handle<{ name: string }, void>(IpcChannels.storedDamagedRemove, ({ name }) => removeDamagedCopy(inbox.dataFolder, name))
+  /** The places whose OpenCode the Inbox uses: this Mac, or the WSL distributions of its projects and threads. */
+  const openCodePlaces = async (): Promise<{ target: HostTarget; running: boolean }[]> => {
+    if (process.platform === 'darwin') return [{ target: { kind: 'native' }, running: true }]
+    if (process.platform !== 'win32') return []
+    const targets = [...chat.folders().folders, ...inboxRecorder.list()].map((item) => item.target)
+    const distros = [...new Set(targets.flatMap((target) => target.kind === 'wsl' ? [target.distro] : []))].sort()
+    if (distros.length === 0) return []
+    const running = new Set(await listRunningDistros())
+    return distros.map((distro) => ({ target: { kind: 'wsl', distro }, running: running.has(distro) }))
+  }
+  handle<void, OpenCodeData[]>(IpcChannels.storedOpenCode, async () => Promise.all((await openCodePlaces()).map(async ({ target, running }): Promise<OpenCodeData> => {
+    // Asking a distribution that is stopped would start it.
+    if (!running) return { target, state: 'stopped', bytes: 0 }
+    const folder = await openCodeDataFolder(target)
+    return folder ? { target, state: 'measured', bytes: folder.bytes } : { target, state: 'unknown', bytes: 0 }
+  })))
+  handle<HostTarget, void>(IpcChannels.storedOpenCodeReveal, async (req) => {
+    const place = (await openCodePlaces()).find(({ target }) => serviceTargetKey(target) === serviceTargetKey(req))
+    if (!place?.running) throw new Error('OpenCode’s data folder cannot be opened now.')
+    const session = targetSession(place.target)
+    const path = (await openCodeDataFolder(place.target))?.path
+    const directory = path ? await verifiedDirectory(session, path) : null
+    if (!directory) throw new Error('OpenCode’s data folder could not be found.')
+    await revealDirectory(session, directory)
   })
 
   // OpenCode runs where its configuration lives: inside WSL on Windows, on this computer elsewhere. The renderer
@@ -898,6 +967,7 @@ export function registerIpcHandlers(
   }))
   handle<DesktopToastsUpdate, void>(IpcChannels.desktopToastsUpdate, (req) => desktopToasts?.update(req.toasts))
   handle<{ active: boolean }, void>(IpcChannels.terminalKeyActive, ({ active }) => terminalKey?.setActive(active))
+  handle<{ setting: WindowSetting; value: string | null }, void>(IpcChannels.windowSettingsSave, ({ setting, value }) => inbox.saveWindowSetting?.(setting, value))
   handle<{ overrides: ShortcutOverrides }, void>(IpcChannels.shortcutsSet, ({ overrides }) => shortcutKeys?.setOverrides(overrides))
   handle<{ active: boolean }, void>(IpcChannels.shortcutsRecording, ({ active }) => shortcutKeys?.setRecording(active))
   handle<{ open: boolean }, void>(IpcChannels.fileViewerOpen, ({ open }) => fileViewerKey?.setOpen(open))

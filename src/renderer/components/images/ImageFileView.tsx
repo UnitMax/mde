@@ -6,13 +6,14 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import { cn } from '@/lib/utils'
 import { showImage, type ViewerImage } from '@/store/image-viewer'
 import { copyImage, useLoadedImage } from './use-loaded-image'
+import { windowSettings } from '@/lib/window-settings'
 
 type Backdrop = 'checker' | 'dark' | 'light'
 const BACKDROP_KEY = 'mde.imageBackdrop'
 
 function savedBackdrop(): Backdrop {
   try {
-    const value = localStorage.getItem(BACKDROP_KEY)
+    const value = windowSettings.getItem(BACKDROP_KEY)
     return value === 'dark' || value === 'light' ? value : 'checker'
   } catch {
     return 'checker'
@@ -118,7 +119,7 @@ export function ImageFileView({ rootId, path, reload, onOpenFile }: {
   }
   const chooseBackdrop = (value: Backdrop): void => {
     setBackdrop(value)
-    try { localStorage.setItem(BACKDROP_KEY, value) } catch { /* Kept for this session only. */ }
+    try { windowSettings.setItem(BACKDROP_KEY, value) } catch { /* Kept for this session only. */ }
   }
   const copy = async (): Promise<void> => {
     if (load.status !== 'ready') return

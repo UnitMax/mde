@@ -1,10 +1,13 @@
 import { isTerminalLayoutTree } from '@shared/terminal-layouts'
 import type { TerminalLayoutNode } from '@shared/types'
+import type { WindowSetting } from '@shared/window-settings'
+import { windowSettings } from '@/lib/window-settings'
 
 export const INBOX_SIDEBAR_CHANGES_STORAGE_KEY = 'mde.inbox-sidebar-changes'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
 export const INBOX_PREVIEWS_STORAGE_KEY = 'mde.inbox-previews'
+export const INBOX_DELETE_CONVERSATION_STORAGE_KEY = 'mde.inbox-delete-conversation'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
 export const INBOX_PINNED_VIEWS_STORAGE_KEY = 'mde.inbox-pinned-views'
 export const INBOX_THREAD_LIST_HIDDEN_STORAGE_KEY = 'mde.inbox-thread-list-hidden'
@@ -27,7 +30,7 @@ export const INBOX_TERMINAL_PLACE_STORAGE_KEY = 'mde.inbox-terminal-place'
 /** No saved choice follows the Windows default distribution. */
 export function getInboxTerminalDistro(): string | null {
   try {
-    return localStorage.getItem(INBOX_TERMINAL_DISTRO_STORAGE_KEY) || null
+    return windowSettings.getItem(INBOX_TERMINAL_DISTRO_STORAGE_KEY) || null
   } catch {
     return null
   }
@@ -35,8 +38,8 @@ export function getInboxTerminalDistro(): string | null {
 
 export function saveInboxTerminalDistro(distro: string | null): void {
   try {
-    if (distro === null) localStorage.removeItem(INBOX_TERMINAL_DISTRO_STORAGE_KEY)
-    else localStorage.setItem(INBOX_TERMINAL_DISTRO_STORAGE_KEY, distro)
+    if (distro === null) windowSettings.removeItem(INBOX_TERMINAL_DISTRO_STORAGE_KEY)
+    else windowSettings.setItem(INBOX_TERMINAL_DISTRO_STORAGE_KEY, distro)
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }
@@ -54,26 +57,26 @@ export const INBOX_THREAD_LIST_MAX_WIDTH = 640
 export const INBOX_CONVERSATION_MIN_WIDTH = 480
 
 /** `on` when it was turned on; off for anything else and when storage cannot be read. */
-function readSwitch(key: string): boolean {
+function readSwitch(key: WindowSetting): boolean {
   try {
-    return localStorage.getItem(key) === 'on'
+    return windowSettings.getItem(key) === 'on'
   } catch {
     return false
   }
 }
 
 /** `off` when it was turned off; on for anything else, and when storage cannot be read. */
-function readSwitchOnByDefault(key: string): boolean {
+function readSwitchOnByDefault(key: WindowSetting): boolean {
   try {
-    return localStorage.getItem(key) !== 'off'
+    return windowSettings.getItem(key) !== 'off'
   } catch {
     return true
   }
 }
 
-function writeSwitch(key: string, on: boolean): void {
+function writeSwitch(key: WindowSetting, on: boolean): void {
   try {
-    localStorage.setItem(key, on ? 'on' : 'off')
+    windowSettings.setItem(key, on ? 'on' : 'off')
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }
@@ -146,18 +149,18 @@ export function saveInboxFullFilePaths(on: boolean): void {
 }
 
 /** The stored choice when it is one of `choices`, else the first of them: also when storage cannot be read. */
-function readChoice<T extends string>(key: string, choices: readonly [T, ...T[]]): T {
+function readChoice<T extends string>(key: WindowSetting, choices: readonly [T, ...T[]]): T {
   try {
-    const stored = localStorage.getItem(key)
+    const stored = windowSettings.getItem(key)
     return choices.find((choice) => choice === stored) ?? choices[0]
   } catch {
     return choices[0]
   }
 }
 
-function writeChoice(key: string, choice: string): void {
+function writeChoice(key: WindowSetting, choice: string): void {
   try {
-    localStorage.setItem(key, choice)
+    windowSettings.setItem(key, choice)
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }
@@ -199,10 +202,22 @@ export function saveInboxNextSuggestion(on: boolean): void {
   writeSwitch(INBOX_NEXT_SUGGESTION_STORAGE_KEY, on)
 }
 
+/**
+ * Whether deleting a thread starts out with its OpenCode conversation going too. Off unless it was turned on: that cannot
+ * be undone.
+ */
+export function getInboxDeleteConversation(): boolean {
+  return readSwitch(INBOX_DELETE_CONVERSATION_STORAGE_KEY)
+}
+
+export function saveInboxDeleteConversation(on: boolean): void {
+  writeSwitch(INBOX_DELETE_CONVERSATION_STORAGE_KEY, on)
+}
+
 /** The project the thread list is narrowed to, as the user last left it: its folder ID, or none. */
 export function getInboxProjectFilter(): string | null {
   try {
-    return localStorage.getItem(INBOX_PROJECT_FILTER_STORAGE_KEY) || null
+    return windowSettings.getItem(INBOX_PROJECT_FILTER_STORAGE_KEY) || null
   } catch {
     return null
   }
@@ -210,8 +225,8 @@ export function getInboxProjectFilter(): string | null {
 
 export function saveInboxProjectFilter(projectId: string | null): void {
   try {
-    if (projectId === null) localStorage.removeItem(INBOX_PROJECT_FILTER_STORAGE_KEY)
-    else localStorage.setItem(INBOX_PROJECT_FILTER_STORAGE_KEY, projectId)
+    if (projectId === null) windowSettings.removeItem(INBOX_PROJECT_FILTER_STORAGE_KEY)
+    else windowSettings.setItem(INBOX_PROJECT_FILTER_STORAGE_KEY, projectId)
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }
@@ -250,7 +265,7 @@ export function clampInboxThreadListWidth(width: number): number {
 /** How wide the Inbox's thread list was left. The default when never set, and when unreadable. */
 export function getInboxThreadListWidth(): number {
   try {
-    const stored = localStorage.getItem(INBOX_THREAD_LIST_WIDTH_STORAGE_KEY)
+    const stored = windowSettings.getItem(INBOX_THREAD_LIST_WIDTH_STORAGE_KEY)
     return stored === null ? INBOX_THREAD_LIST_DEFAULT_WIDTH : clampInboxThreadListWidth(Number(stored))
   } catch {
     return INBOX_THREAD_LIST_DEFAULT_WIDTH
@@ -259,7 +274,7 @@ export function getInboxThreadListWidth(): number {
 
 export function saveInboxThreadListWidth(width: number): void {
   try {
-    localStorage.setItem(INBOX_THREAD_LIST_WIDTH_STORAGE_KEY, String(clampInboxThreadListWidth(width)))
+    windowSettings.setItem(INBOX_THREAD_LIST_WIDTH_STORAGE_KEY, String(clampInboxThreadListWidth(width)))
   } catch {
     // A restricted storage environment keeps the width for this session only.
   }
@@ -272,7 +287,7 @@ const PINNABLE: readonly InboxPinnableView[] = ['changes', 'tools', 'subagents',
 /** The views pinned into the right-hand sidebar, in their order. None unless pinned, and none when unreadable. */
 export function getInboxPinnedViews(): InboxPinnableView[] {
   try {
-    const stored = localStorage.getItem(INBOX_PINNED_VIEWS_STORAGE_KEY)
+    const stored = windowSettings.getItem(INBOX_PINNED_VIEWS_STORAGE_KEY)
     if (!stored) return []
     return PINNABLE.filter((view) => stored.split(',').includes(view))
   } catch {
@@ -282,7 +297,7 @@ export function getInboxPinnedViews(): InboxPinnableView[] {
 
 export function saveInboxPinnedViews(views: readonly InboxPinnableView[]): void {
   try {
-    localStorage.setItem(INBOX_PINNED_VIEWS_STORAGE_KEY, views.join(','))
+    windowSettings.setItem(INBOX_PINNED_VIEWS_STORAGE_KEY, views.join(','))
   } catch {
     // A restricted storage environment keeps the choice for this session only.
   }
@@ -309,7 +324,7 @@ export function saveInboxToolTurns(on: boolean): void {
 /** How wide the Inbox's right-hand sidebar was left. The default when never set, and when unreadable. */
 export function getInboxSidebarWidth(): number {
   try {
-    const stored = localStorage.getItem(INBOX_SIDEBAR_WIDTH_STORAGE_KEY)
+    const stored = windowSettings.getItem(INBOX_SIDEBAR_WIDTH_STORAGE_KEY)
     return stored === null ? INBOX_SIDEBAR_DEFAULT_WIDTH : clampInboxSidebarWidth(Number(stored))
   } catch {
     return INBOX_SIDEBAR_DEFAULT_WIDTH
@@ -318,7 +333,7 @@ export function getInboxSidebarWidth(): number {
 
 export function saveInboxSidebarWidth(width: number): void {
   try {
-    localStorage.setItem(INBOX_SIDEBAR_WIDTH_STORAGE_KEY, String(clampInboxSidebarWidth(width)))
+    windowSettings.setItem(INBOX_SIDEBAR_WIDTH_STORAGE_KEY, String(clampInboxSidebarWidth(width)))
   } catch {
     // A restricted storage environment keeps the width for this session only.
   }
@@ -338,7 +353,7 @@ export function clampInboxBesideFileShare(share: number): number {
 
 export function getInboxBesideFileShare(): number {
   try {
-    const stored = localStorage.getItem(INBOX_BESIDE_FILE_SHARE_STORAGE_KEY)
+    const stored = windowSettings.getItem(INBOX_BESIDE_FILE_SHARE_STORAGE_KEY)
     return stored === null ? INBOX_BESIDE_FILE_DEFAULT_SHARE : clampInboxBesideFileShare(Number(stored))
   } catch {
     return INBOX_BESIDE_FILE_DEFAULT_SHARE
@@ -347,7 +362,7 @@ export function getInboxBesideFileShare(): number {
 
 export function saveInboxBesideFileShare(share: number): void {
   try {
-    localStorage.setItem(INBOX_BESIDE_FILE_SHARE_STORAGE_KEY, String(clampInboxBesideFileShare(share)))
+    windowSettings.setItem(INBOX_BESIDE_FILE_SHARE_STORAGE_KEY, String(clampInboxBesideFileShare(share)))
   } catch {
     // A restricted storage environment keeps the share for this session only.
   }
@@ -396,7 +411,7 @@ export function parseStoredTerminalTabs(raw: string | null): StoredTerminalTabs 
 
 export function getInboxTerminalTabs(): StoredTerminalTabs | null {
   try {
-    return parseStoredTerminalTabs(localStorage.getItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY))
+    return parseStoredTerminalTabs(windowSettings.getItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY))
   } catch {
     return null
   }
@@ -404,7 +419,7 @@ export function getInboxTerminalTabs(): StoredTerminalTabs | null {
 
 export function saveInboxTerminalTabs(value: StoredTerminalTabs): void {
   try {
-    localStorage.setItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY, JSON.stringify(value))
+    windowSettings.setItem(INBOX_TERMINAL_LAYOUT_STORAGE_KEY, JSON.stringify(value))
   } catch {
     // A restricted storage environment keeps the layout for this session only.
   }
@@ -439,7 +454,7 @@ const PLACEMENTS: readonly InboxTerminalPlacement[] = ['sidebar', 'bottom', 'dro
 
 export function getTerminalPlace(): StoredTerminalPlace {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(INBOX_TERMINAL_PLACE_STORAGE_KEY) ?? 'null')
+    const value: unknown = JSON.parse(windowSettings.getItem(INBOX_TERMINAL_PLACE_STORAGE_KEY) ?? 'null')
     if (!value || typeof value !== 'object') return DEFAULT_TERMINAL_PLACE
     const { placement, bottomHeight, bottomHidden } = value as Record<string, unknown>
     return {
@@ -456,7 +471,7 @@ export function getTerminalPlace(): StoredTerminalPlace {
 
 export function saveTerminalPlace(value: StoredTerminalPlace): void {
   try {
-    localStorage.setItem(INBOX_TERMINAL_PLACE_STORAGE_KEY, JSON.stringify(value))
+    windowSettings.setItem(INBOX_TERMINAL_PLACE_STORAGE_KEY, JSON.stringify(value))
   } catch {
     // A restricted storage environment keeps the place for this session only.
   }

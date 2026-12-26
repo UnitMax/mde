@@ -1,9 +1,7 @@
-import { afterEach, describe, expect, it } from 'vitest'
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
 import { dataUrlBytes, messageImageBytes, parseMessagesPage } from '../src/main/opencode/service/parse'
 import { InboxDraftStore } from '../src/main/inbox/drafts'
+import { memoryDatabase } from './helpers/database'
 
 function png(width: number, height: number): Buffer {
   const bytes = Buffer.alloc(33)
@@ -81,13 +79,8 @@ describe('pictures in OpenCode messages', () => {
 })
 
 describe('draft pictures', () => {
-  const directories: string[] = []
-  afterEach(async () => { for (const path of directories.splice(0)) await fs.rm(path, { recursive: true, force: true }) })
-
   it('puts the files in a new order, gives their bytes for the viewer and their size with the preview', async () => {
-    const path = await fs.mkdtemp(join(tmpdir(), 'mde-draft-images-'))
-    directories.push(path)
-    const store = new InboxDraftStore(path, () => 'data:image/png;base64,eA==')
+    const store = new InboxDraftStore(memoryDatabase(['ses_one']), () => 'data:image/png;base64,eA==')
     const key = 'thread:ses_one' as const
     await store.add(key, 'a.png', 'image/png', png(10, 20))
     await store.add(key, 'b.txt', 'text/plain', Buffer.from('hello'))

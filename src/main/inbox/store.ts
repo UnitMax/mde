@@ -1,4 +1,3 @@
-import { promises as fs } from 'node:fs'
 import type {
   InboxSandbox,
   InboxComposerChoice,
@@ -15,17 +14,13 @@ import { normalizeInboxFolderIcon } from '@shared/inbox-folder-icons'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { isAutomationId } from '@shared/automations'
 import { isSandboxStack } from '@shared/sandbox'
-import { writeJsonAtomic } from '../store/atomic-json'
-import { parseStoredObject, readStoredText } from '../store/stored-file'
+import { parsed, type Database } from '../store/database'
 
-export const INBOX_FILE = 'inbox.json'
-export const INBOX_FILE_VERSION = 1
 /** Oldest threads (by last activity) are dropped beyond this many. */
 export const INBOX_MAX_THREADS = 5000
 export const INBOX_MAX_FOLDERS = 200
 /** Worktree folders have a limit of their own, so a run of worktrees cannot push the folders out. */
 export const INBOX_MAX_WORKTREE_FOLDERS = 100
-export const INBOX_WRITE_DELAY_MS = 500
 export const INBOX_TITLE_MAX_LENGTH = 512
 export const INBOX_DIRECTORY_MAX_LENGTH = 4096
 const INBOX_SHORT_TEXT_MAX_LENGTH = 512
@@ -236,7 +231,7 @@ function limitFolders(sorted: InboxFolder[]): InboxFolder[] {
   return sorted.filter((folder) => (folder.worktree ? ++worktrees <= INBOX_MAX_WORKTREE_FOLDERS : ++plain <= INBOX_MAX_FOLDERS))
 }
 
-/** The valid folders of the stored file, most recently used first. */
+/** The valid ones of the stored folders, most recently used first. */
 export function normalizeInboxFolders(raw: unknown): InboxFolder[] {
   const list = raw && typeof raw === 'object' && !Array.isArray(raw)
     ? (raw as Record<string, unknown>).folders
@@ -255,7 +250,7 @@ function byRecentActivity(a: InboxThread, b: InboxThread): number {
 }
 
 /**
- * Validates the stored file. Nothing is live right after a start, so a thread
+ * The valid ones of the stored threads, most recent activity first. Nothing is live right after a start, so a thread
  * that was still working when MDE closed is shown as idle.
  */
 export function normalizeInboxFile(raw: unknown): InboxThread[] {
@@ -272,52 +267,31 @@ export function normalizeInboxFile(raw: unknown): InboxThread[] {
   return [...threads.values()].sort(byRecentActivity).slice(0, INBOX_MAX_THREADS)
 }
 
-export interface InboxStoreDependencies {
-  readFile(path: string): Promise<string>
-  writeFile(path: string, value: unknown): Promise<void>
-  writeDelayMs: number
-}
+/** Something the Inbox keeps a row for: a thread, a folder, or the composer's last choices. */
+type InboxRow = { table: 'thread' | 'folder'; id: string } | { table: 'composer' }
 
-const defaultDependencies: InboxStoreDependencies = {
-  readFile: (path) => fs.readFile(path, 'utf8'),
-  writeFile: writeJsonAtomic,
-  writeDelayMs: INBOX_WRITE_DELAY_MS
-}
+const COMPOSER_SETTING = 'inbox.composer'
 
-/**
- * MDE's own record of OpenCode threads and the Inbox's folders, kept in
- * memory and saved to `inbox.json`.
- */
+/** MDE's own record of OpenCode threads and the Inbox's folders, held in memory and written to the database as it changes. */
 export class InboxStore {
   private readonly threads = new Map<string, InboxThread>()
   private readonly folderMap = new Map<string, InboxFolder>()
   private composerState: InboxComposerState = {}
-  private readonly dependencies: InboxStoreDependencies
-  private timer: ReturnType<typeof setTimeout> | null = null
-  private writeQueue: Promise<void> = Promise.resolve()
+  /** What changed since it was last written: after a failed write, or within `batch`. */
+  private readonly unsaved = new Map<string, InboxRow>()
+  private batching = false
   private evicted: (id: string) => void = () => {}
 
-  constructor(
-    private readonly file: string,
-    dependencies: Partial<InboxStoreDependencies> = {}
-  ) {
-    this.dependencies = { ...defaultDependencies, ...dependencies }
-  }
+  constructor(private readonly db: Database) {}
 
-  /**
-   * Reads the file; a missing one is an empty Inbox. Throws a `StoredFileError` when it is there but cannot be used:
-   * an Inbox taken for empty would be saved over it, and the drafts and side questions of its threads dropped with it.
-   */
-  async load(): Promise<void> {
+  load(): void {
+    const rows = (table: 'thread' | 'folder'): unknown[] =>
+      this.db.all<{ data: string }>(`SELECT data FROM ${table}`).map((row) => parsed(row.data))
     this.threads.clear()
     this.folderMap.clear()
-    this.composerState = {}
-    const source = await readStoredText(this.file, this.dependencies.readFile)
-    if (source === null) return
-    const parsed = parseStoredObject(this.file, source, ['threads', 'folders'])
-    for (const thread of normalizeInboxFile(parsed)) this.threads.set(thread.id, thread)
-    for (const folder of normalizeInboxFolders(parsed)) this.folderMap.set(folder.id, folder)
-    const composer = validateComposer(parsed.composer)
+    for (const thread of normalizeInboxFile({ threads: rows('thread') })) this.threads.set(thread.id, thread)
+    for (const folder of normalizeInboxFolders({ folders: rows('folder') })) this.folderMap.set(folder.id, folder)
+    const composer = validateComposer(this.db.setting(COMPOSER_SETTING))
     if (composer.folderId && !this.folderMap.has(composer.folderId)) delete composer.folderId
     this.composerState = composer
   }
@@ -334,8 +308,9 @@ export class InboxStore {
   putFolder(folder: InboxFolder): void {
     this.folderMap.set(folder.id, folder)
     const kept = new Set(limitFolders(this.folders()).map((item) => item.id))
-    for (const id of [...this.folderMap.keys()]) if (!kept.has(id)) this.folderMap.delete(id)
-    this.scheduleSave()
+    const dropped = [...this.folderMap.keys()].filter((id) => !kept.has(id))
+    for (const id of dropped) this.folderMap.delete(id)
+    this.save(...[folder.id, ...dropped].map((id) => ({ table: 'folder' as const, id })))
   }
 
   removeFolder(id: string): boolean {
@@ -345,7 +320,7 @@ export class InboxStore {
         const { folderId: _removed, ...rest } = this.composerState
         this.composerState = rest
       }
-      this.scheduleSave()
+      this.save({ table: 'folder', id }, { table: 'composer' })
     }
     return removed
   }
@@ -356,7 +331,7 @@ export class InboxStore {
 
   setComposer(composer: InboxComposerState): void {
     this.composerState = { ...composer }
-    this.scheduleSave()
+    this.save({ table: 'composer' })
   }
 
   /** Most recent activity first. */
@@ -369,8 +344,8 @@ export class InboxStore {
   }
 
   /**
-   * Tells `listener` of each thread `put` drops for the limit, once it is gone, so what is kept for it elsewhere can go
-   * too. Threads left out while loading are not told: a file that could not be read says nothing about them.
+   * Tells `listener` of each thread `put` drops for the limit, once it is gone. What the database keeps for the thread
+   * goes with its row; this is for what others hold in memory.
    */
   onEvicted(listener: (id: string) => void): void {
     this.evicted = listener
@@ -378,49 +353,49 @@ export class InboxStore {
 
   put(thread: InboxThread): void {
     this.threads.set(thread.id, thread)
-    if (this.threads.size > INBOX_MAX_THREADS) {
-      for (const stale of this.list().slice(INBOX_MAX_THREADS)) {
-        this.threads.delete(stale.id)
-        this.evicted(stale.id)
-      }
-    }
-    this.scheduleSave()
+    const dropped = this.threads.size > INBOX_MAX_THREADS ? this.list().slice(INBOX_MAX_THREADS).map((stale) => stale.id) : []
+    for (const id of dropped) this.threads.delete(id)
+    this.save(...[thread.id, ...dropped].map((id) => ({ table: 'thread' as const, id })))
+    for (const id of dropped) this.evicted(id)
   }
 
+  /** Forgets a thread; its draft, side questions and review decisions go with it. */
   remove(id: string): boolean {
     const removed = this.threads.delete(id)
-    if (removed) this.scheduleSave()
+    if (removed) this.save({ table: 'thread', id })
     return removed
   }
 
-  /** Writes any pending change now; used on quit and by tests. */
-  flush(): Promise<void> {
-    if (this.timer) {
-      clearTimeout(this.timer)
-      this.timer = null
-      this.enqueueSave()
+  /** Writes the changes `work` makes to many threads at once, after it. */
+  batch(work: () => void): void {
+    this.batching = true
+    try {
+      work()
+    } finally {
+      this.batching = false
+      this.flush()
     }
-    return this.writeQueue
   }
 
-  private scheduleSave(): void {
-    if (this.timer) return
-    this.timer = setTimeout(() => {
-      this.timer = null
-      this.enqueueSave()
-    }, this.dependencies.writeDelayMs)
-    this.timer.unref?.()
+  /** Writes what a failed write left behind; used on quit. */
+  flush(): void {
+    this.save()
   }
 
-  private enqueueSave(): void {
-    const snapshot = {
-      version: INBOX_FILE_VERSION,
-      threads: this.list(),
-      folders: this.folders(),
-      composer: this.composerState
+  private save(...rows: InboxRow[]): void {
+    for (const row of rows) this.unsaved.set('id' in row ? `${row.table}:${row.id}` : row.table, row)
+    if (this.batching || this.unsaved.size === 0) return
+    if (this.db.attempt('the Inbox', () => { for (const row of this.unsaved.values()) this.write(row) })) this.unsaved.clear()
+  }
+
+  private write(row: InboxRow): void {
+    if (row.table === 'composer') {
+      this.db.saveSetting(COMPOSER_SETTING, this.composerState)
+      return
     }
-    this.writeQueue = this.writeQueue
-      .then(() => this.dependencies.writeFile(this.file, snapshot))
-      .catch((error: unknown) => console.warn('[inbox] could not save inbox.json:', error))
+    const item = row.table === 'thread' ? this.threads.get(row.id) : this.folderMap.get(row.id)
+    if (!item) this.db.run(`DELETE FROM ${row.table} WHERE id = ?`, row.id)
+    // An update and never REPLACE, which deletes the old row first and what is kept for the thread with it.
+    else this.db.run(`INSERT INTO ${row.table} VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET data = excluded.data`, row.id, JSON.stringify(item))
   }
 }

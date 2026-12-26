@@ -1,6 +1,4 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
 import {
   cleanTerminalTitle,
   isTerminalRef,
@@ -25,8 +23,6 @@ import { INBOX_TERMINAL_SESSION_ID } from '@shared/inbox-terminal'
  * from an earlier run could only ever read a shell the person never shared.
  */
 
-/** Where refs were kept between runs before they were tied to one shell; removed at start. */
-export const TERMINAL_REFERENCES_FILE = 'terminal-references.json'
 /** The most refs kept; the oldest go first. */
 export const TERMINAL_REFERENCE_LIMIT = 200
 /** How long the window has to read a pane before the agent is told it could not. */
@@ -73,15 +69,8 @@ export class TerminalReferences {
   private host: TerminalReferenceHost | null = null
   private entries: Entry[] = []
   private readonly pending = new Map<string, Pending>()
-  private readonly cleared: Promise<void>
 
-  constructor(
-    userData: string,
-    private readonly random: (size: number) => Uint8Array = (size) => randomBytes(size),
-  ) {
-    // Refs an earlier run kept name shells that are gone.
-    this.cleared = fs.rm(join(userData, TERMINAL_REFERENCES_FILE), { force: true }).catch(() => undefined)
-  }
+  constructor(private readonly random: (size: number) => Uint8Array = (size) => randomBytes(size)) {}
 
   /** Wired by the IPC layer, which owns the window and the shells. Until then no pane can be shared or read. */
   attach(host: TerminalReferenceHost): void {
@@ -97,7 +86,6 @@ export class TerminalReferences {
 
   /** The ref of the shell the pane runs now, made now if it has none, with the title it is shown with. */
   async create(terminalId: string, title: string): Promise<TerminalReferenceCreated> {
-    await this.cleared
     if (!isInboxTerminalPane(terminalId)) throw new Error('Only a pane of the Inbox terminal can be put into a message.')
     const shellId = this.host?.shellId(terminalId)
     if (!shellId) throw new Error('That terminal is not running.')
@@ -132,14 +120,12 @@ export class TerminalReferences {
 
   /** The pane a ref names, or undefined when MDE made no such ref, or its pane was closed or runs another shell. */
   async resolve(ref: string): Promise<{ terminalId: string; title: string } | undefined> {
-    await this.cleared
     const entry = this.entry(ref)
     return entry ? { terminalId: entry.terminalId, title: entry.title } : undefined
   }
 
   /** What the pane a ref names shows: its last `lines` lines. Throws with a reason the agent reads. */
   async read(ref: string, lines: number): Promise<TerminalReading> {
-    await this.cleared
     const entry = this.entry(ref)
     if (!entry) throw new Error(`MDE has no terminal ${ref}: its pane was closed or its shell restarted since then (also when MDE restarted), or it was never put into a message. Only the shell the person dragged into a message can be read; they can drag the terminal in again.`)
     const host = this.host

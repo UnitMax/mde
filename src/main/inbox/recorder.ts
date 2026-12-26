@@ -452,11 +452,13 @@ export class InboxRecorder {
       return
     }
     this.previewsAsked.clear()
-    for (const thread of this.store.list()) {
-      if (thread.preview === undefined) continue
-      const { preview: _preview, ...rest } = thread
-      this.save(thread, rest)
-    }
+    this.store.batch(() => {
+      for (const thread of this.store.list()) {
+        if (thread.preview === undefined) continue
+        const { preview: _preview, ...rest } = thread
+        this.save(thread, rest)
+      }
+    })
   }
 
   /**

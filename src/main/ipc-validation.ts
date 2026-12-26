@@ -16,6 +16,7 @@ import { USAGE_HISTORY_SPANS } from '@shared/types'
 import { isQuitOpenCode } from '@shared/quit'
 import { isChord, MAX_SHORTCUT_KEYS, SHORTCUT_COMMANDS } from '@shared/shortcuts'
 import { isTerminalRef, TERMINAL_READ_CHAR_LIMIT } from '@shared/terminal-references'
+import { isWindowSetting, WINDOW_SETTING_LIMIT } from '@shared/window-settings'
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
 type Validator = (value: unknown) => boolean
@@ -350,7 +351,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.inboxPreviews]: object({ enabled: boolean, ids: array(opencodeSessionId, 200) }),
   [IpcChannels.inboxSetSnoozed]: object({ id: opencodeSessionId, until: nullable(epochMs) }),
   [IpcChannels.inboxSetCustomTitle]: object({ id: opencodeSessionId, customTitle: nullable(string(512)) }),
-  [IpcChannels.inboxRemove]: object({ id: opencodeSessionId, removeWorktree: optional(boolean) }),
+  [IpcChannels.inboxRemove]: object({ id: opencodeSessionId, removeWorktree: optional(boolean), deleteConversation: optional(boolean) }),
   [IpcChannels.inboxFolders]: noPayload,
   [IpcChannels.inboxFoldersAdd]: object({ kind, distro: optional(distro), path, name: optional(projectName), icon: optional(inboxFolderIcon) }),
   [IpcChannels.inboxFoldersUpdate]: object({ id: inboxFolderId, name: optional(projectName), icon: optional(nullable(inboxFolderIcon)) }),
@@ -386,6 +387,13 @@ export const ipcPayloadValidators = {
   [IpcChannels.mdeMcpTerminalSettings]: noPayload,
   [IpcChannels.quitSettings]: noPayload,
   [IpcChannels.quitSettingsSave]: object({ openCode: isQuitOpenCode }),
+  [IpcChannels.storedData]: noPayload,
+  [IpcChannels.storedDrafts]: noPayload,
+  [IpcChannels.storedOpenCode]: noPayload,
+  [IpcChannels.storedReveal]: noPayload,
+  [IpcChannels.storedOpenCodeReveal]: object({ kind, distro: optional(distro) }),
+  [IpcChannels.storedSideChatsClear]: noPayload,
+  [IpcChannels.storedDamagedRemove]: object({ name: string(200) }),
   [IpcChannels.toolReviewerSettings]: noPayload,
   [IpcChannels.toolReviewerTest]: object({ ...reviewPolicy, sample: oneOf(...Object.keys(REVIEW_SAMPLES)) }),
   [IpcChannels.mdeMcpSetTerminalSettings]: object({ commands: oneOf('ask', 'run'), allowedUntil: optional((value) => value === null) }),
@@ -526,6 +534,10 @@ export const ipcPayloadValidators = {
   [IpcChannels.fileViewerOpen]: object({ open: boolean }),
   [IpcChannels.shortcutsSet]: object({ overrides: shortcutOverrides }),
   [IpcChannels.shortcutsRecording]: object({ active: boolean }),
+  [IpcChannels.windowSettingsSave]: object({
+    setting: isWindowSetting,
+    value: nullable((value) => typeof value === 'string' && value.length <= WINDOW_SETTING_LIMIT),
+  }),
   [IpcChannels.browserState]: noPayload,
   [IpcChannels.browserSetEnabled]: object({ enabled: boolean }),
   [IpcChannels.browserSetWebRTC]: object({ allowed: boolean }),

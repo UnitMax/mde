@@ -4,11 +4,12 @@ import { ElapsedTime } from '@/components/ElapsedTime'
 import { useChipClass } from '@/components/inbox/composer-toolbar'
 import { useBackgroundTasks, type BackgroundTasks } from '@/components/inbox/use-background-tasks'
 import { cn } from '@/lib/utils'
+import { windowSettings } from '@/lib/window-settings'
 
 const HIDE_UNAVAILABLE_KEY = 'mde.background-tasks-hide-unavailable'
 
 function unavailableHidden(): boolean {
-  try { return localStorage.getItem(HIDE_UNAVAILABLE_KEY) === 'true' } catch { return false }
+  try { return windowSettings.getItem(HIDE_UNAVAILABLE_KEY) === 'true' } catch { return false }
 }
 
 const KINDS = {
@@ -98,7 +99,7 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
               onClick={() => {
                 setHideUnavailable(true)
                 setOpen(false)
-                try { localStorage.setItem(HIDE_UNAVAILABLE_KEY, 'true') } catch { /* Still hidden for this view when storage is unavailable. */ }
+                try { windowSettings.setItem(HIDE_UNAVAILABLE_KEY, 'true') } catch { /* Still hidden for this view when storage is unavailable. */ }
               }}
               className="flex h-6 items-center gap-1 rounded-md px-1.5 text-fg-muted transition-colors hover:bg-hover hover:text-fg"
             ><X aria-hidden className="h-3 w-3" />Hide</button>}

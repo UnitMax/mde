@@ -1,10 +1,9 @@
-import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import type { ChatCreateRequest, ChatDraft, ChatDraftChoice, ChatDraftKey, ChatDraftSummary } from '@shared/types'
+import type { StoredDraftSize } from '@shared/stored-data'
 import { isSandboxId, isSandboxStack } from '@shared/sandbox'
 import { isThreadPermissionMode } from '@shared/permission-modes'
-import { renameOver } from '../store/atomic-json'
+import { databaseProblem, parsed, type Database } from '../store/database'
 import { imageSize } from '../image-size'
 
 export const ATTACHMENT_LIMIT = 20 * 1024 * 1024
@@ -22,7 +21,7 @@ const empty = (): StoredDraft => ({ revision: 0, text: '', attachments: [] })
  * for, how it would start and when it last changed, which the Inbox sidebar lists it by; a thread's
  * draft has none of these.
  */
-interface StoredDraft extends ChatDraft {
+export interface StoredDraft extends ChatDraft {
   folderId?: string
   choice?: ChatDraftChoice
   updatedAt?: number
@@ -41,7 +40,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 const short = (value: unknown, max: number): value is string => typeof value === 'string' && value.length > 0 && value.length <= max
 
 /**
- * The remembered choice as it can be used: only what is well formed, so a hand-edited or damaged file
+ * The remembered choice as it can be used: only what is well formed, so a damaged row
  * costs a draft its choices and nothing else.
  */
 function cleanChoice(value: unknown): ChatDraftChoice | undefined {
@@ -90,113 +89,140 @@ function validDraft(draft: StoredDraft): boolean {
   return size <= ATTACHMENT_LIMIT
 }
 
+const threadOf = (key: string): string | null => key.startsWith('thread:') ? key.slice('thread:'.length) : null
+
 /**
- * Private, atomic storage for unsent prompts; file names never become storage paths.
+ * The drafts among stored values by key, with what is not a draft left out. `choice` is cleaned, and previews are made
+ * again from the bytes: stored HTML or URLs are never trusted.
+ */
+export function draftsIn(entries: Iterable<readonly [string, unknown]>): Record<string, StoredDraft> {
+  const drafts: Record<string, StoredDraft> = {}
+  for (const [key, value] of entries) {
+    const draft = value as StoredDraft
+    if (!/^(thread:ses_[\w-]+|draft:drf_[\w-]+)$/.test(key) || !validDraft(draft)) continue
+    const { choice: stored, ...rest } = draft
+    const choice = cleanChoice(stored)
+    drafts[key] = { ...rest, ...(choice ? { choice } : {}), attachments: draft.attachments.map(({ thumbnail: _preview, ...file }) => file) }
+  }
+  return drafts
+}
+
+/** Writes a draft's row, and lets go of the attachments it no longer has. */
+export function writeDraft(db: Database, key: string, draft: StoredDraft): void {
+  db.run(
+    'INSERT INTO draft VALUES (?, ?, ?) ON CONFLICT (key) DO UPDATE SET data = excluded.data',
+    key, threadOf(key), JSON.stringify(draft),
+  )
+  db.run(
+    'DELETE FROM attachment WHERE draft_key = ? AND id NOT IN (SELECT value FROM json_each(?))',
+    key, JSON.stringify(draft.attachments.map((file) => file.id)),
+  )
+}
+
+/**
+ * Unsent prompts with copies of their files. File names never become more than text.
  *
- * The drafts in memory are what counts, and the index on disk is a copy of them that is written at a
- * few moments only: after a change that is not typing (a file added or removed, a draft sent, moved or
- * deleted), when `save` is called (a draft is opened, the window loses focus, MDE quits), and once
- * typing has paused for `idleSaveMs`. A write that fails is never an error for whoever changed the
- * draft; the index stays marked as unsaved and the next of those moments writes it again.
+ * The drafts in memory are what counts, and the database has a copy of them that is written at a few moments only:
+ * after a change that is not typing (a file added or removed, a draft sent, moved or deleted), when `save` is called
+ * (a draft is opened, the window loses focus, MDE quits), and once typing has paused for `idleSaveMs`. A write that
+ * fails is never an error for whoever changed the draft, except when a file is added; what could not be written stays
+ * marked as unsaved, and the next of those moments writes it again.
  */
 export class InboxDraftStore {
   private drafts: Record<string, StoredDraft> = {}
   private queue: Promise<unknown> = Promise.resolve()
   private loaded = false
-  private unsaved = false
-  private failing = false
+  /** Drafts whose row is behind, or that are gone while their row is not. */
+  private unsaved = new Set<string>()
+  /** Drafts that got another key whose rows still have the one before, in order. */
+  private moved: { from: string; to: string }[] = []
   private timer: ReturnType<typeof setTimeout> | undefined
   private readonly previews = new Map<string, { thumbnail?: string; width?: number; height?: number }>()
   constructor(
-    private readonly directory: string,
+    private readonly db: Database,
     private readonly thumbnail: (bytes: Buffer) => string | undefined = () => undefined,
-    private readonly validOwner: (key: string) => boolean = () => true,
     private readonly now: () => number = Date.now,
     private readonly idleSaveMs: number = DRAFT_IDLE_SAVE_MS,
   ) {}
 
-  private async load(): Promise<void> {
+  private load(): void {
     if (this.loaded) return
-    this.drafts = {}
-    let tidied = false
-    await fs.mkdir(join(this.directory, 'attachments'), { recursive: true, mode: 0o700 })
-    try {
-      const raw = JSON.parse(await fs.readFile(join(this.directory, 'index.json'), 'utf8'))
-      if (raw.version !== 1 || !raw.drafts || typeof raw.drafts !== 'object' || Array.isArray(raw.drafts)) throw new Error('Invalid draft index')
-      for (const [key, value] of Object.entries(raw.drafts)) {
-        const draft = value as StoredDraft
-        if (!/^(thread:ses_[\w-]+|draft:drf_[\w-]+|folder:fld_[\w-]+)$/.test(key) || !validDraft(draft)) {
-          throw new Error('Invalid draft index')
-        }
-        // Preview data is regenerated from the copy; never trust stored HTML or URLs.
-        const { choice: stored, ...rest } = draft
-        const choice = cleanChoice(stored)
-        const kept = { ...rest, ...(choice ? { choice } : {}), attachments: draft.attachments.map(({ thumbnail: _preview, ...file }) => file) }
-        // The one draft a folder used to have is now a new-thread draft of its own, so it is listed too.
-        if (key.startsWith('folder:')) {
-          this.drafts[`draft:drf_${randomUUID()}`] = { ...kept, folderId: key.slice('folder:'.length), updatedAt: this.now() }
-          tidied = true
-        } else this.drafts[key] = kept
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error('Could not load saved Inbox drafts. The saved files have been kept.')
-    }
+    const rows = this.db.all<{ key: string; data: string }>('SELECT key, data FROM draft')
+    this.drafts = draftsIn(rows.map((row) => [row.key, parsed(row.data)] as const))
     for (const [key, draft] of Object.entries(this.drafts)) {
       // A new-thread draft with nothing in it is not kept: the box was cleared, or the page never got a word.
-      const gone = isNewThread(key) ? !hasContent(draft) || !draft.folderId : false
-      if (gone || !this.validOwner(key)) { delete this.drafts[key]; tidied = true }
-    }
-    if (tidied) await this.persist()
-    const referenced = new Set(Object.values(this.drafts).flatMap((draft) => draft.attachments.map((file) => file.id)))
-    for (const name of await fs.readdir(join(this.directory, 'attachments'))) {
-      if (/^[a-f0-9-]{36}$/.test(name) && !referenced.has(name)) await fs.unlink(join(this.directory, 'attachments', name))
+      if (!isNewThread(key) || (hasContent(draft) && draft.folderId)) continue
+      delete this.drafts[key]
+      this.unsaved.add(key)
     }
     this.loaded = true
+    if (this.unsaved.size > 0) this.persist()
   }
 
-  /** Notes that the index on disk is behind, and has it written once nothing has changed for a while. */
-  private touch(): void {
-    this.unsaved = true
+  /** Notes that a draft's row is behind, and has it written once nothing has changed for a while. */
+  private touch(key?: string): void {
+    if (key !== undefined) this.unsaved.add(key)
     clearTimeout(this.timer)
     if (this.idleSaveMs <= 0) return
     this.timer = setTimeout(() => { void this.save() }, this.idleSaveMs)
     this.timer.unref?.()
   }
 
-  /** Writes the index now. It does not fail: what could not be written stays unsaved for the next time. */
-  private async persist(): Promise<void> {
+  /** Writes what is behind now, with the given drafts. It does not fail: what could not be written stays unsaved for the next time. */
+  private persist(...keys: string[]): void {
+    for (const key of keys) this.unsaved.add(key)
     clearTimeout(this.timer)
     this.timer = undefined
-    this.unsaved = false
-    const target = join(this.directory, 'index.json')
-    const tmp = `${target}.${process.pid}.tmp`
-    try {
-      const handle = await fs.open(tmp, 'w', 0o600)
-      try {
-        await handle.writeFile(JSON.stringify({ version: 1, drafts: this.drafts }))
-        await handle.sync()
-      } finally { await handle.close() }
-      await renameOver(tmp, target)
-      this.failing = false
-    } catch (error) {
-      await fs.rm(tmp, { force: true }).catch(() => {})
-      this.touch()
-      // Said once, not for every try, and without the path or anything a draft holds.
-      if (!this.failing) console.warn(`[inbox] Could not save drafts (${(error as NodeJS.ErrnoException).code ?? 'error'}); they are kept in memory and saved later.`)
-      this.failing = true
+    let written = (): void => {}
+    if (this.db.attempt('drafts', () => { written = this.write() })) written()
+    else this.touch()
+  }
+
+  /**
+   * Writes what is behind, and gives back what notes it as written, for when the transaction is through. The draft of a
+   * thread that has no row stays unsaved: the thread was deleted meanwhile, or could not be written yet either.
+   */
+  private write(): () => void {
+    const homeless = (key: string): boolean => {
+      const thread = threadOf(key)
+      return thread !== null && !this.db.get('SELECT 1 FROM thread WHERE id = ?', thread)
+    }
+    const waiting = this.moved.filter(({ to }) => homeless(to))
+    const left = new Set(waiting.flatMap(({ from, to }) => [from, to]))
+    for (const move of this.moved) {
+      if (waiting.includes(move)) continue
+      this.db.run('DELETE FROM draft WHERE key = ?', move.to)
+      this.db.run('UPDATE draft SET key = ?, thread_id = ? WHERE key = ?', move.to, threadOf(move.to), move.from)
+    }
+    for (const key of this.unsaved) {
+      if (left.has(key)) continue
+      const draft = this.drafts[key]
+      if (!draft) this.db.run('DELETE FROM draft WHERE key = ?', key)
+      else if (homeless(key)) left.add(key)
+      else writeDraft(this.db, key, draft)
+    }
+    return () => {
+      this.unsaved = left
+      this.moved = waiting
     }
   }
 
-  /** Writes the index if anything changed since it was last written. Never rejects. */
+  /** Writes the drafts that changed since they were last written. Never rejects. */
   save(): Promise<void> {
-    const result = this.queue.then(async () => { if (this.unsaved) await this.persist() })
+    const result = this.queue.then(() => { if (this.unsaved.size > 0 || this.moved.length > 0) this.persist() })
     this.queue = result
     return result
   }
 
-  private run<T>(action: () => Promise<T>): Promise<T> {
+  /** The bytes of an attachment, or undefined when there is no copy. */
+  private copy(id: string): Buffer | undefined {
+    const bytes = this.db.get<{ bytes: Uint8Array | null }>('SELECT bytes FROM attachment WHERE id = ?', id)?.bytes
+    return bytes ? Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength) : undefined
+  }
+
+  private run<T>(action: () => T | Promise<T>): Promise<T> {
     const result = this.queue.then(async () => {
-      await this.load()
+      this.load()
       const previous = structuredClone(this.drafts)
       try { return await action() } catch (error) { this.drafts = previous; throw error }
     })
@@ -210,13 +236,14 @@ export class InboxDraftStore {
       for (const file of draft.attachments) {
         try {
           if (!this.previews.has(file.id)) {
-            const bytes = await fs.readFile(join(this.directory, 'attachments', file.id))
+            const bytes = this.copy(file.id)
+            if (!bytes) continue
             const size = imageSize(bytes)
             const thumbnail = this.thumbnail(bytes)
             this.previews.set(file.id, { ...(thumbnail ? { thumbnail } : {}), ...(size && thumbnail ? { width: size.width, height: size.height } : {}) })
           }
           Object.assign(file, this.previews.get(file.id))
-        } catch { /* Sending reports a missing copy; keep the draft. */ }
+        } catch { /* A picture that cannot be shown small is still sent; keep the draft. */ }
       }
       return draft
     })
@@ -248,7 +275,7 @@ export class InboxDraftStore {
       // A new-thread draft that is still empty was never kept, so there is nothing to write.
       if (!kept && !(key in this.drafts)) return
       // Typing is not written at once: see the class comment.
-      this.touch()
+      this.touch(key)
     })
   }
 
@@ -264,7 +291,7 @@ export class InboxDraftStore {
       const merged = draft.text.trim() ? `${text}\n\n${draft.text}` : text
       if (merged.length > DRAFT_TEXT_LIMIT) throw new Error('The text is too long to add to this draft.')
       this.drafts[key] = this.changed(key, { ...draft, text: merged, revision: draft.revision + 1 }, meta)
-      await this.persist()
+      this.persist(key)
     })
   }
 
@@ -276,9 +303,18 @@ export class InboxDraftStore {
       const stored = Object.values(this.drafts).flatMap((item) => item.attachments).reduce((sum, file) => sum + file.size, 0)
       if (stored + bytes.byteLength > DRAFT_STORAGE_LIMIT) throw new Error('Saved attachments exceed 200 MiB. Remove files from other drafts and try again.')
       const id = randomUUID()
-      await fs.writeFile(join(this.directory, 'attachments', id), bytes, { flag: 'wx', mode: 0o600 })
-      this.drafts[key] = this.changed(key, { ...draft, revision: draft.revision + 1, attachments: [...draft.attachments, { id, name, mime, size: bytes.byteLength }] }, meta)
-      await this.persist()
+      const changed = this.drafts[key] = this.changed(key, { ...draft, revision: draft.revision + 1, attachments: [...draft.attachments, { id, name, mime, size: bytes.byteLength }] }, meta)
+      // The bytes are only held here, so a file that cannot be written is not added.
+      try {
+        this.db.transaction(() => {
+          const written = this.write()
+          writeDraft(this.db, key, changed)
+          this.db.run('INSERT INTO attachment VALUES (?, ?, ?)', id, key, bytes)
+          return written
+        })()
+      } catch (error) {
+        throw new Error(`Could not save a copy of ${name} (${databaseProblem(error)}).`)
+      }
     })
   }
 
@@ -291,9 +327,8 @@ export class InboxDraftStore {
         this.drafts[key] = this.changed(key, { ...draft, revision: draft.revision + 1, attachments: draft.attachments.filter((file) => file.id !== id) })
         this.settle(key)
       } else delete this.drafts[key]
-      await this.persist()
+      this.persist(key)
       for (const file of removed) this.previews.delete(file.id)
-      for (const file of removed) await fs.unlink(join(this.directory, 'attachments', file.id)).catch(() => {})
     })
   }
 
@@ -309,7 +344,7 @@ export class InboxDraftStore {
       if (ids.every((id, index) => current[index]!.id === id)) return
       const attachments = ids.map((id) => current.find((file) => file.id === id)!)
       this.drafts[key] = this.changed(key, { ...draft, revision: draft.revision + 1, attachments })
-      await this.persist()
+      this.persist(key)
     })
   }
 
@@ -318,7 +353,8 @@ export class InboxDraftStore {
     return this.run(async () => {
       const file = this.drafts[key]?.attachments.find((entry) => entry.id === id)
       if (!file) throw new Error('The file is no longer in the draft.')
-      const bytes = await fs.readFile(join(this.directory, 'attachments', id)).catch(() => { throw new Error(`Saved copy of ${file.name} is missing.`) })
+      const bytes = this.copy(id)
+      if (!bytes) throw new Error(`Saved copy of ${file.name} is missing.`)
       if (bytes.length !== file.size) throw new Error('The saved file changed.')
       return bytes
     })
@@ -327,7 +363,12 @@ export class InboxDraftStore {
   move(from: ChatDraftKey, to: ChatDraftKey): Promise<void> {
     return this.run(async () => {
       const draft = this.drafts[from]
-      if (draft) { this.drafts[to] = isNewThread(to) ? draft : plain(draft); delete this.drafts[from]; await this.persist() }
+      if (!draft || from === to) return
+      this.drafts[to] = isNewThread(to) ? draft : plain(draft)
+      delete this.drafts[from]
+      // The row takes the new key along with the files' bytes, instead of being written anew without them.
+      this.moved.push({ from, to })
+      this.persist(from, to)
     })
   }
 
@@ -348,6 +389,22 @@ export class InboxDraftStore {
         }]
       })
       .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id)))
+  }
+
+  /** Every draft that holds something, a thread's own too, with the room it takes: the largest first. */
+  sizes(): Promise<StoredDraftSize[]> {
+    return this.run(async () => Object.entries(this.drafts)
+      .filter(([, draft]) => hasContent(draft))
+      .map(([key, draft]) => ({
+        key: key as ChatDraftKey,
+        preview: draft.text.trimStart().slice(0, DRAFT_PREVIEW_LIMIT),
+        files: draft.attachments.length,
+        ...(draft.attachments[0] ? { attachmentName: draft.attachments[0].name } : {}),
+        bytes: Buffer.byteLength(draft.text) + draft.attachments.reduce((sum, file) => sum + file.size, 0),
+        ...(draft.folderId ? { folderId: draft.folderId } : {}),
+        ...(draft.updatedAt ? { updatedAt: draft.updatedAt } : {}),
+      }))
+      .sort((a, b) => b.bytes - a.bytes || a.key.localeCompare(b.key)))
   }
 
   /**
@@ -373,7 +430,7 @@ export class InboxDraftStore {
       const choiceChanged = Boolean(meta.choice) && !same(draft.choice, meta.choice)
       if (!folderChanged && !choiceChanged) return
       this.drafts[key] = this.changed(key, draft, meta)
-      await this.persist()
+      this.persist(key)
     })
   }
 
@@ -395,13 +452,14 @@ export class InboxDraftStore {
     return this.run(async () => {
       const draft = this.drafts[key]
       if (!draft || draft.revision !== revision || ids.length !== new Set(ids).size) throw new Error('The draft changed. Try sending again.')
-      return Promise.all(ids.map(async (id) => {
+      return ids.map((id) => {
         const file = draft.attachments.find((entry) => entry.id === id)
         if (!file) throw new Error('Attachment does not belong to this draft.')
-        const bytes = await fs.readFile(join(this.directory, 'attachments', id)).catch(() => { throw new Error(`Saved copy of ${file.name} is missing. Remove it and add it again.`) })
+        const bytes = this.copy(id)
+        if (!bytes) throw new Error(`Saved copy of ${file.name} is missing. Remove it and add it again.`)
         if (bytes.length !== file.size || bytes.length > ATTACHMENT_LIMIT) throw new Error('The saved attachment changed. Add it again.')
         return { name: file.name, uri: `data:application/octet-stream;base64,${bytes.toString('base64')}` }
-      }))
+      })
     })
   }
 

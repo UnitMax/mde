@@ -2,6 +2,9 @@ import { voice } from './voice'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
+import { removeSiteLogs, SITE_LOG_FEATURES } from './browser-data'
+import { currentDataFolder, dataHome, moveDataFolder } from './data-folder'
+import { DEV_DATA_FOLDER, prepareDevData } from './dev-data'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { IpcEvents } from '@shared/ipc'
 import { registerIpcHandlers } from './ipc'
@@ -10,6 +13,9 @@ import { TitleBarController } from './window-chrome'
 import { TaskbarAttention } from './taskbar-attention'
 import { DesktopToasts } from './desktop-toasts'
 import { registerToastWindowIpc, toastPageUrl, toastWindowFactory } from './toast-window'
+import { registerWindowSettingsLoad, WindowSettingsStore } from './window-settings'
+import { ToastWindowEvents } from '@shared/desktop-toasts'
+import { THEME_SETTING } from '@shared/window-settings'
 import { ShortcutKeys } from './shortcut-keys'
 import { TerminalKey } from './terminal-key'
 import { ComposerKey } from './composer-key'
@@ -19,14 +25,17 @@ import { WslResourceMonitor } from './wsl/resources'
 import { BADGE_SIZE, badgeBitmap } from './taskbar-badge'
 import { PtyManager } from './pty/manager'
 import { TerminalDirectoryStore } from './pty/directories'
+import { DATABASE_FILE, openDatabase, type Database } from './store/database'
+import { finishImport, importOldData } from './store/import'
+import { readOldWindow } from './store/import/window'
 import { openStore } from './store/stored-file'
-import { initWorkspaceStore, loadWorkspace } from './store/workspace'
-import { InboxStore, INBOX_FILE } from './inbox/store'
+import { initWorkspaceStore } from './store/workspace'
+import { InboxStore } from './inbox/store'
 import { InboxRecorder } from './inbox/recorder'
 import { readThreadPreview } from './inbox/preview'
 import { InboxAsideHistory } from './inbox/asides'
 import { ReviewHistory } from './inbox/review-history'
-import { AUTOMATIONS_FILE, InboxAutomations } from './inbox/automations'
+import { InboxAutomations } from './inbox/automations'
 import { InboxDraftStore } from './inbox/drafts'
 import { InboxChatService } from './inbox/chat'
 import { InboxWorktrees } from './inbox/worktree'
@@ -34,7 +43,7 @@ import { OpenCodeServiceClient } from './opencode/service/client'
 import { createOpenCodeConfigService } from './opencode/config'
 import { discoverOpenCodeService, hostTarget, nativeOpenCodeServiceRunning, stopNativeOpenCodeService, targetSession } from './opencode/service/discovery'
 import { decideOpenCodeQuit, type OpenCodeQuitDecision } from './quit/opencode'
-import { QUIT_SETTINGS_FILE, QuitSettingsStore } from './quit/settings'
+import { QuitSettingsStore } from './quit/settings'
 import { confirmSandboxQuit } from './sandbox/quit'
 import { SandboxManager } from './sandbox/manager'
 import { SandboxSettingsStore } from './sandbox/settings'
@@ -42,28 +51,28 @@ import { defaultSandboxHost } from './sandbox/host'
 import { resolveOpenCodeBinary } from './sandbox/opencode-binary'
 import { createGitMutationRunner, readGitTerminalInfo } from './git'
 import { readGitIgnoredPaths } from './inbox/changes'
-import { adjustZoomFactor, DEFAULT_ZOOM_FACTOR, getZoomAction } from './zoom'
+import { adjustZoomFactor, DEFAULT_ZOOM_FACTOR, getZoomAction, savedZoomFactor, ZOOM_SETTING } from './zoom'
 import { handleWindowOpen } from './external-links'
 import { installPermissionPolicy } from './permissions'
 import { installRendererProtocol, registerRendererScheme } from './renderer-protocol'
 import { isMcpBridgeLaunch, mdeMcpCommand, startMdeMcp } from './mcp'
-import { BridgeStandby, MDE_MCP_STANDBY_FILE } from './mcp/standby'
+import { BridgeStandby } from './mcp/standby'
 import { startMcpBridge } from './mcp/bridge-main'
 import { AgentTerminals } from './mcp/agent-terminals'
 import { TerminalReferences } from './mcp/terminal-references'
 import type { McpListener } from './mcp/listener'
 import { checkedInboxFolderPlace } from './ipc'
 import { toWsl } from './wsl/paths'
-import { BROWSER_FILE, BROWSER_PARTITION, MdeBrowser } from './browser'
+import { BROWSER_PARTITION, MdeBrowser } from './browser'
 import { rememberPreviews } from './image-previews'
 import { mayPreviewImage } from './image-size'
 
 let mainWindow: BrowserWindow | null = null
+let database: Database | null = null
+let windowCreated = false
 let inboxStore: InboxStore | null = null
 let inboxRecorder: InboxRecorder | null = null
 let inboxDrafts: InboxDraftStore | null = null
-let inboxAsides: InboxAsideHistory | null = null
-let inboxReviews: ReviewHistory | null = null
 let inboxAutomations: InboxAutomations | null = null
 let inboxChat: InboxChatService | null = null
 let toolReviewerSettings: ToolReviewerSettingsStore | null = null
@@ -127,8 +136,10 @@ async function prepareQuit(): Promise<void> {
   sandboxes?.dispose()
   browser?.dispose()
   void mdeMcp?.close()
-  // Save the last pane directories and Inbox state before exiting.
-  await Promise.all([terminalDirectories.flush(), inboxStore?.flush(), inboxDrafts?.flush(), inboxAsides?.flush(), inboxReviews?.flush(), inboxAutomations?.flush(), browser?.flush(), bridgeStandby?.pause()])
+  // Changes are saved as they are made; this is for typing that is still only in memory, and for writes that failed.
+  inboxStore?.flush()
+  inboxAutomations?.flush()
+  await Promise.all([inboxDrafts?.flush(), bridgeStandby?.pause()])
     .catch(() => console.warn('[app] Could not finish saving local state.'))
   // After the bridges above, which are disconnected through OpenCode.
   if (openCode.stop) {
@@ -136,7 +147,6 @@ async function prepareQuit(): Promise<void> {
     try {
       await stopNativeOpenCodeService(openCodeExecutable())
       inboxRecorder?.markNativeStopped()
-      await inboxStore?.flush().catch(() => console.warn('[app] Could not finish saving local state.'))
     } catch {
       await askBeforeQuit({
         type: 'warning',
@@ -266,6 +276,7 @@ function windowKey(input: Electron.Input): boolean {
 }
 
 function createWindow(): void {
+  windowCreated = true
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -348,8 +359,14 @@ function createWindow(): void {
     if (!action) return
 
     event.preventDefault()
-    const current = mainWindow?.webContents.getZoomFactor() ?? DEFAULT_ZOOM_FACTOR
-    mainWindow?.webContents.setZoomFactor(adjustZoomFactor(current, action))
+    const factor = adjustZoomFactor(mainWindow?.webContents.getZoomFactor() ?? DEFAULT_ZOOM_FACTOR, action)
+    mainWindow?.webContents.setZoomFactor(factor)
+    database?.attempt('the zoom level', () => database?.saveSetting(ZOOM_SETTING, factor))
+  })
+  // Chromium keeps a zoom level for each site as well; MDE's own is the one that counts.
+  mainWindow.webContents.on('did-navigate', () => {
+    const factor = savedZoomFactor(database?.setting(ZOOM_SETTING))
+    if (factor !== null) mainWindow?.webContents.setZoomFactor(factor)
   })
 
   void mainWindow.loadURL(rendererUrl)
@@ -360,16 +377,35 @@ function createWindow(): void {
 // Terminals hold the GPU renderer only while their pane is on screen, so this is just
 // headroom for the overshoot while a layout change swaps panes.
 app.commandLine.appendSwitch('max-active-webgl-contexts', '32')
+app.commandLine.appendSwitch('disable-features', SITE_LOG_FEATURES)
 
 // OpenCode starts MDE with `--mcp-bridge` as its `mde` MCP server: that process only relays tool calls to the
 // running MDE, so it takes no lock, opens no window and registers nothing.
 const bridgeLaunch = isMcpBridgeLaunch(process.argv)
 if (!bridgeLaunch) registerRendererScheme()
 
+// On Windows the data moves out of the roaming profile. A development build keeps its data apart from the installed
+// app's, and can run beside it.
+let dataFolderReady = true
+if (!app.commandLine.hasSwitch('user-data-dir')) {
+  try {
+    const appData = app.getPath('appData')
+    const home = dataHome(appData)
+    const installed = (): string => currentDataFolder(appData, home)
+    const folder = app.isPackaged
+      ? bridgeLaunch ? installed() : moveDataFolder(appData, home)
+      : bridgeLaunch ? join(home, DEV_DATA_FOLDER) : prepareDevData(home, process.platform, installed())
+    if (folder !== app.getPath('userData')) app.setPath('userData', folder)
+  } catch (error) {
+    console.error(`[app] ${error instanceof Error ? error.message : String(error)}`)
+    dataFolderReady = false
+  }
+}
+
 if (bridgeLaunch) {
   startMcpBridge(process.argv)
-// Two instances would race each other writing workspace.json.
-} else if (!app.requestSingleInstanceLock()) {
+// The database is open in one process only.
+} else if (!dataFolderReady || !app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -386,28 +422,52 @@ if (bridgeLaunch) {
     // plaintext DNS. Electron requires this call after `ready`.
     app.configureHostResolver({ secureDnsMode: 'off' })
     // The window uses the default session in development and production alike,
-    // so installing here, before any renderer loads, covers both.
-    installPermissionPolicy(session.defaultSession)
-    installRendererProtocol(session.defaultSession, join(__dirname, '../renderer'))
-    initWorkspaceStore(app.getPath('userData'))
-    if (process.platform === 'darwin') {
-      quitSettings = new QuitSettingsStore(join(app.getPath('userData'), QUIT_SETTINGS_FILE))
-      powerMonitor.on('shutdown', () => { systemQuitAt = Date.now() })
+    // so installing here, before any renderer loads, covers both. Using the session makes Chromium open its storage, so
+    // the import, which copies that storage first, says when.
+    let sessionReady = false
+    const prepareSession = (): void => {
+      if (sessionReady) return
+      sessionReady = true
+      installPermissionPolicy(session.defaultSession)
+      installRendererProtocol(session.defaultSession, join(__dirname, '../renderer'))
     }
-    await terminalDirectories.configure(app.getPath('userData'))
-    const store = inboxStore = new InboxStore(join(app.getPath('userData'), INBOX_FILE))
+    const dataFolder = app.getPath('userData')
+    await removeSiteLogs(dataFolder, BROWSER_PARTITION)
+    const databaseFile = join(dataFolder, DATABASE_FILE)
     // There is no window yet, so these questions stand on their own.
     const ask = (options: MessageBoxOptions): Promise<MessageBoxReturnValue> => dialog.showMessageBox(options)
-    if (!await openStore({
-      name: 'your Inbox',
-      startingOver: 'The Inbox is then empty: OpenCode keeps the conversations, but their unsent drafts and side questions are deleted.',
-      load: () => store.load(),
+    const ready = await importOldData({
+      folder: dataFolder,
       ask,
-    }) || !await openStore({ name: 'To Do', startingOver: 'To Do is then empty.', load: loadWorkspace, ask })) {
+      saveAs: async (options) => (await dialog.showSaveDialog({ ...options, defaultPath: join(app.getPath('documents'), options.defaultPath ?? '') })).filePath || undefined,
+      readWindow: () => {
+        prepareSession()
+        return readOldWindow(dataFolder, rendererUrl)
+      },
+    }) && await openStore({
+      name: 'your data',
+      startingOver: 'MDE is then as new, with no threads, drafts, to-dos or settings. OpenCode keeps the conversations.',
+      load: () => { database = openDatabase(databaseFile) },
+      ask,
+    })
+    if (!ready) {
       // Not `quit`, which asks about OpenCode and can be cancelled: without its data MDE has nothing to go back to.
       app.exit(0)
       return
     }
+    const db = database!
+    // Before Chromium opens its storage, unless the import just had it read there.
+    await finishImport(db, dataFolder, sessionReady)
+    prepareSession()
+    initWorkspaceStore(db)
+    voice.configure(db)
+    if (process.platform === 'darwin') {
+      quitSettings = new QuitSettingsStore(db)
+      powerMonitor.on('shutdown', () => { systemQuitAt = Date.now() })
+    }
+    terminalDirectories.configure(db)
+    const store = inboxStore = new InboxStore(db)
+    store.load()
     // The service client is made below; until then a preview has nothing to be read from.
     let previewClient: OpenCodeServiceClient | null = null
     inboxRecorder = new InboxRecorder(inboxStore, {
@@ -431,11 +491,11 @@ if (bridgeLaunch) {
       encrypt: (text: string) => safeStorage.encryptString(text),
       decrypt: (data: Buffer) => safeStorage.decryptString(data),
     }
-    const sandboxSettings = new SandboxSettingsStore(join(app.getPath('userData'), 'sandbox.json'), keyCipher)
+    const sandboxSettings = new SandboxSettingsStore(db, keyCipher)
     // The proxy binaries are built with MDE (scripts/build-sandbox-proxy.mjs) and shipped as resources.
     const proxyRoot = app.isPackaged ? join(process.resourcesPath, 'sandbox-proxy') : join(app.getAppPath(), 'resources', 'sandbox-proxy')
     const sandboxManager = sandboxes = new SandboxManager({
-      file: join(app.getPath('userData'), 'sandboxes.json'),
+      db,
       host: defaultSandboxHost,
       settings: sandboxSettings,
       git: (host, directory) => createGitMutationRunner({ ...targetSession(host), path: directory }, directory),
@@ -478,11 +538,7 @@ if (bridgeLaunch) {
       const jpeg = `data:image/jpeg;base64,${small.toJPEG(82).toString('base64')}`
       return jpeg.length <= 180_000 ? jpeg : undefined
     })
-    inboxDrafts = new InboxDraftStore(join(app.getPath('userData'), 'inbox-drafts'), previewAttachment, (key) => {
-      // A thread's draft goes with the thread. A new thread's draft belongs to no one place: its folder may
-      // have been removed since, and it then opens in whichever folder the page shows.
-      return !key.startsWith('thread:') || Boolean(inboxStore?.get(key.slice('thread:'.length)))
-    })
+    inboxDrafts = new InboxDraftStore(db, previewAttachment)
     const openCodeConfig = createOpenCodeConfigService({
       client: serviceClient,
       onSaved: () => {
@@ -490,12 +546,10 @@ if (bridgeLaunch) {
         bridgeStandby?.refresh()
       }
     })
-    inboxAsides = new InboxAsideHistory(join(app.getPath('userData'), 'inbox-asides.json'), (threadId) => Boolean(inboxStore?.get(threadId)))
-    const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(join(app.getPath('userData'), 'tool-reviewer.json'), keyCipher)
-    inboxReviews = new ReviewHistory(join(app.getPath('userData'), 'inbox-reviews'))
+    const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(db, keyCipher)
     inboxChat = new InboxChatService({
       drafts: inboxDrafts,
-      asides: inboxAsides,
+      asides: new InboxAsideHistory(db),
       worktrees: new InboxWorktrees(),
       thumbnail: previewAttachment,
       client: serviceClient,
@@ -511,7 +565,7 @@ if (bridgeLaunch) {
       },
       onMcpServers: (target, directory, servers) => bridgeStandby?.revive(target, directory, servers),
       reviewer: toolReviewer,
-      reviews: inboxReviews,
+      reviews: new ReviewHistory(db),
       sandboxes: sandboxManager,
     })
     // Threads that were still working when MDE last quit start receiving their events again.
@@ -525,7 +579,7 @@ if (bridgeLaunch) {
     // While MDE is closed its bridges are stopped, so nothing keeps the executable in use; they come back now.
     if (inboxEnabled()) {
       bridgeStandby = new BridgeStandby({
-        file: join(app.getPath('userData'), MDE_MCP_STANDBY_FILE),
+        db,
         client: serviceClient,
         owned: async (target) => {
           // A sandbox's OpenCode never gets the bridge, so it has nothing to stand by for.
@@ -541,8 +595,8 @@ if (bridgeLaunch) {
       })
       void bridgeStandby.resume()
     }
-    const agentTerminals = new AgentTerminals(app.getPath('userData'))
-    const terminalReferences = new TerminalReferences(app.getPath('userData'))
+    const agentTerminals = new AgentTerminals(db)
+    const terminalReferences = new TerminalReferences()
     // Agents can only start threads where the Inbox runs; elsewhere nothing listens and no token is made.
     mdeMcp = !inboxEnabled() ? null : await startMdeMcp({
       userData: app.getPath('userData'),
@@ -564,7 +618,7 @@ if (bridgeLaunch) {
     // Automations run where the Inbox does. What came due while MDE was closed runs once, shortly after the start.
     if (inboxEnabled()) {
       const chat = inboxChat
-      const automations = inboxAutomations = new InboxAutomations(join(app.getPath('userData'), AUTOMATIONS_FILE), {
+      const automations = inboxAutomations = new InboxAutomations(db, {
         now: () => Date.now(),
         folderExists: (folderId) => store.folders().some((folder) => folder.id === folderId),
         threadExists: (threadId) => Boolean(store.get(threadId)),
@@ -592,11 +646,7 @@ if (bridgeLaunch) {
           if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.automationsChanged, automations)
         },
       })
-      if (!await openStore({ name: 'your automations', startingOver: 'You then have no automations.', load: () => automations.load(), ask })) {
-        await store.flush()
-        app.exit(0)
-        return
-      }
+      automations.load()
       automations.start()
       powerMonitor.on('resume', () => inboxAutomations?.check())
     }
@@ -604,7 +654,7 @@ if (bridgeLaunch) {
     browser = new MdeBrowser({
       session: session.fromPartition(BROWSER_PARTITION),
       window: () => mainWindow,
-      file: join(app.getPath('userData'), BROWSER_FILE),
+      db,
       openExternal: (url) => void shell.openExternal(url),
       send: (state) => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.browserChanged, state)
@@ -612,13 +662,19 @@ if (bridgeLaunch) {
       windowKey,
       shortcuts: shortcutKeys,
     })
-    await browser.load()
+    browser.load()
     browser.install()
+    const windowSettings = new WindowSettingsStore(db)
+    const mainPage = { getWebContents: () => mainWindow?.webContents ?? null, rendererUrl }
+    registerWindowSettingsLoad(windowSettings, mainPage, { getWebContents: () => toastWindows.webContents(), rendererUrl: toastPage })
     registerIpcHandlers(
-      { getWebContents: () => mainWindow?.webContents ?? null, rendererUrl },
+      mainPage,
       ptyManager,
       titleBar,
-      { recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
+      { db, dataFolder, recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, saveWindowSetting: (setting, value) => {
+        windowSettings.save(setting, value)
+        if (setting === THEME_SETTING) toastWindows.webContents()?.send(ToastWindowEvents.settings, value)
+      }, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
       taskbarAttention,
       terminalKey,
       wslResources,
@@ -641,8 +697,11 @@ if (bridgeLaunch) {
   })
 
   app.on('window-all-closed', () => {
-    app.quit()
+    // Not for the hidden page the import closes before there is a window.
+    if (windowCreated) app.quit()
   })
 
   app.on('before-quit', requestQuit)
+  // The last thing, so whatever still changes while MDE quits is kept, and one whole file is left.
+  app.on('quit', () => database?.close())
 }

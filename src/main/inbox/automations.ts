@@ -13,11 +13,10 @@ import {
 } from '@shared/automations'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { PROMPT_CONTROL_CHARACTERS, PROMPT_TEXT_LIMIT } from '@shared/prompt-text'
-import { writeJsonAtomic } from '../store/atomic-json'
-import { parseStoredObject, readStoredText } from '../store/stored-file'
+import type { Database } from '../store/database'
+import { StoredList } from '../store/stored-list'
 import { isChatAgentId, isInboxFolderId, isInboxThreadId } from './store'
 
-export const AUTOMATIONS_FILE = 'inbox-automations.json'
 /**
  * The longest the timer waits before looking again. Timers do not count time the computer slept, and the clock
  * can be changed, so a long wait could run an automation far too late; looking each minute bounds that.
@@ -43,11 +42,6 @@ export interface InboxAutomationsDependencies {
   clearTimer?(timer: unknown): void
 }
 
-interface Stored {
-  version: 1
-  automations: InboxAutomation[]
-}
-
 function shortText(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && value.length <= TEXT_LIMIT && !/[\u0000-\u001f\u007f-\u009f]/.test(value)
 }
@@ -68,7 +62,7 @@ function moment(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
 }
 
-/** What is run, checked the same whether it comes from the window or from the file. Null when it cannot be run. */
+/** What is run, checked the same whether it comes from the window or from the database. Null when it cannot be run. */
 function runnable(record: Record<string, unknown>): Pick<InboxAutomation, 'folderId' | 'text' | 'agent' | 'model' | 'permissionMode' | 'worktree' | 'schedule'> | null {
   const model = modelRef(record.model)
   if (!isInboxFolderId(record.folderId) || !promptText(record.text) || !isChatAgentId(record.agent) || !model) return null
@@ -106,10 +100,8 @@ function stored(value: unknown): InboxAutomation | null {
   }
 }
 
-/** What a file holds, with anything malformed left out. */
-export function automationsIn(value: unknown): InboxAutomation[] {
-  const list = (value as Partial<Stored> | null)?.automations
-  if (!Array.isArray(list)) return []
+/** The automations among stored values, with anything malformed left out. */
+export function automationsIn(list: readonly unknown[]): InboxAutomation[] {
   const seen = new Set<string>()
   const result: InboxAutomation[] = []
   for (const item of list) {
@@ -122,7 +114,7 @@ export function automationsIn(value: unknown): InboxAutomation[] {
 }
 
 /**
- * The automations of the Inbox: prompts that start a new thread on a schedule. They are kept in one file, and a
+ * The automations of the Inbox: prompts that start a new thread on a schedule. They are kept in the database, and a
  * timer in the main process runs what is due, so they run when the window is behind others too.
  *
  * A run that was due while MDE was closed, or while the computer slept, is made up once when MDE is back: the
@@ -134,18 +126,17 @@ export class InboxAutomations {
   private timer: unknown = null
   private started = false
   private readonly running = new Set<string>()
-  private writing: Promise<void> = Promise.resolve()
-  private failing = false
+  private readonly stored: StoredList<InboxAutomation>
 
   constructor(
-    private readonly file: string,
+    private readonly db: Database,
     private readonly dependencies: InboxAutomationsDependencies,
-  ) {}
+  ) {
+    this.stored = new StoredList(db, 'automation')
+  }
 
-  /** A missing file means none. Throws a `StoredFileError` when it is there but cannot be used, so none is not saved over it. */
-  async load(): Promise<void> {
-    const raw = await readStoredText(this.file)
-    this.automations = raw === null ? [] : automationsIn(parseStoredObject(this.file, raw, ['automations']))
+  load(): void {
+    this.automations = automationsIn(this.stored.load())
   }
 
   list(): InboxAutomation[] {
@@ -169,9 +160,9 @@ export class InboxAutomations {
     this.clearTimer()
   }
 
-  /** Resolves once everything queued has been written (or has failed to be). */
-  flush(): Promise<void> {
-    return this.writing
+  /** Writes the list, with whatever an earlier failed write left out of it. */
+  flush(): void {
+    this.db.attempt('the automations', () => this.stored.save(this.automations))
   }
 
   /** Makes an automation, or changes one. A changed schedule is counted from now; a paused one stays paused. */
@@ -256,8 +247,7 @@ export class InboxAutomations {
     })
     // Saved before anything starts, so that a run is never made twice.
     if (dirty) this.changed()
-    const written = this.writing
-    for (const automation of due) void written.then(() => this.execute(automation))
+    for (const automation of due) void this.execute(automation)
     this.wait()
   }
 
@@ -295,7 +285,7 @@ export class InboxAutomations {
   }
 
   private changed(): void {
-    this.write()
+    this.flush()
     this.dependencies.onChanged(this.list())
     if (this.started) this.wait()
   }
@@ -327,20 +317,5 @@ export class InboxAutomations {
     const clearTimer = this.dependencies.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>))
     clearTimer(this.timer)
     this.timer = null
-  }
-
-  /** Queues a write of what is held now. Never rejects. */
-  private write(): void {
-    const automations = this.automations
-    this.writing = this.writing.then(async () => {
-      try {
-        await writeJsonAtomic(this.file, { version: 1, automations } satisfies Stored)
-        this.failing = false
-      } catch (error) {
-        // Once, and without the path: it names the user's profile folder.
-        if (!this.failing) console.warn(`[inbox] Could not save the automations (${(error as NodeJS.ErrnoException).code ?? 'error'}); they are kept in memory.`)
-        this.failing = true
-      }
-    })
   }
 }

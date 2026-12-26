@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { IpcChannels } from '../src/shared/ipc'
 import { assertIpcPayload, IPC_LIMITS, ipcPayloadValidators, type IpcChannel } from '../src/main/ipc-validation'
+import { WINDOW_SETTING_LIMIT } from '../src/shared/window-settings'
 
 const palette = { foreground: '#ffffff', background: '#000000' }
 const size = { cols: 80, rows: 24 }
@@ -142,6 +143,13 @@ const validPayloads = {
   [IpcChannels.mdeMcpSetTerminalSettings]: { commands: 'ask', allowedUntil: null },
   [IpcChannels.quitSettings]: undefined,
   [IpcChannels.quitSettingsSave]: { openCode: 'keep' },
+  [IpcChannels.storedData]: undefined,
+  [IpcChannels.storedDrafts]: undefined,
+  [IpcChannels.storedOpenCode]: undefined,
+  [IpcChannels.storedReveal]: undefined,
+  [IpcChannels.storedOpenCodeReveal]: { kind: 'wsl', distro: 'Ubuntu-24.04' },
+  [IpcChannels.storedSideChatsClear]: undefined,
+  [IpcChannels.storedDamagedRemove]: { name: 'mde.db.damaged-1700000000000' },
   [IpcChannels.toolReviewerSettings]: undefined,
   [IpcChannels.toolReviewerSave]: { baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/model:free', askMediumRisk: true, key: null },
   [IpcChannels.toolReviewerTest]: { sample: 'curl', askMediumRisk: true },
@@ -192,6 +200,7 @@ const validPayloads = {
   [IpcChannels.fileViewerOpen]: { open: true },
   [IpcChannels.shortcutsSet]: { overrides: { 'new-thread': ['Ctrl+Shift+N'], 'toggle-sidebar': [] } },
   [IpcChannels.shortcutsRecording]: { active: true },
+  [IpcChannels.windowSettingsSave]: { setting: 'mde.inbox-previews', value: 'on' },
   [IpcChannels.browserState]: undefined,
   [IpcChannels.browserSetEnabled]: { enabled: true },
   [IpcChannels.browserSetWebRTC]: { allowed: false },
@@ -645,6 +654,10 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.inboxComposerKeyActive, { active: 1 })
     rejects(IpcChannels.todoKeyActive, { active: 'yes' })
     rejects(IpcChannels.shortcutsRecording, { active: 1 })
+    rejects(IpcChannels.windowSettingsSave, { setting: 'mde.unknown', value: 'on' })
+    rejects(IpcChannels.windowSettingsSave, { setting: 'mde.inbox-previews', value: 1 })
+    rejects(IpcChannels.windowSettingsSave, { setting: 'mde.inbox-previews', value: 'x'.repeat(WINDOW_SETTING_LIMIT + 1) })
+    expect(() => assertIpcPayload(IpcChannels.windowSettingsSave, { setting: 'mde.inbox-previews', value: null })).not.toThrow()
     rejects(IpcChannels.shortcutsSet, {})
     rejects(IpcChannels.shortcutsSet, { overrides: { unknown: ['Ctrl+K'] } })
     rejects(IpcChannels.shortcutsSet, { overrides: { find: 'Ctrl+K' } })

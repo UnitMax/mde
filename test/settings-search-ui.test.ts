@@ -6,6 +6,7 @@ import { SettingsDialog } from '../src/renderer/components/SettingsDialog'
 import { SHORTCUT_COMMANDS } from '../src/shared/shortcuts'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useWorkspace } from '../src/renderer/store/workspace'
+import { windowSettings } from '../src/renderer/lib/window-settings'
 
 vi.mock('../src/renderer/terminal/sessions', () => ({
   applyTerminalSettings: vi.fn(),
@@ -86,7 +87,7 @@ describe('Settings', () => {
 
   it('lists its sections in three groups, About last, without OpenCode where OpenCode does not run', async () => {
     await show()
-    expect(tabs()).toEqual(['Appearance', 'Notifications', 'Voice', 'Keyboard shortcuts', 'Inbox', 'Terminal', 'Browser', 'Sandboxes', 'About MDE'])
+    expect(tabs()).toEqual(['Appearance', 'Notifications', 'Voice', 'Keyboard shortcuts', 'Stored data', 'Inbox', 'Terminal', 'Browser', 'Sandboxes', 'About MDE'])
     expect(q('nav[aria-label="Settings"]')?.textContent).toContain('Workspace')
   })
 
@@ -106,6 +107,19 @@ describe('Settings', () => {
     await act(async () => row.click())
     expect(useInboxView.getState().nextSuggestion).toBe(true)
     expect(row.getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('finds what is stored and the switch for deleting conversations, by words only their keywords have', async () => {
+    useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false } as never })
+    await show()
+    for (const [query, id] of [['attachments', 'stored-drafts'], ['btw', 'stored-side-chats'], ['cookies', 'stored-browser'], ['credentials', 'stored-keys'], ['transcripts', 'stored-opencode'], ['remove permanently', 'stored-delete-conversation']] as const) {
+      await type(query)
+      expect(q(`[data-testid="${id}"]`)).not.toBeNull()
+    }
+    await act(async () => q('[data-testid="stored-delete-conversation"]')!.click())
+    expect(useInboxView.getState().deleteConversation).toBe(true)
+    expect(windowSettings.getItem('mde.inbox-delete-conversation')).toBe('on')
+    useInboxView.setState({ deleteConversation: false })
   })
 
   it('finds the full file paths switch of the Inbox, by its name and by a word only its keywords have', async () => {
@@ -130,7 +144,7 @@ describe('Settings', () => {
     expect(q('[data-testid="work-style-stroke"]')!.getAttribute('aria-checked')).toBe('true')
     await act(async () => q('[data-testid="work-style-morph"]')!.click())
     expect(useInboxView.getState().workStyle).toBe('morph')
-    expect(localStorage.getItem('mde.inbox-work-style')).toBe('morph')
+    expect(windowSettings.getItem('mde.inbox-work-style')).toBe('morph')
     expect(q('[data-testid="work-style-morph"]')!.getAttribute('aria-checked')).toBe('true')
     // Each tile plays its own look, whichever is chosen.
     expect(q('[data-testid="work-style-dots"] [data-testid="work-mark"]')!.getAttribute('data-look')).toBe('dots')
@@ -146,7 +160,7 @@ describe('Settings', () => {
     expect(q('[data-testid="step-transition-sweep"]')!.getAttribute('aria-checked')).toBe('true')
     await act(async () => q('[data-testid="step-transition-roll"]')!.click())
     expect(useInboxView.getState().stepTransition).toBe('roll')
-    expect(localStorage.getItem('mde.inbox-step-transition')).toBe('roll')
+    expect(windowSettings.getItem('mde.inbox-step-transition')).toBe('roll')
     // Each tile plays its own.
     expect(q('[data-testid="step-transition-dissolve"] .swap-words')!.dataset.transition).toBe('dissolve')
     useInboxView.setState({ stepTransition: 'sweep' })

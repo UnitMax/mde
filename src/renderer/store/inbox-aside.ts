@@ -61,6 +61,8 @@ interface InboxAsideStore {
   open: (threadId: string) => void
   /** Shows the question before (-1) or after (1) the one shown. */
   step: (threadId: string, by: number) => void
+  /** Every kept question was deleted: drops them here too. One still being asked stays. */
+  forgetHistory: () => void
 }
 
 let counter = 0
@@ -154,6 +156,10 @@ export const useInboxAside = create<InboxAsideStore>((set, get) => {
         const at = Math.min(asideCount(thread) - 1, Math.max(0, thread.at + by))
         return at === thread.at ? thread : { ...thread, at }
       })
+    },
+
+    forgetHistory: () => {
+      set((state) => ({ threads: Object.fromEntries(Object.entries(state.threads).map(([id, thread]) => [id, withHistory(thread, [])])) }))
     },
   }
 })

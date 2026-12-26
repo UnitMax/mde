@@ -28,9 +28,9 @@ import {
 import { createExecGitRunner, readGitRefs, type GitCommandRunner } from '../git'
 import type { SpawnPriority } from '../spawn-limiter'
 import type { CommandFolder } from '../files/tree'
-import { readSandboxFile } from './storage'
 import { SandboxStoppedError } from './stopped'
-import { writeTextAtomic } from '../store/atomic-json'
+import type { Database } from '../store/database'
+import { StoredList } from '../store/stored-list'
 import type { SandboxHost } from './host'
 import {
   AGENT_OPENCODE_PORT,
@@ -53,7 +53,7 @@ import {
 } from './images'
 import type { SandboxSecrets, SandboxSettingsStore } from './settings'
 
-/** A sandbox as MDE keeps it in `sandboxes.json`: what it was made from and how to reach it. */
+/** A sandbox as MDE keeps it: what it was made from and how to reach it. */
 export interface SandboxRecord {
   id: string
   host: HostTarget
@@ -97,8 +97,18 @@ export interface SandboxEndpoint {
   password: string
 }
 
+/** Whether a stored value is a sandbox's record. */
+export function isSandboxRecord(value: unknown): value is SandboxRecord {
+  const item = value as SandboxRecord | null
+  return Boolean(item) && typeof item === 'object' && isSandboxId(item!.id) && isSandboxStack(item!.stack) &&
+    Boolean(item!.host) && (item!.host.kind === 'native' || (item!.host.kind === 'wsl' && typeof item!.host.distro === 'string')) &&
+    typeof item!.password === 'string' && typeof item!.token === 'string' && typeof item!.branch === 'string' &&
+    Array.isArray(item!.allow) && (item!.docker === undefined || typeof item!.docker === 'string') &&
+    (item!.exported === undefined || (typeof item!.exported?.branch === 'string' && typeof item!.exported?.commit === 'string'))
+}
+
 export interface SandboxManagerDependencies {
-  file: string
+  db: Database
   host: SandboxHost
   settings: SandboxSettingsStore
   /** A Git runner in a host directory: hardened, may change the repository (bundle, unbundle, update-ref). */
@@ -289,7 +299,8 @@ interface Live {
  * docs/architecture.md, "Sandboxes".
  */
 export class SandboxManager {
-  private records?: Promise<SandboxRecord[]>
+  private records?: SandboxRecord[]
+  private readonly stored: StoredList<SandboxRecord>
   private policyQueue = Promise.resolve()
   private readonly operations = new Map<string, Promise<void>>()
   private disposed = false
@@ -302,6 +313,7 @@ export class SandboxManager {
   private readonly dirty = new Set<string>()
 
   constructor(private readonly dependencies: SandboxManagerDependencies) {
+    this.stored = new StoredList(dependencies.db, 'sandbox')
     this.fetch = dependencies.fetch ?? globalThis.fetch.bind(globalThis)
     this.now = dependencies.now ?? Date.now
   }
@@ -391,25 +403,18 @@ export class SandboxManager {
 
   // ---------------------------------------------------------------- records
 
-  private load(): Promise<SandboxRecord[]> {
-    return this.records ??= readSandboxFile(this.dependencies.file, 'records', (parsed) => {
-      if (!Array.isArray(parsed) || !parsed.every((item) =>
-        item && typeof item === 'object' && isSandboxId(item.id) && isSandboxStack(item.stack) &&
-        item.host && (item.host.kind === 'native' || (item.host.kind === 'wsl' && typeof item.host.distro === 'string')) &&
-        typeof item.password === 'string' && typeof item.token === 'string' && typeof item.branch === 'string' &&
-        Array.isArray(item.allow) && (item.docker === undefined || typeof item.docker === 'string') &&
-        (item.exported === undefined || (typeof item.exported?.branch === 'string' && typeof item.exported?.commit === 'string')))) throw new Error('Invalid records')
-      return parsed
-    }, []).catch((error) => {
-      this.records = undefined
-      throw error
-    })
+  private async load(): Promise<SandboxRecord[]> {
+    if (this.records) return this.records
+    const stored = this.stored.load()
+    // Containers are found by these records, so one that cannot be understood is not passed over.
+    if (!stored.every(isSandboxRecord)) throw new Error('Could not read the sandbox records.')
+    return this.records = stored
   }
 
-  /** All record changes share the policy queue. Publish only after the atomic rename succeeds. */
-  private async persist(records: SandboxRecord[], snapshot = records): Promise<void> {
-    await writeTextAtomic(this.dependencies.file, `${JSON.stringify(snapshot, null, 2)}\n`, 0o600)
-    this.records = Promise.resolve(records)
+  /** All record changes share the policy queue. Publish only after they were saved. */
+  private persist(records: SandboxRecord[], snapshot = records): void {
+    this.stored.save(snapshot)
+    this.records = records
   }
 
   async exists(id: string): Promise<boolean> {

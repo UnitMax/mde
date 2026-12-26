@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
 import type {
   MoveTodoTaskRequest,
   UpdateTodoProjectRequest,
@@ -14,10 +13,8 @@ import type {
   TodoTask
 } from '@shared/types'
 import { TODO_DONE_COLUMN_ID, TODO_OPEN_COLUMN_ID, TODO_STARTED_COLUMN_ID } from '@shared/todo'
-import { writeJsonAtomic } from './atomic-json'
-import { parseStoredObject, readStoredText } from './stored-file'
-
-const FILE_NAME = 'workspace.json'
+import type { Database } from './database'
+import { StoredList } from './stored-list'
 
 export const DEFAULT_TODO_COLUMNS: readonly TodoColumn[] = [
   { id: TODO_OPEN_COLUMN_ID, name: 'To Do' },
@@ -27,18 +24,19 @@ export const DEFAULT_TODO_COLUMNS: readonly TodoColumn[] = [
 
 const TODO_SHORTHAND_PATTERN = /^[A-Z][A-Z0-9]{1,9}$/
 
-let storeDir: string | null = null
+/** The two lists of the database, whose order is the one To Do shows. */
+let stored: { db: Database; projects: StoredList<TodoProject>; tasks: StoredList<TodoTask> } | null = null
 let cache: WorkspaceData | null = null
 
-/** Called once from main/index.ts with app.getPath('userData'). */
-export function initWorkspaceStore(dir: string): void {
-  storeDir = dir
+/** Called once from main/index.ts with the open database. */
+export function initWorkspaceStore(db: Database): void {
+  stored = { db, projects: new StoredList(db, 'todo_project'), tasks: new StoredList(db, 'todo_task') }
   cache = null
 }
 
-function storeFile(): string {
-  if (!storeDir) throw new Error('Workspace store used before initWorkspaceStore()')
-  return join(storeDir, FILE_NAME)
+function lists(): NonNullable<typeof stored> {
+  if (!stored) throw new Error('Workspace store used before initWorkspaceStore()')
+  return stored
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -199,29 +197,19 @@ export function validateWorkspace(raw: unknown): WorkspaceData {
   return { todoProjects, todoTasks }
 }
 
-/**
- * Reads the file once; a missing one is an empty To Do. Throws a `StoredFileError` when it is there but cannot be used,
- * so nothing is saved over it, and the next call reads it again.
- */
 export async function loadWorkspace(): Promise<WorkspaceData> {
-  if (cache) return cache
-  const file = storeFile()
-  const text = await readStoredText(file)
-  cache = validateWorkspace(text === null ? {} : parseStoredObject(file, text, ['todoProjects', 'todoTasks']))
+  const { projects, tasks } = lists()
+  cache ??= validateWorkspace({ todoProjects: projects.load(), todoTasks: tasks.load() })
   return cache
 }
 
-/** Serialises writes so rapid mutations cannot interleave their renames. */
-let writeQueue: Promise<void> = Promise.resolve()
-
-function enqueueWrite(workspace: WorkspaceData): Promise<void> {
-  const run = writeQueue.then(() => persist(workspace))
-  writeQueue = run.catch(() => undefined)
-  return run
-}
-
-function persist(workspace: WorkspaceData): Promise<void> {
-  return writeJsonAtomic(storeFile(), workspace)
+/** Writes what changed. Throws when it cannot; the change then stays in memory, and the next one writes it too. */
+function persist({ todoProjects, todoTasks }: WorkspaceData): void {
+  const { db, projects, tasks } = lists()
+  db.transaction(() => {
+    projects.save(todoProjects)
+    tasks.save(todoTasks)
+  })
 }
 
 export async function createTodoProject(input: NewTodoProject): Promise<TodoProject> {
@@ -237,7 +225,7 @@ export async function createTodoProject(input: NewTodoProject): Promise<TodoProj
     createdAt: new Date().toISOString()
   }
   cache = { ...workspace, todoProjects: [...workspace.todoProjects, project] }
-  await enqueueWrite(cache)
+  persist(cache)
   return project
 }
 
@@ -258,7 +246,7 @@ export async function updateTodoProject(
   const todoProjects = [...workspace.todoProjects]
   todoProjects[index] = updated
   cache = { ...workspace, todoProjects }
-  await enqueueWrite(cache)
+  persist(cache)
   return updated
 }
 
@@ -269,7 +257,7 @@ export async function removeTodoProject(id: string): Promise<void> {
     todoProjects: workspace.todoProjects.filter((project) => project.id !== id),
     todoTasks: workspace.todoTasks.filter((task) => task.todoProjectId !== id)
   }
-  await enqueueWrite(cache)
+  persist(cache)
 }
 
 /** Adds a task at the top of its column. */
@@ -300,7 +288,7 @@ export async function createTodoTask(input: NewTodoTask): Promise<TodoTask> {
   const todoProjects = [...workspace.todoProjects]
   todoProjects[projectIndex] = { ...project, nextTaskNumber: project.nextTaskNumber + 1 }
   cache = { ...workspace, todoProjects, todoTasks: [task, ...workspace.todoTasks] }
-  await enqueueWrite(cache)
+  persist(cache)
   return task
 }
 
@@ -342,7 +330,7 @@ export async function updateTodoTask(req: UpdateTodoTaskRequest): Promise<TodoTa
   if (updated.columnId === existing.columnId) todoTasks.splice(index, 0, updated)
   else todoTasks.push(updated)
   cache = { ...workspace, todoTasks }
-  await enqueueWrite(cache)
+  persist(cache)
   return updated
 }
 
@@ -370,12 +358,12 @@ export async function moveTodoTask(req: MoveTodoTaskRequest): Promise<TodoTask[]
   if (before) todoTasks.splice(todoTasks.findIndex((task) => task.id === before.id), 0, moved)
   else todoTasks.push(moved)
   cache = { ...workspace, todoTasks }
-  await enqueueWrite(cache)
+  persist(cache)
   return todoTasks
 }
 
 export async function removeTodoTask(id: string): Promise<void> {
   const workspace = await loadWorkspace()
   cache = { ...workspace, todoTasks: workspace.todoTasks.filter((task) => task.id !== id) }
-  await enqueueWrite(cache)
+  persist(cache)
 }

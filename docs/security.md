@@ -3,6 +3,20 @@
 Security-relevant design and maintenance notes. The privacy and network statement is in
 [`PRIVACY.md`](../PRIVACY.md).
 
+## Stored data
+
+MDE's data is in one SQLite file, `mde.db` in the user-data directory, made with mode 0600 on POSIX systems, as are the
+files SQLite makes beside it. The running MDE holds it alone. Only the API keys and the proxy password in it are encrypted
+(`safeStorage`); a sandbox's password and token, drafts and everything else are plain, and protected by the account and
+the disk's encryption. SQL is fixed text in main; values reach it only as bound parameters, and no channel takes SQL, a
+table or a setting's name outside a fixed list. SQLite's extensions cannot be loaded. What is deleted is overwritten
+(`secure_delete`), which cannot reach copies that a file system, an SSD or a backup keeps. Records are validated again
+when they are read, so a changed file can only hold what MDE could have stored.
+
+The import of the files of earlier versions reads and deletes only names on a fixed list in the user-data directory, also
+when the database names what is left to delete. Its backup is a file the person places, made with mode 0600. It is not
+encrypted, which the question says, and leaves out the MCP token.
+
 ## Network boundary
 
 MDE has no telemetry, remote crash uploader, updater or remote MCP client, and no direct provider client except
@@ -40,6 +54,13 @@ sender check against that window's own `WebContents`, main frame and `toasts.htm
 at most 512 code units or an `{ over }` boolean. The main window's channels are not reachable from it, and it cannot
 open windows or navigate. A toast's text reaches it only as text React renders; its actions stay in the main window.
 
+Two channels are synchronous and answer a window's preload before its page runs: `window-settings:load`, all of the
+window's settings, for the main window, and `toast-window:settings-load`, the one the theme is in, for the toasts'. They
+take no payload, make the same sender check, and answer `null` to anyone else, since a refused question that got no answer
+would block its window (`src/main/window-settings.ts`). `window-settings:save` accepts only names on the list in
+`src/shared/window-settings.ts` and texts of at most 1 Mi code units. Main keeps them and does not act on them; among them
+is the command that starts OpenCode, which main still takes only from `chat:configure`.
+
 Payload objects accept only declared own data properties. Unknown keys,
 inherited fields, custom prototypes, accessors and symbols are rejected,
 including within patches. Optional fields may be absent or
@@ -67,7 +88,7 @@ segments, backslashes or controls. Inbox requests (`inbox:set-read`,
 `inbox:set-archived`, `inbox:remove`) accept only an OpenCode session ID
 (`ses_` followed by letters, digits, `_` or `-`) and a boolean where one is
 expected (`inbox:remove` also takes an optional `removeWorktree` boolean); they
-change MDE's own `inbox.json` and never reach OpenCode, except that
+change MDE's own record of threads and never reach OpenCode, except that
 `removeWorktree` also runs `git worktree remove` (see "Inbox worktree boundary").
 `inbox:git-info` accepts only an `fld_` folder ID.
 Inbox folder requests (`inbox:folders-add`, `inbox:folders-update`,
@@ -81,7 +102,7 @@ which must be exactly one grapheme containing an emoji, at most 32 code units an
 `{ kind: 'monogram', text?, color? }`, whose `text` is one to three letters or digits and whose `color` is on the list;
 extra keys are rejected, and `inbox:folders-update` takes `icon: null` to clear it. The icon is
 only ever rendered as an SVG chosen from that list or as text, never as a URL, image data or
-markup, and the store validates it again when `inbox.json` is read. Chat requests
+markup, and the store validates it again when the folder is read. Chat requests
 (`chat:*`) accept `ses_`, `per_` and `frm_` IDs by pattern, prompts of at most
 100,000 code units without controls other than newline and tab, permission
 decisions from the fixed set `once`, `always`, `reject`, and form answers of
@@ -111,8 +132,7 @@ the terminal ID and its target; a changed WSL distro cannot inherit another
 distro's directory. Native paths must be absolute for the host and WSL paths must be plain absolute
 Linux paths. The directory is verified on disk before launch, with home as the fallback. The renderer
 cannot provide a restoration path through IPC. No agent command is restored, and Inbox conversation
-terminals continue to resolve their directory from the recorded API thread. Writes are serialized
-and atomic; graceful shutdown flushes pending records after stopping the PTYs.
+terminals continue to resolve their directory from the recorded API thread.
 
 The clipboard has two channels. `clipboard:write-text` carries the text to write (up to 2 Mi code
 units). `clipboard:paste` carries nothing and returns nothing: the main process calls
@@ -196,7 +216,8 @@ the validated `chat:*` channels.
   request; its live changes are passed on by `chat:watch-subagent` under the same check), prompt, interrupt, agent and model switch, permission and form
   list/reply (a subagent's found in the directory's pending lists and answered in its session only when its parents
   lead to the thread), the project's saved "Always allow" approvals (listed by the thread's folder; one is removed only when
-  that list holds it), session update, staging or clearing a revert, fork, compact, one-off text generation for a
+  that list holds it), session update, deleting a session (only that of a recorded
+  thread, when the person ticked it in the delete dialog), staging or clearing a revert, fork, compact, one-off text generation for a
   side question, running a slash command of the session, reading the goal plugin's state, listing or cancelling the inbox items the service holds for a busy agent, changing their
   delivery, and listing, connecting and disconnecting MCP servers). The skill list (`GET /api/skill`)
   takes only the `location[directory]` query. OpenCode answers with each skill's full text and file path;
@@ -349,13 +370,13 @@ again when the worktree is made. `chat:drafts` takes no payload and returns text
 
 `chat:draft` is a fixed, validated union of draft load/text/prepend/add/tree/remove/clear/flush operations.
 Keys name an existing Inbox thread or folder. Binary uploads are bounded Uint8Arrays; generated
-IDs reference only files owned by that draft. Original filenames never form storage paths.
+IDs reference only files owned by that draft. Original filenames are stored as text and never form a path.
 Sidebar sources resolve through known sessions/folders and bounded regular-file reads with
 real-path containment checks, including in WSL. Renderer payloads cannot supply service URLs,
 file URLs, shell commands, or storage paths. Attachment contents are never logged.
 
-Draft files and their atomic index use private permissions on POSIX systems, and live under the
-app's user-data directory. They are not encrypted. Generated thumbnails are raster data URLs, made
+Drafts and the bytes of their files are in MDE's database, which has private permissions on POSIX
+systems. They are not encrypted. Generated thumbnails are raster data URLs, made
 only of a picture whose header gives at most 50 million pixels, checked before decoding;
 remote image URLs and attachment HTML are never rendered.
 
@@ -504,7 +525,7 @@ object takes no other key, so the renderer cannot name a path, a remote or a com
   folders recorded for that root; if Git refuses, nothing is dropped. Drafts written for such a
   folder are kept and open in another folder.
 
-`inbox.json` stores the worktree record (the repository directory, the root, the branch and the
+The database stores the worktree record (the repository directory, the root, the branch and the
 base) on the thread and on the folder entry, and is validated on load like every other field; a
 malformed record on a folder is dropped and the folder stays.
 
@@ -599,7 +620,7 @@ page can send. `automations:save` is validated like `chat:create` (folder ID, ag
 prompt text, permission mode, worktree base), takes no attachments and no branch name, and its schedule must
 pass `isAutomationSchedule` (an interval of 5 minutes to 28 days, or a time of day with distinct days of the
 week); the other channels take only an `aut_…` ID. The main process checks the same fields again when it
-saves and when it reads `inbox-automations.json`, drops entries that fail, and keeps at most 100. A run goes
+saves and when it reads them back, drops entries that fail, and keeps at most 100. A run goes
 through `InboxChatService.create`, the same path and checks as a thread started by hand; nothing else can be
 scheduled, and neither agents nor the MDE MCP can create or change automations. The scheduler starts at most
 one thread per automation per look, moves the next run past now and writes the file before starting, and
@@ -650,8 +671,8 @@ container isolation itself is Docker's. What MDE adds:
   destination can receive sandbox data. They highlight known upload services and flag broad wildcard
   rules separately. The list is advisory. Unlisted hosts can also receive data, and the warnings do
   not change how the proxy enforces rules.
-- **Keys stay out.** Endpoint keys and the upstream proxy password are stored with `safeStorage` in `sandbox.json`
-  (mode 0600) and never returned over IPC. Only the proxy gets them, in the policy, and holds them in memory only:
+- **Keys stay out.** Endpoint keys and the upstream proxy password are stored encrypted with `safeStorage` in MDE's database
+  and never returned over IPC. Only the proxy gets them, in the policy, and holds them in memory only:
   they are gone when the proxy stops, is blocked or its 30-second lease runs out. The agent holds a placeholder,
   and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the
   real key. The broker only reaches the configured base URLs, and it adds the key on its own only to inference
@@ -679,7 +700,7 @@ container isolation itself is Docker's. What MDE adds:
   If both Docker and an older proxy are unreachable, MDE cannot confirm isolation until contact returns.
 - **The proxy's own ports.** The control API and OpenCode forward are published on 127.0.0.1 and bound in the
   container to its egress address only, so the agent cannot reach them. The control API needs a random 32-byte
-  token; OpenCode needs its random password. Both are in `sandboxes.json` (mode 0600).
+  token; OpenCode needs its random password. Both are in the sandbox's record in MDE's database, as plain text.
 - **Generated files.** URLs, image names and mirrors in the settings are refused when they contain whitespace,
   quotes, `$`, backticks or backslashes before they go into a Dockerfile or `settings.xml`; the build proxy is passed
   as a build argument and not kept in the image. Image recipes never add Dockerfile text of their own. Package names,
@@ -699,7 +720,7 @@ container isolation itself is Docker's. What MDE adds:
   options and environment there as well, reads files with the same containment checks as in WSL (no link out of
   the folder), and treats the output like any repository's. Fetch is refused there.
 - **A terminal in a sandbox** is `docker exec` into the agent container as uid 1000, named by an Inbox terminal pane
-  key that main parses itself (`@shared/sandbox-terminal`); only a sandbox in `sandboxes.json` is
+  key that main parses itself (`@shared/sandbox-terminal`); only a sandbox MDE has a record of is
   accepted. The shell has the agent's network rules. Folders it reports are ignored, so its
   output cannot point MDE's host-side Git, Files or folder buttons at a host path. A clipboard write it asks for
   (OSC 52) always needs the person's approval, whatever the OSC 52 setting, and Inbox terminal panes cannot be
@@ -753,8 +774,8 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
   Inbox's limit; both delete its kept decisions. A review whose thread is no longer in the Inbox is refused before
   sending, as MDE can no longer tell which sandbox would have to allow and count it.
 - **Kept decisions are history, never permissions.** Who approved or rejected each call is saved per thread
-  (`review-history.ts`, `inbox-reviews/<thread ID>.json`), written only by main and read strictly, so the row marks
-  survive a restart. Nothing reads these records to answer a request: a changed or planted file can only change what a
+  (`review-history.ts`), written only by main and read strictly, so the row marks
+  survive a restart. Nothing reads these records to answer a request: a changed or planted record can only change what a
   row says, never what an agent may do. Lasting approvals remain OpenCode's own "Always allow". The record identifies
   the call by ID. The reason (up to 300 characters) can quote a command, file content or user message.
 - **Sandbox threads stay inside their sandbox's boundary.** MDE sends review requests from the host, past the
@@ -765,7 +786,7 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
   limit, counts the bytes and logs the call as `reviewer`. A refusal, including a sandbox whose policy was
   revoked, leaves the request to the person with the reason. This check at send time also covers forks and a
   reviewer setting changed after a thread began.
-- **The key stays in main.** It is stored with `safeStorage` (`tool-reviewer.json`, mode 0600), sent only as the
+- **The key stays in main.** It is stored encrypted with `safeStorage`, sent only as the
   `Authorization` header to the configured endpoint, and never returned over IPC: `tool-reviewer:settings` says only
   whether one is saved. Saving a different scheme, host or port, or clearing the endpoint, removes the old key.
   The endpoint must be https, or http on `localhost`, `127.0.0.1` or `[::1]`, with no
@@ -777,17 +798,17 @@ The Browser tab of the Inbox sidebar shows web apps under development. It ships 
 which can be older than a current browser, so the boundary is what it loads rather than how new it is.
 
 - **Off by default.** The browser exists only after the person enables it in Settings → Browser (`enabled` in
-  `browser.json`). While it is off, the main process refuses to make tabs and cancels every request of its session;
+  its setting). While it is off, the main process refuses to make tabs and cancels every request of its session;
   turning it off closes all tabs and keeps the allowed hosts and browsing data.
 
 - **Only local and allowed hosts.** Every request of every page (documents, frames, scripts, styles, fonts,
   images, `fetch`, WebSockets, redirects, service worker scripts) passes `session.webRequest.onBeforeRequest` on the
   browser's own session before it is sent. `classifyBrowserRequest` (`src/shared/browser.ts`) lets through
   `http`, `https`, `ws` and `wss` to loopback (`localhost` and `*.localhost`, `127.0.0.0/8`, `[::1]`, `0.0.0.0`)
-  and to the hosts in `<userData>/browser.json`, plus inline `data:`, `blob:` and `about:` content; everything else,
+  and to the allowed hosts, plus inline `data:`, `blob:` and `about:` content; everything else,
   including `file:` and URLs with a user name or password, is cancelled. A host is allowed by its exact name, on
-  every port, never by wildcard; at most 100 are kept, and the file is checked again when read. A host is allowed
-  only once `browser.json` with it is written, so a failed save leaves it refused and no later save keeps it; a
+  every port, never by wildcard; at most 100 are kept, and they are checked again when read. A host is allowed
+  only once it is saved, so a failed save leaves it refused and no later save keeps it; a
   removed host is refused at once, and a removal that could not be saved stays listed in Settings, saying that the host comes back
   next start, with Save again to retry it (any later write that works keeps it too).
 - **Local addresses only from local pages.** A part of a page (a frame, script, image, `fetch`, WebSocket, worker or
@@ -822,7 +843,7 @@ which can be older than a current browser, so the boundary is what it loads rath
   permissions or IPC with MDE's window; `assertIpcSender` still accepts only the window's own page. Spell
   checking is off, so no dictionary is downloaded.
 - **WebRTC off by default.** WebRTC connections never pass the request filter, so unless the person allows WebRTC in
-  Settings → Browser (`webrtc` in `browser.json`), `onHeadersReceived` puts Chromium's connection allowlist on every
+  Settings → Browser (`webrtc` in its setting), `onHeadersReceived` puts Chromium's connection allowlist on every
   response (`withoutWebRTC`). Without one from the server it is `("*://*:*/*"); redirects=allow`
   (`BLOCK_WEBRTC_HEADER`): every address and redirects allowed, leaving hosts to the request filter, and all WebRTC
   blocked, which is its default. A server's own allowlist is kept, so its address and redirect rules still apply,
@@ -844,14 +865,18 @@ which can be older than a current browser, so the boundary is what it loads rath
   but WebRTC over TCP (a TURN relay, or ICE-TCP) reaches any host; Settings warns about this beside the switch and
   PRIVACY.md says so. Allowing WebRTC is saved first and only then put in force, so a failed save changes nothing;
   taking it away is in force at once, and stays so for the session even if the choice could not be saved (Settings
-  then says MDE will start with it on, with **Save again**; any later successful write of `browser.json` also saves
-  it). Writes of `browser.json` run one at a time, each from the values in force when its turn comes, so a host saved
+  then says MDE will start with it on, with **Save again**; any later save of the browser's settings that works also saves
+  it). Each save writes the values in force at that moment in one step, so a host saved
   alongside cannot put back an earlier WebRTC choice; allowing WebRTC takes effect inside its own write. A page keeps the rule it was loaded with, so changing the switch closes every tab's page,
   including one kept alive under an "Allow <host>?" page, and opens it again from its address under the new rule
   (Go back on such a page loads the page under it again); a reload would leave the old page running until the new
   one committed.
-- **Clearing data.** Clear browsing data runs every step (storage, cache, HTTP auth cache) and reports a failure if
-  any step failed; the UI says "Cleared" only after all of them succeeded.
+- **Clearing data.** Clear browsing data runs every step (storage, cache, compiled scripts, what Chromium
+  remembers of HTTPS servers, HTTP auth cache) and reports a failure if
+  any step failed; the UI says "Cleared" only after all of them succeeded. Chromium's protection against tracking redirects
+  keeps a list of visited sites (`DIPS`) that none of its clearing calls removes, so that feature is off and the files are
+  deleted at the start (`src/main/browser-data.ts`). A page that is still open keeps its address in the session storage
+  until it is closed.
 - **Permissions and downloads.** The browser's session has the same deny-all permission policy as the window
   (camera, microphone, notifications, geolocation, clipboard reading, HID, serial, USB). A download is possible only
   from one of its tabs and always goes through the save dialog.
@@ -860,8 +885,7 @@ which can be older than a current browser, so the boundary is what it loads rath
   drop-down terminal covers the panel, the page is taken off the window (no picture of it is taken), so the native view cannot hide MDE's own UI or take clicks meant for it.
 - **IPC.** `browser:*` channels take a `brt_<uuid>` tab ID, an address of at most 8192 characters, one of five
   actions (back, forward, reload, stop, devtools) or a host; the main process parses every address again.
-  `browser:history` takes nothing and returns the pages opened; only http(s) addresses are kept or read back from
-  `browser-history.json`, and opening one from the list goes through the same navigation and host check as a typed
+  `browser:history` takes nothing and returns the pages opened; only http(s) addresses are kept or read back, and opening one from the list goes through the same navigation and host check as a typed
   address. Developer
   tools open in a window of their own.
 
@@ -918,8 +942,8 @@ place where something other than the window can ask the main process to act, so 
   same, within the limits above. Removing the entry (Settings → MDE MCP → Remove) stops it.
 - **Stopped while MDE is closed.** On quitting MDE disconnects the server through OpenCode's service and on
   starting connects it again (`standby.ts`). The server name is the fixed `mde`, never one read from a file or
-  an answer, and the directories are ones MDE itself sent to the service in this run; the file that carries
-  them to the next start (`mde-mcp-standby.json`, mode 0600) is re-validated on reading and used only as the
+  an answer, and the directories are ones MDE itself sent to the service in this run; the setting that carries
+  them to the next start (`mcp-standby`) is re-validated on reading and used only as the
   directory of a list and a connect request for `mde`. It can make OpenCode load a directory, nothing more.
   Before each try, including the first list, MDE reads OpenCode's global configuration again and goes on only
   if `mde` is a local server whose command is exactly this copy of MDE. An entry pointed elsewhere while MDE was
@@ -936,7 +960,7 @@ place where something other than the window can ask the main process to act, so 
 - **Terminals agents open.** `open_terminal` can make a shell run a command, which OpenCode's own permission
   rules for shell commands (a `bash` rule of `ask` or `deny`, the plan agent) do not see. So commands wait
   for the person by default: the pane shows the whole command on an approval bar and nothing is typed until
-  **Run**. **Run without asking** (Settings → MDE MCP, kept in `mde-mcp.json`) and **Run, and allow
+  **Run**. **Run without asking** (Settings → MDE MCP, kept with MDE's settings) and **Run, and allow
   for an hour** (in memory only; the settings can only clear it, `agent-terminal:decide` and the settings
   channel cannot set or extend it) are the person's choice. A command must be one line of at most 2,000
   characters with no control characters (no second command through a line break, no escape sequences for the

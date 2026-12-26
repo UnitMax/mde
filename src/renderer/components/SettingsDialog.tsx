@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { VoiceSettings } from '@/voice/VoiceSettings'
-import { Mic, Bell, Bot, Box, Globe, Inbox, Info, Keyboard, Palette, Plug, Search, SquareTerminal, X } from 'lucide-react'
+import { Mic, Bell, Bot, Box, Database, Globe, Inbox, Info, Keyboard, Palette, Plug, Search, SquareTerminal, X } from 'lucide-react'
 import { MdeMcpSettings } from '@/components/inbox/MdeMcpSettings'
+import { StoredDataFolderButton, StoredDataSettings } from '@/components/settings/StoredDataSettings'
 import { ToolReviewerSettings } from '@/components/inbox/ToolReviewerSettings'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -61,6 +62,7 @@ const SECTION_GROUPS: Array<{ label: string; sections: SectionInfo[] }> = [
       { id: 'notifications', label: 'Notifications', Icon: Bell },
       { id: 'voice', label: 'Voice', Icon: Mic },
       { id: 'shortcuts', label: 'Keyboard shortcuts', Icon: Keyboard },
+      { id: 'stored-data', label: 'Stored data', Icon: Database },
     ],
   },
   {
@@ -252,6 +254,17 @@ export function SettingsDialog(): JSX.Element {
         action={<ResetShortcuts />}
       >
         <KeyboardShortcutsSettings escapeExitsFullscreen={settings.escapeExitsFullscreen} />
+      </SettingsPage>
+    ),
+    'stored-data': () => (
+      <SettingsPage
+        title="Stored data"
+        description="What is kept on this computer, and how to remove it."
+        searching={searching}
+        icon={<Database aria-hidden className="h-3.5 w-3.5" />}
+        action={<StoredDataFolderButton />}
+      >
+        <StoredDataSettings onSection={selectSection} />
       </SettingsPage>
     ),
     inbox: () => (

@@ -1,4 +1,5 @@
 import type { ChatDraftList, ChatDraftRequest, ImageReadResponse } from '@shared/types'
+import type { StoredDraftSize } from '@shared/stored-data'
 import type { ChatImageRequest } from '@shared/ipc'
 import type { InboxAsideHistory } from './asides'
 import { ReviewHistory } from './review-history'
@@ -383,7 +384,7 @@ export class InboxChatService {
       changed: (threadId) => {
         if (this.subscribed.has(threadId)) this.dependencies.send({ type: 'requests', threadId })
       },
-      remember: (threadId, call) => this.reviews.add(threadId, {
+      remember: async (threadId, call) => this.reviews.add(threadId, {
         callId: call.callId,
         by: call.by,
         decision: 'once',
@@ -754,6 +755,21 @@ export class InboxChatService {
     return imageResponse(bytes)
   }
 
+  /** Writes typing that is still only in memory. */
+  async saveDrafts(): Promise<void> {
+    await this.dependencies.drafts?.save()
+  }
+
+  /** Deletes the kept side questions of every thread. */
+  clearAsides(): void {
+    this.dependencies.asides?.clear()
+  }
+
+  /** Every draft that holds something, with the room it takes. */
+  async draftSizes(): Promise<StoredDraftSize[]> {
+    return (await this.dependencies.drafts?.sizes()) ?? []
+  }
+
   /** The new-thread drafts that have something in them, newest change first, and the threads with an unsent message. */
   async drafts(): Promise<ChatDraftList> {
     this.assertEnabled()
@@ -764,29 +780,40 @@ export class InboxChatService {
   }
 
   /**
-   * Deletes a thread from the Inbox with everything MDE keeps for it: its draft, side questions and the decisions on
-   * its tool calls. Its running reviews end in the same step as its record goes, so none outlives the thread, and none
-   * is lost when one of the files cannot be deleted and the thread stays.
+   * Deletes a thread's conversation from OpenCode, with those of its subagents. One that is already gone there counts as
+   * deleted. Only the person's own choice does this, and the thread itself stays: `forgetThread` is the next step.
+   */
+  async deleteConversation(threadId: string): Promise<void> {
+    this.assertEnabled()
+    const thread = this.thread(threadId)
+    try {
+      await this.dependencies.client.request(thread.target, 'session.remove', { params: { sessionID: thread.id } })
+    } catch (error) {
+      if (!(error instanceof OpenCodeServiceError) || error.status !== 404) throw error
+      // A route the service does not know answers 404 with no body; a missing session says so by name.
+      if (error.tag === undefined) throw new Error('This OpenCode cannot delete conversations. Update OpenCode and try again.')
+    }
+  }
+
+  /**
+   * Deletes a thread from the Inbox with everything MDE keeps for it: its draft, and with its row in the database its
+   * side questions and the decisions on its tool calls. Its running reviews end in the same step, so none outlives it.
    */
   async forgetThread(threadId: string): Promise<void> {
     await this.dependencies.drafts?.remove(`thread:${threadId}`)
-    await this.dependencies.asides?.remove(threadId)
-    await this.reviews.remove(threadId)
+    this.reviews.forget(threadId)
     this.gate.forget(threadId)
     this.dependencies.recorder.remove(threadId)
   }
 
   /**
-   * A thread dropped out as the oldest beyond the limit: its reviews stop and its kept decisions are deleted, as on a
-   * delete. Its unsent draft is the person's own text and is left alone here. Nobody waits for this, so a file that
-   * cannot be deleted never fails the thread that was just started.
+   * A thread dropped out as the oldest beyond the limit: its reviews stop. The database let go of what was kept for it
+   * with its row; here the draft goes from memory too, which nothing could open any more.
    */
   private forgetEvicted(threadId: string): void {
     this.gate.forget(threadId)
-    this.reviews.remove(threadId).catch((error: unknown) => {
-      // Without the path: it names the user's profile folder.
-      console.warn(`[inbox] Could not delete the review decisions of a thread beyond the limit (${(error as NodeJS.ErrnoException).code ?? 'error'}).`)
-    })
+    this.reviews.forget(threadId)
+    void this.dependencies.drafts?.remove(`thread:${threadId}`).catch(() => undefined)
   }
 
   /**
@@ -1251,14 +1278,14 @@ export class InboxChatService {
     }
     const text = parseGeneratedText(answer)
     if (!text) throw new Error('OpenCode gave no answer. Try asking again.')
-    const entry = await this.dependencies.asides?.add(thread.id, question, text)
+    const entry = this.dependencies.asides?.add(thread.id, question, text)
       ?? { id: `${this.dependencies.now()}`, question, answer: text, askedAt: this.dependencies.now() }
     return { text, entry }
   }
 
   /** The thread's answered side questions, oldest first. */
   async asideHistory(request: ChatAsideHistoryRequest): Promise<ChatAsideEntry[]> {
-    return await this.dependencies.asides?.list(request.threadId) ?? []
+    return this.dependencies.asides?.list(request.threadId) ?? []
   }
 
   /**
@@ -1609,7 +1636,7 @@ export class InboxChatService {
       // A subagent's request that cannot be listed is no reason to hide the thread's own.
       this.subagentRequests(thread).catch((): ChatRequests => ({ permissions: [], forms: [] })),
     ])
-    const decisions = await this.reviews.list(threadId)
+    const decisions = this.reviews.list(threadId)
     const reviewedCalls: Record<string, ChatReviewedCall> = {}
     const answeredCalls: Record<string, ChatPermissionDecision> = {}
     // Oldest first, so a later decision on the same call is the one shown.
@@ -1799,8 +1826,7 @@ export class InboxChatService {
     const reviewed = thread.permissionMode === 'reviewed'
     const callId = await this.answerPermission(request, reviewed)
     if (!reviewed || !callId) return
-    await this.reviews.add(thread.id, { callId, by: 'you', decision: request.decision, at: this.dependencies.now() })
-      .catch(() => undefined)
+    this.reviews.add(thread.id, { callId, by: 'you', decision: request.decision, at: this.dependencies.now() })
     if (this.subscribed.has(thread.id)) this.dependencies.send({ type: 'requests', threadId: thread.id })
   }
 

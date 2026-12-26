@@ -5,6 +5,7 @@ import type { TerminalReadRequest } from '@shared/terminal-references'
 import type { InboxAutomation } from '@shared/automations'
 import type { BrowserState } from '@shared/browser'
 import type { SandboxState } from '@shared/sandbox'
+import { WINDOW_SETTINGS_LOAD, type WindowSettings } from '@shared/window-settings'
 import type {
   ChatEvent,
   InboxThread,
@@ -20,6 +21,10 @@ function subscribe<T>(channel: string, listener: (payload: T) => void): () => vo
 }
 
 const api: RendererApi = {
+  windowSettings: {
+    initial: (ipcRenderer.sendSync(WINDOW_SETTINGS_LOAD) as WindowSettings | null) ?? {},
+    save: (setting, value) => ipcRenderer.invoke(IpcChannels.windowSettingsSave, { setting, value }),
+  },
   voice: {
     onInterrupted: (listener) => subscribe(IpcEvents.voiceInterrupted, listener),
     model: (action) => ipcRenderer.invoke(IpcChannels.voiceModel, action),
@@ -232,6 +237,15 @@ const api: RendererApi = {
     stop: (req) => ipcRenderer.invoke(IpcChannels.sandboxStop, req),
     remove: (req) => ipcRenderer.invoke(IpcChannels.sandboxRemove, req),
     onChanged: (listener) => subscribe<SandboxState>(IpcEvents.sandboxChanged, listener)
+  },
+  storedData: {
+    read: () => ipcRenderer.invoke(IpcChannels.storedData),
+    drafts: () => ipcRenderer.invoke(IpcChannels.storedDrafts),
+    openCode: () => ipcRenderer.invoke(IpcChannels.storedOpenCode),
+    reveal: () => ipcRenderer.invoke(IpcChannels.storedReveal),
+    revealOpenCode: (target) => ipcRenderer.invoke(IpcChannels.storedOpenCodeReveal, target),
+    clearSideChats: () => ipcRenderer.invoke(IpcChannels.storedSideChatsClear),
+    removeDamaged: (req) => ipcRenderer.invoke(IpcChannels.storedDamagedRemove, req)
   },
   quit: {
     settings: () => ipcRenderer.invoke(IpcChannels.quitSettings),

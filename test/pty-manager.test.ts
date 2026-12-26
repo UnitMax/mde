@@ -409,7 +409,6 @@ describe('PtyManager runtime terminal identities', () => {
     nextRun.dispose('pane-a')
     expect(nextRun.savedDirectory('pane-a', source)).toBeUndefined()
     expect(nextRun.savedDirectory('pane-b', source)).toBe(second)
-    await saved.flush()
   })
 
   it('updates the stored WSL directory after a prompt reports cd', () => {
