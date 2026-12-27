@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { openDatabase } from '../src/main/store/database'
 import { currentDataFolder, dataHome, moveDataFolder } from '../src/main/data-folder'
 
 let root = ''
@@ -81,7 +82,27 @@ describe('where MDE keeps its data', () => {
     old()
     writeFileSync(join(from(), 'moved-to-local'), '')
     mkdirSync(to())
-    writeFileSync(join(to(), 'mde.db'), 'new')
+    openDatabase(join(to(), 'mde.db')).close()
+    expect(move()).toBe(to())
+    expect(existsSync(from())).toBe(false)
+  })
+
+  it.each(['missing', 'empty', 'zip', 'damaged', 'partial'])('keeps the original when the destination is %s', (state) => {
+    old()
+    writeFileSync(join(from(), 'moved-to-local'), '')
+    if (state !== 'missing') mkdirSync(to())
+    if (state === 'zip') writeFileSync(join(to(), 'backup.zip'), 'backup')
+    if (state === 'damaged') writeFileSync(join(to(), 'mde.db'), 'broken')
+    if (state === 'partial') writeFileSync(join(to(), 'inbox.json'), 'different')
+    move()
+    expect(readFileSync(join(from(), 'inbox.json'), 'utf8')).toBe('threads')
+    expect(existsSync(join(from(), 'moved-to-local'))).toBe(false)
+  })
+
+  it('accepts a matching legacy copy before conversion', () => {
+    old()
+    cpSync(from(), to(), { recursive: true })
+    writeFileSync(join(from(), 'moved-to-local'), '')
     expect(move()).toBe(to())
     expect(existsSync(from())).toBe(false)
   })

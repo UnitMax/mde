@@ -106,7 +106,9 @@ a sandbox in one deletes it for the other. `--user-data-dir=<folder>` uses that 
 **Data folder.** The user-data directory is Electron's, except on Windows: `%LOCALAPPDATA%\mde` instead of `%APPDATA%\mde`,
 which is the roaming part of the profile (`src/main/data-folder.ts`). MDE up to 0.2.1 was there, so before Electron opens the
 folder the first start moves it whole, with the key of the saved API keys (`Local State`) and the MDE browser's storage. It
-is a rename; from another drive or a network share it is a copy, after which the old folder is deleted. While an earlier MDE is
+is a rename. From another drive or a network share it is a copy, after which the old folder is deleted. Before retrying
+an interrupted deletion, MDE verifies the destination has a valid MDE database or matching copies of the old files.
+If verification fails it retires the cleanup marker and preserves the source. While an earlier MDE is
 open or a file is in use, MDE goes on in the old folder and tries again at the next start. The MCP bridge, a process of its
 own, works out the same folder at each call without moving it, and has none of its files open (see "MDE MCP"). A folder with data in the new place always wins, so what an earlier version
 writes when it is used again is left alone. `--user-data-dir` switches all of this off.

@@ -220,6 +220,23 @@ export function parsed(text: string): unknown {
   }
 }
 
+/** Checks an existing Windows migration destination without creating or upgrading a database there. */
+export function validDatabase(file: string): boolean {
+  let db: DatabaseSync | undefined
+  try {
+    db = new DatabaseSync(file, { readOnly: true })
+    const version = db.prepare('PRAGMA user_version').get()?.user_version
+    if (typeof version !== 'number' || version < 1 || version > STEPS.length) return false
+    db.prepare('SELECT id, data FROM thread LIMIT 0').all()
+    db.prepare('SELECT key, value FROM setting LIMIT 0').all()
+    return db.prepare('PRAGMA quick_check(1)').get()?.quick_check === 'ok'
+  } catch {
+    return false
+  } finally {
+    db?.close()
+  }
+}
+
 /**
  * Opens the database, making an empty one when there is none. Throws a `StoredFileError` when the file is there but
  * cannot be used, and never writes over it then.

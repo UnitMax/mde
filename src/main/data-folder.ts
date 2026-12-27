@@ -1,7 +1,7 @@
-import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, win32 } from 'node:path'
 import { dataFolderInUse } from './dev-data'
-import { DATABASE_FILE } from './store/database'
+import { DATABASE_FILE, validDatabase } from './store/database'
 import { isOldFile } from './store/import/old-files'
 
 export const DATA_FOLDER = 'mde'
@@ -25,7 +25,7 @@ const holdsData = (folder: string): boolean => names(folder).some((name) => name
 
 /** Whether the data is still where MDE up to 0.2.1 had it, and the new place has none. */
 function stillAt(from: string, to: string): boolean {
-  if (from === to || !existsSync(from) || existsSync(join(from, MOVED)) || holdsData(to)) return false
+  if (from === to || !existsSync(from) || holdsData(to)) return false
   return holdsData(from) || names(to).length === 0
 }
 
@@ -33,6 +33,29 @@ function stillAt(from: string, to: string): boolean {
 export function currentDataFolder(appData: string, home: string): string {
   const [from, to] = [join(appData, DATA_FOLDER), join(home, DATA_FOLDER)]
   return stillAt(from, to) ? from : to
+}
+
+function sameCopy(from: string, to: string): boolean {
+  const source = lstatSync(from)
+  const copy = lstatSync(to)
+  if (source.isDirectory() && copy.isDirectory()) {
+    return names(from).every((name) => CACHES.has(name) || sameCopy(join(from, name), join(to, name)))
+  }
+  return source.isFile() && copy.isFile() && source.size === copy.size && readFileSync(from).equals(readFileSync(to))
+}
+
+/** A marker alone can survive a lost destination. A ZIP or a partial copy is not enough to delete the source. */
+function copiedData(from: string, to: string): boolean {
+  try {
+    if (!lstatSync(to).isDirectory()) return false
+    const db = join(to, DATABASE_FILE)
+    if (existsSync(db)) return lstatSync(db).isFile() && validDatabase(db)
+    if (existsSync(join(from, DATABASE_FILE))) return false
+    const files = names(from).filter((name) => name !== MOVED && !CACHES.has(name))
+    return files.some(isOldFile) && files.every((name) => sameCopy(join(from, name), join(to, name)))
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -43,8 +66,16 @@ export function currentDataFolder(appData: string, home: string): string {
 export function moveDataFolder(appData: string, home: string, platform: NodeJS.Platform = process.platform, rename: typeof renameSync = renameSync): string {
   const [from, to] = [join(appData, DATA_FOLDER), join(home, DATA_FOLDER)]
   if (from === to) return to
+  const marker = join(from, MOVED)
+  if (existsSync(marker) && !dataFolderInUse(from, platform)) {
+    if (copiedData(from, to)) discard(from)
+    // A later start may find a newly created empty database. Never use that to justify deletion.
+    else {
+      rmSync(marker, { force: true })
+      if (stillAt(from, to)) return from
+    }
+  }
   if (!stillAt(from, to)) {
-    if (existsSync(join(from, MOVED))) discard(from)
     mkdirSync(to, { recursive: true })
     return to
   }
