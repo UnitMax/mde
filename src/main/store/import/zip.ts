@@ -1,4 +1,6 @@
+import { randomUUID } from 'node:crypto'
 import { promises as fs } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 import { crc32, deflateRaw, inflateRaw } from 'node:zlib'
 
@@ -57,10 +59,10 @@ const uint32 = (value: number): Buffer => { const out = Buffer.alloc(4); out.wri
  */
 export async function writeZip(path: string, entries: readonly ZipEntry[]): Promise<void> {
   if (entries.length > COUNT_LIMIT) throw new Error('Too many files for one ZIP file.')
-  const partial = `${path}.part`
-  await fs.rm(partial, { force: true })
+  const partial = join(dirname(path), `.mde-${randomUUID()}.part`)
+  // Only a file we successfully created belongs to us to clean up.
+  const file = await fs.open(partial, 'wx', 0o600)
   try {
-    const file = await fs.open(partial, 'wx', 0o600)
     const sums = new Map<string, number>()
     try {
       const directory: Buffer[] = []

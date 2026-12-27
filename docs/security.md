@@ -15,7 +15,8 @@ when they are read, so a changed file can only hold what MDE could have stored.
 
 The import of the files of earlier versions reads and deletes only names on a fixed list in the user-data directory, also
 when the database names what is left to delete. Its backup is a file the person places, made with mode 0600. It is not
-encrypted, which the question says, and leaves out the MCP token. Backup traversal skips symbolic links, junctions
+encrypted, which the question says, and leaves out the MCP token. The ZIP writer creates a unique temporary file
+beside the chosen destination and only cleans up a file it created. Backup traversal skips symbolic links, junctions
 and special files. Before copying bytes, MDE checks the opened file's identity and resolved path. It checks both the
 chosen destination and its resolved parent to keep the ZIP out of locations migration deletes or replaces.
 Draft attachment import checks the same file identity and path. Linked files and linked attachment directories

@@ -33,6 +33,16 @@ describe('the backup ZIP file', () => {
     if (process.platform !== 'win32') expect((await fs.stat(path)).mode & 0o777).toBe(0o600)
   })
 
+  it('preserves an unrelated partial download beside the chosen ZIP on success and failure', async () => {
+    const path = join(directory, 'backup.zip')
+    await fs.writeFile(`${path}.part`, 'download')
+    await writeZip(path, [entry('a', 'first')])
+    await expect(writeZip(path, [{ ...entry('b', ''), read: async () => { throw new Error('busy') } }])).rejects.toThrow('busy')
+    expect(await fs.readFile(`${path}.part`, 'utf8')).toBe('download')
+    expect((await fs.readdir(directory)).sort()).toEqual(['backup.zip', 'backup.zip.part'])
+    expect(await read(path)).toEqual([['a', Buffer.from('first')]])
+  })
+
   it('is one other programs can open', async () => {
     const path = join(directory, 'backup.zip')
     await writeZip(path, files.map(([name, data]) => entry(name, data)))
