@@ -174,9 +174,9 @@ settings in `localStorage`. The first start without a database that finds any of
    then nothing is changed, and a failure leaves only the old files.
 4. Once the database is open it deletes the old files it took over (`finishImport`), which the database notes until it is
    done. An interrupted start goes on from there. Chromium's `Local Storage` folder goes at the next start, before
-   Chromium opens it. Before deleting each item MDE compares a temporary fingerprint of its file names, identities,
-   sizes and timestamps with the one from import. A changed item stays in place. LevelDB locks and diagnostic logs
-   are excluded because they can change on shutdown.
+   Chromium opens it: MDE has no use for it any more, and Chromium keeps the text of single entries after they are deleted.
+   What changed since the import goes too, since nothing would ever read or show it. Chromium itself changes that folder
+   after the import, so a comparison would keep it for good.
 
 Files an earlier version writes afterwards, when it is started again, are left alone and not read. The import can go once
 nobody updates from 0.2 any more.

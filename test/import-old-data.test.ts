@@ -13,7 +13,7 @@ import { QuitSettingsStore } from '../src/main/quit/settings'
 import { TerminalDirectoryStore } from '../src/main/pty/directories'
 import { openDatabase, type Database } from '../src/main/store/database'
 import { finishImport, importOldData, type ImportOptions } from '../src/main/store/import'
-import { cleanupFingerprint, isOldFile } from '../src/main/store/import/old-files'
+import { isOldFile } from '../src/main/store/import/old-files'
 import { oldSettings, oldZoom } from '../src/main/store/import/window'
 import { readZip } from '../src/main/store/import/zip'
 import { initWorkspaceStore, loadWorkspace } from '../src/main/store/workspace'
@@ -297,6 +297,18 @@ it('is not undone by what a database that is gone left beside it', async () => {
   await expect(new QuitSettingsStore(open()).get()).resolves.toEqual({ openCode: 'quit' })
 })
 
+it('deletes what it took over also when that changed since, as Chromium changes its own folder', async () => {
+  await old()
+  await expect(importOldData(options(['Continue Without Backup']).run)).resolves.toBe(true)
+  await write('workspace.json', { todoTasks: [], todoProjects: [] })
+  const db = open()
+  await finishImport(db, folder, true)
+  await write('Local Storage/leveldb/000003.log', 'METAACCESS:app://mde')
+  await finishImport(db, folder, false)
+  for (const name of ['workspace.json', 'Local Storage']) expect(existsSync(join(folder, name))).toBe(false)
+  expect(db.setting('import.cleanup')).toBeUndefined()
+})
+
 describe('the backup before it', () => {
   it('skips linked folders and files while keeping ordinary files beside them', async () => {
     await write('inbox-drafts/index.json', { version: 1, drafts: {} })
@@ -463,38 +475,11 @@ describe('an import that does not go through', () => {
     expect(existsSync(join(folder, 'inbox.json'))).toBe(true)
   })
 
-  it.each(['leveldb/000003.log', 'leveldb/000005.ldb'])('keeps later settings in %s across deferred cleanup', async (file) => {
-    await old()
-    await expect(importOldData(options(['Continue Without Backup']).run)).resolves.toBe(true)
-    const db = open()
-    await finishImport(db, folder, true)
-    await write(`Local Storage/${file}`, 'settings from an earlier version')
-    await finishImport(db, folder, false)
-    expect(await fs.readFile(join(folder, 'Local Storage', file), 'utf8')).toBe('settings from an earlier version')
-    expect(db.setting('import.cleanup')).toBeUndefined()
-  })
-
-  it('leaves a replaced file alone after an interrupted import', async () => {
-    await old()
-    await expect(importOldData(options(['Continue Without Backup']).run)).resolves.toBe(true)
-    await write('workspace.json', { todoTasks: [], todoProjects: [] })
-    const db = open()
-    await finishImport(db, folder, false)
-    expect(existsSync(join(folder, 'workspace.json'))).toBe(true)
-    expect(existsSync(join(folder, 'inbox.json'))).toBe(false)
-    expect(db.setting('import.cleanup')).toBeUndefined()
-  })
-
   it('deletes only files of its own, whatever the database says', async () => {
     await write('mcp-token', 'secret')
     await fs.writeFile(join(outside, 'mine.txt'), 'mine')
     const db = open()
-    const other = `../${outside.split(/[\\/]/).at(-1)}`
-    db.saveSetting('import.cleanup', { files: {
-      'mcp-token': await cleanupFingerprint(folder, 'mcp-token'),
-      [other]: await cleanupFingerprint(folder, other),
-      'mde.db': await cleanupFingerprint(folder, 'mde.db'),
-    } })
+    db.saveSetting('import.cleanup', { files: ['mcp-token', `../${outside.split(/[\\/]/).at(-1)}`, 'mde.db', 5] })
     await finishImport(db, folder, true)
     expect(existsSync(join(folder, 'mcp-token'))).toBe(true)
     expect(existsSync(join(outside, 'mine.txt'))).toBe(true)
