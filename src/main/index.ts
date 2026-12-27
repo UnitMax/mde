@@ -57,6 +57,7 @@ import { installPermissionPolicy } from './permissions'
 import { installRendererProtocol, registerRendererScheme } from './renderer-protocol'
 import { isMcpBridgeLaunch, mdeMcpCommand, startMdeMcp } from './mcp'
 import { BridgeStandby } from './mcp/standby'
+import { removeOldBridgeFolders } from './mcp/bridge-folder'
 import { startMcpBridge } from './mcp/bridge-main'
 import { AgentTerminals } from './mcp/agent-terminals'
 import { TerminalReferences } from './mcp/terminal-references'
@@ -387,14 +388,11 @@ if (!bridgeLaunch) registerRendererScheme()
 // On Windows the data moves out of the roaming profile. A development build keeps its data apart from the installed
 // app's, and can run beside it.
 let dataFolderReady = true
-if (!app.commandLine.hasSwitch('user-data-dir')) {
+if (!bridgeLaunch && !app.commandLine.hasSwitch('user-data-dir')) {
   try {
     const appData = app.getPath('appData')
     const home = dataHome(appData)
-    const installed = (): string => currentDataFolder(appData, home)
-    const folder = app.isPackaged
-      ? bridgeLaunch ? installed() : moveDataFolder(appData, home)
-      : bridgeLaunch ? join(home, DEV_DATA_FOLDER) : prepareDevData(home, process.platform, installed())
+    const folder = app.isPackaged ? moveDataFolder(appData, home) : prepareDevData(home, process.platform, currentDataFolder(appData, home))
     if (folder !== app.getPath('userData')) app.setPath('userData', folder)
   } catch (error) {
     console.error(`[app] ${error instanceof Error ? error.message : String(error)}`)
@@ -402,8 +400,15 @@ if (!app.commandLine.hasSwitch('user-data-dir')) {
   }
 }
 
+/** The data folder of the MDE a bridge belongs to when its command names none. That MDE may move it at any time. */
+function bridgedDataFolder(): string {
+  const appData = app.getPath('appData')
+  const home = dataHome(appData)
+  return app.isPackaged ? currentDataFolder(appData, home) : join(home, DEV_DATA_FOLDER)
+}
+
 if (bridgeLaunch) {
-  startMcpBridge(process.argv)
+  startMcpBridge(process.argv, bridgedDataFolder)
 // The database is open in one process only.
 } else if (!dataFolderReady || !app.requestSingleInstanceLock()) {
   app.quit()
@@ -433,6 +438,7 @@ if (bridgeLaunch) {
     }
     const dataFolder = app.getPath('userData')
     await removeSiteLogs(dataFolder, BROWSER_PARTITION)
+    void removeOldBridgeFolders()
     const databaseFile = join(dataFolder, DATABASE_FILE)
     // There is no window yet, so these questions stand on their own.
     const ask = (options: MessageBoxOptions): Promise<MessageBoxReturnValue> => dialog.showMessageBox(options)

@@ -108,7 +108,7 @@ which is the roaming part of the profile (`src/main/data-folder.ts`). MDE up to 
 folder the first start moves it whole, with the key of the saved API keys (`Local State`) and the MDE browser's storage. It
 is a rename; from another drive or a network share it is a copy, after which the old folder is deleted. While an earlier MDE is
 open or a file is in use, MDE goes on in the old folder and tries again at the next start. The MCP bridge, a process of its
-own, works out the same folder without moving it. A folder with data in the new place always wins, so what an earlier version
+own, works out the same folder at each call without moving it, and has none of its files open (see "MDE MCP"). A folder with data in the new place always wins, so what an earlier version
 writes when it is used again is left alone. `--user-data-dir` switches all of this off.
 
 **Stored data.** What MDE keeps is in one SQLite file, `mde.db` in the user-data directory, through the SQLite that comes
@@ -442,7 +442,10 @@ data**), so no folder is named. MDE in bridge mode (`src/main/mcp/bridge-main.ts
 nothing but serve MCP on stdio (`protocol.ts`, JSON-RPC 2.0, newline-framed): it answers `initialize`,
 `ping` and `tools/list` from the fixed list in `src/shared/mde-mcp.ts`, and passes each `tools/call` to the
 running MDE over a local socket or named pipe (`bridge.ts`, `endpoint.ts`), one connection per call, so the
-bridge outlives MDE being closed and opened again. On Windows the bridge reads OpenCode's requests from file
+bridge outlives MDE being closed and opened again. A bridge is still a whole Electron, whose Chromium keeps cache files open,
+and on Windows an open file would stop MDE from moving its data folder. So each bridge gives Chromium a temporary folder,
+`mde-bridge-<process ID>-<random>` (`bridge-folder.ts`), and only reads the token from MDE's. It deletes the folder when it
+exits; what is left, after a kill or while Chromium's helpers still have it open, goes when the next bridge or MDE starts. On Windows the bridge reads OpenCode's requests from file
 descriptor 0 directly: Electron gives a GUI program's main process a `process.stdin` that ends at once, even
 when the parent (OpenCode in WSL, through interop) passed a pipe, and the bridge then quit before reading
 anything. The Windows build also writes a stray CRLF to stdout before any of MDE's code runs; OpenCode 2.2.6

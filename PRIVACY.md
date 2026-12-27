@@ -194,6 +194,8 @@ Outside the user-data directory MDE creates:
 - A temporary folder `mde-zsh.…` for each zsh terminal, with MDE's own startup lines for the shell and nothing
   of yours, and `mde-sandbox-…` while a sandbox is set up. Both are removed when they are done with; an abrupt
   end can leave them behind.
+- A temporary folder `mde-bridge-…` for each running MDE MCP bridge, with the caches Chromium makes by itself and nothing
+  of yours. The bridge deletes it when it ends; what is left goes when the next bridge or MDE starts.
 - On the Mac the system itself keeps a preferences file for MDE (`dev.mde.app.plist` in `~/Library/Preferences`), for
   example with the folder last shown in a file dialog.
 

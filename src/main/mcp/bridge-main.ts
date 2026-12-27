@@ -2,19 +2,22 @@ import { createReadStream } from 'node:fs'
 import { createConnection } from 'node:net'
 import { app } from 'electron'
 import { bridgeDataFolder, bridgeTarget, runBridge } from './bridge'
+import { makeBridgeFolder, removeBridgeFolder, removeOldBridgeFolders } from './bridge-folder'
 import { mcpEndpoint, readMcpToken } from './endpoint'
 
 /**
  * MDE started as the `mde` MCP server (`--mcp-bridge`): no window, no single-instance lock, no stores. stdout
- * carries the protocol, so anything that would log there goes to stderr instead.
+ * carries the protocol, so anything that would log there goes to stderr instead. `installedFolder` says where MDE's data
+ * folder is now, for a command that names none.
  */
-export function startMcpBridge(argv: readonly string[]): void {
+export function startMcpBridge(argv: readonly string[], installedFolder: () => string): void {
   console.log = console.error
   console.info = console.error
   console.warn = console.error
   console.debug = console.error
   // A bridge is not an app the person switches to.
   app.dock?.hide()
+  useOwnFolder()
   const target = bridgeTarget(argv)
   if (!target) {
     process.stderr.write('mde --mcp-bridge: --mcp-target must be "native" or "wsl:<distro>".\n')
@@ -29,17 +32,31 @@ export function startMcpBridge(argv: readonly string[]): void {
     app.exit(2)
     return
   }
-  const userData = dataFolder ?? app.getPath('userData')
-  const endpoint = mcpEndpoint(userData, process.platform)
+  // Looked up for each call, since MDE may move its folder while the bridge runs.
+  const userData = (): string => dataFolder ?? installedFolder()
   void runBridge({
     input: bridgeInput(process.platform),
     write: (text) => { process.stdout.write(text) },
     target,
     cwd: process.cwd(),
     version: app.getVersion(),
-    connect: () => createConnection(endpoint),
-    readToken: () => readMcpToken(userData),
+    connect: () => createConnection(mcpEndpoint(userData(), process.platform)),
+    readToken: () => readMcpToken(userData()),
   }).finally(() => app.exit(0))
+}
+
+/** Gives Chromium a temporary folder before it opens one, so the bridge never has a file of MDE's data folder open. */
+function useOwnFolder(): void {
+  try {
+    const folder = makeBridgeFolder()
+    app.setPath('userData', folder)
+    app.setPath('sessionData', folder)
+    process.on('exit', () => removeBridgeFolder(folder))
+  } catch (error) {
+    // Without one the bridge still works.
+    console.warn(`mde --mcp-bridge: no temporary folder (${(error as NodeJS.ErrnoException).code ?? 'error'}).`)
+  }
+  void removeOldBridgeFolders()
 }
 
 /**
