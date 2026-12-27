@@ -18,6 +18,8 @@ when the database names what is left to delete. Its backup is a file the person 
 encrypted, which the question says, and leaves out the MCP token. Backup traversal skips symbolic links, junctions
 and special files. Before copying bytes, MDE checks the opened file's identity and resolved path. It checks both the
 chosen destination and its resolved parent to keep the ZIP out of locations migration deletes or replaces.
+Draft attachment import checks the same file identity and path. Linked files and linked attachment directories
+are treated as missing copies, so the draft remains available without importing unrelated bytes.
 
 ## Network boundary
 

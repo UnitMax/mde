@@ -146,6 +146,29 @@ async function snapshot(): Promise<Record<string, string>> {
 }
 
 describe('moving the data of an earlier MDE into the database', () => {
+  it.each(['folder', 'file', 'hard link'])('keeps the draft without copying bytes through a linked %s', async (kind) => {
+    await old()
+    const external = join(outside, attachment)
+    const directory = join(folder, 'inbox-drafts', 'attachments')
+    const copy = join(directory, attachment)
+    await fs.writeFile(external, 'abc')
+    await fs.rm(copy)
+    if (kind === 'folder') {
+      await fs.rmdir(directory)
+      await fs.symlink(outside, directory, 'junction')
+    } else if (kind === 'hard link') await fs.link(external, copy)
+    else if (process.platform !== 'win32') await fs.symlink(external, copy)
+    else return // Windows file symlinks require special privileges.
+
+    await expect(importOldData(options(['Continue Without Backup']).run)).resolves.toBe(true)
+    const db = open()
+    await finishImport(db, folder, true)
+    const drafts = new InboxDraftStore(db)
+    expect((await drafts.get('thread:ses_one')).text).toBe('Not sent')
+    await expect(drafts.bytes('thread:ses_one', attachment)).rejects.toThrow('missing')
+    expect(await fs.readFile(external, 'utf8')).toBe('abc')
+  })
+
   it('takes over everything, as the stores then find it', async () => {
     await old()
     const { run, asked } = options(['Continue Without Backup'])
@@ -268,6 +291,7 @@ describe('the backup before it', () => {
     await fs.mkdir(other)
     await fs.writeFile(join(other, 'private.txt'), 'unrelated')
     await fs.symlink(other, join(folder, 'inbox-drafts', 'linked'), 'junction')
+    await fs.link(join(other, 'private.txt'), join(folder, 'inbox-drafts', 'hard-link'))
     if (process.platform !== 'win32') {
       await fs.symlink(join(other, 'private.txt'), join(folder, 'inbox-drafts', 'file'))
     }

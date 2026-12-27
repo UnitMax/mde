@@ -15,7 +15,7 @@ import { isSavedDirectory, type SavedDirectory } from '../../pty/directories'
 import { isSandboxRecord, type SandboxRecord } from '../../sandbox/manager'
 import { parseStoredObject, readStoredText, StoredFileError } from '../stored-file'
 import { validateWorkspace } from '../workspace'
-import { OLD_DATA } from './old-files'
+import { OLD_DATA, readRegularFile } from './old-files'
 
 /** All that the files of an earlier MDE hold, checked the way that MDE checked it. */
 export interface OldData {
@@ -153,9 +153,15 @@ export async function readOldData(folder: string, leftOut: ReadonlySet<string> =
 
 /** The bytes of a draft's file, or null when its copy was missing already. */
 export async function readOldAttachment(folder: string, id: string): Promise<Buffer | null> {
-  const file = join(folder, OLD_DATA.drafts, 'attachments', id)
+  const drafts = join(await fs.realpath(folder), OLD_DATA.drafts)
+  const attachments = join(drafts, 'attachments')
+  const file = join(attachments, id)
   try {
-    return await fs.readFile(file)
+    // MDE saved its own copies. A link or junction cannot be one of them.
+    if (!(await fs.lstat(drafts)).isDirectory() || !(await fs.lstat(attachments)).isDirectory()) return null
+    const original = await fs.lstat(file)
+    if (!original.isFile() || original.nlink > 1) return null
+    return await readRegularFile(file, original)
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code
     if (code === 'ENOENT') return null

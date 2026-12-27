@@ -207,7 +207,7 @@ still older versions left (`opencode-tui.json`, `opencode-notifications.json`, `
 `terminal-references.json`). The old local storage is in use during that start, so the next one deletes it.
 
 Before that, MDE offers to save a backup. It is a ZIP file, where you choose to put it, with those files as they were and
-Chromium's `Local Storage` folder and `Preferences`. The backup skips symbolic links and junctions. MDE asks you to
+Chromium's `Local Storage` folder and `Preferences`. Both the backup and draft attachment import skip symbolic links, hard links and junctions. MDE asks you to
 choose another location if migration would remove the ZIP. It is not encrypted, apart from the API keys, and holds
 your unsent messages and their attachments. After verifying the backup, MDE does not keep its location or change it
 when you remove things later. Files that were damaged, and that you chose to leave out, stay where they are, as do

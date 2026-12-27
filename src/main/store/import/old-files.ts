@@ -1,5 +1,5 @@
-import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
+import { constants, promises as fs, type Stats } from 'node:fs'
+import { join, relative } from 'node:path'
 
 /** Where MDE up to 0.2.1 kept its data in the user-data folder: a file, or a folder of files, for each store. */
 export const OLD_DATA = {
@@ -65,7 +65,23 @@ export async function filesBelow(folder: string, name: string): Promise<string[]
     if (error.code === 'ENOENT') return null
     throw error
   })
-  if (!stat?.isDirectory()) return stat?.isFile() ? [name] : []
+  if (!stat?.isDirectory()) return stat?.isFile() && stat.nlink === 1 ? [name] : []
   const entries = (await fs.readdir(join(folder, name))).sort()
   return (await Promise.all(entries.map((entry) => filesBelow(folder, `${name}/${entry}`)))).flat()
+}
+
+/** The caller starts at the real data folder. Refuse a changed file or a redirected path before reading bytes. */
+export async function readRegularFile(file: string, original: Stats): Promise<Buffer> {
+  const changed = new Error('A file changed while moving your data. Try again.')
+  if (!original.isFile() || relative(file, await fs.realpath(file)) !== '') throw changed
+  const flags = process.platform === 'win32' ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+  const handle = await fs.open(file, flags)
+  try {
+    const current = await handle.stat()
+    if (!current.isFile() || current.nlink > 1 || current.dev !== original.dev || current.ino !== original.ino ||
+      relative(file, await fs.realpath(file)) !== '') throw changed
+    return await handle.readFile()
+  } finally {
+    await handle.close()
+  }
 }

@@ -1,10 +1,10 @@
-import { constants, existsSync, promises as fs } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
 import { basename, dirname, join, relative, sep } from 'node:path'
 import type { MessageBoxOptions, SaveDialogOptions } from 'electron'
 import { renameOver, whileBusy } from '../atomic-json'
 import { databaseProblem, DATABASE_FILE, openDatabase, type Database } from '../database'
 import { StoredFileError } from '../stored-file'
-import { filesBelow, hasOldSettings, isOldFile, LOCAL_STORAGE, oldFiles, PREFERENCES } from './old-files'
+import { filesBelow, hasOldSettings, isOldFile, LOCAL_STORAGE, oldFiles, PREFERENCES, readRegularFile } from './old-files'
 import { readOldData, type OldData } from './read'
 import { CLEANUP_SETTING, writeOldData, type Cleanup, type OldWindow } from './write'
 import { writeZip, type ZipEntry } from './zip'
@@ -73,22 +73,7 @@ async function backUp(folder: string, path: string, now: Date): Promise<void> {
   const entries: ZipEntry[] = await Promise.all(files.map(async (name) => {
     const file = join(root, ...name.split('/'))
     const original = await fs.lstat(file)
-    const changed = new Error('A file changed while preparing the backup. Try again.')
-    if (!original.isFile()) throw changed
-    // The ZIP reads each entry later. Check the opened file before copying any bytes.
-    const read = async (): Promise<Buffer> => {
-      const flags = process.platform === 'win32' ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
-      const handle = await fs.open(file, flags)
-      try {
-        const current = await handle.stat()
-        if (!current.isFile() || current.dev !== original.dev || current.ino !== original.ino ||
-          relative(file, await fs.realpath(file)) !== '') throw changed
-        return await handle.readFile()
-      } finally {
-        await handle.close()
-      }
-    }
-    return { name, modified: original.mtime, read: () => whileBusy(read) }
+    return { name, modified: original.mtime, read: () => whileBusy(() => readRegularFile(file, original)) }
   }))
   await writeZip(destination, [{ name: 'READ ME.txt', modified: now, read: async () => Buffer.from(README) }, ...entries])
 }
