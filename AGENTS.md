@@ -27,6 +27,23 @@ Run `npm install` after checkout to rebuild native `node-pty`.
 - `npm run audit:deps` — run the full npm vulnerability audit against the committed lockfile (failing on every advisory but the documented, self-expiring exceptions in `scripts/audit-deps.mjs`).
 - `npm run licenses:check` — verify `THIRD_PARTY_NOTICES.md` matches the lockfile.
 
+## Working With the User and Other Agents
+
+- Commit, push, merge, tag or publish only when the user asks for it.
+- Several agents may work in this folder at the same time. Look at `git status` and the newest commits before you start and before you commit. Never overwrite, revert or commit someone else's changes without asking.
+- Passing tests do not prove how Chromium, Electron or Windows behave. Try a change that depends on them in the real app, without opening windows on the user's screen, or say clearly that it was not tested.
+
+## Cleaning Up After Yourself
+
+Leave the repository and the computer as you found them, apart from the change you were asked for. This also holds when a command failed or the work was given up.
+
+- Put temporary files (scripts, logs, screenshots, test data, trial builds) in a new folder of your own in the system's temporary directory, never in the repository. Delete that folder before you finish.
+- Stop what you started: dev servers, watchers, Electron windows, containers. Stop them by process ID or container name, never by a pattern such as `pkill -f`, which can hit the user's own.
+- Remove Git worktrees, branches and stashes you made only for yourself. Take out debug output, `.only` and changes made to try something.
+- Run a trial MDE with `--user-data-dir=<your temporary folder>`, never on the user's data.
+- Delete only what you made. If you are not sure that something is yours, leave it and say so.
+- Check `git status` at the end: only intended changes may be left. Tell the user about anything you left behind, and where it is.
+
 ## Coding Style & Naming Conventions
 
 Use two-space indentation, single quotes, no semicolons, and trailing commas for multiline syntax. Prefer small, strict functions and typed IPC contracts. Use `PascalCase` for React components/types, `camelCase` for functions/variables, and the existing descriptive naming pattern for test files. No standalone lint or formatter is configured; rely on nearby code, typecheck, and tests.
@@ -41,13 +58,13 @@ Every setting in the Settings dialog must be findable by its search. Build setti
 
 ## Commit & Pull Request Guidelines
 
-Recent commits use short, imperative, sentence-style subjects (for example, `Preserve ANSI terminal colors`). Keep commits focused. Pull requests should explain the user-visible change, implementation impact, and verification commands; include screenshots for UI changes and note Windows/WSL testing. Update documentation or third-party notices when affected.
+Recent commits use short, imperative, sentence-style subjects (for example, `Preserve ANSI terminal colors`). Keep commits focused. Put no links to agent sessions in commits or pull requests: the repository is public. Pull requests should explain the user-visible change, implementation impact, and verification commands; include screenshots for UI changes and note Windows/WSL testing. Update documentation or third-party notices when affected.
 
-When `package.json` or `package-lock.json` changes, run `npm run audit:deps` before submitting the change and before a release. This remains a local dependency-security gate; the macOS tag workflow also runs it before packaging. `npm run audit:package` is a separate packaged-output path audit (it fails when a home directory, project root, or user profile path leaked into `dist/`) that runs automatically at the end of every `npm run build*` script and in the release workflow; it does not replace `npm run audit:deps`. Keep all direct dependency specifications exact and update the lockfile in the same change. The Windows dependency helper uses `npm ci --no-audit` for its offline-friendly install; that install is not an audit result.
+When `package.json` or `package-lock.json` changes, run `npm run audit:deps` before submitting the change and before a release. This remains a local dependency-security gate; CI and both builds of the release workflow run it too. `npm run audit:package` is a separate packaged-output path audit (it fails when a home directory, project root, or user profile path leaked into `dist/`) that runs automatically at the end of every `npm run build*` script and in the release workflow; it does not replace `npm run audit:deps`. Keep all direct dependency specifications exact and update the lockfile in the same change. The Windows dependency helper uses `npm ci --no-audit` for its offline-friendly install; that install is not an audit result.
 
 ## Versioning
 
-The application version is authoritative in `package.json` and must stay synchronized with `package-lock.json` (the lockfile carries it in two places). Do not change the version in ordinary commits. It changes only when the user asks for a release version, and then in one commit that updates all three fields and adds the version's sample database (see **Data Migrations**). The About dialog must display this same package version.
+The application version is authoritative in `package.json` and must stay synchronized with `package-lock.json` (the lockfile carries it in two places). Do not change the version in ordinary commits. It changes only when the user asks for a release version, and then in one commit that updates all three fields and adds the version's sample database (see **Data Migrations**). Never use 13 as the patch number: 0.3.12 is followed by 0.3.14. The About dialog must display this same package version.
 
 ## Data Migrations
 
@@ -58,7 +75,7 @@ Everything MDE stores is in one database (see **Stored data** in `docs/architect
 - That test also updates a sample database of every release since 0.3.0. Add new kinds of data to `test/helpers/sample-database.ts`, and with every new release version add its sample, in the version commit: `MDE_SAMPLE_DATABASE=1 npx vitest run test/released-databases.test.ts`. Without it the release build fails.
 - What was never in a release can change freely; fold it into the step that is not released yet.
 
-New stored data also belongs in `PRIVACY.md`, and a new window setting on the list in `src/shared/window-settings.ts`. Do not keep data in a file of its own in the user-data directory.
+New stored data also belongs in `PRIVACY.md`, and a new window setting on the list in `src/shared/window-settings.ts`. Do not keep data in a file of its own in the user-data directory. Never leave data on the disk that the user cannot know of: delete it, or show it in Settings → Stored data.
 
 A development build keeps its data in `mde-dev`, apart from the installed app's.
 
