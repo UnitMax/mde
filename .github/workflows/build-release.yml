@@ -130,7 +130,18 @@ jobs:
       - name: Audit dependencies
         run: npm run audit:deps
 
+      # Compiling the voice helper takes most of the build, and it seldom changes. Only this workflow, which only runs on
+      # the default branch, saves one; pull requests and other branches cannot write to that branch's cache.
+      - name: Look for the voice helper of an earlier release build
+        id: voice
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/voice-helper
+          key: voice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/voice/**', 'scripts/build-voice.cjs', '.github/workflows/build-release.yml') }}
+
       - name: Build and audit the DMG
+        env:
+          MDE_VOICE_PREBUILT: ${{ steps.voice.outputs.cache-hit == 'true' && format('{0}/voice-helper', runner.temp) || '' }}
         run: npm run build:mac
 
       - name: Verify the app and create its checksum
@@ -138,11 +149,23 @@ jobs:
           DMG_NAME: mde-${{ steps.release.outputs.version }}-arm64.dmg
         run: |
           test "$(lipo -archs dist/mac-arm64/mde.app/Contents/MacOS/mde)" = arm64
+          for mode in cpu gpu; do test -x "dist/mac-arm64/mde.app/Contents/Resources/voice/$mode/voice"; done
           codesign --verify --deep --strict --verbose=2 dist/mac-arm64/mde.app
           hdiutil verify "dist/$DMG_NAME"
           cd dist
           shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256"
           shasum -a 256 -c "$DMG_NAME.sha256"
+
+      - name: Set the voice helper aside for the next release
+        if: steps.voice.outputs.cache-hit != 'true'
+        run: cp -R resources/voice "$RUNNER_TEMP/voice-helper"
+
+      - name: Keep the voice helper for the next release
+        if: steps.voice.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/voice-helper
+          key: ${{ steps.voice.outputs.cache-primary-key }}
 
       - name: Upload the DMG and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -215,7 +238,15 @@ jobs:
       - name: Audit dependencies
         run: npm run audit:deps
 
+      - name: Look for the voice helper of an earlier release build
+        id: voice
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/voice-helper
+          key: voice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/voice/**', 'scripts/build-voice.cjs', '.github/workflows/build-release.yml') }}
+
       - name: Install the Vulkan SDK for Windows dictation
+        if: steps.voice.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $sdk = Join-Path $env:RUNNER_TEMP 'vulkan-sdk.exe'
@@ -228,6 +259,8 @@ jobs:
           "VULKAN_SDK=$([Environment]::GetEnvironmentVariable('VULKAN_SDK', 'Machine'))" >> $env:GITHUB_ENV
 
       - name: Build and audit the ZIP without publishing
+        env:
+          MDE_VOICE_PREBUILT: ${{ steps.voice.outputs.cache-hit == 'true' && format('{0}/voice-helper', runner.temp) || '' }}
         run: |
           npm run licenses:check
           npm run typecheck
@@ -247,6 +280,7 @@ jobs:
           Expand-Archive -LiteralPath $zip -DestinationPath $extracted
           $required = @(
             'mde.exe', 'resources/app.asar', 'resources/LICENSE', 'resources/THIRD_PARTY_NOTICES.md',
+            'resources/voice/cpu/voice.exe', 'resources/voice/gpu/voice.exe',
             'resources/sandbox-proxy/amd64/mde-sandbox-proxy',
             'resources/sandbox-proxy/arm64/mde-sandbox-proxy',
             'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty.node',
@@ -271,6 +305,17 @@ jobs:
           }
           $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
           Set-Content -LiteralPath "$zip.sha256" -Value "$hash  $env:ZIP_NAME" -Encoding utf8NoBOM
+
+      - name: Set the voice helper aside for the next release
+        if: steps.voice.outputs.cache-hit != 'true'
+        run: cp -R resources/voice "$RUNNER_TEMP/voice-helper"
+
+      - name: Keep the voice helper for the next release
+        if: steps.voice.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/voice-helper
+          key: ${{ steps.voice.outputs.cache-primary-key }}
 
       - name: Upload the ZIP and checksum
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

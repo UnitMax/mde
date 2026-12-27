@@ -40,6 +40,12 @@ it. Review the draft and complete the Windows behavior checks below before manua
 publishing. See the [README](../README.md#checks-and-release-builds-with-github-actions) for the
 release steps.
 
+The voice helper takes most of the build time, so a release build keeps it in the GitHub Actions cache and the next one
+uses it when `native/voice`, `scripts/build-voice.cjs` and the workflow file are unchanged. The build log says **Using the
+voice helpers of an earlier build**; exactly the CPU and the GPU helper are taken, or the build stops. The compiler of the
+runner is not part of the comparison. To compile again with a newer one, delete the `voice-…` entries under **Actions → Caches**.
+GitHub also deletes an entry nobody used for a week. Only this workflow saves the helper, and only from the default branch.
+
 Reruns replace matching assets in the existing draft while preserving its notes.
 If the release is already published, the upload job fails without modifying it.
 Actions artifacts are also available for three days; release attachments remain

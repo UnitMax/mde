@@ -1,7 +1,7 @@
 const { execFileSync, spawnSync } = require('node:child_process')
 const { join } = require('node:path')
 const { createHash } = require('node:crypto')
-const { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = require('node:fs')
+const { cpSync, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } = require('node:fs')
 
 // A regular cmd.exe launched from WSL has no Visual Studio developer PATH.
 function findCmake() {
@@ -77,6 +77,19 @@ function cachedWindowsVoice({ source, build, destination, mode, executable, env 
   writeFileSync(stamp, signature())
 }
 
+// The release workflow keeps the helpers of an earlier release build whose sources were the same. Nothing but the two
+// helpers is taken from there, and an incomplete copy stops the build.
+function usePrebuiltVoice(from, destination, platform = process.platform) {
+  const name = platform === 'win32' ? 'voice.exe' : 'voice'
+  const expected = [join('cpu', name), join('gpu', name)]
+  const found = existsSync(from)
+    ? readdirSync(from, { recursive: true }).filter(path => !statSync(join(from, path)).isDirectory()).sort() : []
+  if (JSON.stringify(found) !== JSON.stringify(expected)) {
+    throw new Error('The prebuilt voice helpers must be exactly ' + expected.join(' and ') + '.')
+  }
+  cpSync(from, destination, { recursive: true })
+}
+
 // Run as an electron-builder hook or independently for local development.
 module.exports = async function buildVoice(context) {
   if (context && context.electronPlatformName !== process.platform) {
@@ -84,6 +97,12 @@ module.exports = async function buildVoice(context) {
   }
   const mac = process.platform === 'darwin'
   const destination = join('resources', 'voice')
+  if (process.env.MDE_VOICE_PREBUILT) {
+    rmSync(destination, { force: true, recursive: true })
+    usePrebuiltVoice(process.env.MDE_VOICE_PREBUILT, destination)
+    console.log('Using the voice helpers of an earlier build.')
+    return
+  }
   const executable = findCmake()
   const localWindows = process.platform === 'win32' && (process.argv.includes('--dir') || !context)
   const env = { ...process.env }
@@ -120,5 +139,6 @@ module.exports = async function buildVoice(context) {
   }
 }
 module.exports.cachedWindowsVoice = cachedWindowsVoice
+module.exports.usePrebuiltVoice = usePrebuiltVoice
 module.exports.windowsVulkanSdk = windowsVulkanSdk
 if (require.main === module) module.exports()
