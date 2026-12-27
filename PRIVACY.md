@@ -107,9 +107,9 @@ The database holds:
 - **The window's settings**, listed below.
 
 What belongs to an Inbox conversation (its unsent message with the attachments, its side questions and its review
-decisions) is deleted together with it, also when it drops out beyond the limit. What MDE deletes from the database is
-overwritten in the file, and gone from `mde.db-wal` too, about a second later; copies that a file system, an SSD or a backup keeps are out of
-its reach.
+decisions) is deleted together with it, also when it drops out beyond the limit. When MDE saves a deletion or edit,
+it normally clears the old content from both `mde.db` and `mde.db-wal` within about a second. Copies that a file system,
+an SSD or a backup keeps are out of its reach.
 
 ### The window's settings
 
@@ -207,9 +207,10 @@ still older versions left (`opencode-tui.json`, `opencode-notifications.json`, `
 `terminal-references.json`). The old local storage is in use during that start, so the next one deletes it.
 
 Before that, MDE offers to save a backup. It is a ZIP file, where you choose to put it, with those files as they were and
-Chromium's `Local Storage` folder and `Preferences`. It is not encrypted, apart from the API keys, and holds your unsent
-messages and their attachments. MDE does not note where it is, and never reads, changes or deletes it, also not when you
-remove things later. Files that were damaged, and that you chose to leave out, stay where they are, as do
+Chromium's `Local Storage` folder and `Preferences`. The backup skips symbolic links and junctions. MDE asks you to
+choose another location if migration would remove the ZIP. It is not encrypted, apart from the API keys, and holds
+your unsent messages and their attachments. After verifying the backup, MDE does not keep its location or change it
+when you remove things later. Files that were damaged, and that you chose to leave out, stay where they are, as do
 `<name>.damaged-<time>` copies that 0.2.1 made.
 
 Versions before 0.2 may have left status-plugin files and temporary snapshots elsewhere. MDE no longer

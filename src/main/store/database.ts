@@ -55,7 +55,7 @@ const STEPS: readonly ((db: Database) => void)[] = [
   `),
 ]
 
-/** How long after a deletion the file beside the database is emptied: once for many deletions, and soon after the last look. */
+/** Time from the first write in a batch to checkpointing and emptying the WAL. */
 export const TIDY_MS = 1_000
 
 /** SQLite's result codes for a file that is not a database, or no longer a whole one. */
@@ -85,7 +85,7 @@ export function databaseProblem(error: unknown): string {
 export class Database {
   private readonly statements = new Map<string, StatementSync>()
   private readonly failing = new Set<string>()
-  private depth = 0
+  private rollbackActions?: (() => void)[]
   private tidying: ReturnType<typeof setTimeout> | undefined
 
   constructor(private readonly db: DatabaseSync) {}
@@ -98,13 +98,14 @@ export class Database {
   /** Runs a statement and says how many rows it changed. */
   run(sql: string, ...values: SQLInputValue[]): number {
     const changes = Number(this.statement(sql).run(...values).changes)
-    if (changes > 0 && sql.trimStart().startsWith('DELETE')) this.tidySoon()
+    // Even an INSERT can replace private text through ON CONFLICT DO UPDATE.
+    if (changes > 0) this.tidySoon()
     return changes
   }
 
   /**
-   * SQLite writes changes to a file beside the database first, where a deleted text can still be read until the changes
-   * have moved on. So after a deletion they are moved and that file is emptied.
+   * Deleted or replaced text can remain in the database or older WAL frames until a checkpoint truncates the WAL.
+   * Later writes share the first write's timer so continuous edits cannot postpone cleanup.
    */
   private tidySoon(): void {
     if (this.tidying) return
@@ -119,7 +120,7 @@ export class Database {
     try {
       this.db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
     } catch {
-      // The next deletion, or closing the database, does it.
+      // The next write or closing the database tries again.
     }
   }
 
@@ -131,21 +132,31 @@ export class Database {
     return this.statement(sql).all(...values) as Row[]
   }
 
+  /** Undo an in-memory change if the enclosing transaction fails. Outside a transaction the change is final. */
+  onRollback(undo: () => void): void {
+    this.rollbackActions?.push(undo)
+  }
+
   /** Runs `work` so that all of its changes are kept, or none when it throws. Inside another one it is a part of that. */
   transaction<Result>(work: () => Result): Result {
-    if (this.depth > 0) return work()
+    if (this.rollbackActions) return work()
     this.db.exec('BEGIN IMMEDIATE')
-    this.depth += 1
+    this.rollbackActions = []
     try {
       const result = work()
       this.db.exec('COMMIT')
       return result
     } catch (error) {
-      // SQLite rolls back by itself after some failures, such as a full disk.
-      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      try {
+        // SQLite rolls back by itself after some failures, such as a full disk.
+        if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      } finally {
+        // The same list may have changed several times before the failure.
+        for (const undo of this.rollbackActions.reverse()) undo()
+      }
       throw error
     } finally {
-      this.depth -= 1
+      this.rollbackActions = undefined
     }
   }
 

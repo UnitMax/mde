@@ -792,6 +792,7 @@ export class InboxChatService {
       if (!(error instanceof OpenCodeServiceError) || error.status !== 404) throw error
       // A route the service does not know answers 404 with no body; a missing session says so by name.
       if (error.tag === undefined) throw new Error('This OpenCode cannot delete conversations. Update OpenCode and try again.')
+      if (error.tag !== 'SessionNotFoundError') throw error
     }
   }
 

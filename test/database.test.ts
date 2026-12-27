@@ -3,8 +3,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { writeDraft } from '../src/main/inbox/drafts'
 import { openDatabase, TIDY_MS, type Database } from '../src/main/store/database'
-import { memoryDatabase, refuseWrites } from './helpers/database'
+import { StoredList } from '../src/main/store/stored-list'
+import { listed, memoryDatabase, refuseWrites } from './helpers/database'
 
 let directory = ''
 let file = ''
@@ -57,6 +59,35 @@ describe('opening the database', () => {
     const same = new DatabaseSync(file)
     expect(same.prepare('PRAGMA user_version').get()).toEqual({ user_version: 99 })
     same.close()
+  })
+
+  it.each(['draft upsert', 'page title update'])('clears replaced text from both files after a %s', (change) => {
+    vi.useFakeTimers()
+    try {
+      const db = open()
+      const write = (text: string): void => {
+        if (change === 'draft upsert') writeDraft(db, 'draft:drf_one', { text, revision: 1, attachments: [] })
+        else db.run('UPDATE browser_page SET title = ?', text)
+      }
+      if (change === 'page title update') db.run('INSERT INTO browser_page VALUES (?, ?, ?)', 'https://example.com/', '', 1)
+      write('original-private-text')
+      vi.advanceTimersByTime(TIDY_MS)
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)')
+      expect(readFileSync(file).includes('original-private-text')).toBe(true)
+
+      write('intermediate-private-text')
+      vi.advanceTimersByTime(TIDY_MS / 2)
+      write('current-text')
+      expect(readFileSync(`${file}-wal`).includes('intermediate-private-text')).toBe(true)
+      // The second edit shares the first edit's deadline.
+      vi.advanceTimersByTime(TIDY_MS / 2)
+      expect(statSync(`${file}-wal`).size).toBe(0)
+      const saved = readFileSync(file)
+      expect(saved.includes('private-text')).toBe(false)
+      expect(saved.includes('current-text')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('leaves nothing of a deleted thread on the disk while MDE stays open', () => {
@@ -140,6 +171,22 @@ describe('changing the database', () => {
     expect([db.setting('one'), db.setting('two')]).toEqual([undefined, undefined])
     db.transaction(() => db.saveSetting('one', 1))
     expect(db.setting('one')).toBe(1)
+  })
+
+  it('restores the original list after multiple saves when commit itself fails', () => {
+    const db = memoryDatabase()
+    const list = new StoredList(db, 'automation')
+    list.save([{ id: 'original' }])
+    expect(() => db.transaction(() => {
+      list.save([{ id: 'intermediate' }])
+      list.save([{ id: 'final' }])
+      expect(listed(db, 'automation')).toEqual([{ id: 'final' }])
+      db.exec('PRAGMA defer_foreign_keys = ON')
+      db.run('INSERT INTO draft VALUES (?, ?, ?)', 'thread:missing', 'missing', '{}')
+    })).toThrow(/FOREIGN KEY/)
+    expect(listed(db, 'automation')).toEqual([{ id: 'original' }])
+    list.save([{ id: 'final' }])
+    expect(listed(db, 'automation')).toEqual([{ id: 'final' }])
   })
 
   it('goes on without a change nobody waits for, and says so once until one works again', () => {

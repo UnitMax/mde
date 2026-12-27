@@ -119,16 +119,17 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
 - **Files.** While MDE runs, `mde.db-wal` beside it holds the newest changes; closing puts them into `mde.db`. A crash
   leaves it, and the next start takes the changes from it. Copy both or neither: a copy of `mde.db` alone, made while MDE
   runs, lacks what is in the other. A power cut can cost the last moments but does not damage the file
-  (`synchronous = NORMAL`). Deleted content is overwritten (`secure_delete`), and its room given back on closing. It would
-  stay readable in `mde.db-wal` until SQLite gets around to it, so a second after a `DELETE` that file is emptied
-  (`Database.run`, `TIDY_MS`).
+  (`synchronous = NORMAL`). SQLite overwrites deleted content (`secure_delete`) and gives back space on closing.
+  To clear old copies of deleted or edited text, the first write that changes rows schedules a checkpoint that
+  truncates `mde.db-wal` a second later (`Database.run`, `TIDY_MS`). Further writes share that deadline.
 - **Tables.** `thread` is the center: a thread's `draft` with its `attachment` rows, its `aside` and its `review` rows
   refer to it and are deleted with it, in the same step. For that reason a thread is always updated in place and never
   written with `REPLACE`, which deletes the old row first. A new thread's draft refers to none. `folder`, `automation`,
   `todo_project`, `todo_task`, `sandbox`, `terminal_directory` and `browser_page` are each a list of their own.
   Most rows are an ID and the record as JSON, so an optional field needs no change to the tables, and every record is
   checked again when it is read: one that does not pass is left out, and its row stays. `StoredList` writes only the rows
-  of a list that differ.
+  of a list that differ. When several saves share a transaction, each sees the rows written so far. If a later
+  write or the commit fails, `StoredList` restores its record of the rows so the next save retries every change.
 - **Settings.** `setting` has one JSON value for each group of settings main uses: `browser`, `inbox.composer`,
   `mcp-standby`, `mde-mcp`, `quit`, `sandbox`, `tool-reviewer`, `voice-model` and `zoom`. API keys in them are encrypted with
   `safeStorage`; nothing else in the database is encrypted.
@@ -160,7 +161,8 @@ settings in `localStorage`. The first start without a database that finds any of
 (`src/main/store/import/`), before there is a window:
 
 1. It offers a backup: a ZIP file of the old files, Chromium's `Local Storage` folder and its `Preferences`, written where
-   the person chooses and read back. It has all that 0.2.1 needs to go on from there; its `READ ME.txt` says how.
+   the person chooses and read back. It skips symbolic links and junctions and asks for another location if migration
+   would remove the ZIP. Its `READ ME.txt` explains how to restore the files for 0.2.1.
 2. It reads every file as strictly as the store that wrote it, and the window's settings through a hidden, empty page on
    the window's origin (`old-settings.html`). A file that cannot be read stops it; a damaged one can be left out, and then
    stays in the folder with all that depends on it.
@@ -863,7 +865,8 @@ thread and applies the OpenCode service events of the threads it holds:
   (`mde.inbox-delete-conversation`); the button says which of the two it does. For a single thread that runs in a worktree MDE
   made, the dialog can also remove the worktree (see "Git worktrees for threads"). Main does the worktree first, since Git may
   refuse, then OpenCode, then its own record (`inbox:remove`), and stops at what fails: the thread then stays, to try again.
-  A conversation OpenCode no longer has counts as deleted. A sandbox's is only offered while its containers run.
+  Only a 404 with `SessionNotFoundError` counts as an already deleted conversation. Other errors leave the thread
+  available for retry. Deleting a sandbox conversation is only offered while its containers run.
 
 `src/main/inbox/store.ts` keeps the threads, the Inbox folders and the last composer choices in
 memory, and writes each change to its row in the database as it is made. Loading validates

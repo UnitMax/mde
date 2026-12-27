@@ -29,6 +29,9 @@ export class StoredList<Item extends { id: string }> {
           ON CONFLICT (id) DO UPDATE SET position = excluded.position, data = excluded.data`, id, position, data)
       }
     })
+    // Another save in the same transaction must see these changes, but a retry after rollback must not.
+    const previous = this.rows
+    this.db.onRollback(() => { this.rows = previous })
     this.rows = next
   }
 }

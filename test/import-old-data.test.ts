@@ -262,6 +262,48 @@ describe('what the window kept by itself', () => {
 })
 
 describe('the backup before it', () => {
+  it('skips linked folders and files while keeping ordinary files beside them', async () => {
+    await write('inbox-drafts/index.json', { version: 1, drafts: {} })
+    const other = join(outside, 'other')
+    await fs.mkdir(other)
+    await fs.writeFile(join(other, 'private.txt'), 'unrelated')
+    await fs.symlink(other, join(folder, 'inbox-drafts', 'linked'), 'junction')
+    if (process.platform !== 'win32') {
+      await fs.symlink(join(other, 'private.txt'), join(folder, 'inbox-drafts', 'file'))
+    }
+
+    const zip = join(outside, 'copy.zip')
+    await expect(importOldData(options(['Save Backup…'], { saveAs: async () => zip }).run)).resolves.toBe(true)
+    const names = []
+    for await (const { name } of readZip(zip)) names.push(name)
+    expect(names).toEqual(['READ ME.txt', 'inbox-drafts/index.json'])
+  })
+
+  it('refuses destinations subject to cleanup even through a linked parent, then keeps the retry', async () => {
+    await old()
+    const alias = join(outside, 'alias')
+    await fs.symlink(join(folder, 'inbox-drafts'), alias, 'junction')
+    const unsafe = [
+      join(folder, 'inbox-drafts', 'attachments', 'copy.zip'),
+      join(folder, 'Local Storage', 'copy.zip'),
+      join(alias, 'copy.zip'),
+      join(folder, 'mde.db.new'),
+    ]
+    const safe = join(folder, 'copy.zip')
+    const places = [...unsafe, safe]
+    const { run, asked } = options(places.map(() => 'Save Backup…'), { saveAs: async () => places.shift() })
+    await expect(importOldData(run)).resolves.toBe(true)
+    expect(asked).toHaveLength(unsafe.length + 1)
+    for (const warning of asked.slice(1)) expect(warning.detail).toContain('Choose another folder')
+    for (const path of unsafe) expect(existsSync(path)).toBe(false)
+    const db = open()
+    await finishImport(db, folder, true)
+    await finishImport(db, folder, false)
+    const names = []
+    for await (const { name } of readZip(safe)) names.push(name)
+    expect(names).toContain('inbox-drafts/index.json')
+  })
+
   it('is a ZIP with every old file as it was, which puts an earlier MDE back', async () => {
     await old()
     const before = await snapshot()

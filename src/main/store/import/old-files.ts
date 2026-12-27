@@ -59,11 +59,13 @@ export async function hasOldSettings(folder: string): Promise<boolean> {
   return false
 }
 
-/** Every file below a name in the data folder, as paths with forward slashes. */
+/** Regular files only. Never descend through a symbolic link or Windows junction. */
 export async function filesBelow(folder: string, name: string): Promise<string[]> {
-  const stat = await fs.stat(join(folder, name)).catch(() => null)
-  if (!stat) return []
-  if (!stat.isDirectory()) return [name]
+  const stat = await fs.lstat(join(folder, name)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null
+    throw error
+  })
+  if (!stat?.isDirectory()) return stat?.isFile() ? [name] : []
   const entries = (await fs.readdir(join(folder, name))).sort()
   return (await Promise.all(entries.map((entry) => filesBelow(folder, `${name}/${entry}`)))).flat()
 }

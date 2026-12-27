@@ -11,7 +11,7 @@ import {
   updateTodoTask
 } from '../src/main/store/workspace'
 import type { Database } from '../src/main/store/database'
-import { fillList, memoryDatabase, refuseWrites } from './helpers/database'
+import { fillList, listed, memoryDatabase, refuseWrites } from './helpers/database'
 
 describe('To Do project persistence', () => {
   let db: Database
@@ -52,6 +52,21 @@ describe('To Do project persistence', () => {
     const task = await createTodoTask({ todoProjectId: project.id, columnId: 'todo', title: 'First', description: '' })
     initWorkspaceStore(db)
     expect(await loadWorkspace()).toMatchObject({ todoProjects: [{ name: 'Plan' }], todoTasks: [{ id: task.id }] })
+  })
+
+  it('retries both lists when removing a project fails after its row was deleted', async () => {
+    const project = await createTodoProject({ name: 'Roadmap' })
+    const task = await createTodoTask({ todoProjectId: project.id, columnId: 'todo', title: 'First', description: '' })
+    db.exec(`CREATE TEMP TRIGGER fail_delete BEFORE DELETE ON todo_task
+      BEGIN SELECT RAISE(ABORT, 'task deletion failed'); END`)
+    await expect(removeTodoProject(project.id)).rejects.toThrow('task deletion failed')
+    expect(listed(db, 'todo_project')).toMatchObject([{ id: project.id }])
+    expect(listed(db, 'todo_task')).toEqual([task])
+
+    db.exec('DROP TRIGGER fail_delete')
+    await removeTodoProject(project.id)
+    initWorkspaceStore(db)
+    expect(await loadWorkspace()).toEqual({ todoProjects: [], todoTasks: [] })
   })
 
   it('allocates monotonic task numbers and never reuses a deleted number', async () => {

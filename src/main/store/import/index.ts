@@ -1,5 +1,5 @@
-import { existsSync, promises as fs } from 'node:fs'
-import { join, relative, sep } from 'node:path'
+import { constants, existsSync, promises as fs } from 'node:fs'
+import { basename, dirname, join, relative, sep } from 'node:path'
 import type { MessageBoxOptions, SaveDialogOptions } from 'electron'
 import { renameOver, whileBusy } from '../atomic-json'
 import { databaseProblem, DATABASE_FILE, openDatabase, type Database } from '../database'
@@ -51,16 +51,46 @@ function problem(error: unknown): string {
   return code ? `${code}.` : error instanceof Error ? error.message : String(error)
 }
 
+/** The ZIP must survive both the import and the following start, when Local Storage is removed. */
+function removedByImport(folder: string, path: string): boolean {
+  const first = relative(folder, path).split(sep)[0]!
+  const name = first.toLowerCase()
+  return isOldFile(name) || name === LOCAL_STORAGE.toLowerCase() ||
+    [DATABASE_FILE, UNFINISHED, `${DATABASE_FILE}-wal`, `${UNFINISHED}-wal`].includes(name)
+}
+
 /** Saves a ZIP file with everything an earlier MDE needs to go on from here. */
 async function backUp(folder: string, path: string, now: Date): Promise<void> {
+  const root = await fs.realpath(folder)
+  // The ZIP need not exist yet. Resolve its parent to catch a link into a folder that goes away.
+  const destination = join(await fs.realpath(dirname(path)), basename(path))
+  if (removedByImport(folder, path) || removedByImport(root, destination)) {
+    throw new Error('Choose another folder. MDE needs this location to move your data.')
+  }
   // Without the marks of a running Chromium. The folder is read before a window opens it.
-  const names = [...await oldFiles(folder), LOCAL_STORAGE, PREFERENCES]
-  const files = (await Promise.all(names.map((name) => filesBelow(folder, name)))).flat().filter((name) => !name.endsWith('/LOCK'))
+  const names = [...await oldFiles(root), LOCAL_STORAGE, PREFERENCES]
+  const files = (await Promise.all(names.map((name) => filesBelow(root, name)))).flat().filter((name) => !name.endsWith('/LOCK'))
   const entries: ZipEntry[] = await Promise.all(files.map(async (name) => {
-    const file = join(folder, ...name.split('/'))
-    return { name, modified: (await fs.stat(file)).mtime, read: () => whileBusy(() => fs.readFile(file)) }
+    const file = join(root, ...name.split('/'))
+    const original = await fs.lstat(file)
+    const changed = new Error('A file changed while preparing the backup. Try again.')
+    if (!original.isFile()) throw changed
+    // The ZIP reads each entry later. Check the opened file before copying any bytes.
+    const read = async (): Promise<Buffer> => {
+      const flags = process.platform === 'win32' ? constants.O_RDONLY : constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
+      const handle = await fs.open(file, flags)
+      try {
+        const current = await handle.stat()
+        if (!current.isFile() || current.dev !== original.dev || current.ino !== original.ino ||
+          relative(file, await fs.realpath(file)) !== '') throw changed
+        return await handle.readFile()
+      } finally {
+        await handle.close()
+      }
+    }
+    return { name, modified: original.mtime, read: () => whileBusy(read) }
   }))
-  await writeZip(path, [{ name: 'READ ME.txt', modified: now, read: async () => Buffer.from(README) }, ...entries])
+  await writeZip(destination, [{ name: 'READ ME.txt', modified: now, read: async () => Buffer.from(README) }, ...entries])
 }
 
 /** Offers the backup until there is one, or the person goes on without. False when they quit. */
