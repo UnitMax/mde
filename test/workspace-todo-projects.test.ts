@@ -69,6 +69,18 @@ describe('To Do project persistence', () => {
     expect(await loadWorkspace()).toEqual({ todoProjects: [], todoTasks: [] })
   })
 
+  it('keeps the rows it cannot read when it saves others', async () => {
+    const project = await createTodoProject({ name: 'Roadmap' })
+    const task = await createTodoTask({ todoProjectId: project.id, columnId: 'todo', title: 'First', description: '' })
+    db.run("INSERT INTO todo_project VALUES ('later', 9, ?)", JSON.stringify({ id: 'later', name: 'Of a later version' }))
+    db.run("INSERT INTO todo_task VALUES ('odd', 9, ?)", JSON.stringify({ ...task, id: 'odd', columnId: 'unknown' }))
+    initWorkspaceStore(db)
+    expect(await loadWorkspace()).toMatchObject({ todoProjects: [{ id: project.id }], todoTasks: [{ id: task.id }] })
+    await removeTodoTask(task.id)
+    expect(listed(db, 'todo_project').map((row) => row.id)).toEqual([project.id, 'later'])
+    expect(listed(db, 'todo_task').map((row) => row.id)).toEqual(['odd'])
+  })
+
   it('allocates monotonic task numbers and never reuses a deleted number', async () => {
     const project = await createTodoProject({ name: 'Engineering' })
     const first = await createTodoTask({

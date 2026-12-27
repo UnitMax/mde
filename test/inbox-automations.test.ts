@@ -333,7 +333,7 @@ describe('InboxAutomations', () => {
     expect(() => automations.save(request({ folderId: 'fld_gone' }))).toThrow(/project/)
   })
 
-  it('reads back what it wrote, in its order, and drops what is malformed', () => {
+  it('reads back what it wrote, in its order, and leaves out what is malformed without deleting it', () => {
     const { open, db } = setup()
     const { automations } = open()
     automations.load()
@@ -347,9 +347,10 @@ describe('InboxAutomations', () => {
     const again = open().automations
     again.load()
     expect(again.list()).toEqual([{ ...saved, enabled: false, schedule: { kind: 'daily', time: 540, days: [1, 5] } }, second])
-    // What it left out is gone with the next change, as is one that is deleted.
+    // Only the one that is deleted goes; another version of MDE may understand the others.
     again.remove(second.id)
-    expect(db.all('SELECT id FROM automation')).toEqual([{ id: saved.id }])
+    again.flush()
+    expect(db.all('SELECT id FROM automation ORDER BY id').map((row: any) => row.id)).toEqual([saved.id, 'aut_text', 'aut_two', 'bad'].sort())
   })
 
   it('goes on in memory while saving fails, and writes all of it once it works again', () => {

@@ -129,7 +129,7 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
   written with `REPLACE`, which deletes the old row first. A new thread's draft refers to none. `folder`, `automation`,
   `todo_project`, `todo_task`, `sandbox`, `terminal_directory` and `browser_page` are each a list of their own.
   Most rows are an ID and the record as JSON, so an optional field needs no change to the tables, and every record is
-  checked again when it is read: one that does not pass is left out, and its row stays. `StoredList` writes only the rows
+  checked again when it is read: one that does not pass is left out, and its row stays, also when the others are saved. `StoredList` writes only the rows
   of a list that differ. When several saves share a transaction, each sees the rows written so far. If a later
   write or the commit fails, `StoredList` restores its record of the rows so the next save retries every change.
 - **Settings.** `setting` has one JSON value for each group of settings main uses: `browser`, `inbox.composer`,

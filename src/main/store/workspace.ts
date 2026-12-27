@@ -199,8 +199,10 @@ export function validateWorkspace(raw: unknown): WorkspaceData {
 
 export async function loadWorkspace(): Promise<WorkspaceData> {
   const { projects, tasks } = lists()
-  cache ??= validateWorkspace({ todoProjects: projects.load(), todoTasks: tasks.load() })
-  return cache
+  if (cache) return cache
+  const todoProjects = projects.load(validateTodoProjectList)
+  const byId = new Map(todoProjects.map((project) => [project.id, project]))
+  return cache = { todoProjects, todoTasks: tasks.load((values) => validateTodoTaskList(values, byId)) }
 }
 
 /** Writes what changed. Throws when it cannot; the change then stays in memory, and the next one writes it too. */

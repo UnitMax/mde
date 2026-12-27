@@ -405,10 +405,11 @@ export class SandboxManager {
 
   private async load(): Promise<SandboxRecord[]> {
     if (this.records) return this.records
-    const stored = this.stored.load()
-    // Containers are found by these records, so one that cannot be understood is not passed over.
-    if (!stored.every(isSandboxRecord)) throw new Error('Could not read the sandbox records.')
-    return this.records = stored
+    return this.records = this.stored.load((stored) => {
+      // Containers are found by these records, so one that cannot be understood is not passed over.
+      if (!stored.every(isSandboxRecord)) throw new Error('Could not read the sandbox records.')
+      return stored
+    })
   }
 
   /** All record changes share the policy queue. Publish only after they were saved. */

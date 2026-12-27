@@ -5,19 +5,21 @@ import { parsed, type Database } from './database'
  * what the table has, so only the rows that differ are written, whichever way the list was changed.
  */
 export class StoredList<Item extends { id: string }> {
-  /** What the table holds. */
+  /** What the table holds of the list. A row the store could not read is not here, so saving never deletes it. */
   private rows = new Map<string, { position: number; data: string }>()
 
   constructor(private readonly db: Database, private readonly table: 'automation' | 'sandbox' | 'todo_project' | 'todo_task') {}
 
-  /** The items' values, to be checked by the store. */
-  load(): unknown[] {
+  /** The list as the store's `read` makes it of the stored values. What that leaves out stays in the table. */
+  load(read: (values: unknown[]) => Item[]): Item[] {
     const rows = this.db.all<{ id: string; position: number; data: string }>(`SELECT id, position, data FROM ${this.table} ORDER BY position`)
-    this.rows = new Map(rows.map(({ id, position, data }) => [id, { position, data }]))
-    return rows.map((row) => parsed(row.data))
+    const items = read(rows.map((row) => parsed(row.data)))
+    const taken = new Set(items.map((item) => item.id))
+    this.rows = new Map(rows.filter((row) => taken.has(row.id)).map(({ id, position, data }) => [id, { position, data }]))
+    return items
   }
 
-  /** Makes the table hold exactly these items, or throws and leaves it as it was. */
+  /** Makes the table hold these items and none of the list's earlier ones, or throws and leaves it as it was. */
   save(items: readonly Item[]): void {
     const next = new Map(items.map((item, position) => [item.id, { position, data: JSON.stringify(item) }]))
     this.db.transaction(() => {

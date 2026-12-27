@@ -136,7 +136,7 @@ export class InboxAutomations {
   }
 
   load(): void {
-    this.automations = automationsIn(this.stored.load())
+    this.automations = this.stored.load(automationsIn)
   }
 
   list(): InboxAutomation[] {
