@@ -272,15 +272,22 @@ export function openDatabase(file: string, steps: readonly ((db: Database) => vo
     const before = `${file}.before-${steps.length}`
     if (!memory) rmSync(before, { force: true })
     if (version === steps.length) return db
-    if (version > 0 && !memory) {
-      // Made first here too: SQLite would let other accounts read it.
-      closeSync(openSync(before, 'wx', 0o600))
-      db.run('VACUUM INTO ?', before)
+    try {
+      if (version > 0 && !memory) {
+        // Made first here too: SQLite would let other accounts read it.
+        closeSync(openSync(before, 'wx', 0o600))
+        db.run('VACUUM INTO ?', before)
+      }
+      db.transaction(() => {
+        for (const step of steps.slice(version)) step(db)
+        db.exec(`PRAGMA user_version = ${steps.length}`)
+      })
+    } catch (error) {
+      // The file is as it was, so nobody needs the copy, and an earlier MDE would not know to delete it.
+      if (!memory) rmSync(before, { force: true })
+      if (version === 0 || DAMAGED.has(code(error))) throw error
+      throw new StoredFileError(file, 'outdated', databaseProblem(error))
     }
-    db.transaction(() => {
-      for (const step of steps.slice(version)) step(db)
-      db.exec(`PRAGMA user_version = ${steps.length}`)
-    })
     return db
   } catch (error) {
     if (connection?.isOpen) connection.close()

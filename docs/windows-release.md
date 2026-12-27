@@ -75,7 +75,8 @@ sandboxes.
    `dist`, and prints how many it stopped; OpenCode then shows the `mde` server as failed until MDE's MCP
    menu connects it or `opencode service restart` runs in WSL. For a build made another way, run that
    restart if the folder cannot be replaced.
-2. Update `package.json` and `package-lock.json` to the same release version.
+2. Update `package.json` and `package-lock.json` to the same release version, and add its
+   sample database (see the [README](../README.md#checks-and-release-builds-with-github-actions)).
 3. Run `npm run audit:deps` against the full lockfile and resolve or document any
    advisories (see [`security.md`](security.md)).
 4. Refresh and review the generated notices:

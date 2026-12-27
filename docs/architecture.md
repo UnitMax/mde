@@ -149,7 +149,9 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
 - **Changing what is stored.** `STEPS` in `database.ts` leads from each version of the tables to the next, and
   `user_version` in the file says which it has. A step that was released is never changed; a change is a new one. They run
   in one transaction, so an update is whole or did not happen. The file as it was stays as `mde.db.before-<version>` until
-  MDE has started once more.
+  MDE has started once more. When an update fails, MDE says so, deletes that copy and offers Try Again and Quit; the version from
+  before can still open the file. `test/released-databases.test.ts` updates a sample database of every release since 0.3.0
+  and fails when a released step was changed.
 - **Settings → Stored data** (`StoredDataSettings.tsx`, `src/main/stored-data.ts`) counts and measures each kind with
   `octet_length`, adds what pages left in the MDE browser's storage (`browserDataBytes`, without the empty databases and
   graphics caches Chromium makes for every profile, so cleared data is none), and lists copies that were set aside as damaged and what an earlier version left. The sizes of

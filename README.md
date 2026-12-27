@@ -199,6 +199,13 @@ For each release:
    npm version 0.1.15 --no-git-tag-version
    ```
 
+   Add the version's sample database in the same commit, which later versions are tested against; the build fails
+   without it:
+
+   ```sh
+   MDE_SAMPLE_DATABASE=1 npx vitest run test/released-databases.test.ts
+   ```
+
 2. Open **Actions → Build release draft → Run workflow** on the default branch. Nothing
    needs tagging by hand.
 3. Check that all jobs succeed. After both builds pass, the final job creates the tag

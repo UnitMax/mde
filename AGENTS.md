@@ -47,14 +47,15 @@ When `package.json` or `package-lock.json` changes, run `npm run audit:deps` bef
 
 ## Versioning
 
-The application version is authoritative in `package.json` and must stay synchronized with `package-lock.json` (the lockfile carries it in two places). Do not change the version in ordinary commits. It changes only when the user asks for a release version, and then in one commit that updates all three fields. The About dialog must display this same package version.
+The application version is authoritative in `package.json` and must stay synchronized with `package-lock.json` (the lockfile carries it in two places). Do not change the version in ordinary commits. It changes only when the user asks for a release version, and then in one commit that updates all three fields and adds the version's sample database (see **Data Migrations**). The About dialog must display this same package version.
 
 ## Data Migrations
 
 Everything MDE stores is in one database (see **Stored data** in `docs/architecture.md`), and released versions have users: data saved by any release from 0.2.0 on must survive an update. A change to what is stored therefore needs a way for existing data:
 
 - A new optional field in a JSON record or setting needs none: readers must accept its absence.
-- Anything else (a table, a column, a renamed or reinterpreted field) is a new step at the end of `STEPS` in `src/main/store/database.ts`, with a test that takes a database from the version before through it. Never change a step that was in a release.
+- Anything else (a table, a column, a renamed or reinterpreted field) is a new step at the end of `STEPS` in `src/main/store/database.ts`, with a test that takes a database from the version before through it. Never change a step that was in a release; `test/released-databases.test.ts` enforces it. A step uses only SQL and code of its own, not a store's checks, which change over time.
+- That test also updates a sample database of every release since 0.3.0. Add new kinds of data to `test/helpers/sample-database.ts`, and with every new release version add its sample, in the version commit: `MDE_SAMPLE_DATABASE=1 npx vitest run test/released-databases.test.ts`. Without it the release build fails.
 - What was never in a release can change freely; fold it into the step that is not released yet.
 
 New stored data also belongs in `PRIVACY.md`, and a new window setting on the list in `src/shared/window-settings.ts`. Do not keep data in a file of its own in the user-data directory.

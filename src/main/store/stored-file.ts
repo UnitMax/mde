@@ -5,14 +5,16 @@ import { BUSY_RETRY_DELAYS, renameOver, whileBusy } from './atomic-json'
 
 /**
  * A file of MDE's data is there, but what it holds could not be had: MDE could not read it (`unreadable`), it is not
- * what MDE writes (`damaged`), or a later version of MDE wrote it (`newer`). Only a missing file means that nothing was saved yet. A store that took any other
+ * what MDE writes (`damaged`), a later version of MDE wrote it (`newer`), or an earlier one did and it could not be
+ * brought up to date (`outdated`). Only a missing file means that nothing was saved yet. A store that took any other
  * failure for an empty one would write that over the data with its next save.
  */
 export class StoredFileError extends Error {
-  constructor(readonly file: string, readonly reason: 'unreadable' | 'damaged' | 'newer', readonly code = 'error') {
+  constructor(readonly file: string, readonly reason: 'unreadable' | 'damaged' | 'newer' | 'outdated', readonly code = 'error') {
     // The name only: the path holds the user's profile folder.
     super(reason === 'damaged' ? `${basename(file)} is damaged.`
       : reason === 'newer' ? `${basename(file)} was saved by a newer version of MDE.`
+      : reason === 'outdated' ? `MDE could not update ${basename(file)} for this version (${code}).`
       : `MDE could not read ${basename(file)} (${code}). Another program may be using it, or MDE is not allowed to open it.`)
     this.name = 'StoredFileError'
   }
@@ -83,7 +85,9 @@ export async function openStore({ name, startingOver, load, ask, now = Date.now 
         message: `MDE can’t open ${name}`,
         detail: damaged
           ? `${error.message} Nothing was changed. You can quit and put back a copy of the file, or start over. ${startingOver} MDE keeps the damaged file under another name.`
-          : `${error.message} Nothing was changed.${error.reason === 'newer' ? ' Install that version again to go on with it.' : ''}`,
+          : `${error.message} Nothing was changed.${
+            error.reason === 'newer' ? ' Install that version again to go on with it.'
+            : error.reason === 'outdated' ? ' Make sure there is free space on the disk and try again. The version of MDE you had before can still open it.' : ''}`,
         buttons,
         defaultId: 0,
         cancelId: buttons.length - 1,

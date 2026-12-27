@@ -113,6 +113,14 @@ describe('opening a store whose data cannot be made again', () => {
     expect(asked[0]!.detail).toContain('saved by a newer version of MDE')
   })
 
+  it('says that an update failed, and never offers to start over then', async () => {
+    const { opened, asked } = open(async () => { throw new StoredFileError(join(directory, 'mde.db'), 'outdated', 'database or disk is full, 13') }, ['Quit'])
+    await expect(opened).resolves.toBe(false)
+    expect(asked[0]!.buttons).toEqual(['Try Again', 'Quit'])
+    expect(asked[0]!.detail).toContain('MDE could not update mde.db for this version (database or disk is full, 13). Nothing was changed.')
+    expect(asked[0]!.detail).not.toContain('Another program')
+  })
+
   it('does not hide any other failure', async () => {
     await expect(open(async () => { throw new Error('a bug') }, []).opened).rejects.toThrow('a bug')
   })

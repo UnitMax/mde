@@ -154,7 +154,12 @@ describe('bringing an older database up to date', () => {
     const old = open([first])
     old.run('INSERT INTO note VALUES (?)', 'kept')
     old.close()
-    expect(() => openDatabase(file, [first, second, () => { throw new Error('a bug') }])).toThrow()
+    expect(() => openDatabase(file, [first, second, () => { throw new Error('a bug') }])).toThrow(expect.objectContaining({ reason: 'outdated' }))
+    // Also one SQLite refuses, which is not a file that could not be read.
+    expect(() => openDatabase(file, [first, second, (db) => db.exec('INSERT INTO gone VALUES (1)')])).toThrow(expect.objectContaining({
+      reason: 'outdated', message: 'MDE could not update mde.db for this version (SQL logic error, 1).',
+    }))
+    expect(readdirSync(directory)).toEqual(['mde.db'])
     const again = open([first])
     expect(version(again)).toBe(1)
     expect(again.all('SELECT * FROM note')).toEqual([{ text: 'kept' }])

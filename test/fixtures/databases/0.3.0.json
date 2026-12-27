@@ -1,0 +1,353 @@
+{
+  "steps": [
+    "bf284a79ab39b2eacac7fd3ca7669ef97fad47a01b243a96e9257a4cf01e36d2"
+  ],
+  "data": {
+    "threads": [
+      {
+        "id": "ses_one",
+        "title": "Fix the login",
+        "customTitle": "Login",
+        "directory": "/home/me/.mde/worktrees/app/login",
+        "target": {
+          "kind": "wsl",
+          "distro": "Ubuntu"
+        },
+        "branch": "login",
+        "model": {
+          "id": "model",
+          "providerId": "provider",
+          "variant": "high"
+        },
+        "status": "completed",
+        "createdAt": 1,
+        "lastActivityAt": 9,
+        "readAt": 5,
+        "archived": false,
+        "pinned": true,
+        "folderId": "fld_app",
+        "forkedFrom": "ses_two",
+        "worktree": {
+          "repository": "/home/me/app",
+          "root": "/home/me/.mde/worktrees/app/login",
+          "branch": "login",
+          "base": "main"
+        },
+        "permissionMode": "reviewed",
+        "preview": "Done — größer ✓"
+      },
+      {
+        "id": "ses_two",
+        "title": "In a sandbox",
+        "directory": "/workspace",
+        "target": {
+          "kind": "sandbox",
+          "sandbox": "sbx000000000001"
+        },
+        "branch": null,
+        "status": "idle",
+        "createdAt": 1,
+        "lastActivityAt": 3,
+        "readAt": 3,
+        "archived": true,
+        "folderId": "fld_app",
+        "sandbox": {
+          "stack": "base",
+          "branch": "mde/sandbox-1",
+          "base": "main"
+        }
+      }
+    ],
+    "folders": [
+      {
+        "id": "fld_app",
+        "name": "App",
+        "directory": "/home/me/app",
+        "target": {
+          "kind": "wsl",
+          "distro": "Ubuntu"
+        },
+        "createdAt": 1,
+        "lastUsedAt": 2,
+        "icon": {
+          "kind": "emoji",
+          "emoji": "🚀"
+        }
+      }
+    ],
+    "composer": {
+      "folderId": "fld_app",
+      "agent": "plan",
+      "model": {
+        "id": "model",
+        "providerId": "provider"
+      }
+    },
+    "draft": {
+      "revision": 2,
+      "text": "Not sent yet",
+      "attachments": [
+        {
+          "id": "84279589-3634-4529-939f-e1fe0d1cf28d",
+          "name": "notes.txt",
+          "mime": "text/plain",
+          "size": 3
+        }
+      ]
+    },
+    "attachment": [
+      1,
+      2,
+      3
+    ],
+    "newThreads": [
+      {
+        "id": "drf_new",
+        "folderId": "fld_app",
+        "preview": "A new thread",
+        "attachments": 0,
+        "updatedAt": 7,
+        "choice": {
+          "agent": "build",
+          "worktree": {
+            "base": "main"
+          }
+        }
+      }
+    ],
+    "asides": [
+      [
+        {
+          "id": "c6c22c8a-041b-4206-b268-a7b944b421c3",
+          "question": "Why?",
+          "answer": "Because.",
+          "askedAt": 5
+        },
+        {
+          "id": "713b5b7e-e4b9-4c1e-87c2-86df52963322",
+          "question": "And then?",
+          "answer": "Nothing.",
+          "askedAt": 5
+        }
+      ],
+      []
+    ],
+    "reviews": [
+      [
+        {
+          "callId": "prt_1",
+          "by": "model",
+          "decision": "once",
+          "reason": "Only reads",
+          "model": "reviewer",
+          "at": 5,
+          "ms": 20
+        },
+        {
+          "callId": "prt_2",
+          "by": "you",
+          "decision": "reject",
+          "at": 6
+        }
+      ],
+      []
+    ],
+    "automations": [
+      {
+        "id": "aut_b04b6c09-cafc-411f-a05d-9e1a645ddf36",
+        "folderId": "fld_app",
+        "text": "Check the build",
+        "agent": "build",
+        "model": {
+          "id": "model",
+          "providerId": "provider"
+        },
+        "worktree": {
+          "base": "main"
+        },
+        "schedule": {
+          "kind": "daily",
+          "time": 540,
+          "days": [
+            1,
+            5
+          ]
+        },
+        "enabled": true,
+        "createdAt": 1000,
+        "nextRunAt": 115200000,
+        "runs": 0
+      }
+    ],
+    "todo": {
+      "todoProjects": [
+        {
+          "id": "5214b98d-5356-4f12-b3c0-b5424730543f",
+          "name": "Roadmap",
+          "shorthand": "ROADMA",
+          "nextTaskNumber": 3,
+          "columns": [
+            {
+              "id": "todo",
+              "name": "To Do"
+            },
+            {
+              "id": "in-progress",
+              "name": "In Progress"
+            },
+            {
+              "id": "done",
+              "name": "Done"
+            }
+          ],
+          "createdAt": "2026-12-27T23:12:12.888Z"
+        }
+      ],
+      "todoTasks": [
+        {
+          "id": "fa1e5a1b-5e40-45ed-935b-6f166898f4ba",
+          "todoProjectId": "5214b98d-5356-4f12-b3c0-b5424730543f",
+          "columnId": "todo",
+          "number": 1,
+          "title": "First",
+          "description": "With\nlines",
+          "createdAt": "2026-12-27T23:12:12.888Z",
+          "updatedAt": "2026-12-27T23:12:12.888Z"
+        },
+        {
+          "id": "9de9b71e-e806-46ca-a573-9963e93f67b8",
+          "todoProjectId": "5214b98d-5356-4f12-b3c0-b5424730543f",
+          "columnId": "done",
+          "number": 2,
+          "title": "Second",
+          "description": "",
+          "createdAt": "2026-12-27T23:12:12.889Z",
+          "updatedAt": "2026-12-27T23:12:12.889Z",
+          "doneAt": "2026-12-27T23:12:12.889Z"
+        }
+      ]
+    },
+    "sandboxes": [
+      {
+        "id": "sbx000000000001",
+        "host": {
+          "kind": "wsl",
+          "distro": "Ubuntu"
+        },
+        "stack": "base",
+        "folderId": "fld_app",
+        "repository": "/home/me/app",
+        "prefix": "",
+        "base": "main",
+        "seedCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "branch": "mde/sandbox-1",
+        "createdAt": 1,
+        "agentImage": "agent",
+        "proxyImage": "proxy",
+        "allow": [],
+        "password": "made-up",
+        "token": "made-up"
+      }
+    ],
+    "directory": "/home/me/app",
+    "pages": [
+      {
+        "url": "http://localhost:4000/",
+        "title": "New",
+        "visitedAt": 2
+      },
+      {
+        "url": "http://localhost:3000/",
+        "title": "Old",
+        "visitedAt": 1
+      }
+    ],
+    "settings": {
+      "quit": {
+        "openCode": "keep"
+      },
+      "reviewer": {
+        "baseUrl": "https://reviewer.example/v1",
+        "model": "reviewer",
+        "askMediumRisk": true,
+        "hasKey": true,
+        "key": "made-up-key"
+      },
+      "sandbox": {
+        "endpoints": [
+          {
+            "id": "one",
+            "name": "One",
+            "baseUrl": "https://models.example/v1",
+            "models": [
+              {
+                "id": "model",
+                "name": "Model"
+              }
+            ],
+            "hasKey": true
+          }
+        ],
+        "allow": [],
+        "deny": [],
+        "upstream": null,
+        "ca": "",
+        "images": {
+          "base": {
+            "base": "debian:bookworm-slim",
+            "python": "python:3.12-slim-bookworm",
+            "node": "node:22-bookworm-slim",
+            "rust": "rust:1-slim-bookworm",
+            "java": "eclipse-temurin:21-jdk-noble"
+          },
+          "buildProxy": "",
+          "buildNoProxy": "",
+          "aptMirror": "",
+          "npmRegistry": "",
+          "pipIndex": "",
+          "mavenMirror": ""
+        },
+        "recipes": [],
+        "askSeconds": 60,
+        "uploadLimitMb": 0,
+        "memoryMb": 4096,
+        "cpus": 2,
+        "secrets": {
+          "endpoints": [
+            {
+              "id": "one",
+              "baseUrl": "https://models.example/v1",
+              "key": "made-up-key"
+            }
+          ]
+        }
+      },
+      "terminals": {
+        "commands": "run",
+        "allowedUntil": null
+      },
+      "standby": [
+        {
+          "target": {
+            "kind": "wsl",
+            "distro": "Ubuntu"
+          },
+          "directory": "/home/me/app"
+        }
+      ],
+      "browser": {
+        "enabled": true,
+        "webrtc": false,
+        "allowedHosts": [
+          "staging.example"
+        ]
+      },
+      "voiceModel": "/home/me/model.gguf",
+      "zoom": 1.2
+    },
+    "window": {
+      "mde.inbox-previews": "on",
+      "mde.terminal-settings": "{\"theme\":\"t3-light\"}"
+    }
+  }
+}
