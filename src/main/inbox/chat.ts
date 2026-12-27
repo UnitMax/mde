@@ -801,10 +801,11 @@ export class InboxChatService {
    * side questions and the decisions on its tool calls. Its running reviews end in the same step, so none outlives it.
    */
   async forgetThread(threadId: string): Promise<void> {
-    await this.dependencies.drafts?.remove(`thread:${threadId}`)
+    const remove = (): void => this.dependencies.recorder.remove(threadId)
+    if (this.dependencies.drafts) await this.dependencies.drafts.removeThread(threadId, remove)
+    else remove()
     this.reviews.forget(threadId)
     this.gate.forget(threadId)
-    this.dependencies.recorder.remove(threadId)
   }
 
   /**
@@ -814,7 +815,7 @@ export class InboxChatService {
   private forgetEvicted(threadId: string): void {
     this.gate.forget(threadId)
     this.reviews.forget(threadId)
-    void this.dependencies.drafts?.remove(`thread:${threadId}`).catch(() => undefined)
+    void this.dependencies.drafts?.remove(`thread:${threadId}`, undefined, undefined, 'automatic').catch(() => undefined)
   }
 
   /**
@@ -930,7 +931,7 @@ export class InboxChatService {
       }
       // The files and quotes a goal did not take stay in the box for the thread's next message.
       const left = goal ? await this.dependencies.drafts?.get(`thread:${thread.id}`) : undefined
-      if (!left?.attachments.length && !left?.text.trim()) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision)
+      if (!left?.attachments.length && !left?.text.trim()) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
       return this.dependencies.store.get(thread.id) ?? thread
     }
     return boxed ? this.dependencies.sandboxes!.withThread(boxed.id, start) : start()
@@ -1009,7 +1010,7 @@ export class InboxChatService {
     for (const thread of threads) {
       this.dependencies.recorder.markWorktreeRemoved(thread.id, now)
       // Nothing can be sent from it any more.
-      await this.dependencies.drafts?.remove(`thread:${thread.id}`).catch(() => undefined)
+      await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, undefined, 'automatic').catch(() => undefined)
     }
     const branchError = request.deleteBranch && entry.branch
       ? await worktrees.deleteBranch(entry.target, entry.repository, entry.branch)
@@ -1193,7 +1194,7 @@ export class InboxChatService {
       params: { sessionID: thread.id },
       body: { ...await this.promptBody(thread, text, files), ...(request.delivery ? { delivery: request.delivery } : {}) },
     })
-    await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision)
+    await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
     this.dependencies.recorder.markStatus(thread.id, 'working')
     return parsePromptAnswer(answer, this.dependencies.thumbnail)
   }

@@ -125,8 +125,8 @@ export function writeDraft(db: Database, key: string, draft: StoredDraft): void 
  * The drafts in memory are what counts, and the database has a copy of them that is written at a few moments only:
  * after a change that is not typing (a file added or removed, a draft sent, moved or deleted), when `save` is called
  * (a draft is opened, the window loses focus, MDE quits), and once typing has paused for `idleSaveMs`. A write that
- * fails is never an error for whoever changed the draft, except when a file is added; what could not be written stays
- * marked as unsaved, and the next of those moments writes it again.
+ * fails when adding a file or explicitly deleting data is reported to the caller. Other changes stay marked as
+ * unsaved, and the next of those moments writes them again.
  */
 export class InboxDraftStore {
   private drafts: Record<string, StoredDraft> = {}
@@ -318,7 +318,23 @@ export class InboxDraftStore {
     })
   }
 
-  remove(key: ChatDraftKey, id?: string, revision?: number): Promise<void> {
+  /** Serialize the thread deletion with edits and let SQLite cascade it to the draft and files. */
+  removeThread(threadId: string, remove: () => void): Promise<void> {
+    return this.run(() => {
+      const key = `thread:${threadId}`
+      const draft = this.drafts[key]
+      this.db.transaction(() => {
+        const written = this.write()
+        remove()
+        return written
+      })()
+      delete this.drafts[key]
+      for (const file of draft?.attachments ?? []) this.previews.delete(file.id)
+    })
+  }
+
+  /** Only automatic cleanup after a send or eviction can be retried in the background. */
+  remove(key: ChatDraftKey, id?: string, revision?: number, mode: 'explicit' | 'automatic' = 'explicit'): Promise<void> {
     return this.run(async () => {
       const draft = this.drafts[key]
       if (!draft || (revision !== undefined && draft.revision !== revision)) return
@@ -327,7 +343,13 @@ export class InboxDraftStore {
         this.drafts[key] = this.changed(key, { ...draft, revision: draft.revision + 1, attachments: draft.attachments.filter((file) => file.id !== id) })
         this.settle(key)
       } else delete this.drafts[key]
-      this.persist(key)
+      if (mode === 'explicit') {
+        this.db.transaction(() => {
+          if (!this.unsaved.has(key)) this.db.onRollback(() => { this.unsaved.delete(key) })
+          this.unsaved.add(key)
+          return this.write()
+        })()
+      } else this.persist(key)
       for (const file of removed) this.previews.delete(file.id)
     })
   }

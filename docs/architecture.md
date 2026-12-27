@@ -140,7 +140,7 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
   name to the list and to PRIVACY.md; a test compares the two. The desktop toasts' window gets only the theme's setting.
 - **When a write fails.** Main's stores go on from memory, log it once without anything that is stored, and write it with
   the next change (`Database.attempt`). Choices that must not be in force unsaved, such as an allowed host, are refused
-  instead, and so is adding a file to a draft.
+  instead. Adding a file or explicitly deleting a thread, draft or attachment also waits for a successful write.
 - **When the file cannot be used.** Each start checks the whole file (`quick_check`, a few milliseconds). MDE never starts
   empty in its place: before the window opens it asks (`openStore`). A file that cannot be read offers Try Again and Quit;
   a damaged one also Start Over, which renames it to `mde.db.damaged-<time>`; one that a newer MDE saved only Quit.

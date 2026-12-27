@@ -361,9 +361,11 @@ export class InboxStore {
 
   /** Forgets a thread; its draft, side questions and review decisions go with it. */
   remove(id: string): boolean {
-    const removed = this.threads.delete(id)
-    if (removed) this.save({ table: 'thread', id })
-    return removed
+    const thread = this.threads.get(id)
+    if (!thread) return false
+    this.db.run('DELETE FROM thread WHERE id = ?', id)
+    this.db.onRollback(() => { this.threads.set(id, thread) })
+    return this.threads.delete(id)
   }
 
   /** Writes the changes `work` makes to many threads at once, after it. */

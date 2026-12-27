@@ -83,6 +83,20 @@ describe('Inbox saved drafts', () => {
     } finally { warn.mockRestore() }
   })
 
+  it('keeps an attachment available when explicit removal fails and allows a retry', async () => {
+    const { db, store } = setup()
+    await store.add(key, 'a.txt', 'text/plain', new Uint8Array([1]))
+    const id = (await store.get(key)).attachments[0]!.id
+    const allow = refuseWrites(db)
+    await expect(store.remove(key, id)).rejects.toThrow()
+    expect(await store.bytes(key, id)).toEqual(Buffer.from([1]))
+    allow()
+    await store.flush()
+    expect(copies(db)).toEqual([id])
+    await store.remove(key, id)
+    expect(copies(db)).toEqual([])
+  })
+
   it('does not add a file it could not write, since its bytes are held nowhere else', async () => {
     const { db, store } = setup()
     await store.text(key, 'Typed')

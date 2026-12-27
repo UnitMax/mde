@@ -1,3 +1,4 @@
+import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { describe, expect, it, vi } from 'vitest'
 import type { InboxThread } from '../src/shared/types'
 import type { InboxFolder } from '../src/shared/types'
@@ -181,6 +182,27 @@ describe('inbox store', () => {
     expect(reopen(db).get('ses_two')?.title).toBe('Renamed')
   })
 
+  it('keeps a thread, draft and file together when deletion fails, then retries', async () => {
+    const db = memoryDatabase()
+    const store = new InboxStore(db)
+    store.put(thread())
+    const drafts = new InboxDraftStore(db)
+    const key = 'thread:ses_one'
+    await drafts.add(key, 'file', 'text/plain', new Uint8Array([1]))
+    const remove = () => drafts.removeThread('ses_one', () => store.remove('ses_one'))
+    db.exec(`CREATE TEMP TRIGGER fail_delete BEFORE DELETE ON attachment
+      BEGIN SELECT RAISE(ABORT, 'file deletion failed'); END`)
+    await expect(remove()).rejects.toThrow('file deletion failed')
+    expect(store.get('ses_one')).toBeDefined()
+    expect((await drafts.get(key)).attachments).toHaveLength(1)
+    expect((await new InboxDraftStore(db).get(key)).attachments).toHaveLength(1)
+    db.exec('DROP TRIGGER fail_delete')
+    await remove()
+    expect(reopen(db).get('ses_one')).toBeUndefined()
+    expect(await drafts.sizes()).toEqual([])
+    expect(db.all('SELECT id FROM attachment')).toEqual([])
+  })
+
   it('keeps what belongs to a thread when the thread changes', () => {
     const db = memoryDatabase()
     const store = new InboxStore(db)
@@ -201,12 +223,13 @@ describe('inbox store', () => {
     store.put(thread())
     store.putFolder(folder())
     store.setComposer({ folderId: 'fld_one', agent: 'plan' })
-    store.remove('ses_gone')
-    expect(store.list()).toEqual([thread()])
+    expect(() => store.remove('ses_gone')).toThrow()
+    expect(store.get('ses_gone')).toBeDefined()
     expect(warn).toHaveBeenCalledOnce()
     warn.mockRestore()
     expect(saved(db, 'thread')).toEqual(['ses_gone'])
     allow()
+    store.remove('ses_gone')
     store.flush()
     expect(saved(db, 'thread')).toEqual(['ses_one'])
     expect(reopen(db).composer()).toEqual({ folderId: 'fld_one', agent: 'plan' })

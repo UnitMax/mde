@@ -8,7 +8,7 @@ import { InboxStore } from '../src/main/inbox/store'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 import { OpenCodeServiceError, SERVICE_REQUEST_TIMEOUT_MS } from '../src/main/opencode/service/client'
 import { parsePermissions } from '../src/main/opencode/service/parse'
-import { memoryDatabase } from './helpers/database'
+import { memoryDatabase, refuseWrites } from './helpers/database'
 
 /** The revision MDE gives a permission request, as a card would send it back. */
 const revisionOf = (request: Record<string, unknown>): string => parsePermissions({ data: [request] })[0]!.revision
@@ -2131,6 +2131,11 @@ describe('Inbox new-thread drafts', () => {
     try {
       await service.draft({ key: 'draft:drf_one', action: 'add', name: 'a.txt', mime: 'text/plain', data: new Uint8Array([1]), folderId: folder.id })
       expect(db.all('SELECT id FROM attachment')).toHaveLength(1)
+      const allow = refuseWrites(db)
+      await expect(service.draft({ key: 'draft:drf_one', action: 'clear' })).rejects.toThrow()
+      expect((await service.drafts()).drafts).toHaveLength(1)
+      expect(db.all('SELECT id FROM attachment')).toHaveLength(1)
+      allow()
       await service.draft({ key: 'draft:drf_one', action: 'clear' })
       expect((await service.drafts()).drafts).toEqual([])
       expect(db.all('SELECT id FROM attachment')).toEqual([])
@@ -3023,7 +3028,7 @@ describe('Inbox chat service sandboxes', () => {
     const allowed = () => new Response(JSON.stringify({ choices: [{ message: { content: '{"verdict":"allow","risk":"low","reason":"Runs the tests."}' } }] }))
 
     /** A reviewed sandbox thread; `before` can hold an OpenCode call back, `answer` the reviewer. */
-    async function started(options: { before?: (operation: ServiceOperation) => Promise<void> | undefined; answer?: () => Promise<Response>; drafts?: { remove: () => Promise<void> } } = {}) {
+    async function started(options: { before?: (operation: ServiceOperation) => Promise<void> | undefined; answer?: () => Promise<Response>; drafts?: { remove: () => Promise<void>; removeThread: (id: string, remove: () => void) => Promise<void> } } = {}) {
       const sandboxes = fake()
       const fetcher = vi.fn(options.answer ?? (async () => allowed()))
       const reviewer = { ...reviewerAt('https://llm.example/v1')!, fetch: fetcher as unknown as typeof fetch }
@@ -3115,18 +3120,18 @@ describe('Inbox chat service sandboxes', () => {
     })
 
     it('deletes the draft too, and keeps the thread and its review when that fails', async () => {
-      const drafts = { remove: vi.fn(async () => {}) }
+      const drafts = { remove: vi.fn(async () => {}), removeThread: vi.fn(async (_id: string, remove: () => void) => remove()) }
       const answer = deferred<Response>()
       const { service, store, fetcher, ask, replies } = await started({ answer: () => answer.promise, drafts })
       ask(own)
       await vi.waitFor(() => expect(fetcher).toHaveBeenCalled())
-      drafts.remove.mockRejectedValueOnce(new Error('disk'))
+      drafts.removeThread.mockRejectedValueOnce(new Error('disk'))
       await expect(service.forgetThread('ses_box')).rejects.toThrow('disk')
       expect(store.get('ses_box')).toBeDefined()
       answer.resolve(allowed())
       await vi.waitFor(() => expect(replies()).toHaveLength(1))
       await service.forgetThread('ses_box')
-      expect(drafts.remove).toHaveBeenLastCalledWith('thread:ses_box')
+      expect(drafts.removeThread).toHaveBeenLastCalledWith('ses_box', expect.any(Function))
       expect(store.get('ses_box')).toBeUndefined()
       service.stop()
     })
