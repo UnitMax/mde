@@ -1,5 +1,4 @@
 import { X509Certificate } from 'node:crypto'
-import { readSandboxFile } from './storage'
 import {
   SANDBOX_DEFAULT_SETTINGS,
   SANDBOX_LIMITS,
@@ -24,7 +23,7 @@ import {
   type SandboxSettingsUpdate,
 } from '@shared/sandbox'
 import type { KeyCipher } from '../inbox/tool-reviewer-settings'
-import { writeTextAtomic } from '../store/atomic-json'
+import type { Database } from '../store/database'
 
 interface Stored extends Omit<SandboxSettings, 'endpoints' | 'upstream'> {
   endpoints: Array<Omit<SandboxEndpoint, 'hasKey'> & { key?: string }>
@@ -149,19 +148,22 @@ function secretText(value: string, label: string): string {
   return text
 }
 
+const SETTING = 'sandbox'
+
 /**
- * The sandbox settings, in `sandbox.json` in MDE's data folder. Keys and the upstream proxy's password are stored
+ * The sandbox settings, in MDE's database. Keys and the upstream proxy's password are stored
  * only encrypted (Electron's safeStorage) and only decrypted here, when a sandbox's proxy needs them; the renderer
  * learns whether one is saved, never what it is.
  */
 export class SandboxSettingsStore {
-  private cached?: Promise<Stored>
-  private writes = Promise.resolve()
-
-  constructor(private readonly file: string, private readonly cipher: KeyCipher) {}
+  constructor(private readonly db: Database, private readonly cipher: KeyCipher) {}
 
   async get(): Promise<SandboxSettings> {
-    const stored = await this.read()
+    return this.shown()
+  }
+
+  private shown(): SandboxSettings {
+    const stored = this.read()
     return {
       ...stored,
       endpoints: stored.endpoints.map(({ key, ...endpoint }) => ({ ...endpoint, hasKey: Boolean(key) })),
@@ -169,18 +171,13 @@ export class SandboxSettingsStore {
     }
   }
 
-  private enqueue<T>(work: () => Promise<T>): Promise<T> {
-    const next = this.writes.then(work)
-    this.writes = next.then(() => undefined, () => undefined)
-    return next
+  async save(update: SandboxSettingsUpdate, largestSandboxAllow = 0): Promise<SandboxSettings> {
+    return this.write(update, largestSandboxAllow)
   }
 
-  save(update: SandboxSettingsUpdate, largestSandboxAllow = 0): Promise<SandboxSettings> {
-    return this.enqueue(() => this.write(update, largestSandboxAllow))
-  }
-
-  private async write(update: SandboxSettingsUpdate, largestSandboxAllow: number): Promise<SandboxSettings> {
-    const current = await this.read()
+  /** Reads and writes in one step, so that of two changes at once neither is lost. */
+  private write(update: SandboxSettingsUpdate, largestSandboxAllow: number): SandboxSettings {
+    const current = this.read()
     if (update.endpoints.length > SANDBOX_LIMITS.endpoints) throw new Error('At most 20 inference endpoints.')
     const ids = new Set<string>()
     const endpoints: Stored['endpoints'] = update.endpoints.map((endpoint) => {
@@ -261,24 +258,21 @@ export class SandboxSettingsStore {
     if (next.allow.length + largestSandboxAllow > SANDBOX_LIMITS.combinedAllow) {
       throw new Error('Global and sandbox-specific rules together may allow at most 500 hosts per sandbox.')
     }
-    await writeTextAtomic(this.file, `${JSON.stringify(next, null, 2)}\n`, 0o600)
-    this.cached = Promise.resolve(next)
-    return this.get()
+    this.db.saveSetting(SETTING, next)
+    return this.shown()
   }
 
   /** Adds a rule to the allow or deny list, as an answer to a question ("Always allow"). */
   async addRule(list: 'allow' | 'deny', rule: SandboxRule, largestSandboxAllow = 0): Promise<void> {
-    await this.enqueue(async () => {
-      const current = await this.get()
-      const rest = { ...current, endpoints: current.endpoints.map(({ hasKey: _hasKey, ...endpoint }) => endpoint) }
-      const upstream = current.upstream ? (({ hasPassword: _hasPassword, ...value }) => value)(current.upstream) : null
-      await this.write({ ...rest, upstream, [list]: [...current[list], rule] }, largestSandboxAllow)
-    })
+    const current = this.shown()
+    const rest = { ...current, endpoints: current.endpoints.map(({ hasKey: _hasKey, ...endpoint }) => endpoint) }
+    const upstream = current.upstream ? (({ hasPassword: _hasPassword, ...value }) => value)(current.upstream) : null
+    this.write({ ...rest, upstream, [list]: [...current[list], rule] }, largestSandboxAllow)
   }
 
   /** The keys and passwords, decrypted, for the proxy's policy. A key that cannot be decrypted is left out. */
   async secrets(): Promise<SandboxSecrets> {
-    const stored = await this.read()
+    const stored = this.read()
     const decrypt = (value: string | undefined): string | undefined => {
       if (!value) return undefined
       try {
@@ -304,18 +298,15 @@ export class SandboxSettingsStore {
     return this.cipher.encrypt(text).toString('base64')
   }
 
-  private read(): Promise<Stored> {
-    return this.cached ??= readSandboxFile(this.file, 'settings', (value) => {
-      if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid settings')
-      return parseStored(value)
-    }, parseStored(null)).catch((error) => {
-      this.cached = undefined
-      throw error
-    })
+  private read(): Stored {
+    const saved = this.db.setting(SETTING)
+    // Saving over what cannot be understood would lose its keys.
+    if (saved !== undefined && (!saved || typeof saved !== 'object' || Array.isArray(saved))) throw new Error('Could not read the sandbox settings.')
+    return parseStored(saved)
   }
 }
 
-/** Reads the file leniently: anything malformed falls back to the default, so a broken file never blocks the Inbox. */
+/** Reads leniently: anything malformed falls back to the default, so a broken entry never blocks the Inbox. */
 function parseStored(value: unknown): Stored {
   const defaults: Stored = { ...SANDBOX_DEFAULT_SETTINGS, endpoints: [], upstream: null, recipes: [], images: { ...SANDBOX_DEFAULT_SETTINGS.images, base: { ...SANDBOX_DEFAULT_SETTINGS.images.base } } }
   if (!value || typeof value !== 'object' || Array.isArray(value)) return defaults

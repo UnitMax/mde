@@ -6,12 +6,13 @@ import {
 } from '@shared/shortcuts'
 import type { HostPlatform } from '@shared/types'
 import { useWorkspace } from '@/store/workspace'
+import { windowSettings } from '@/lib/window-settings'
 
 export const SHORTCUTS_STORAGE_KEY = 'mde.shortcuts'
 
 function stored(): ShortcutOverrides {
   try {
-    return parseShortcutOverrides(JSON.parse(localStorage.getItem(SHORTCUTS_STORAGE_KEY) ?? '{}'))
+    return parseShortcutOverrides(JSON.parse(windowSettings.getItem(SHORTCUTS_STORAGE_KEY) ?? '{}'))
   } catch {
     return {}
   }
@@ -32,7 +33,7 @@ export const useShortcuts = create<ShortcutState>((set, get) => ({
   setKeys: (keys) => {
     const overrides = shortcutOverrides(shortcutPlatform(), keys)
     set({ overrides })
-    try { localStorage.setItem(SHORTCUTS_STORAGE_KEY, JSON.stringify(overrides)) } catch { /* Kept until MDE closes. */ }
+    try { windowSettings.setItem(SHORTCUTS_STORAGE_KEY, JSON.stringify(overrides)) } catch { /* Kept until MDE closes. */ }
     sendShortcuts()
   },
   setRecording: (recording) => {

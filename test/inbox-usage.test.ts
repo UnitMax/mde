@@ -13,6 +13,7 @@ import {
 } from '../src/renderer/lib/usage'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import type { ChatUsageHistory, ChatUsageHistoryRequest, ChatUsageState, InboxFolder } from '../src/shared/types'
+import { memoryDatabase } from './helpers/database'
 
 /** Trimmed from a real OpenCode 2.2.6 answer. */
 const answer = {
@@ -70,7 +71,7 @@ describe('OpenCode usage statistics', () => {
   })
 
   it('counts each span by model with a request of its own, and says when OpenCode cannot', async () => {
-    const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+    const store = new InboxStore(memoryDatabase())
     const recorder = new InboxRecorder(store, { now: () => 1, readBranch: async () => 'main', onChanged: () => {} })
     let respond = (query: Record<string, string>): unknown => ({ data: { ...answer.data, range: { from: Number(query.from), to: Number(query.to) } } })
     const queries: unknown[] = []
@@ -104,7 +105,7 @@ describe('OpenCode usage statistics', () => {
   })
 
   it('asks the service of the folder’s threads, and says when OpenCode has no statistics', async () => {
-    const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+    const store = new InboxStore(memoryDatabase())
     const recorder = new InboxRecorder(store, { now: () => 1, readBranch: async () => 'main', onChanged: () => {} })
     let response: unknown = answer
     const calls: { target: unknown; operation: ServiceOperation; request: ServiceRequest }[] = []

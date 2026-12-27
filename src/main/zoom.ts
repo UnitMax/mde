@@ -5,6 +5,9 @@ export const MIN_ZOOM_FACTOR = 0.5
 export const MAX_ZOOM_FACTOR = 2
 export const ZOOM_STEP = 0.1
 
+/** The setting the window's zoom factor is kept in. */
+export const ZOOM_SETTING = 'zoom'
+
 export type ZoomAction = 'in' | 'out' | 'reset'
 
 const ACTIONS = { 'zoom-in': 'in', 'zoom-out': 'out', 'zoom-reset': 'reset' } as const
@@ -21,4 +24,9 @@ export function adjustZoomFactor(factor: number, action: ZoomAction): number {
   const delta = action === 'in' ? ZOOM_STEP : -ZOOM_STEP
   const next = Math.round((factor + delta) * 100) / 100
   return Math.min(MAX_ZOOM_FACTOR, Math.max(MIN_ZOOM_FACTOR, next))
+}
+
+/** The zoom factor that was saved, or null when none was, or not one MDE sets. */
+export function savedZoomFactor(value: unknown): number | null {
+  return typeof value === 'number' && value >= MIN_ZOOM_FACTOR && value <= MAX_ZOOM_FACTOR ? value : null
 }

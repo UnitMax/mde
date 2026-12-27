@@ -1,4 +1,4 @@
-import type { IpcMainInvokeEvent, WebContents } from 'electron'
+import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron'
 import { RENDERER_ENTRY_URL } from './renderer-protocol'
 
 export interface IpcSecurityContext {
@@ -25,7 +25,7 @@ function isRendererUrl(value: string, expected: string): boolean {
 }
 
 /** Fail closed before inspecting payloads or exercising any privileged capability. */
-export function assertIpcSender(event: IpcMainInvokeEvent, context: IpcSecurityContext): void {
+export function assertIpcSender(event: IpcMainInvokeEvent | IpcMainEvent, context: IpcSecurityContext): void {
   const expected = context.getWebContents()
   const frame = event.senderFrame
   if (

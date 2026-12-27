@@ -1,4 +1,5 @@
 import { ALERT_KINDS, type AlertKind } from '@shared/taskbar-attention'
+import { windowSettings } from '@/lib/window-settings'
 
 /** The ways the built-in synthesizer can play an alert; every kind has its own tune, and a voice decides how it sounds. */
 export type AlertVoice = 'chime' | 'bell' | 'pluck'
@@ -80,7 +81,7 @@ let saved: AlertSettings | null = null
 export function getAlertSettings(): AlertSettings {
   if (saved) return saved
   try {
-    const raw = window.localStorage.getItem(ALERT_SETTINGS_STORAGE_KEY)
+    const raw = windowSettings.getItem(ALERT_SETTINGS_STORAGE_KEY)
     return normalizeAlertSettings(raw ? JSON.parse(raw) : undefined)
   } catch {
     return normalizeAlertSettings(undefined)
@@ -90,7 +91,7 @@ export function getAlertSettings(): AlertSettings {
 export function saveAlertSettings(settings: AlertSettings): void {
   saved = settings
   try {
-    window.localStorage.setItem(ALERT_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
+    windowSettings.setItem(ALERT_SETTINGS_STORAGE_KEY, JSON.stringify(settings))
   } catch {
     // They still apply until the window is closed.
   }

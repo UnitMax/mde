@@ -157,6 +157,8 @@ describe('the toasts drawn', () => {
   it('on the desktop say they are from MDE, and pass clicks, dismissals and the pointer on', async () => {
     let push: ((state: DesktopToastsState) => void) | null = null
     const api: ToastWindowApi & { [key: string]: unknown } = {
+      settings: null,
+      onSettings: () => () => {},
       onState: (listener) => { push = listener; return () => {} },
       open: vi.fn(async () => {}),
       dismiss: vi.fn(async () => {}),

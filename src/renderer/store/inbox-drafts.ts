@@ -26,7 +26,7 @@ interface InboxDraftsStore {
   /** Reads the list from the main process; one that was asked for earlier but answers later is dropped. */
   load: () => Promise<ChatDraftSummary[] | undefined>
   /** Opens a draft on the new-thread page to carry on with it. */
-  open: (draft: ChatDraftSummary) => void
+  open: (draft: Pick<ChatDraftSummary, 'id'>) => void
   /** The new-thread page was left: what was typed on it is a draft now, and the next visit starts blank. */
   leave: () => void
   /**

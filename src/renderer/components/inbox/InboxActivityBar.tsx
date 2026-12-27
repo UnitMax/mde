@@ -102,7 +102,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
       sidebarOpen={!collapsed}
       aria-label="Thread sidebar views"
       data-testid="inbox-activity-bar"
-      foot={<InboxSidebarToggle collapsed={collapsed} />}
+      toggle={<InboxSidebarToggle collapsed={collapsed} />}
     >
       <div
         role="tablist"
@@ -197,7 +197,7 @@ function InboxSidebarToggle({ collapsed }: { collapsed: boolean }): JSX.Element 
       title={`${label}${sidebarKey.hint}`}
       aria-label={label}
       aria-expanded={!collapsed}
-      className={cn('mt-auto', activityButtonClass(false))}
+      className={activityButtonClass(false)}
     >
       <Icon aria-hidden className="h-[18px] w-[18px]" />
     </button>

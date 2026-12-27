@@ -139,7 +139,7 @@ proxy cannot confirm rules, bring back the sandbox's changes and create a new sa
 
 ```sh
 npm install     # also runs electron-rebuild for node-pty
-npm run dev     # electron-vite dev server + Electron
+npm run dev     # electron-vite dev server + Electron, with its own data (docs/architecture.md, Development data)
 npm test        # unit tests for the pure launch/path/parse/validation functions
 npm run typecheck
 ```

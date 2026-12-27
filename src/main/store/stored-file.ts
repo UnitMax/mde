@@ -1,18 +1,18 @@
-import { promises as fs } from 'node:fs'
+import { existsSync, promises as fs } from 'node:fs'
 import { basename } from 'node:path'
 import type { MessageBoxOptions } from 'electron'
 import { BUSY_RETRY_DELAYS, renameOver, whileBusy } from './atomic-json'
 
 /**
- * A store's file is there, but what it holds could not be had: MDE could not read it (`unreadable`), or it is not
- * what MDE writes (`damaged`). Only a missing file means that nothing was saved yet. A store that took any other
+ * A file of MDE's data is there, but what it holds could not be had: MDE could not read it (`unreadable`), it is not
+ * what MDE writes (`damaged`), or a later version of MDE wrote it (`newer`). Only a missing file means that nothing was saved yet. A store that took any other
  * failure for an empty one would write that over the data with its next save.
  */
 export class StoredFileError extends Error {
-  constructor(readonly file: string, readonly reason: 'unreadable' | 'damaged', readonly code = 'error') {
+  constructor(readonly file: string, readonly reason: 'unreadable' | 'damaged' | 'newer', readonly code = 'error') {
     // The name only: the path holds the user's profile folder.
-    super(reason === 'damaged'
-      ? `${basename(file)} is damaged.`
+    super(reason === 'damaged' ? `${basename(file)} is damaged.`
+      : reason === 'newer' ? `${basename(file)} was saved by a newer version of MDE.`
       : `MDE could not read ${basename(file)} (${code}). Another program may be using it, or MDE is not allowed to open it.`)
     this.name = 'StoredFileError'
   }
@@ -47,13 +47,19 @@ export function parseStoredObject(file: string, text: string, lists: readonly st
   return record
 }
 
+/** Gives a damaged file another name, first the changes SQLite had not put into it yet, which must not meet a new one. */
+async function setAside(file: string, kept: string): Promise<void> {
+  if (existsSync(`${file}-wal`)) await renameOver(`${file}-wal`, `${kept}-wal`)
+  await renameOver(file, kept)
+}
+
 export interface OpenStoreOptions {
   /** What the store holds, as the question calls it: "your Inbox". */
   name: string
   /** What starting over means for it, in a sentence. */
   startingOver: string
   /** Reads the store. Throws a `StoredFileError` when its file is there but cannot be used. */
-  load(): Promise<unknown>
+  load(): unknown
   ask(options: MessageBoxOptions): Promise<{ response: number }>
   now?(): number
 }
@@ -71,20 +77,21 @@ export async function openStore({ name, startingOver, load, ask, now = Date.now 
     } catch (error) {
       if (!(error instanceof StoredFileError)) throw error
       const damaged = error.reason === 'damaged'
-      const buttons = damaged ? ['Try Again', 'Start Over', 'Quit'] : ['Try Again', 'Quit']
+      const buttons = damaged ? ['Try Again', 'Start Over', 'Quit'] : error.reason === 'newer' ? ['Quit'] : ['Try Again', 'Quit']
       const { response } = await ask({
         type: 'warning',
         message: `MDE can’t open ${name}`,
         detail: damaged
           ? `${error.message} Nothing was changed. You can quit and put back a copy of the file, or start over. ${startingOver} MDE keeps the damaged file under another name.`
-          : `${error.message} Nothing was changed.`,
+          : `${error.message} Nothing was changed.${error.reason === 'newer' ? ' Install that version again to go on with it.' : ''}`,
         buttons,
         defaultId: 0,
         cancelId: buttons.length - 1,
       })
       if (response === buttons.length - 1) return false
       if (damaged && response === 1) {
-        await renameOver(error.file, `${error.file}.damaged-${now()}`)
+        const kept = `${error.file}.damaged-${now()}`
+        await setAside(error.file, kept)
           // It stays where it is, and the question comes again.
           .catch(() => console.warn(`[app] Could not rename ${basename(error.file)}.`))
       }

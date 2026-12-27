@@ -113,9 +113,12 @@ export function SettingRow({
   control,
   stacked = false,
   testId,
+  icon,
   children,
 }: {
   title: string
+  /** Before the text, where rows stand for things more than for choices. */
+  icon?: ReactNode
   description?: ReactNode
   keywords?: string
   control?: ReactNode
@@ -138,6 +141,7 @@ export function SettingRow({
         !inCard && 'rounded-xl border border-line bg-elevated',
       )}
     >
+      {icon && <span className="-mr-2.5 shrink-0 text-fg-muted">{icon}</span>}
       <div className="min-w-0 flex-1">
         <div className="text-[13px] font-medium text-fg"><Highlight text={title} /></div>
         {description && (

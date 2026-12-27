@@ -6,6 +6,8 @@ import { serviceTargetKey } from './discovery'
 export interface ServiceEvent {
   type: string
   data: Record<string, unknown>
+  /** The folder the event is about, when the service names one. */
+  directory?: string
 }
 
 const MAX_EVENT_BYTES = 8 * 1024 * 1024
@@ -55,7 +57,13 @@ export function parseServiceEvent(raw: string): ServiceEvent | null {
   if (typeof record.type !== 'string' || !EVENT_TYPE.test(record.type)) return null
   const data = record.data
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null
-  return { type: record.type, data: data as Record<string, unknown> }
+  const location = record.location
+  const directory = location && typeof location === 'object' ? (location as Record<string, unknown>).directory : undefined
+  return {
+    type: record.type,
+    data: data as Record<string, unknown>,
+    ...(typeof directory === 'string' && directory.length > 0 && directory.length <= 4096 ? { directory } : {}),
+  }
 }
 
 /** The OpenCode session an event belongs to, wherever the event keeps it. */

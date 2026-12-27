@@ -7,6 +7,7 @@ import {
   getInboxFullFilePaths,
   getInboxGroupSteps,
   getInboxDraftsCollapsed,
+  getInboxDeleteConversation,
   getInboxNextSuggestion,
   getInboxProjectFilter,
   getInboxPinnedViews,
@@ -24,6 +25,7 @@ import {
   saveInboxFullFilePaths,
   saveInboxGroupSteps,
   saveInboxDraftsCollapsed,
+  saveInboxDeleteConversation,
   saveInboxNextSuggestion,
   saveInboxProjectFilter,
   saveInboxPinnedViews,
@@ -83,6 +85,9 @@ interface Store {
    */
   nextSuggestion: boolean
   setNextSuggestion: (on: boolean) => void
+  /** Whether the box that deletes a thread's OpenCode conversation too starts ticked. */
+  deleteConversation: boolean
+  setDeleteConversation: (on: boolean) => void
   /**
    * The project the thread list, the Working section and the drafts are narrowed to: its folder ID, or null for
    * all of them. Kept between runs. An ID with no project behind it (removed since) narrows nothing.
@@ -131,6 +136,11 @@ export const useInboxView = create<Store>((set) => ({
   setNextSuggestion: (on) => {
     saveInboxNextSuggestion(on)
     set({ nextSuggestion: on })
+  },
+  deleteConversation: getInboxDeleteConversation(),
+  setDeleteConversation: (on) => {
+    saveInboxDeleteConversation(on)
+    set({ deleteConversation: on })
   },
   projectFilter: getInboxProjectFilter(),
   setProjectFilter: (projectId) => {

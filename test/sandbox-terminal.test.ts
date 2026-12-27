@@ -1,10 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { sandboxNameOf, sandboxOfPane, sandboxOfTerminal, sandboxPaneId } from '@shared/sandbox-terminal'
 import { sandboxTerminalSpec } from '../src/main/sandbox/terminal'
 import { SandboxManager } from '../src/main/sandbox/manager'
+import { fillList, memoryDatabase } from './helpers/database'
 
 const SANDBOX = 'sbx0123456789ab'
 const inboxPane = (paneId: string) => `inbox-terminal:tab:inbox-terminal:tab:default:pane:${paneId}`
@@ -48,19 +46,14 @@ describe('starting a shell in a sandbox', () => {
 })
 
 describe('the sandbox shell command', () => {
-  const dirs: string[] = []
-  afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
-
   it('is a login shell as the agent’s user in the project folder of the agent container', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
-    dirs.push(dir)
-    const file = join(dir, 'sandboxes.json')
-    writeFileSync(file, JSON.stringify([{
+    const db = memoryDatabase()
+    fillList(db, 'sandbox', [{
       id: SANDBOX, host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: 'web', base: 'main',
       seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-01234567', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], docker: 'unix:///var/run/docker.sock', password: 'pw', token: 't',
-    }]))
+    }])
     const manager = new SandboxManager({
-      file,
+      db,
       host: { run: async () => { throw new Error('no Docker call expected') } } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },

@@ -1,10 +1,9 @@
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OpenCodeTarget } from '../src/shared/types'
 import { OpenCodeServiceClient, type ServiceOperation, type ServiceRequest } from '../src/main/opencode/service/client'
-import { BridgeStandby, parseStandbyPlaces } from '../src/main/mcp/standby'
+import { BridgeStandby, standbyPlaces } from '../src/main/mcp/standby'
+import type { Database } from '../src/main/store/database'
+import { memoryDatabase } from './helpers/database'
 
 const native: OpenCodeTarget = { kind: 'native' }
 const ubuntu: OpenCodeTarget = { kind: 'wsl', distro: 'Ubuntu' }
@@ -50,25 +49,24 @@ class FakeService {
 }
 
 describe('MDE MCP standby', () => {
-  let folder: string
-  let file: string
+  let db: Database
   let service: FakeService
   let changed: OpenCodeTarget[]
 
-  beforeEach(async () => {
+  beforeEach(() => {
     changed = []
-    folder = await fs.mkdtemp(join(tmpdir(), 'mde-standby-'))
-    file = join(folder, 'mde-mcp-standby.json')
+    db = memoryDatabase()
     service = new FakeService()
   })
 
-  afterEach(async () => {
+  afterEach(() => {
     vi.restoreAllMocks()
-    await fs.rm(folder, { recursive: true, force: true })
   })
 
+  const saved = (): unknown => db.setting('mcp-standby')
+
   const standby = (owned: (target: OpenCodeTarget) => Promise<boolean> = async () => true) =>
-    new BridgeStandby({ file, client: service, owned, changed: (target) => changed.push(target), sleep: async () => {} })
+    new BridgeStandby({ db, client: service, owned, changed: (target) => changed.push(target), sleep: async () => {} })
 
   it('disconnects the server in the directories it used and connects them again at the next start', async () => {
     service.set('/home/me/app', { mde: 'connected', other: 'connected' })
@@ -82,7 +80,7 @@ describe('MDE MCP standby', () => {
     expect(service.switches().sort()).toEqual(['disconnect mde /home/me/app', 'disconnect mde /home/me/site'])
     expect(service.statuses.get('/home/me/app')).toEqual({ mde: 'disabled', other: 'connected' })
     expect(service.statuses.get('/home/me/unused')).toEqual({ mde: 'connected' })
-    expect(parseStandbyPlaces(await fs.readFile(file, 'utf8'))).toEqual([
+    expect(standbyPlaces(saved())).toEqual([
       { target: native, directory: '/home/me/app' },
       { target: native, directory: '/home/me/site' },
     ])
@@ -90,7 +88,7 @@ describe('MDE MCP standby', () => {
     service.calls.length = 0
     await standby().resume()
     expect(service.switches().sort()).toEqual(['connect mde /home/me/app', 'connect mde /home/me/site'])
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('leaves alone a server that is not connected, so one switched off by hand stays off', async () => {
@@ -102,7 +100,7 @@ describe('MDE MCP standby', () => {
     await instance.pause()
 
     expect(service.switches()).toEqual([])
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('stops nothing where the configured server is another copy of MDE', async () => {
@@ -146,14 +144,14 @@ describe('MDE MCP standby', () => {
     const instance = standby()
     instance.use(native, '/home/me/app')
     const original = service.request
-    let written: string | null = null
+    let written: unknown
     service.request = async (target, operation, request) => {
-      if (operation === 'mcp.disconnect') written = await fs.readFile(file, 'utf8')
+      if (operation === 'mcp.disconnect') written = saved()
       return original(target, operation, request)
     }
     await instance.pause()
 
-    expect(parseStandbyPlaces(written ?? '')).toEqual([{ target: native, directory: '/home/me/app' }])
+    expect(standbyPlaces(written)).toEqual([{ target: native, directory: '/home/me/app' }])
   })
 
   it('does not hold quitting up when OpenCode does not answer', async () => {
@@ -175,36 +173,36 @@ describe('MDE MCP standby', () => {
     const instance = standby()
     instance.use(native, '/home/me/app')
     await expect(instance.pause()).resolves.toBeUndefined()
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('does not connect a server that is connected already, as after an OpenCode restart, or that is gone', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [
+    db.saveSetting('mcp-standby', { places: [
       { target: native, directory: '/home/me/app' },
       { target: native, directory: '/home/me/removed' },
-    ] }))
+    ] })
     service.set('/home/me/app', { mde: 'connected' })
     service.set('/home/me/removed', { other: 'connected' })
     await standby().resume()
 
     expect(service.switches()).toEqual([])
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('keeps a directory it could not ask about for the next start, and for the next quit', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: native, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: native, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     service.set('/home/me/site', { mde: 'connected' })
     service.failing = true
     const instance = standby()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     await instance.resume()
-    expect(parseStandbyPlaces(await fs.readFile(file, 'utf8'))).toEqual([{ target: native, directory: '/home/me/app' }])
+    expect(standbyPlaces(saved())).toEqual([{ target: native, directory: '/home/me/app' }])
 
     service.failing = false
     instance.use(native, '/home/me/site')
     await instance.pause()
-    expect(parseStandbyPlaces(await fs.readFile(file, 'utf8'))).toEqual([
+    expect(standbyPlaces(saved())).toEqual([
       { target: native, directory: '/home/me/app' },
       { target: native, directory: '/home/me/site' },
     ])
@@ -215,7 +213,7 @@ describe('MDE MCP standby', () => {
   })
 
   it('stops a reconnected bridge again at the next quit', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: ubuntu, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: ubuntu, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     const instance = standby()
     await instance.resume()
@@ -223,42 +221,42 @@ describe('MDE MCP standby', () => {
     await instance.pause()
 
     expect(service.statuses.get('/home/me/app')).toEqual({ mde: 'disabled' })
-    expect(parseStandbyPlaces(await fs.readFile(file, 'utf8'))).toEqual([{ target: ubuntu, directory: '/home/me/app' }])
+    expect(standbyPlaces(saved())).toEqual([{ target: ubuntu, directory: '/home/me/app' }])
   })
 
   it('connects a server that failed while MDE was closed, and tells the app', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: ubuntu, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: ubuntu, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'failed' })
     await standby().resume()
 
     expect(service.switches()).toEqual(['connect mde /home/me/app'])
     expect(changed).toEqual([ubuntu])
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('does not ask about or connect a directory whose server is no longer this MDE, and forgets it', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: native, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: native, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     await standby(async () => false).resume()
 
     expect(service.calls).toEqual([])
     expect(changed).toEqual([])
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('does not ask about or connect anything while the configuration cannot be read, and keeps the directory', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: native, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: native, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     const owned = vi.fn(async () => { throw new Error('OpenCode’s configuration cannot be read.') })
     await standby(owned).resume()
 
     expect(service.calls).toEqual([])
     expect(owned.mock.calls.length).toBeGreaterThan(1)
-    expect(parseStandbyPlaces(await fs.readFile(file, 'utf8'))).toEqual([{ target: native, directory: '/home/me/app' }])
+    expect(standbyPlaces(saved())).toEqual([{ target: native, directory: '/home/me/app' }])
   })
 
   it('asks again whose server it is before every try, and stops once it is not this MDE', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: native, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: native, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     const original = service.request
     let ours = true
@@ -274,11 +272,11 @@ describe('MDE MCP standby', () => {
     await standby(async () => ours).resume()
 
     expect(service.calls).toEqual(['list /home/me/app'])
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('tries again when a connect does not take, and when OpenCode does not answer at first', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: native, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: native, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     const original = service.request
     let lists = 0
@@ -296,11 +294,11 @@ describe('MDE MCP standby', () => {
 
     expect(service.switches()).toEqual(['connect mde /home/me/app', 'connect mde /home/me/app'])
     expect(service.statuses.get('/home/me/app')).toEqual({ mde: 'connected' })
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('waits for a server that is still connecting', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: native, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: native, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     const original = service.request
     let afterConnect = 0
@@ -314,11 +312,11 @@ describe('MDE MCP standby', () => {
 
     expect(service.switches()).toEqual(['connect mde /home/me/app'])
     expect(service.statuses.get('/home/me/app')).toEqual({ mde: 'connected' })
-    await expect(fs.access(file)).rejects.toThrow()
+    expect(saved()).toBeUndefined()
   })
 
   it('keeps a directory whose server would not connect for the next start', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: native, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: native, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     const original = service.request
     service.request = async (target, operation, request) => {
@@ -329,15 +327,15 @@ describe('MDE MCP standby', () => {
     await standby().resume()
 
     expect(service.switches()).toHaveLength(4)
-    expect(parseStandbyPlaces(await fs.readFile(file, 'utf8'))).toEqual([{ target: native, directory: '/home/me/app' }])
+    expect(standbyPlaces(saved())).toEqual([{ target: native, directory: '/home/me/app' }])
   })
 
   it('stops trying when MDE quits during the start, and keeps what it had not connected', async () => {
-    await fs.writeFile(file, JSON.stringify({ version: 1, places: [{ target: native, directory: '/home/me/app' }] }))
+    db.saveSetting('mcp-standby', { places: [{ target: native, directory: '/home/me/app' }] })
     service.set('/home/me/app', { mde: 'disabled' })
     let release = (): void => {}
     const held = new Promise<void>((resolve) => { release = resolve })
-    const instance = new BridgeStandby({ file, client: service, owned: async () => true, sleep: (ms) => (ms === 2000 ? held : Promise.resolve()) })
+    const instance = new BridgeStandby({ db, client: service, owned: async () => true, sleep: (ms) => (ms === 2000 ? held : Promise.resolve()) })
     service.failing = true
     vi.spyOn(console, 'warn').mockImplementation(() => {})
     const resuming = instance.resume()
@@ -348,7 +346,7 @@ describe('MDE MCP standby', () => {
     await resuming
 
     expect(service.switches()).toEqual([])
-    expect(parseStandbyPlaces(await fs.readFile(file, 'utf8'))).toEqual([{ target: native, directory: '/home/me/app' }])
+    expect(standbyPlaces(saved())).toEqual([{ target: native, directory: '/home/me/app' }])
   })
 
   it('connects its own failed server again when a directory is listed, once per directory', async () => {
@@ -379,17 +377,17 @@ describe('MDE MCP standby', () => {
     expect(service.switches()).toEqual([])
   })
 
-  it('reads only well-formed places from the file', () => {
-    expect(parseStandbyPlaces('not json')).toEqual([])
-    expect(parseStandbyPlaces('{"places":"no"}')).toEqual([])
-    expect(parseStandbyPlaces(JSON.stringify({ places: [
+  it('reads only well-formed places', () => {
+    expect(standbyPlaces(undefined)).toEqual([])
+    expect(standbyPlaces({ places: 'no' })).toEqual([])
+    expect(standbyPlaces({ places: [
       null,
       { target: { kind: 'native' }, directory: '' },
       { target: { kind: 'wsl' }, directory: '/home/me/app' },
       { target: { kind: 'other' }, directory: '/home/me/app' },
       { target: { kind: 'wsl', distro: 'Ubuntu', extra: 1 }, directory: '/home/me/app' },
       { target: { kind: 'wsl', distro: 'Ubuntu' }, directory: '/home/me/app' },
-    ] }))).toEqual([{ target: ubuntu, directory: '/home/me/app' }])
+    ] })).toEqual([{ target: ubuntu, directory: '/home/me/app' }])
   })
 })
 

@@ -7,6 +7,8 @@ import type { ChatDraft, ChatDraftRequest, ChatForkRequest, ChatForkResult, Inbo
 import { InboxPanel } from '../src/renderer/components/InboxPanel'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
+import { useInboxView } from '../src/renderer/store/inbox-view'
+import { useSandboxStatus } from '../src/renderer/store/sandbox-status'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { messageInput, pressMessageKey } from './helpers/chat-input'
 import { openInboxFilterMenu, openInboxSearch, showInboxThreads } from './helpers/inbox-toolbar'
@@ -190,7 +192,7 @@ describe('Inbox', () => {
     expect(panel.querySelectorAll('[aria-label$=", selected"]')).toHaveLength(2)
     expect(second.getAttribute('aria-label')).toBe('Second, selected')
     await openThreadMenu(second)
-    expect(Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())).toEqual(['Pin', 'Mark as unread', 'Snooze', 'Park'])
+    expect(Array.from(document.body.querySelectorAll('[role="menuitem"]')).map((item) => item.textContent?.trim())).toEqual(['Pin', 'Mark as unread', 'Snooze', 'Park', 'Delete…'])
     await chooseThreadAction(label)
     expect(window.api.inbox[method]).toHaveBeenCalledTimes(2)
     expect(window.api.inbox[method]).toHaveBeenCalledWith({ id: 'ses_one', ...values })
@@ -696,7 +698,7 @@ describe('Inbox thread deletion and worktrees', () => {
     await act(async () => item.click())
   }
   const confirm = async (): Promise<void> => {
-    const button = Array.from(dialog()!.querySelectorAll('button')).find((entry) => entry.textContent?.trim() === 'Delete')!
+    const button = Array.from(dialog()!.querySelectorAll('button')).find((entry) => /^Delete (from MDE|permanently)$/.test(entry.textContent!.trim()))!
     await act(async () => button.click())
   }
 
@@ -790,6 +792,106 @@ describe('Inbox thread deletion and worktrees', () => {
     await confirm()
     expect(remove).toHaveBeenLastCalledWith({ id: 'ses_one' })
     await vi.waitFor(() => expect(useWorkspace.getState().inboxThreads).toEqual([]))
+  })
+
+  describe('and the conversation in OpenCode', () => {
+    const conversation = (): HTMLInputElement => document.body.querySelector('[data-testid="inbox-delete-conversation"]')!
+    const confirmLabel = (): string | null | undefined => document.body.querySelector('[data-testid="inbox-delete-confirm"]')?.textContent
+    const sandboxed = (id: string): InboxThread => thread({ id, title: id, target: { kind: 'sandbox', sandbox: 'sbx0123456789ab' } })
+    const select = async (panel: HTMLElement, ...ids: string[]): Promise<void> => {
+      for (const id of ids) {
+        const row = panel.querySelector<HTMLElement>(`[data-testid="inbox-thread-${id}"]`)!
+        await act(async () => row.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
+      }
+    }
+    afterEach(() => {
+      useInboxView.setState({ deleteConversation: false })
+      useSandboxStatus.setState({ summaries: null })
+    })
+
+    it('keeps it unless ticked, says which it is on the button, and names a fork that stays', async () => {
+      useWorkspace.setState({ inboxThreads: [thread(), thread({ id: 'ses_fork', title: 'Try PKCE', forkedFrom: 'ses_one' })] })
+      const panel = await render(createElement(InboxPanel))
+      await openDialog(panel)
+      expect(conversation().checked).toBe(false)
+      expect(confirmLabel()).toBe('Delete from MDE')
+      expect(dialog()?.textContent).toContain('The fork “Try PKCE” is kept.')
+      await act(async () => conversation().click())
+      expect(confirmLabel()).toBe('Delete permanently')
+      await confirm()
+      expect(remove).toHaveBeenCalledExactlyOnceWith({ id: 'ses_one', deleteConversation: true })
+      await vi.waitFor(() => expect(useWorkspace.getState().inboxThreads.map((item) => item.id)).toEqual(['ses_fork']))
+      expect(dialog()).toBeNull()
+    })
+
+    it('starts ticked when Settings say so, and one change there or here does not change the other', async () => {
+      useInboxView.setState({ deleteConversation: true })
+      useWorkspace.setState({ inboxThreads: [thread()] })
+      const panel = await render(createElement(InboxPanel))
+      await openDialog(panel)
+      expect(conversation().checked).toBe(true)
+      await act(async () => conversation().click())
+      await confirm()
+      expect(remove).toHaveBeenCalledWith({ id: 'ses_one' })
+      expect(useInboxView.getState().deleteConversation).toBe(true)
+    })
+
+    it('says what happens to an agent that is still working', async () => {
+      useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })] })
+      const panel = await render(createElement(InboxPanel))
+      await openDialog(panel)
+      const note = (): string | null | undefined => document.body.querySelector('[data-testid="inbox-delete-working"]')?.textContent
+      expect(note()).toBe('The agent is still working and will go on in OpenCode.')
+      await act(async () => conversation().click())
+      expect(note()).toBe('The agent is still working. Deleting the conversation stops it.')
+    })
+
+    it('stays with the thread when OpenCode cannot be reached, and deletes the thread alone once unticked', async () => {
+      remove.mockRejectedValueOnce(new Error("Error invoking remote method 'inbox:remove': Error: Could not reach the OpenCode background service."))
+      useWorkspace.setState({ inboxThreads: [thread()] })
+      const panel = await render(createElement(InboxPanel))
+      await openDialog(panel)
+      await act(async () => conversation().click())
+      await confirm()
+      await vi.waitFor(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe('Could not reach the OpenCode background service.'))
+      expect(useWorkspace.getState().inboxThreads).toHaveLength(1)
+      await act(async () => conversation().click())
+      await confirm()
+      expect(remove).toHaveBeenLastCalledWith({ id: 'ses_one' })
+    })
+
+    it('is not offered for a sandbox that is not running', async () => {
+      useInboxView.setState({ deleteConversation: true })
+      useWorkspace.setState({ inboxThreads: [sandboxed('ses_box')] })
+      const panel = await render(createElement(InboxPanel))
+      await openDialog(panel, 'ses_box')
+      expect([conversation().checked, conversation().disabled]).toEqual([false, true])
+      expect(dialog()?.textContent).toContain('Its sandbox is not running.')
+      await act(async () => useSandboxStatus.setState({ summaries: [{ sandboxId: 'sbx0123456789ab', containers: 'running', threadIds: ['ses_box'] }] as never }))
+      expect([conversation().checked, conversation().disabled]).toEqual([true, false])
+    })
+
+    it('deletes the selected threads together, each only where that is possible, and keeps those that failed', async () => {
+      const three = [thread(), thread({ id: 'ses_two', title: 'Second' }), sandboxed('ses_box')]
+      useWorkspace.setState({ inboxThreads: [...three, thread({ id: 'ses_other', title: 'Other' })] })
+      const panel = await render(createElement(InboxPanel))
+      await select(panel, 'ses_one', 'ses_two', 'ses_box')
+      await openDialog(panel, 'ses_two')
+      expect(dialog()?.textContent).toContain('Delete 3 threads?')
+      expect(dialog()?.textContent).toContain('1 in sandboxes that are not running is kept.')
+      await act(async () => conversation().click())
+      remove.mockImplementation(async ({ id }) => { if (id === 'ses_two') throw new Error('No answer.') })
+      await confirm()
+      await vi.waitFor(() => expect(dialog()?.querySelector('[role="alert"]')?.textContent).toBe('1 of 3 threads could not be deleted. No answer.'))
+      expect(remove.mock.calls.map(([request]) => request)).toEqual(expect.arrayContaining([
+        { id: 'ses_one', deleteConversation: true }, { id: 'ses_two', deleteConversation: true }, { id: 'ses_box' },
+      ]))
+      expect(useWorkspace.getState().inboxThreads.map((item) => item.id).sort()).toEqual(['ses_other', 'ses_two'])
+      expect(dialog()?.textContent).toContain('Delete “Second”?')
+      remove.mockImplementation(async () => undefined)
+      await confirm()
+      await vi.waitFor(() => expect(useWorkspace.getState().inboxThreads.map((item) => item.id)).toEqual(['ses_other']))
+    })
   })
 
   it('marks a worktree thread with a branch glyph that names the branch, and not the worktree’s random folder', async () => {

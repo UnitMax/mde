@@ -1,6 +1,3 @@
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cleanTerminalTitle,
@@ -15,7 +12,6 @@ import {
   TERMINAL_READ_PENDING_LIMIT,
   TERMINAL_READ_TIMEOUT_MS,
   TERMINAL_REFERENCE_LIMIT,
-  TERMINAL_REFERENCES_FILE,
   TerminalReferences,
 } from '../src/main/mcp/terminal-references'
 
@@ -57,18 +53,15 @@ describe('terminal reference text', () => {
 })
 
 describe('TerminalReferences', () => {
-  let folder: string
   /** The shell each terminal runs, as the PTY manager would say. */
   let shells: Map<string, string>
 
-  beforeEach(async () => {
-    folder = await fs.mkdtemp(join(tmpdir(), 'mde-terminal-refs-'))
+  beforeEach(() => {
     shells = new Map([[PANE, 'shell-1'], [`${PANE}x`, 'shell-x']])
   })
 
-  afterEach(async () => {
+  afterEach(() => {
     vi.useRealTimers()
-    await fs.rm(folder, { recursive: true, force: true })
   })
 
   /** Distinct refs, one after another: the count written in the ref alphabet's base. */
@@ -82,7 +75,7 @@ describe('TerminalReferences', () => {
 
   /** References wired to a window (which records what it is asked) and to `shells`. */
   function attached(sent: TerminalReadRequest[] = [], window = true): TerminalReferences {
-    const references = new TerminalReferences(folder, counter())
+    const references = new TerminalReferences(counter())
     references.attach({
       send: (request) => { if (window) sent.push(request); return window },
       shellId: (terminalId) => shells.get(terminalId),
@@ -108,7 +101,7 @@ describe('TerminalReferences', () => {
     await expect(references.create('session-1:tab:t:pane:pane-1', 'x')).rejects.toThrow(/Inbox terminal/)
     await expect(references.create(`${PANE}\n`, 'x')).rejects.toThrow()
     await expect(references.create(`${PANE}-none`, 'x')).rejects.toThrow(/not running/)
-    await expect(new TerminalReferences(folder, counter()).create(PANE, 'x')).rejects.toThrow(/not running/)
+    await expect(new TerminalReferences(counter()).create(PANE, 'x')).rejects.toThrow(/not running/)
     expect(await references.resolve('not a ref')).toBeUndefined()
   })
 
@@ -120,17 +113,6 @@ describe('TerminalReferences', () => {
     for (const pane of panes) refs.push((await references.create(pane, 'pane')).ref)
     expect(await references.resolve(refs[0]!)).toBeUndefined()
     expect(await references.resolve(refs[1]!)).toEqual({ terminalId: panes[1], title: 'pane' })
-  })
-
-  it('keeps nothing between runs and removes the file earlier versions kept', async () => {
-    const file = join(folder, TERMINAL_REFERENCES_FILE)
-    await fs.writeFile(file, JSON.stringify({ version: 2, references: [{ ref: 'k3m9x2qavw', terminalId: PANE, title: 'old', createdAt: 1 }] }))
-    const references = attached()
-    expect(await references.resolve('k3m9x2qavw')).toBeUndefined()
-    await expect(references.read('k3m9x2qavw', 10)).rejects.toThrow(/dragged into a message/)
-    await expect(fs.access(file)).rejects.toThrow()
-    await references.create(PANE, 'new')
-    await expect(fs.access(file)).rejects.toThrow()
   })
 
   it('asks the window for the pane a ref names and passes on its answer', async () => {
@@ -163,7 +145,7 @@ describe('TerminalReferences', () => {
   })
 
   it('refuses a ref it did not make, with no window, and too many at once', async () => {
-    const unattached = new TerminalReferences(folder, counter())
+    const unattached = new TerminalReferences(counter())
     await expect(unattached.read('k3m9x2qavw', 10)).rejects.toThrow(/dragged into a message/)
     const noWindow = attached([], false)
     const { ref } = await noWindow.create(PANE, 'a')

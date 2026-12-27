@@ -1,35 +1,28 @@
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { BrowserHistory } from '../src/main/browser-history'
+import type { Database } from '../src/main/store/database'
 import { BROWSER_HISTORY_LIMIT, matchBrowserHistory, type BrowserHistoryEntry } from '../src/shared/browser'
+import { memoryDatabase, refuseWrites } from './helpers/database'
 
-let dir: string
-let file: string
+let db: Database
 let clock: number
-
-beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'mde-browser-history-'))
-  file = join(dir, 'browser-history.json')
+beforeEach(() => {
+  db = memoryDatabase()
   clock = 1000
 })
-afterEach(async () => {
-  vi.useRealTimers()
-  await rm(dir, { recursive: true, force: true })
-})
 
-const make = (): BrowserHistory => new BrowserHistory(file, () => clock++)
+const make = (): BrowserHistory => new BrowserHistory(db, () => clock++)
 
 describe('BrowserHistory', () => {
-  it('keeps each page once, newest first, with the title it last had', async () => {
+  it('keeps each page once, newest first, with the title it last had, also after a restart', () => {
     const history = make()
-    await history.load()
     history.visit('http://localhost:3000/', 'http://localhost:3000/')
     history.retitle('http://localhost:3000/', 'App')
     history.visit('http://localhost:3000/settings', 'App')
     history.visit('http://localhost:3000/', '')
-    expect(history.list()).toEqual([
+    // A page that is not in the history has no title to change.
+    history.retitle('http://localhost:9000/', 'Other')
+    expect(make().list()).toEqual([
       { url: 'http://localhost:3000/', title: 'App', visitedAt: 1002 },
       { url: 'http://localhost:3000/settings', title: 'App', visitedAt: 1001 },
     ])
@@ -40,47 +33,27 @@ describe('BrowserHistory', () => {
     expect(history.list()).toHaveLength(2)
   })
 
-  it('writes a burst of changes once, reads it back and drops what is not a web page', async () => {
-    vi.useFakeTimers()
+  it('keeps at most the limit, letting go of the pages opened longest ago', () => {
     const history = make()
-    await history.load()
-    history.visit('http://localhost:3000/', 'App')
-    history.visit('http://localhost:4000/', 'Docs')
-    await vi.advanceTimersByTimeAsync(1000)
-    vi.useRealTimers()
-    await history.flush()
-    const saved = JSON.parse(await readFile(file, 'utf8'))
-    expect(saved.entries.map((entry: BrowserHistoryEntry) => entry.url)).toEqual(['http://localhost:4000/', 'http://localhost:3000/'])
-    saved.entries.push({ url: 'file:///etc/passwd', title: 'x', visitedAt: 1 }, { url: 'http://localhost:3000/', title: 'twice', visitedAt: 1 }, 'junk')
-    await writeFile(file, JSON.stringify(saved))
-    const again = make()
-    await again.load()
-    expect(again.list().map((entry) => entry.title)).toEqual(['Docs', 'App'])
-  })
-
-  it('writes a waiting change on flush, and keeps at most the limit', async () => {
-    const history = make()
-    await history.load()
     for (let index = 0; index <= BROWSER_HISTORY_LIMIT; index += 1) history.visit(`http://localhost:3000/${index}`, '')
-    await history.flush()
-    const saved = JSON.parse(await readFile(file, 'utf8'))
-    expect(saved.entries).toHaveLength(BROWSER_HISTORY_LIMIT)
-    expect(saved.entries[0].url).toBe(`http://localhost:3000/${BROWSER_HISTORY_LIMIT}`)
+    expect(db.get('SELECT count(*) AS count FROM browser_page')).toEqual({ count: BROWSER_HISTORY_LIMIT })
+    expect(history.list()[0]!.url).toBe(`http://localhost:3000/${BROWSER_HISTORY_LIMIT}`)
+    expect(history.list().some((entry) => entry.url === 'http://localhost:3000/0')).toBe(false)
   })
 
-  it('clears every page and removes the file, also when a write was still waiting', async () => {
+  it('clears every page, and says when it could not', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
     const history = make()
-    await history.load()
     history.visit('http://localhost:3000/', 'App')
-    await history.flush()
+    const allow = refuseWrites(db)
+    expect(() => history.clear()).toThrow()
+    // Opening a page is no reason to fail.
     history.visit('http://localhost:4000/', 'Docs')
-    await history.clear()
+    expect(warn).toHaveBeenCalledOnce()
+    warn.mockRestore()
+    allow()
+    history.clear()
     expect(history.list()).toEqual([])
-    await expect(readFile(file, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-    // Nothing waiting is written back afterwards.
-    await history.flush()
-    await expect(readFile(file, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-    await history.clear()
   })
 })
 

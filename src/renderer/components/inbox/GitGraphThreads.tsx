@@ -7,16 +7,17 @@ import {
 import { inboxStatusChip } from '@/lib/inbox'
 import { cn } from '@/lib/utils'
 import { StatusMark, statusGlyph } from './StatusMark'
+import { windowSettings } from '@/lib/window-settings'
 
 const SHOWN_KEY = 'mde.gitGraph.threads'
 
 /** Whether the threads are marked on the graph's commits; on until it is switched off. */
 export function storedGraphThreadsShown(): boolean {
-  try { return localStorage.getItem(SHOWN_KEY) !== 'off' } catch { return true }
+  try { return windowSettings.getItem(SHOWN_KEY) !== 'off' } catch { return true }
 }
 
 export function saveGraphThreadsShown(shown: boolean): void {
-  try { localStorage.setItem(SHOWN_KEY, shown ? 'on' : 'off') } catch { /* the choice is only a convenience */ }
+  try { windowSettings.setItem(SHOWN_KEY, shown ? 'on' : 'off') } catch { /* the choice is only a convenience */ }
 }
 
 /** A thread with the checkout it runs in and the commit that checkout is at. */

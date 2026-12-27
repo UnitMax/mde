@@ -374,6 +374,31 @@ describe('Inbox thread and sandbox deletion over IPC', () => {
     return { manager, recorder, chat }
   }
 
+  it('deletes the worktree first, then the conversation, then the thread, and stops at what fails', async () => {
+    const steps: string[] = []
+    const step = (name: string) => vi.fn(async () => { steps.push(name) })
+    const chat = { removeThreadWorktree: step('worktree'), deleteConversation: step('conversation'), forgetThread: step('thread') }
+    const recorder = { list: () => [], markWorktreeRemoved: vi.fn() }
+    electronMock.handlers.clear()
+    registerIpcHandlers(security, {} as never, {} as never, { recorder, chat } as never)
+    const remove = (request: object) => handler(IpcChannels.inboxRemove)(trustedEvent, { id: 'ses_first', ...request })
+    await remove({})
+    await remove({ removeWorktree: true, deleteConversation: true })
+    expect(steps).toEqual(['thread', 'worktree', 'conversation', 'thread'])
+    chat.deleteConversation.mockRejectedValue(new Error('No answer'))
+    chat.forgetThread.mockClear()
+    await expect(remove({ deleteConversation: true })).rejects.toThrow('No answer')
+    expect(recorder.markWorktreeRemoved).not.toHaveBeenCalled()
+    // The worktree is gone by then, so the thread says so and trying again leaves it out.
+    await expect(remove({ removeWorktree: true, deleteConversation: true })).rejects.toThrow('No answer')
+    expect(recorder.markWorktreeRemoved).toHaveBeenCalledExactlyOnceWith('ses_first', expect.any(Number))
+    chat.removeThreadWorktree.mockRejectedValue(new Error('It has changes'))
+    chat.deleteConversation.mockClear()
+    await expect(remove({ removeWorktree: true, deleteConversation: true })).rejects.toThrow('It has changes')
+    expect(chat.deleteConversation).not.toHaveBeenCalled()
+    expect(chat.forgetThread).not.toHaveBeenCalled()
+  })
+
   it('keeps the sandbox in the overview after removing its shared and last threads', async () => {
     const { manager, recorder, chat } = setup([first, fork, other])
     for (const { id } of [first, fork]) {

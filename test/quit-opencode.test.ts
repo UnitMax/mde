@@ -6,6 +6,7 @@ import { nativeOpenCodeServiceRunning, stopNativeOpenCodeService } from '../src/
 import { decideOpenCodeQuit } from '../src/main/quit/opencode'
 import { QuitSettingsStore } from '../src/main/quit/settings'
 import type { QuitOpenCode } from '../src/shared/quit'
+import { memoryDatabase } from './helpers/database'
 
 let directory: string
 beforeEach(async () => { directory = await fs.mkdtemp(join(tmpdir(), 'mde-quit-test-')) })
@@ -64,14 +65,14 @@ describe('the question about OpenCode on quitting', () => {
   })
 })
 
-it('keeps the choice in a file, and asks when that is missing or broken', async () => {
-  const file = join(directory, 'quit.json')
-  const store = new QuitSettingsStore(file)
+it('keeps the choice, and asks when there is none or one it does not know', async () => {
+  const db = memoryDatabase()
+  const store = new QuitSettingsStore(db)
   expect(await store.get()).toEqual({ openCode: 'ask' })
   await store.save({ openCode: 'quit' })
-  expect(await new QuitSettingsStore(file).get()).toEqual({ openCode: 'quit' })
-  for (const broken of ['nonsense', 'null', '{"openCode":"never"}']) {
-    await fs.writeFile(file, broken)
+  expect(await new QuitSettingsStore(db).get()).toEqual({ openCode: 'quit' })
+  for (const broken of ['nonsense', null, { openCode: 'never' }]) {
+    db.saveSetting('quit', broken)
     expect(await store.get()).toEqual({ openCode: 'ask' })
   }
 })

@@ -4,7 +4,8 @@ import {
   DEFAULT_ZOOM_FACTOR,
   getZoomAction,
   MAX_ZOOM_FACTOR,
-  MIN_ZOOM_FACTOR
+  MIN_ZOOM_FACTOR,
+  savedZoomFactor
 } from '../src/main/zoom'
 import { ShortcutKeys } from '../src/main/shortcut-keys'
 
@@ -60,5 +61,12 @@ describe('adjustZoomFactor', () => {
   it('clamps the zoom range', () => {
     expect(adjustZoomFactor(MAX_ZOOM_FACTOR, 'in')).toBe(MAX_ZOOM_FACTOR)
     expect(adjustZoomFactor(MIN_ZOOM_FACTOR, 'out')).toBe(MIN_ZOOM_FACTOR)
+  })
+})
+
+describe('the saved zoom factor', () => {
+  it('is one MDE sets, or none', () => {
+    expect(savedZoomFactor(1.3)).toBe(1.3)
+    for (const other of [undefined, null, '1.3', 0, 9, Number.NaN]) expect(savedZoomFactor(other)).toBeNull()
   })
 })

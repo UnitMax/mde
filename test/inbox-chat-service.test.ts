@@ -1,6 +1,3 @@
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatEvent, InboxWorktreeEntry } from '../src/shared/types'
@@ -11,6 +8,7 @@ import { InboxStore } from '../src/main/inbox/store'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 import { OpenCodeServiceError, SERVICE_REQUEST_TIMEOUT_MS } from '../src/main/opencode/service/client'
 import { parsePermissions } from '../src/main/opencode/service/parse'
+import { memoryDatabase, refuseWrites } from './helpers/database'
 
 /** The revision MDE gives a permission request, as a card would send it back. */
 const revisionOf = (request: Record<string, unknown>): string => parsePermissions({ data: [request] })[0]!.revision
@@ -22,7 +20,7 @@ function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, draft
   let now = 1_000
   let enabled = true
   let nextId = 0
-  const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+  const store = new InboxStore(memoryDatabase())
   const recorder = new InboxRecorder(store, {
     now: () => now,
     readBranch: async () => 'main',
@@ -324,8 +322,10 @@ describe('Inbox chat service', () => {
       skills: [],
     })
     expect(calls[0]?.request.query).toEqual({ 'location[directory]': '/home/me/app' })
+    // The models were read twice: the first list of a new place may still miss some providers.
+    expect(calls).toHaveLength(6)
     await service.chatOptions({ folderId: folder.id })
-    expect(calls).toHaveLength(5)
+    expect(calls).toHaveLength(6)
     await expect(service.chatOptions({ folderId: 'fld_gone' })).rejects.toThrow('no longer in the Inbox')
     await expect(service.chatOptions({ threadId: 'ses_gone' })).rejects.toThrow('no longer in the Inbox')
   })
@@ -394,11 +394,88 @@ describe('Inbox chat service', () => {
     expect(order.indexOf('agent.list')).toBeLessThan(order.indexOf('model.list'))
   })
 
-  it('believes a first model list that has models, and gives up on a folder with none', async () => {
+  it('does not believe the first list of a new place, though its agents are there, when providers are still missing', async () => {
+    const { service, folder, request } = setup({
+      'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] },
+      'provider.list': { data: [] },
+      'model.default': { data: null },
+    })
+    const entry = (providerID: string) => ({ id: 'm', providerID, name: 'M' })
+    const all = [entry('openrouter'), entry('opencode'), entry('llama.cpp')]
+    const lists = [all.slice(0, 1), all.slice(0, 2), all, all]
+    let reads = 0
+    const answer = request.getMockImplementation()!
+    request.mockImplementation(async (target, operation, req) =>
+      operation === 'model.list' ? { data: lists[Math.min(reads++, lists.length - 1)] } : answer(target, operation, req))
+    const options = await service.chatOptions({ folderId: folder.id })
+    expect(options.models.map((item) => item.providerId)).toEqual(['openrouter', 'opencode', 'llama.cpp'])
+    service.stop()
+  })
+
+  it('reads a known place until it settles again when OpenCode had let go of it', async () => {
+    const { service, folder, request, calls, advance } = setup({
+      'provider.list': { data: [] },
+      'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] },
+      'model.default': { data: null },
+    })
+    const agents = [{ id: 'build', name: 'Build', mode: 'primary' }]
+    let empty = 0
+    const answer = request.getMockImplementation()!
+    request.mockImplementation(async (target, operation, req) =>
+      operation === 'agent.list' ? { data: empty-- > 0 ? [] : agents } : answer(target, operation, req))
+    const modelReads = async (): Promise<number> => {
+      calls.length = 0
+      advance(60_000)
+      await service.chatOptions({ folderId: folder.id })
+      return calls.filter((call) => call.operation === 'model.list').length
+    }
+    expect(await modelReads()).toBe(2)
+    expect(await modelReads()).toBe(1)
+    empty = 1
+    expect(await modelReads()).toBe(2)
+    service.stop()
+  })
+
+  it.each(['model.updated', 'provider.updated'])('forgets the choices of the folder %s names, and tells the window', async (type) => {
+    const { service, folder, calls, events } = setup({
+      'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] },
+      'provider.list': { data: [] },
+      'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] },
+      'model.default': { data: null },
+    })
+    const other = service.addFolder({ directory: '/home/me/other', target: wsl })
+    const emit = (directory?: string, target = wsl) => (service as unknown as {
+      onEvent(event: { type: string; data: Record<string, unknown>; directory?: string }, target: typeof wsl): void
+    }).onEvent({ type, data: {}, ...(directory ? { directory } : {}) }, target)
+    const asks = async (id: string): Promise<boolean> => {
+      const before = calls.length
+      await service.chatOptions({ folderId: id })
+      return calls.length > before
+    }
+    await asks(folder.id)
+    await asks(other.id)
+    emit('/home/me/app')
+    expect(events).toEqual([{ type: 'models', target: wsl, directory: '/home/me/app' }])
+    expect(await asks(other.id)).toBe(false)
+    expect(await asks(folder.id)).toBe(true)
+    emit('/home/me/app', { kind: 'wsl', distro: 'Other' })
+    expect(await asks(folder.id)).toBe(false)
+    // Without a folder it is about all of them.
+    emit()
+    expect(events.at(-1)).toEqual({ type: 'models', target: wsl })
+    expect(await asks(folder.id)).toBe(true)
+    expect(await asks(other.id)).toBe(true)
+    service.stop()
+  })
+
+  it('believes a first model list of a settled place, and gives up on a folder with none', async () => {
     const agents = { 'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] }, 'provider.list': { data: [] }, 'model.default': { data: null } }
     const loaded = setup({ ...agents, 'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] } })
     await loaded.service.chatOptions({ folderId: loaded.folder.id })
-    expect(loaded.calls.filter((call) => call.operation === 'model.list')).toHaveLength(1)
+    expect(loaded.calls.filter((call) => call.operation === 'model.list')).toHaveLength(2)
+    loaded.advance(60_000)
+    await loaded.service.chatOptions({ folderId: loaded.folder.id })
+    expect(loaded.calls.filter((call) => call.operation === 'model.list')).toHaveLength(3)
     const empty = setup({ ...agents, 'model.list': { data: [] } })
     expect((await empty.service.chatOptions({ folderId: empty.folder.id })).models).toEqual([])
     expect(empty.calls.filter((call) => call.operation === 'model.list')).toHaveLength(8)
@@ -1493,8 +1570,7 @@ describe('Inbox chat service', () => {
     })
 
     it('puts text above the thread draft through the draft channel', async () => {
-      const path = await fs.mkdtemp(join(tmpdir(), 'mde-chat-revert-draft-'))
-      const drafts = new InboxDraftStore(path)
+      const drafts = new InboxDraftStore(memoryDatabase(['ses_new']))
       const { service, folder } = setup({ 'session.create': { data: { id: 'ses_new' } } }, drafts)
       try {
         await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
@@ -1504,7 +1580,7 @@ describe('Inbox chat service', () => {
         expect((await service.draft({ key, action: 'prepend', text: 'Another' })).text).toBe('Another\n\nTyped since')
         // Only a thread MDE holds has a draft to put text in.
         await expect(service.draft({ key: 'thread:ses_unknown', action: 'prepend', text: 'x' })).rejects.toThrow('no longer in the Inbox')
-      } finally { service.stop(); await fs.rm(path, { recursive: true, force: true }) }
+      } finally { service.stop() }
     })
   })
 
@@ -2020,8 +2096,8 @@ describe('Inbox chat service', () => {
 
 describe('Inbox native attachments', () => {
   it('sends copied bytes natively and keeps a failed initial prompt on its created thread', async () => {
-    const path = await fs.mkdtemp(join(tmpdir(), 'mde-chat-attachments-'))
-    const drafts = new InboxDraftStore(path)
+    const db = memoryDatabase(['ses_new'])
+    const drafts = new InboxDraftStore(db)
     const { service, folder, calls, request } = setup({
       'session.create': { data: { id: 'ses_new' } },
       'session.prompt': new Error('Unavailable'),
@@ -2040,8 +2116,8 @@ describe('Inbox native attachments', () => {
       request.mockResolvedValue(null)
       await service.send({ threadId: thread.id, text: '', attachmentIds, draftRevision: retained.revision })
       expect((await drafts.get('thread:ses_new')).attachments).toHaveLength(0)
-      expect(await fs.readdir(join(path, 'attachments'))).toEqual([])
-    } finally { service.stop(); await fs.rm(path, { recursive: true, force: true }) }
+      expect(db.all('SELECT id FROM attachment')).toEqual([])
+    } finally { service.stop() }
   })
 
   it('reduces oversized history pages while preserving their cursor and pagination', async () => {
@@ -2065,10 +2141,10 @@ describe('Inbox native attachments', () => {
 
 describe('Inbox new-thread drafts', () => {
   async function withDrafts(responses: Partial<Record<ServiceOperation, unknown>> = {}) {
-    const path = await fs.mkdtemp(join(tmpdir(), 'mde-chat-drafts-'))
-    const drafts = new InboxDraftStore(path)
+    const db = memoryDatabase(['ses_new'])
+    const drafts = new InboxDraftStore(db)
     const made = setup(responses, drafts)
-    return { ...made, drafts, path, done: async () => { made.service.stop(); await fs.rm(path, { recursive: true, force: true }) } }
+    return { ...made, drafts, db, done: async () => { made.service.stop() } }
   }
 
   it('saves what is typed under the folder it was written for, and lists it', async () => {
@@ -2130,13 +2206,18 @@ describe('Inbox new-thread drafts', () => {
   })
 
   it('deletes a draft, and its files, with clear', async () => {
-    const { service, folder, path, done } = await withDrafts()
+    const { service, folder, db, done } = await withDrafts()
     try {
       await service.draft({ key: 'draft:drf_one', action: 'add', name: 'a.txt', mime: 'text/plain', data: new Uint8Array([1]), folderId: folder.id })
-      expect(await fs.readdir(join(path, 'attachments'))).toHaveLength(1)
+      expect(db.all('SELECT id FROM attachment')).toHaveLength(1)
+      const allow = refuseWrites(db)
+      await expect(service.draft({ key: 'draft:drf_one', action: 'clear' })).rejects.toThrow()
+      expect((await service.drafts()).drafts).toHaveLength(1)
+      expect(db.all('SELECT id FROM attachment')).toHaveLength(1)
+      allow()
       await service.draft({ key: 'draft:drf_one', action: 'clear' })
       expect((await service.drafts()).drafts).toEqual([])
-      expect(await fs.readdir(join(path, 'attachments'))).toEqual([])
+      expect(db.all('SELECT id FROM attachment')).toEqual([])
     } finally { await done() }
   })
 
@@ -2435,6 +2516,27 @@ describe('Inbox chat service worktrees', () => {
       expect(store.folder(listed.id)).toBeUndefined()
       expect(store.folder(folder.id)).toBeDefined()
       expect(store.composer().folderId).toBeUndefined()
+      service.stop()
+    })
+
+    it('deletes a conversation from OpenCode by its thread, and takes one that is gone there for deleted', async () => {
+      const { service, store, request, folder } = setup({ 'session.create': { data: { id: 'ses_new' } } })
+      await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
+      request.mockClear()
+      await service.deleteConversation('ses_new')
+      expect(request.mock.calls).toEqual([[wsl, 'session.remove', { params: { sessionID: 'ses_new' } }]])
+      expect(store.get('ses_new')).toBeDefined()
+      request.mockRejectedValueOnce(new OpenCodeServiceError('Session not found', 404, 'SessionNotFoundError'))
+      await expect(service.deleteConversation('ses_new')).resolves.toBeUndefined()
+      const missingLocation = new OpenCodeServiceError('Location not found', 404, 'LocationNotFoundError')
+      request.mockRejectedValueOnce(missingLocation)
+      await expect(service.deleteConversation('ses_new')).rejects.toBe(missingLocation)
+      expect(store.get('ses_new')).toBeDefined()
+      request.mockRejectedValueOnce(new OpenCodeServiceError('OpenCode answered with status 404.', 404))
+      await expect(service.deleteConversation('ses_new')).rejects.toThrow('Update OpenCode')
+      request.mockRejectedValueOnce(new Error('Could not reach the OpenCode background service.'))
+      await expect(service.deleteConversation('ses_new')).rejects.toThrow('Could not reach')
+      await expect(service.deleteConversation('ses_unknown')).rejects.toThrow()
       service.stop()
     })
 
@@ -2742,8 +2844,7 @@ describe('threads an agent starts through the MDE MCP', () => {
   })
 
   it('keeps the agent’s prompt as the thread’s draft when it could not be sent', async () => {
-    const path = await fs.mkdtemp(join(tmpdir(), 'mde-chat-spawn-'))
-    const drafts = new InboxDraftStore(path)
+    const drafts = new InboxDraftStore(memoryDatabase(['ses_child']))
     const { service, store, folder } = setup({
       'session.create': { data: { id: 'ses_child' } },
       'session.prompt': new Error('Model unavailable'),
@@ -2755,7 +2856,6 @@ describe('threads an agent starts through the MDE MCP', () => {
       await expect(service.draft({ key: 'thread:ses_child', action: 'load' })).resolves.toMatchObject({ text: 'Write the tests' })
     } finally {
       service.stop()
-      await fs.rm(path, { recursive: true, force: true })
     }
   })
 
@@ -3007,11 +3107,11 @@ describe('Inbox chat service sandboxes', () => {
     const allowed = () => new Response(JSON.stringify({ choices: [{ message: { content: '{"verdict":"allow","risk":"low","reason":"Runs the tests."}' } }] }))
 
     /** A reviewed sandbox thread; `before` can hold an OpenCode call back, `answer` the reviewer. */
-    async function started(options: { before?: (operation: ServiceOperation) => Promise<void> | undefined; answer?: () => Promise<Response>; drafts?: { remove: () => Promise<void> }; asides?: { remove: () => Promise<void> } } = {}) {
+    async function started(options: { before?: (operation: ServiceOperation) => Promise<void> | undefined; answer?: () => Promise<Response>; drafts?: { remove: () => Promise<void>; removeThread: (id: string, remove: () => void) => Promise<void> } } = {}) {
       const sandboxes = fake()
       const fetcher = vi.fn(options.answer ?? (async () => allowed()))
       const reviewer = { ...reviewerAt('https://llm.example/v1')!, fetch: fetcher as unknown as typeof fetch }
-      const context = setup({ 'session.create': { data: { id: 'ses_box' } } }, options.drafts as unknown as InboxDraftStore, undefined, sandboxes, reviewer, options.asides as unknown as InboxChatDependencies['asides'])
+      const context = setup({ 'session.create': { data: { id: 'ses_box' } } }, options.drafts as unknown as InboxDraftStore, undefined, sandboxes, reviewer)
       await context.service.create({ folderId: context.folder.id, text: 'Hi', agent: 'build', model, sandbox: { base: 'main', stack: 'base' }, permissionMode: 'reviewed' })
       context.request.mockImplementation(async (_target: unknown, operation: ServiceOperation, req: ServiceRequest = {}) => {
         context.calls.push({ operation, request: req })
@@ -3098,20 +3198,19 @@ describe('Inbox chat service sandboxes', () => {
       service.stop()
     })
 
-    it('deletes the draft and side questions too, and keeps the thread and its review when that fails', async () => {
-      const drafts = { remove: vi.fn(async () => {}) }
-      const asides = { remove: vi.fn(async () => {}).mockRejectedValueOnce(new Error('disk')) }
+    it('deletes the draft too, and keeps the thread and its review when that fails', async () => {
+      const drafts = { remove: vi.fn(async () => {}), removeThread: vi.fn(async (_id: string, remove: () => void) => remove()) }
       const answer = deferred<Response>()
-      const { service, store, fetcher, ask, replies } = await started({ answer: () => answer.promise, drafts, asides })
+      const { service, store, fetcher, ask, replies } = await started({ answer: () => answer.promise, drafts })
       ask(own)
       await vi.waitFor(() => expect(fetcher).toHaveBeenCalled())
+      drafts.removeThread.mockRejectedValueOnce(new Error('disk'))
       await expect(service.forgetThread('ses_box')).rejects.toThrow('disk')
       expect(store.get('ses_box')).toBeDefined()
       answer.resolve(allowed())
       await vi.waitFor(() => expect(replies()).toHaveLength(1))
       await service.forgetThread('ses_box')
-      expect(drafts.remove).toHaveBeenLastCalledWith('thread:ses_box')
-      expect(asides.remove).toHaveBeenLastCalledWith('ses_box')
+      expect(drafts.removeThread).toHaveBeenLastCalledWith('ses_box', expect.any(Function))
       expect(store.get('ses_box')).toBeUndefined()
       service.stop()
     })

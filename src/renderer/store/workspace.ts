@@ -23,6 +23,7 @@ export type SettingsSection =
   | 'voice'
   | 'notifications'
   | 'shortcuts'
+  | 'stored-data'
   | 'inbox'
   | 'terminal'
   | 'browser'
@@ -130,8 +131,8 @@ interface WorkspaceState {
   /** Snoozes a thread until `until`, or brings it back now with null. */
   setInboxThreadSnoozed: (id: string, until: number | null) => Promise<void>
   setInboxThreadCustomTitle: (id: string, customTitle: string | null) => Promise<void>
-  /** Removes a thread from the Inbox; with `removeWorktree`, its Git worktree goes too, or nothing does. */
-  removeInboxThread: (id: string, options?: { removeWorktree?: boolean }) => Promise<void>
+  /** Removes a thread from the Inbox, with its Git worktree and its OpenCode conversation when asked; it stays when one of them cannot go. */
+  removeInboxThread: (id: string, options?: { removeWorktree?: boolean; deleteConversation?: boolean }) => Promise<void>
   /** Drops threads main already deleted (with their sandbox) from the list. */
   forgetInboxThreads: (ids: string[]) => void
   /** Applies a thread pushed by the main process. */
@@ -430,7 +431,11 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
   },
 
   removeInboxThread: async (id, options) => {
-    await window.api.inbox.remove({ id, ...(options?.removeWorktree ? { removeWorktree: true } : {}) })
+    await window.api.inbox.remove({
+      id,
+      ...(options?.removeWorktree ? { removeWorktree: true } : {}),
+      ...(options?.deleteConversation ? { deleteConversation: true } : {}),
+    })
     get().forgetInboxThreads([id])
   },
 

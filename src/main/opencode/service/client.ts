@@ -19,6 +19,8 @@ export const SERVICE_OPERATIONS = {
   'session.children': { method: 'GET', path: '/api/session' },
   'job.list': { method: 'GET', path: '/api/experimental/job' },
   'session.get': { method: 'GET', path: '/api/session/{sessionID}' },
+  // Deletes a conversation with those of its subagents, also while it runs; its forks are conversations of their own.
+  'session.remove': { method: 'DELETE', path: '/api/session/{sessionID}' },
   'session.update': { method: 'PATCH', path: '/api/session/{sessionID}' },
   'session.message.list': { method: 'GET', path: '/api/session/{sessionID}/message' },
   'session.message.get': { method: 'GET', path: '/api/session/{sessionID}/message/{messageID}' },

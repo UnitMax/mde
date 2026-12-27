@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { InboxStore } from '../src/main/inbox/store'
 import { InboxRecorder, isInboxThreadUnread } from '../src/main/inbox/recorder'
 import { BACKGROUND_HOLD_GRACE_MS, BACKGROUND_HOLD_POLL_MS, BackgroundHold } from '../src/main/inbox/background-hold'
+import { memoryDatabase } from './helpers/database'
 
 const folder = {
   id: 'fld_app', name: 'app', directory: '/home/me/app',
@@ -15,7 +16,7 @@ function setup() {
   let now = 1_000
   let jobs: number | Error = 0
   const timers: Timer[] = []
-  const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+  const store = new InboxStore(memoryDatabase())
   const recorder = new InboxRecorder(store, { now: () => now, readBranch: async () => 'main', onChanged: () => {} })
   const countJobs = vi.fn(async () => {
     if (jobs instanceof Error) throw jobs

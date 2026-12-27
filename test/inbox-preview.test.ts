@@ -4,6 +4,7 @@ import { INBOX_PREVIEW_MAX_LENGTH } from '../src/shared/types'
 import { InboxStore, validateInboxThread } from '../src/main/inbox/store'
 import { InboxRecorder } from '../src/main/inbox/recorder'
 import { lastReplyPreview, plainPreview, readThreadPreview } from '../src/main/inbox/preview'
+import { memoryDatabase } from './helpers/database'
 
 describe('plainPreview', () => {
   it('reads Markdown as the plain words, on one line', () => {
@@ -76,7 +77,7 @@ describe('readThreadPreview', () => {
 describe('the recorder and previews', () => {
   const folder = { id: 'fld_app', name: 'app', directory: '/home/me/app', target: { kind: 'native' as const }, createdAt: 1, lastUsedAt: 1 }
   function setup(readPreview: (thread: InboxThread) => Promise<string | null>) {
-    const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+    const store = new InboxStore(memoryDatabase())
     const changed: InboxThread[] = []
     const read = vi.fn(readPreview)
     const recorder = new InboxRecorder(store, { now: () => 1_000, readBranch: async () => 'main', onChanged: (thread) => changed.push(thread), readPreview: read })

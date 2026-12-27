@@ -1,7 +1,8 @@
 import { create } from 'zustand'
-import { persist } from 'zustand/middleware'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import { maxRecordingSeconds, type VoiceOptions } from '@shared/voice'
 import { createWaveformMeter } from './waveform'
+import { windowSettings } from '@/lib/window-settings'
 import { isShortcut } from '@/store/shortcuts'
 
 interface Preferences extends VoiceOptions {
@@ -11,7 +12,11 @@ interface Preferences extends VoiceOptions {
 
 export const preferences = create<Preferences>()(persist<Preferences>(() => ({
   enabled: false, hold: false, device: '', backend: 'auto', language: '', idle: '5',
-}), { name: 'mde.voice' }))
+}), { name: 'mde.voice', storage: createJSONStorage(() => ({
+  getItem: () => windowSettings.getItem('mde.voice'),
+  setItem: (_name, value) => windowSettings.setItem('mde.voice', value),
+  removeItem: () => windowSettings.removeItem('mde.voice'),
+})) }))
 
 interface Composer {
   element: HTMLElement

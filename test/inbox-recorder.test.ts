@@ -5,6 +5,7 @@ import { InboxRecorder, isInboxThreadUnread, serviceEventReport } from '../src/m
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { parseServiceEvent, type ServiceEvent } from '../src/main/opencode/service/events'
+import { memoryDatabase } from './helpers/database'
 
 function fixtureEvents(name: string): ServiceEvent[] {
   return readFileSync(join(__dirname, 'fixtures/opencode-chat', name), 'utf8')
@@ -22,7 +23,7 @@ const nativeFolder = { ...folder, id: 'fld_mac', target: { kind: 'native' as con
 
 function setup(options: { branch?: () => Promise<string | null> } = {}) {
   let now = 1_000
-  const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+  const store = new InboxStore(memoryDatabase())
   const changed: InboxThread[] = []
   const readBranch = vi.fn(options.branch ?? (async () => 'main'))
   const recorder = new InboxRecorder(store, {

@@ -1,4 +1,5 @@
 import type { ChatDraftList, ChatDraftRequest, ImageReadResponse } from '@shared/types'
+import type { StoredDraftSize } from '@shared/stored-data'
 import type { ChatImageRequest } from '@shared/ipc'
 import type { InboxAsideHistory } from './asides'
 import { ReviewHistory } from './review-history'
@@ -146,7 +147,8 @@ const AGENT_ATTEMPTS = 6
 const AGENT_RETRY_MS = 250
 /**
  * Models behave alike: the first list of a folder that has not loaded yet is empty, the next can still miss some
- * providers. Read every AGENT_RETRY_MS until the list is non-empty and stops growing, at most this often.
+ * providers. Read every AGENT_RETRY_MS until the list is non-empty and stops growing, at most this often. A list that
+ * was believed too early all the same is mended by the events OpenCode sends once the folder has loaded.
  */
 const MODEL_ATTEMPTS = 8
 /**
@@ -349,6 +351,8 @@ export class InboxChatService {
   private readonly options = new Map<string, { at: number; value: Promise<ChatOptions> }>()
   /** Places (service + directory) whose MCP list has been answered once, so an empty one is believed. */
   private readonly mcpSettled = new Set<string>()
+  /** Places whose model list was once read complete, so that a later first list is believed at once. */
+  private readonly modelsSettled = new Set<string>()
   private readonly mcpListing = new Map<string, Promise<ChatMcpState>>()
   private configuredExecutable = 'opencode'
   private readonly titleRegenerations = new Map<string, Promise<void>>()
@@ -383,7 +387,7 @@ export class InboxChatService {
       changed: (threadId) => {
         if (this.subscribed.has(threadId)) this.dependencies.send({ type: 'requests', threadId })
       },
-      remember: (threadId, call) => this.reviews.add(threadId, {
+      remember: async (threadId, call) => this.reviews.add(threadId, {
         callId: call.callId,
         by: call.by,
         decision: 'once',
@@ -415,6 +419,7 @@ export class InboxChatService {
         if (!reconnected) return
         // Servers may have changed while the stream was down, whether or not a thread is open.
         this.dependencies.send({ type: 'mcp', target })
+        this.modelsChanged(target)
         for (const threadId of this.subscribed.keys()) {
           const thread = this.dependencies.store.get(threadId)
           if (thread && serviceTargetKey(thread.target) === serviceTargetKey(target)) {
@@ -431,6 +436,7 @@ export class InboxChatService {
     // A restart can pick up a new model configuration for every folder in this sandbox.
     const prefix = `${serviceTargetKey(target)}\n`
     for (const key of this.options.keys()) if (key.startsWith(prefix)) this.options.delete(key)
+    for (const key of this.modelsSettled) if (key.startsWith(prefix)) this.modelsSettled.delete(key)
     this.streams.stop(target)
     this.dependencies.client.forget?.(target)
   }
@@ -489,6 +495,7 @@ export class InboxChatService {
     this.dependencies.client.reset()
     this.options.clear()
     this.mcpSettled.clear()
+    this.modelsSettled.clear()
   }
 
   folders(): InboxFoldersState {
@@ -573,9 +580,22 @@ export class InboxChatService {
     this.options.clear()
   }
 
+  /**
+   * The models or providers of a folder changed, which OpenCode also says once it has finished loading one. An answer
+   * from before, also one still being read, is not kept, and the window asks again.
+   */
+  private modelsChanged(target: OpenCodeTarget, directory?: string): void {
+    const prefix = `${serviceTargetKey(target)}\n`
+    if (directory !== undefined) this.options.delete(`${prefix}${directory}`)
+    else for (const key of this.options.keys()) if (key.startsWith(prefix)) this.options.delete(key)
+    this.dependencies.send({ type: 'models', target, ...(directory !== undefined ? { directory } : {}) })
+  }
+
   /** Agents and models where a folder or thread lives; cached for a minute per place. */
   async chatOptions(request: ChatOptionsRequest): Promise<ChatOptions> {
     const place = this.place(request)
+    // The events that say a folder has finished loading carry no session, so the stream must run with no thread open.
+    this.streams.ensure(place.target)
     const key = `${serviceTargetKey(place.target)}\n${place.directory}`
     const cached = this.options.get(key)
     const now = this.dependencies.now()
@@ -754,6 +774,21 @@ export class InboxChatService {
     return imageResponse(bytes)
   }
 
+  /** Writes typing that is still only in memory. */
+  async saveDrafts(): Promise<void> {
+    await this.dependencies.drafts?.save()
+  }
+
+  /** Deletes the kept side questions of every thread. */
+  clearAsides(): void {
+    this.dependencies.asides?.clear()
+  }
+
+  /** Every draft that holds something, with the room it takes. */
+  async draftSizes(): Promise<StoredDraftSize[]> {
+    return (await this.dependencies.drafts?.sizes()) ?? []
+  }
+
   /** The new-thread drafts that have something in them, newest change first, and the threads with an unsent message. */
   async drafts(): Promise<ChatDraftList> {
     this.assertEnabled()
@@ -764,29 +799,42 @@ export class InboxChatService {
   }
 
   /**
-   * Deletes a thread from the Inbox with everything MDE keeps for it: its draft, side questions and the decisions on
-   * its tool calls. Its running reviews end in the same step as its record goes, so none outlives the thread, and none
-   * is lost when one of the files cannot be deleted and the thread stays.
+   * Deletes a thread's conversation from OpenCode, with those of its subagents. One that is already gone there counts as
+   * deleted. Only the person's own choice does this, and the thread itself stays: `forgetThread` is the next step.
    */
-  async forgetThread(threadId: string): Promise<void> {
-    await this.dependencies.drafts?.remove(`thread:${threadId}`)
-    await this.dependencies.asides?.remove(threadId)
-    await this.reviews.remove(threadId)
-    this.gate.forget(threadId)
-    this.dependencies.recorder.remove(threadId)
+  async deleteConversation(threadId: string): Promise<void> {
+    this.assertEnabled()
+    const thread = this.thread(threadId)
+    try {
+      await this.dependencies.client.request(thread.target, 'session.remove', { params: { sessionID: thread.id } })
+    } catch (error) {
+      if (!(error instanceof OpenCodeServiceError) || error.status !== 404) throw error
+      // A route the service does not know answers 404 with no body; a missing session says so by name.
+      if (error.tag === undefined) throw new Error('This OpenCode cannot delete conversations. Update OpenCode and try again.')
+      if (error.tag !== 'SessionNotFoundError') throw error
+    }
   }
 
   /**
-   * A thread dropped out as the oldest beyond the limit: its reviews stop and its kept decisions are deleted, as on a
-   * delete. Its unsent draft is the person's own text and is left alone here. Nobody waits for this, so a file that
-   * cannot be deleted never fails the thread that was just started.
+   * Deletes a thread from the Inbox with everything MDE keeps for it: its draft, and with its row in the database its
+   * side questions and the decisions on its tool calls. Its running reviews end in the same step, so none outlives it.
+   */
+  async forgetThread(threadId: string): Promise<void> {
+    const remove = (): void => this.dependencies.recorder.remove(threadId)
+    if (this.dependencies.drafts) await this.dependencies.drafts.removeThread(threadId, remove)
+    else remove()
+    this.reviews.forget(threadId)
+    this.gate.forget(threadId)
+  }
+
+  /**
+   * A thread dropped out as the oldest beyond the limit: its reviews stop. The database let go of what was kept for it
+   * with its row; here the draft goes from memory too, which nothing could open any more.
    */
   private forgetEvicted(threadId: string): void {
     this.gate.forget(threadId)
-    this.reviews.remove(threadId).catch((error: unknown) => {
-      // Without the path: it names the user's profile folder.
-      console.warn(`[inbox] Could not delete the review decisions of a thread beyond the limit (${(error as NodeJS.ErrnoException).code ?? 'error'}).`)
-    })
+    this.reviews.forget(threadId)
+    void this.dependencies.drafts?.remove(`thread:${threadId}`, undefined, undefined, 'automatic').catch(() => undefined)
   }
 
   /**
@@ -902,7 +950,7 @@ export class InboxChatService {
       }
       // The files and quotes a goal did not take stay in the box for the thread's next message.
       const left = goal ? await this.dependencies.drafts?.get(`thread:${thread.id}`) : undefined
-      if (!left?.attachments.length && !left?.text.trim()) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision)
+      if (!left?.attachments.length && !left?.text.trim()) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
       return this.dependencies.store.get(thread.id) ?? thread
     }
     return boxed ? this.dependencies.sandboxes!.withThread(boxed.id, start) : start()
@@ -981,7 +1029,7 @@ export class InboxChatService {
     for (const thread of threads) {
       this.dependencies.recorder.markWorktreeRemoved(thread.id, now)
       // Nothing can be sent from it any more.
-      await this.dependencies.drafts?.remove(`thread:${thread.id}`).catch(() => undefined)
+      await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, undefined, 'automatic').catch(() => undefined)
     }
     const branchError = request.deleteBranch && entry.branch
       ? await worktrees.deleteBranch(entry.target, entry.repository, entry.branch)
@@ -1165,7 +1213,7 @@ export class InboxChatService {
       params: { sessionID: thread.id },
       body: { ...await this.promptBody(thread, text, files), ...(request.delivery ? { delivery: request.delivery } : {}) },
     })
-    await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision)
+    await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
     this.dependencies.recorder.markStatus(thread.id, 'working')
     return parsePromptAnswer(answer, this.dependencies.thumbnail)
   }
@@ -1251,14 +1299,14 @@ export class InboxChatService {
     }
     const text = parseGeneratedText(answer)
     if (!text) throw new Error('OpenCode gave no answer. Try asking again.')
-    const entry = await this.dependencies.asides?.add(thread.id, question, text)
+    const entry = this.dependencies.asides?.add(thread.id, question, text)
       ?? { id: `${this.dependencies.now()}`, question, answer: text, askedAt: this.dependencies.now() }
     return { text, entry }
   }
 
   /** The thread's answered side questions, oldest first. */
   async asideHistory(request: ChatAsideHistoryRequest): Promise<ChatAsideEntry[]> {
-    return await this.dependencies.asides?.list(request.threadId) ?? []
+    return this.dependencies.asides?.list(request.threadId) ?? []
   }
 
   /**
@@ -1609,7 +1657,7 @@ export class InboxChatService {
       // A subagent's request that cannot be listed is no reason to hide the thread's own.
       this.subagentRequests(thread).catch((): ChatRequests => ({ permissions: [], forms: [] })),
     ])
-    const decisions = await this.reviews.list(threadId)
+    const decisions = this.reviews.list(threadId)
     const reviewedCalls: Record<string, ChatReviewedCall> = {}
     const answeredCalls: Record<string, ChatPermissionDecision> = {}
     // Oldest first, so a later decision on the same call is the one shown.
@@ -1799,8 +1847,7 @@ export class InboxChatService {
     const reviewed = thread.permissionMode === 'reviewed'
     const callId = await this.answerPermission(request, reviewed)
     if (!reviewed || !callId) return
-    await this.reviews.add(thread.id, { callId, by: 'you', decision: request.decision, at: this.dependencies.now() })
-      .catch(() => undefined)
+    this.reviews.add(thread.id, { callId, by: 'you', decision: request.decision, at: this.dependencies.now() })
     if (this.subscribed.has(thread.id)) this.dependencies.send({ type: 'requests', threadId: thread.id })
   }
 
@@ -1968,6 +2015,10 @@ export class InboxChatService {
       this.dependencies.send({ type: 'mcp', target })
       return
     }
+    if (event.type === 'model.updated' || event.type === 'provider.updated') {
+      this.modelsChanged(target, event.directory)
+      return
+    }
     const threadId = serviceEventSessionId(event)
     if (threadId && (event.type === 'session.model.selected' || event.type === 'session.agent.selected')) {
       const parent = this.subagentParents.get(`${serviceTargetKey(target)}\n${threadId}`)
@@ -2048,10 +2099,10 @@ export class InboxChatService {
 
   private async loadOptions(folder: { target: OpenCodeTarget; directory: string }): Promise<ChatOptions> {
     const query = { 'location[directory]': folder.directory }
-    const agentList = await this.loadAgents(folder, query)
+    const { agents: agentList, waited } = await this.loadAgents(folder, query)
     // After the agents, which wait for the folder to finish loading. The default model is asked for only once the
     // models are complete: before that OpenCode names one of its own instead of the configured one.
-    const models = await this.loadModels(folder, query)
+    const models = await this.loadModels(folder, query, waited)
     const [providers, defaultModel] = await Promise.all([
       this.dependencies.client.request(folder.target, 'provider.list', { query }).catch(() => ({ data: [] })),
       this.dependencies.client.request(folder.target, 'model.default', { query }).catch(() => ({ data: null })),
@@ -2173,10 +2224,10 @@ export class InboxChatService {
   private async loadAgents(
     folder: { target: OpenCodeTarget },
     query: Record<string, string>,
-  ): Promise<ChatAgent[]> {
+  ): Promise<{ agents: ChatAgent[]; waited: boolean }> {
     for (let attempt = 1; ; attempt += 1) {
       const agents = parseAgents(await this.dependencies.client.request(folder.target, 'agent.list', { query }))
-      if (agents.length > 0) return agents
+      if (agents.length > 0) return { agents, waited: attempt > 1 }
       if (attempt >= AGENT_ATTEMPTS) throw new Error('OpenCode has not finished loading this folder yet. Try again in a moment.')
       await this.pause(AGENT_RETRY_MS)
     }
@@ -2184,15 +2235,25 @@ export class InboxChatService {
 
   /**
    * OpenCode's model list for a folder. A folder it has not loaded yet lists no models, and right after that only
-   * some providers' models, so once a list came back empty it is read again until two lists in a row are the same
-   * size. A first list with models is believed at once. A folder that really has no models costs a few tries.
+   * some providers' models (its agents are there by then), so the list is read until two in a row are the same size.
+   * A first list is believed at once only for a place that was read complete before and whose agents were there
+   * without waiting. A folder that really has no models costs a few tries.
    */
-  private async loadModels(folder: { target: OpenCodeTarget }, query: Record<string, string>): Promise<unknown> {
+  private async loadModels(
+    folder: { target: OpenCodeTarget; directory: string },
+    query: Record<string, string>,
+    waited: boolean,
+  ): Promise<unknown> {
+    const key = `${serviceTargetKey(folder.target)}\n${folder.directory}`
+    const settled = !waited && this.modelsSettled.has(key)
     let previous: number | null = null
     for (let attempt = 1; ; attempt += 1) {
       const models = await this.dependencies.client.request(folder.target, 'model.list', { query })
       const size = modelCount(models)
-      if (size > 0 && (attempt === 1 || size === previous)) return models
+      if (size > 0 && ((attempt === 1 && settled) || size === previous)) {
+        this.modelsSettled.add(key)
+        return models
+      }
       if (attempt >= MODEL_ATTEMPTS) return models
       previous = size
       await this.pause(AGENT_RETRY_MS)

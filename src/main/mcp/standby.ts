@@ -1,9 +1,9 @@
-import { promises as fs } from 'node:fs'
 import { MDE_MCP_SERVER_NAME } from '@shared/mde-mcp'
 import type { ChatMcpServer, OpenCodeTarget } from '@shared/types'
 import type { ServiceOperation, ServiceRequest } from '../opencode/service/client'
 import { serviceTargetKey } from '../opencode/service/discovery'
 import { parseMcpServers } from '../opencode/service/parse'
+import type { Database } from '../store/database'
 
 /**
  * Stops MDE's bridges while MDE is closed. OpenCode keeps one `mde --mcp-bridge` process per directory running
@@ -23,7 +23,7 @@ import { parseMcpServers } from '../opencode/service/parse'
  * never failed, so it stays off.
  */
 
-export const MDE_MCP_STANDBY_FILE = 'mde-mcp-standby.json'
+export const STANDBY_SETTING = 'mcp-standby'
 /** How long quitting waits for OpenCode at most. */
 export const STANDBY_PAUSE_BUDGET_MS = 2000
 const LIST_TIMEOUT_MS = 800
@@ -49,7 +49,7 @@ export interface StandbyPlace {
 
 export interface BridgeStandbyOptions {
   /** Where the directories whose bridge was stopped are kept until the next start. */
-  file: string
+  db: Database
   client: { request(target: OpenCodeTarget, operation: ServiceOperation, request?: ServiceRequest): Promise<unknown> }
   /**
    * Whether the `mde` server in the target's OpenCode configuration starts this copy of MDE; throws when the
@@ -68,15 +68,9 @@ function placeKey(place: StandbyPlace): string {
   return `${serviceTargetKey(place.target)}\n${place.directory}`
 }
 
-/** The places in the file's text; anything that is not one is left out. */
-export function parseStandbyPlaces(text: string): StandbyPlace[] {
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(text)
-  } catch {
-    return []
-  }
-  const items = parsed && typeof parsed === 'object' ? (parsed as { places?: unknown }).places : undefined
+/** The places that are saved; anything that is not one is left out. */
+export function standbyPlaces(saved: unknown): StandbyPlace[] {
+  const items = saved && typeof saved === 'object' ? (saved as { places?: unknown }).places : undefined
   if (!Array.isArray(items)) return []
   const places = new Map<string, StandbyPlace>()
   for (const item of items.slice(0, PLACE_LIMIT)) {
@@ -175,12 +169,8 @@ export class BridgeStandby {
     }
   }
 
-  private async write(places: StandbyPlace[]): Promise<void> {
-    if (places.length === 0) {
-      await fs.rm(this.options.file, { force: true })
-      return
-    }
-    await fs.writeFile(this.options.file, JSON.stringify({ version: 1, places }), { mode: 0o600 })
+  private write(places: StandbyPlace[]): void {
+    this.options.db.saveSetting(STANDBY_SETTING, places.length > 0 ? { places } : undefined)
   }
 
   /**
@@ -197,13 +187,8 @@ export class BridgeStandby {
   }
 
   private async resumeAll(): Promise<void> {
-    let text: string
-    try {
-      text = await fs.readFile(this.options.file, 'utf8')
-    } catch {
-      return
-    }
-    const places = parseStandbyPlaces(text)
+    const places = standbyPlaces(this.options.db.setting(STANDBY_SETTING))
+    if (places.length === 0) return
     for (const place of places) this.waiting.set(placeKey(place), place)
     this.resuming = true
     try {
@@ -215,8 +200,8 @@ export class BridgeStandby {
     } finally {
       this.resuming = false
     }
-    // Quitting writes the file itself, with what is still waiting.
-    if (!this.quitting) await this.write([...this.waiting.values()])
+    // Quitting saves them itself, with what is still waiting.
+    if (!this.quitting) this.write([...this.waiting.values()])
   }
 
   /**
@@ -288,7 +273,7 @@ export class BridgeStandby {
   }
 
   private async pauseAll(): Promise<void> {
-    // A start still trying to connect bridges gives up; what it had not connected stays in the file.
+    // A start still trying to connect bridges gives up; what it had not connected stays saved.
     this.quitting = true
     await Promise.race([this.resumed, this.sleep(RESUME_SETTLE_MS)])
     const connected: StandbyPlace[] = []
@@ -300,10 +285,10 @@ export class BridgeStandby {
         // OpenCode is not there or did not answer: nothing to stop that MDE could reach.
       }
     }))
-    // Written before anything is stopped, so a bridge is never left off without MDE knowing to connect it again.
+    // Saved before anything is stopped, so a bridge is never left off without MDE knowing to connect it again.
     const places = new Map(this.waiting)
     for (const place of connected) places.set(placeKey(place), place)
-    await this.write([...places.values()])
+    this.write([...places.values()])
     if (connected.length === 0) return
     await Promise.all(connected.map((place) => this.switch(place, 'mcp.disconnect', SWITCH_TIMEOUT_MS).catch(() => undefined)))
   }

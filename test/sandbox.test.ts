@@ -1,7 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   SANDBOX_DEFAULT_SETTINGS,
   SANDBOX_LIMITS,
@@ -25,20 +24,16 @@ import { SANDBOX_RECIPE_PRESETS } from '../src/renderer/components/inbox/sandbox
 import { dockerEndpointProblem, sandboxNames, sandboxPolicy } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 import { localDocker } from './helpers/local-docker'
-
-const dirs: string[] = []
-afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }) })
+import { fillList, listed, memoryDatabase } from './helpers/database'
 
 function store(available = true) {
-  const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
-  dirs.push(dir)
-  const file = join(dir, 'sandbox.json')
-  const reopen = () => new SandboxSettingsStore(file, {
+  const db = memoryDatabase()
+  const reopen = () => new SandboxSettingsStore(db, {
     available: () => available,
     encrypt: (text) => Buffer.from(`enc:${text}`),
     decrypt: (data) => data.toString().replace(/^enc:/, ''),
   })
-  return { file, store: reopen(), reopen }
+  return { db, store: reopen(), reopen }
 }
 
 const update = (patch: Partial<SandboxSettingsUpdate> = {}): SandboxSettingsUpdate => ({
@@ -56,12 +51,12 @@ it('preserves simultaneous approvals and denials across reloads', async () => {
   expect(await reopen().get()).toMatchObject({ allow: rules.slice(0, 2), deny: rules.slice(2) })
 })
 
-it('leaves unreadable settings intact and retries after repair', async () => {
-  const { store: settings, file } = store()
-  writeFileSync(file, '{')
-  await expect(settings.save(update())).rejects.toThrow(/read sandbox settings/)
-  expect(readFileSync(file, 'utf8')).toBe('{')
-  writeFileSync(file, '{}')
+it('leaves settings it cannot understand intact and retries after repair', async () => {
+  const { store: settings, db } = store()
+  db.saveSetting('sandbox', ['not settings'])
+  await expect(settings.save(update())).rejects.toThrow(/read the sandbox settings/)
+  expect(db.setting('sandbox')).toEqual(['not settings'])
+  db.saveSetting('sandbox', {})
   await settings.save(update())
 })
 
@@ -98,11 +93,11 @@ describe('SandboxSettingsStore', () => {
   const proxy = { url: 'http://proxy.example:3128', username: 'user', bypass: [] }
 
   it('stores keys only encrypted and tells the renderer only that one exists', async () => {
-    const { file, store: settings } = store()
+    const { db, store: settings } = store()
     const saved = await settings.save(update())
     expect(saved.endpoints[0]).toMatchObject({ id: 'models', baseUrl: 'https://llm.example.net/v1', hasKey: true })
     expect(JSON.stringify(saved)).not.toContain('sk-secret')
-    const written = readFileSync(file, 'utf8')
+    const written = JSON.stringify(db.setting('sandbox'))
     expect(written).not.toContain('sk-secret')
     expect((await settings.secrets()).endpoints[0]?.key).toBe('sk-secret')
   })
@@ -212,7 +207,7 @@ describe('SandboxSettingsStore', () => {
     expect(saved.allow).toEqual([{ host: 'pypi.org', port: 443 }, { host: '*.crates.io', port: 0 }])
   })
 
-  it('falls back to defaults for an unreadable file', async () => {
+  it('starts with the defaults', async () => {
     const { store: settings } = store()
     expect((await settings.get()).endpoints).toEqual([])
   })
@@ -366,15 +361,15 @@ describe('sandbox image recipes', () => {
   })
 
   it('saves recipes, refuses a bad one, and drops a bad one it reads back', async () => {
-    const { file, store: settings } = store()
+    const { db, store: settings } = store()
     const saved = await settings.save(update({ recipes: [recipe({ name: '  Go  ', packages: [' make '] })] }))
     expect(saved.recipes).toEqual([recipe({ packages: ['make'] })])
     await expect(settings.save(update({ recipes: [recipe(), recipe()] }))).rejects.toThrow(/another recipe/)
     await expect(settings.save(update({ recipes: [recipe({ env: [{ name: 'HOME', value: '/x' }] })] }))).rejects.toThrow(/MDE sets HOME/)
-    const stored = JSON.parse(readFileSync(file, 'utf8'))
+    const stored = db.setting('sandbox') as { recipes: unknown[] }
     stored.recipes.push({ ...recipe({ id: 'bad' }), files: [{ path: '/workspace/x', content: '' }] })
-    writeFileSync(file, JSON.stringify(stored))
-    const reread = await new SandboxSettingsStore(file, { available: () => true, encrypt: (text) => Buffer.from(text), decrypt: (data) => data.toString() }).get()
+    db.saveSetting('sandbox', stored)
+    const reread = await new SandboxSettingsStore(db, { available: () => true, encrypt: (text) => Buffer.from(text), decrypt: (data) => data.toString() }).get()
     expect(reread.recipes.map((item) => item.id)).toEqual(['go'])
   })
 })
@@ -405,18 +400,16 @@ describe('sandbox overview', () => {
   })
 
   it('lists every sandbox with what Docker says about its containers, asking each host once', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
-    dirs.push(dir)
-    const file = join(dir, 'sandboxes.json')
+    const db = memoryDatabase()
     const { SandboxManager } = await import('../src/main/sandbox/manager')
-    writeFileSync(file, JSON.stringify([record('sbx000000000001', 'Ubuntu'), record('sbx000000000002', 'Ubuntu'), record('sbx000000000003', 'Ubuntu'), record('sbx000000000004', 'Debian')]))
+    fillList(db, 'sandbox', [record('sbx000000000001', 'Ubuntu'), record('sbx000000000002', 'Ubuntu'), record('sbx000000000003', 'Ubuntu'), record('sbx000000000004', 'Debian')])
     const calls: string[] = []
     const ps = [
       'mde-sbx000000000001-agent\trunning', 'mde-sbx000000000001-proxy\trunning',
       'mde-sbx000000000002-agent\texited', 'mde-sbx000000000002-proxy\trunning',
     ].join('\n')
     const manager = new SandboxManager({
-      file,
+      db,
       host: {
         run: localDocker(async (host: { kind: string; distro?: string }, argv: string[]) => {
           calls.push(`${host.kind === 'wsl' ? host.distro : 'native'} ${argv.join(' ')}`)
@@ -452,17 +445,15 @@ describe('sandbox overview', () => {
 
 describe('deleting a sandbox', () => {
   async function manager(run: (argv: string[]) => { stdout?: string; stderr?: string; code: number }) {
-    const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
-    dirs.push(dir)
-    const file = join(dir, 'sandboxes.json')
+    const db = memoryDatabase()
     const { SandboxManager } = await import('../src/main/sandbox/manager')
-    writeFileSync(file, JSON.stringify([{
+    fillList(db, 'sandbox', [{
       id: 'sbx000000000001', host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
       seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw', token: 't',
-    }]))
+    }])
     const calls: string[][] = []
     const sandboxes = new SandboxManager({
-      file,
+      db,
       host: { run: localDocker(async (_host: unknown, argv: string[]) => { calls.push(argv); return { stdout: '', stderr: '', ...run(argv) } }) } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },
@@ -470,33 +461,33 @@ describe('deleting a sandbox', () => {
       opencodeBinary: async () => '',
       emit: () => undefined,
     })
-    return { sandboxes, calls, file }
+    return { sandboxes, calls, db }
   }
 
   it('rejects damaged records without losing the readable entries and retries after repair', async () => {
-    const { sandboxes, file } = await manager(() => ({ code: 0 }))
-    const original = readFileSync(file, 'utf8')
-    writeFileSync(file, JSON.stringify([...JSON.parse(original), {}]))
-    await expect(sandboxes.list()).rejects.toThrow(/read sandbox records/)
-    writeFileSync(file, original)
+    const { sandboxes, db } = await manager(() => ({ code: 0 }))
+    const original = listed(db, 'sandbox')
+    fillList(db, 'sandbox', [...original, {}])
+    await expect(sandboxes.list()).rejects.toThrow(/read the sandbox records/)
+    fillList(db, 'sandbox', original)
     expect(await sandboxes.exists('sbx000000000001')).toBe(true)
   })
 
   it('persists concurrent removals without restoring either record', async () => {
-    const { sandboxes, file } = await manager(() => ({ code: 0, stdout: 'amd64' }))
-    const [first] = JSON.parse(readFileSync(file, 'utf8'))
+    const { sandboxes, db } = await manager(() => ({ code: 0, stdout: 'amd64' }))
+    const first = listed(db, 'sandbox')[0]!
     const second = { ...first, id: 'sbx000000000002' }
-    writeFileSync(file, JSON.stringify([first, second]))
+    fillList(db, 'sandbox', [first, second])
     await Promise.all([sandboxes.remove(first.id), sandboxes.remove(second.id)])
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual([])
+    expect(listed(db, 'sandbox')).toEqual([])
   })
 
   it('refuses and keeps the sandbox when Docker cannot be reached', async () => {
-    const { sandboxes, calls, file } = await manager(() => ({ stderr: 'Cannot connect to the Docker daemon', code: 1 }))
+    const { sandboxes, calls, db } = await manager(() => ({ stderr: 'Cannot connect to the Docker daemon', code: 1 }))
     await expect(sandboxes.remove('sbx000000000001')).rejects.toThrow(/not deleted.*Docker is not running/)
     expect(calls.map((argv) => argv[1])).toEqual(['version'])
     expect(await sandboxes.exists('sbx000000000001')).toBe(true)
-    expect(readFileSync(file, 'utf8')).toContain('sbx000000000001')
+    expect(listed(db, 'sandbox').map((item) => item.id)).toEqual(['sbx000000000001'])
   })
 
   it('refuses when Docker does not remove a piece, and deletes one whose pieces are already gone', async () => {
@@ -516,18 +507,16 @@ describe('deleting a sandbox', () => {
 
 describe('stopping a sandbox', () => {
   async function manager(run: (argv: string[]) => { stdout?: string; stderr?: string; code: number }) {
-    const dir = mkdtempSync(join(tmpdir(), 'mde-sandbox-test-'))
-    dirs.push(dir)
-    const file = join(dir, 'sandboxes.json')
+    const db = memoryDatabase()
     const { SandboxManager } = await import('../src/main/sandbox/manager')
-    writeFileSync(file, JSON.stringify([{
+    fillList(db, 'sandbox', [{
       id: 'sbx000000000001', host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
       seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'sha256:' + 'b'.repeat(64), proxyContainer: 'c'.repeat(64), allow: [], password: 'pw', token: 't',
-    }]))
+    }])
     const calls: string[] = []
     const stopped: string[] = []
     const sandboxes = new SandboxManager({
-      file,
+      db,
       host: { run: localDocker(async (_host: unknown, argv: string[]) => { calls.push(argv[1]!); return { stdout: '', stderr: '', ...run(argv) } }) } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },

@@ -1,16 +1,17 @@
-import { mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { PermissionRule } from '../src/shared/opencode-config'
 import { THREAD_PERMISSION_MODES, threadPermissionRules, type ThreadPermissionMode } from '../src/shared/permission-modes'
 import type { ChatEvent } from '../src/shared/types'
 import { InboxChatService, type InboxChatDependencies } from '../src/main/inbox/chat'
+import { InboxAsideHistory } from '../src/main/inbox/asides'
+import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { InboxRecorder } from '../src/main/inbox/recorder'
 import { INBOX_MAX_THREADS, InboxStore } from '../src/main/inbox/store'
 import { ReviewHistory } from '../src/main/inbox/review-history'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 import { OpenCodeServiceError } from '../src/main/opencode/service/client'
+import type { Database } from '../src/main/store/database'
+import { memoryDatabase } from './helpers/database'
 
 /**
  * OpenCode 2.2.6 as read from its bundled code: wildcards match like file names, the last matching rule wins, and
@@ -107,9 +108,9 @@ describe('thread permission modes', () => {
 
 const model = { id: 'model-1', providerId: 'provider-1' }
 
-function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, extra: Partial<InboxChatDependencies> = {}) {
+function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, extra: Partial<InboxChatDependencies> = {}, db = memoryDatabase()) {
   const events: ChatEvent[] = []
-  const store = new InboxStore('/unused', { writeFile: async () => {}, writeDelayMs: 60_000 })
+  const store = new InboxStore(db)
   const changed: string[] = []
   const recorder = new InboxRecorder(store, { now: () => 1_000, readBranch: async () => 'main', onChanged: (thread) => changed.push(thread.id) })
   const calls: { operation: ServiceOperation; request: ServiceRequest }[] = []
@@ -258,84 +259,80 @@ describe('Inbox reviewed permissions', () => {
     service.stop()
   })
 
+  /** The threads the database holds decisions for. */
+  const decided = (db: Database): string[] => db.all<{ id: string }>('SELECT DISTINCT thread_id AS id FROM review ORDER BY id').map((row) => row.id)
+
   it('keeps the reviewer\'s approvals and the person\'s answers with the thread, across a restart', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'mde-reviews-'))
-    try {
-      const responses = { 'session.create': { data: { id: 'ses_r' } }, 'session.permission.list': asked('per_a', ['npm test']), 'session.message.list': messages, 'session.form.list': { data: [] } }
-      const kept = new ReviewHistory(directory)
-      const first = setup(responses, { reviewer: reviewer('{"verdict":"allow","risk":"low","reason":"Runs the tests."}'), reviews: kept })
-      await first.service.create({ folderId: first.folder.id, text: 'Run the tests.', agent: 'build', model, permissionMode: 'reviewed' })
-      first.service.subscribe('ses_r')
-      emit(first.service, 'permission.asked', { sessionID: 'ses_r', id: 'per_a' })
-      await vi.waitFor(() => expect(first.calls.some((call) => call.operation === 'session.permission.reply')).toBe(true))
-      // The person answers another call: its row says so, and the conversation hears of it.
-      responses['session.permission.list'] = asked('per_b', ['git push'])
-      await first.service.replyPermission({ threadId: 'ses_r', requestId: 'per_b', decision: 'reject' })
-      expect(first.events).toContainEqual({ type: 'requests', threadId: 'ses_r' })
-      first.service.stop()
-      await kept.flush()
+    const db = memoryDatabase()
+    const responses = { 'session.create': { data: { id: 'ses_r' } }, 'session.permission.list': asked('per_a', ['npm test']), 'session.message.list': messages, 'session.form.list': { data: [] } }
+    const first = setup(responses, { reviewer: reviewer('{"verdict":"allow","risk":"low","reason":"Runs the tests."}'), reviews: new ReviewHistory(db) }, db)
+    await first.service.create({ folderId: first.folder.id, text: 'Run the tests.', agent: 'build', model, permissionMode: 'reviewed' })
+    first.service.subscribe('ses_r')
+    emit(first.service, 'permission.asked', { sessionID: 'ses_r', id: 'per_a' })
+    await vi.waitFor(() => expect(first.calls.some((call) => call.operation === 'session.permission.reply')).toBe(true))
+    // The person answers another call: its row says so, and the conversation hears of it.
+    responses['session.permission.list'] = asked('per_b', ['git push'])
+    await first.service.replyPermission({ threadId: 'ses_r', requestId: 'per_b', decision: 'reject' })
+    expect(first.events).toContainEqual({ type: 'requests', threadId: 'ses_r' })
+    first.service.stop()
 
-      // After a restart the same thread reads them back from its file.
-      const second = setup(responses, { reviews: new ReviewHistory(directory) })
-      await second.service.create({ folderId: second.folder.id, text: 'Run the tests.', agent: 'build', model, permissionMode: 'reviewed' })
-      const requests = await second.service.requests('ses_r')
-      expect(requests.reviewedCalls).toEqual({ 'call-per_a': { reason: 'Runs the tests.', by: 'model', model: 'm', ms: expect.any(Number) } })
-      expect(requests.answeredCalls).toEqual({ 'call-per_b': 'reject' })
-      second.service.stop()
+    // After a restart the same thread reads them back.
+    const second = setup(responses, { reviews: new ReviewHistory(db) }, db)
+    second.store.load()
+    const requests = await second.service.requests('ses_r')
+    expect(requests.reviewedCalls).toEqual({ 'call-per_a': { reason: 'Runs the tests.', by: 'model', model: 'm', ms: expect.any(Number) } })
+    expect(requests.answeredCalls).toEqual({ 'call-per_b': 'reject' })
+    second.service.stop()
 
-      // They go with the thread.
-      await second.service.forgetThread('ses_r')
-      await expect(readdir(directory)).resolves.toEqual([])
-    } finally {
-      await rm(directory, { recursive: true, force: true })
-    }
+    // They go with the thread.
+    await second.service.forgetThread('ses_r')
+    expect(decided(db)).toEqual([])
   })
 
   describe('a reviewed thread dropping out beyond the limit', () => {
     const approves = '{"verdict":"allow","risk":"low","reason":"Runs the tests."}'
     async function reviewed(extra: Partial<InboxChatDependencies> = {}) {
-      const directory = await mkdtemp(join(tmpdir(), 'mde-reviews-'))
-      const reviews = new ReviewHistory(directory)
+      const db = memoryDatabase()
+      const reviews = new ReviewHistory(db)
       const context = setup(
         { 'session.create': { data: { id: 'ses_r' } }, 'session.permission.list': asked('per_a', ['npm test']), 'session.message.list': messages, 'session.form.list': { data: [] } },
-        { reviewer: reviewer(approves), reviews, ...extra },
+        { reviewer: reviewer(approves), reviews, drafts: new InboxDraftStore(db), asides: new InboxAsideHistory(db), ...extra },
+        db,
       )
       const thread = await context.service.create({ folderId: context.folder.id, text: 'Go', agent: 'build', model, permissionMode: 'reviewed' })
       return {
         ...context,
-        directory,
+        db,
         reviews,
         /** Fills the Inbox with newer threads, the last of which pushes `ses_r` out. */
         evict: () => {
-          for (let i = 0; i < INBOX_MAX_THREADS; i += 1) context.store.put({ ...thread, id: `ses_new${i}`, lastActivityAt: 2_000 + i })
+          context.store.batch(() => { for (let i = 0; i < INBOX_MAX_THREADS; i += 1) context.store.put({ ...thread, id: `ses_new${i}`, lastActivityAt: 2_000 + i }) })
           expect(context.store.get('ses_r')).toBeUndefined()
-        },
-        done: async () => {
-          context.service.stop()
-          await rm(directory, { recursive: true, force: true })
         },
       }
     }
     const record = { callId: 'c', by: 'you', decision: 'once', at: 1 } as const
 
-    it('loses its decisions, also ones being written, and no other thread or draft does', async () => {
-      const drafts = { remove: vi.fn() }
-      const asides = { remove: vi.fn() }
-      const { reviews, directory, evict, done } = await reviewed({ drafts, asides } as unknown as Partial<InboxChatDependencies>)
-      drafts.remove.mockClear()
-      await reviews.add('ses_new5', record)
-      await reviews.add('ses_r', record)
-      void reviews.add('ses_r', record)
+    it('loses all that is kept for it, and no other thread does', async () => {
+      const { db, service, store, reviews, evict } = await reviewed()
+      const other = 'ses_new5'
+      store.put({ ...store.get('ses_r')!, id: other, lastActivityAt: 2_005 })
+      for (const id of ['ses_r', other]) {
+        reviews.add(id, record)
+        new InboxAsideHistory(db).add(id, 'Why?', 'Because.')
+        await service.draft({ key: `thread:${id}`, action: 'add', name: 'a.txt', mime: 'text/plain', data: new Uint8Array([1]) })
+      }
       evict()
-      await reviews.flush()
-      expect(await readdir(directory)).toEqual(['ses_new5.json'])
-      expect(drafts.remove).not.toHaveBeenCalled()
-      expect(asides.remove).not.toHaveBeenCalled()
-      await done()
+      expect(decided(db)).toEqual([other])
+      expect(db.all('SELECT thread_id FROM aside')).toEqual([{ thread_id: other }])
+      expect(db.all('SELECT draft_key FROM attachment')).toEqual([{ draft_key: `thread:${other}` }])
+      // Its draft is gone from memory too, so no later save brings it back.
+      expect((await service.drafts()).threads).toEqual([other])
+      service.stop()
     })
 
-    it('does not get its file back from an answer that finishes late', async () => {
-      const { service, request, reviews, directory, evict, done } = await reviewed()
+    it('does not get its decisions back from an answer that finishes late', async () => {
+      const { service, request, db, evict } = await reviewed()
       let answered!: () => void
       const usual = request.getMockImplementation()!
       request.mockImplementation(async (target, operation, req) => {
@@ -347,9 +344,8 @@ describe('Inbox reviewed permissions', () => {
       evict()
       answered()
       await reply
-      await reviews.flush()
-      expect(await readdir(directory)).toEqual([])
-      await done()
+      expect(decided(db)).toEqual([])
+      service.stop()
     })
 
     it('has its running review given up, which answers nothing', async () => {
@@ -359,7 +355,7 @@ describe('Inbox reviewed permissions', () => {
         signal = init.signal
         return new Promise<Response>((resolve) => { answer = resolve })
       }) as unknown as typeof fetch }
-      const { service, calls, reviews, directory, evict, done } = await reviewed({ reviewer: held })
+      const { service, calls, db, evict } = await reviewed({ reviewer: held })
       emit(service, 'permission.asked', { sessionID: 'ses_r', id: 'per_a' })
       await vi.waitFor(() => expect(signal).toBeDefined())
       evict()
@@ -367,21 +363,8 @@ describe('Inbox reviewed permissions', () => {
       answer(new Response(JSON.stringify({ choices: [{ message: { content: approves } }] })))
       await new Promise((resolve) => setTimeout(resolve, 20))
       expect(calls.some((call) => call.operation === 'session.permission.reply')).toBe(false)
-      await reviews.flush()
-      expect(await readdir(directory)).toEqual([])
-      await done()
-    })
-
-    it('does not fail the new thread when its file cannot be deleted', async () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-      const { reviews, directory, evict, done } = await reviewed()
-      await mkdir(join(directory, 'ses_r.json'))
-      evict()
-      await reviews.flush()
-      await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1))
-      expect(warn.mock.calls[0]?.join(' ')).not.toContain(directory)
-      warn.mockRestore()
-      await done()
+      expect(decided(db)).toEqual([])
+      service.stop()
     })
   })
 

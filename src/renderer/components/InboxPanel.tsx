@@ -28,6 +28,7 @@ import { RunningSandboxesLine, ThreadlessSandboxes } from '@/components/inbox/Ru
 import { sandboxRunning } from '@/lib/sandbox-status'
 import { notifyActionError } from '@/lib/toasts'
 import { refreshSandboxStatus, useRunningSandboxes, useSandboxStatus, useSandboxSummary } from '@/store/sandbox-status'
+import { DeleteThreadsDialog } from '@/components/inbox/DeleteThreadsDialog'
 import { InboxDraftsSection, SECTION_HEADER } from '@/components/inbox/InboxDrafts'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
@@ -35,15 +36,6 @@ import { ThreadHoverCard } from '@/components/inbox/ThreadHoverCard'
 import { ThreadEffect } from '@/components/ThreadEffect'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { ThreadRenameDialog, useThreadRename } from '@/components/inbox/ThreadRename'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle
-} from '@/components/ui/alert-dialog'
 import {
   ContextMenu,
   ContextMenuContent,
@@ -64,7 +56,6 @@ import {
   inboxThreadFolder,
   inboxThreadHome,
   inboxThreadsInProject,
-  inboxWorktreeShared,
   inboxThreadWorking,
   inboxCueActive,
   inboxStatusChip,
@@ -234,7 +225,8 @@ const InboxThreadRow = memo(function InboxThreadRow({
   showProject,
   preview,
   onSelect,
-  onFork
+  onFork,
+  onDelete
 }: {
   thread: InboxThread
   selected: boolean
@@ -252,6 +244,8 @@ const InboxThreadRow = memo(function InboxThreadRow({
   preview: boolean
   onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>) => void
   onFork: (thread: InboxThread) => void
+  /** Asks about deleting the thread, or all selected ones when it is one of them. */
+  onDelete: (thread: InboxThread) => void
 }): JSX.Element {
   const setRead = useWorkspace((state) => state.setInboxThreadRead)
   const setArchived = useWorkspace((state) => state.setInboxThreadArchived)
@@ -268,14 +262,6 @@ const InboxThreadRow = memo(function InboxThreadRow({
   const PinIcon = thread.pinned ? PinOff : Pin
   const parkLabel = thread.archived ? 'Move to Inbox' : 'Park'
   const ParkIcon = thread.archived ? Inbox : Car
-  const removeThread = useWorkspace((state) => state.removeInboxThread)
-  const reloadFolders = useInboxChat((state) => state.reloadFolders)
-  const [confirmingRemove, setConfirmingRemove] = useState(false)
-  const [alsoRemoveWorktree, setAlsoRemoveWorktree] = useState(false)
-  const [removing, setRemoving] = useState(false)
-  const [removeError, setRemoveError] = useState<string | null>(null)
-  // A worktree another thread (a fork of this one, say) still runs in is not offered for removal.
-  const ownsWorktree = useWorkspace((state) => Boolean(thread.worktree) && thread.worktreeRemovedAt === undefined && !inboxWorktreeShared(thread, state.inboxThreads))
   const unread = isInboxThreadUnread(thread)
   // Fancy mode lights the row: a storm while it is unread, digital rain while it works (unread comes first).
   const effect = unread ? 'unread' : inboxThreadWorking(thread) ? 'working' : null
@@ -515,80 +501,17 @@ const InboxThreadRow = memo(function InboxThreadRow({
             <GitFork />
             Fork
           </ContextMenuItem>
+          </>}
           <ContextMenuSeparator />
-          <ContextMenuItem destructive onSelect={() => setConfirmingRemove(true)}>
+          <ContextMenuItem destructive disabled={multiSelected && bulkPending} onSelect={() => onDelete(thread)}>
             <Trash2 />
             Delete…
           </ContextMenuItem>
-          </>}
         </ContextMenuContent>
       </ContextMenu>
 
       {nameError && !renaming && <p role="alert" className="px-2 text-xs text-danger">{nameError}</p>}
       <ThreadRenameDialog thread={thread} rename={rename} />
-      <AlertDialog
-        open={confirmingRemove}
-        onOpenChange={(open) => {
-          setConfirmingRemove(open)
-          if (!open) {
-            setAlsoRemoveWorktree(false)
-            setRemoveError(null)
-          }
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogTitle>Delete “{thread.customTitle ?? thread.title}” from the Inbox?</AlertDialogTitle>
-          <AlertDialogDescription>
-            This removes the thread and any unsent draft from MDE’s Inbox.{' '}
-            {thread.sandbox
-              ? 'The sandbox keeps its files and OpenCode conversation. You can still manage it from Sandboxes in the Inbox toolbar.'
-              : 'The OpenCode conversation is kept, and later activity will not restore it to the Inbox.'}
-          </AlertDialogDescription>
-          {ownsWorktree && (
-            <label className="mt-3 flex items-start gap-2 text-xs">
-              <input
-                type="checkbox"
-                data-testid="inbox-remove-worktree"
-                className="mt-0.5"
-                checked={alsoRemoveWorktree}
-                disabled={removing}
-                onChange={(event) => setAlsoRemoveWorktree(event.target.checked)}
-              />
-              <span>
-                <span className="text-fg">Also remove the worktree</span>
-                <span className="block text-fg-muted">
-                  Deletes the checkout folder. Git refuses while it has uncommitted changes. The branch{' '}
-                  {thread.worktree?.branch} is kept.
-                </span>
-              </span>
-            </label>
-          )}
-          {removeError && <p role="alert" className="mt-3 text-xs text-danger">{removeError}</p>}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={removing}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={removing}
-              onClick={(event) => {
-                // Stay open until Git has answered, so a refusal can be shown and tried again.
-                event.preventDefault()
-                setRemoving(true)
-                setRemoveError(null)
-                const removeWorktree = alsoRemoveWorktree && ownsWorktree
-                removeThread(thread.id, removeWorktree ? { removeWorktree: true } : undefined)
-                  .then(() => {
-                    setConfirmingRemove(false)
-                    // The worktree's entry in the folder chooser went with it.
-                    if (removeWorktree) void reloadFolders()
-                  })
-                  .catch((reason) => setRemoveError(ipcErrorMessage(reason, 'Could not delete the thread.')))
-                  .finally(() => setRemoving(false))
-              }}
-            >
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   )
 })
@@ -615,6 +538,7 @@ interface ThreadSectionRows {
   preview: boolean
   onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>) => void
   onFork: (thread: InboxThread) => void
+  onDelete: (thread: InboxThread) => void
 }
 
 /** A section of threads under the list that folds up to its header: Snoozed. */
@@ -636,7 +560,8 @@ function InboxThreadSection({
   showProject,
   preview,
   onSelect,
-  onFork
+  onFork,
+  onDelete
 }: ThreadSectionRows & {
   /** Names the test IDs and the list's element ID: `inbox-${id}-section`, `-toggle`, `-count`, `-list`. */
   id: string
@@ -694,6 +619,7 @@ function InboxThreadSection({
                   preview={preview}
                   onSelect={onSelect}
                   onFork={onFork}
+                  onDelete={onDelete}
                 />
               ))}
             </div>
@@ -817,6 +743,8 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   // Like the drafts, the section is there while anything in the project is snoozed, whatever the search finds.
   const anySnoozed = projectThreads.some(isInboxThreadSnoozed)
   const selectedThreads = threads.filter((thread) => selectedIds.has(thread.id))
+  /** The threads the dialog asks about deleting, or null while it is closed. */
+  const [deleting, setDeleting] = useState<InboxThread[] | null>(null)
   const clearSelection = (): void => { setSelectedIds(new Set()); setBulkError(null) }
   const selectRow = (thread: InboxThread, event: MouseEvent<HTMLButtonElement>): void => {
     if (bulkPending) return
@@ -862,13 +790,15 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   }
 
   // The rows are memoized, so the handlers they get stay the same ones; what they do is always the latest.
-  const actions = useRef({ runBulk, updateSelected, selectRow, startFork })
-  actions.current = { runBulk, updateSelected, selectRow, startFork }
+  const askDelete = (thread: InboxThread): void => setDeleting(selectedIds.has(thread.id) ? selectedThreads : [thread])
+  const actions = useRef({ runBulk, updateSelected, selectRow, startFork, askDelete })
+  actions.current = { runBulk, updateSelected, selectRow, startFork, askDelete }
   const rowHandlers = useMemo(() => ({
     onBulk: (action: BulkAction, value: boolean) => void actions.current.runBulk(action, value),
     onBulkSnooze: (until: number | null) => void actions.current.updateSelected((thread) => useWorkspace.getState().setInboxThreadSnoozed(thread.id, until)),
     onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>) => actions.current.selectRow(thread, event),
     onFork: (thread: InboxThread) => actions.current.startFork(thread),
+    onDelete: (thread: InboxThread) => actions.current.askDelete(thread),
   }), [])
   const sectionRows = {
     selectedId,
@@ -972,6 +902,7 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
                     preview={previews}
                     onSelect={sectionRows.onSelect}
                     onFork={sectionRows.onFork}
+                    onDelete={sectionRows.onDelete}
                   />
                 ))}
               </div>
@@ -994,6 +925,7 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
         />
       )}
       {!narrowed && anySnoozed && <InboxSnoozedSection threads={snoozed} searching={query.trim() !== ''} {...sectionRows} />}
+      {deleting && <DeleteThreadsDialog threads={deleting} onClose={() => setDeleting(null)} />}
     </div>
   )
 })

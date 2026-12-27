@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { memoryDatabase } from './helpers/database'
 
 const root = mkdtempSync(join(tmpdir(), 'voice-stream-'))
 
@@ -107,7 +108,9 @@ beforeEach(() => {
   mkdirSync(join(root, 'resources', 'voice', 'cpu'), { recursive: true })
   writeFileSync(join(root, 'resources', 'voice', 'cpu', process.platform === 'win32' ? 'voice.exe' : 'voice'), '')
   writeFileSync(join(root, 'model.gguf'), 'GGUF')
-  writeFileSync(join(root, 'voice-model.json'), JSON.stringify(join(root, 'model.gguf')))
+  const db = memoryDatabase()
+  db.saveSetting('voice-model', join(root, 'model.gguf'))
+  voice.configure(db)
   requests = []
   streams = true
 })

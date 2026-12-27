@@ -47,6 +47,7 @@ import { IpcChannels } from '../src/shared/ipc'
 import { registerIpcHandlers } from '../src/main/ipc'
 import { canonicalizeWslPath } from '../src/main/wsl/paths'
 import { listDistros, runWslCommand } from '../src/main/wsl/distros'
+import { memoryDatabase } from './helpers/database'
 
 const { security, event: trustedEvent } = trustedIpcSender()
 const size = { cols: 80, rows: 24 }
@@ -239,7 +240,7 @@ describe('Inbox terminal panes agents open', () => {
     running = new Set()
     electronMock.handlers.clear()
     const { AgentTerminals } = await import('../src/main/mcp/agent-terminals')
-    terminals = new AgentTerminals(folder)
+    terminals = new AgentTerminals(memoryDatabase())
     // The window main asks is the trusted sender itself.
     Object.assign(security.getWebContents()!, { send })
     registerIpcHandlers(security, pty as never, {} as never, { agentTerminals: terminals } as never)

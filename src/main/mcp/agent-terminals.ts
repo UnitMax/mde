@@ -1,6 +1,4 @@
 import { randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
-import { join } from 'node:path'
 import {
   MDE_MCP_ALLOW_COMMANDS_MS,
   type AgentTerminalClaim,
@@ -13,7 +11,7 @@ import {
 } from '@shared/mde-mcp'
 import type { TerminalPalette } from '@shared/ipc'
 import type { OpenCodeTarget } from '@shared/types'
-import { writeTextAtomic } from '../store/atomic-json'
+import type { Database } from '../store/database'
 
 /**
  * Inbox terminal panes that agents open through the MDE MCP (`open_terminal`). The window decides where the pane
@@ -60,7 +58,7 @@ interface Pending {
   timer: NodeJS.Timeout
 }
 
-const SETTINGS_FILE = 'mde-mcp.json'
+const SETTING = 'mde-mcp'
 
 function isCommands(value: unknown): value is MdeMcpTerminalCommands {
   return value === 'ask' || value === 'run'
@@ -73,26 +71,16 @@ export class AgentTerminals {
   private readonly approvals = new Map<string, string>()
   private commands: MdeMcpTerminalCommands = 'ask'
   private allowedUntil: number | null = null
-  private loaded: Promise<void> | null = null
 
-  constructor(private readonly userData: string) {}
+  constructor(private readonly db: Database) {
+    // Never saved, or not one of the choices: commands wait for approval.
+    const commands = (db.setting(SETTING) as { terminalCommands?: unknown } | null | undefined)?.terminalCommands
+    if (isCommands(commands)) this.commands = commands
+  }
 
   /** Wired by the IPC layer, which owns the PTYs and the window. Until then terminals cannot be opened. */
   attach(host: AgentTerminalHost): void {
     this.host = host
-  }
-
-  private async load(): Promise<void> {
-    this.loaded ??= (async () => {
-      try {
-        const parsed = JSON.parse(await fs.readFile(join(this.userData, SETTINGS_FILE), 'utf8')) as unknown
-        const commands = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>).terminalCommands : undefined
-        if (isCommands(commands)) this.commands = commands
-      } catch {
-        // No file yet, or an unreadable one: commands wait for approval.
-      }
-    })()
-    return this.loaded
   }
 
   private allowance(now: number): number | null {
@@ -101,24 +89,21 @@ export class AgentTerminals {
   }
 
   async settings(): Promise<MdeMcpTerminalSettings> {
-    await this.load()
     return { commands: this.commands, allowedUntil: this.allowance(this.host?.now() ?? Date.now()) }
   }
 
   async setSettings(update: MdeMcpTerminalSettingsUpdate): Promise<MdeMcpTerminalSettings> {
-    await this.load()
     if (!isCommands(update.commands)) throw new Error('Invalid setting.')
     if (update.allowedUntil === null) this.allowedUntil = null
     if (update.commands !== this.commands) {
+      this.db.saveSetting(SETTING, { terminalCommands: update.commands })
       this.commands = update.commands
-      await writeTextAtomic(join(this.userData, SETTINGS_FILE), `${JSON.stringify({ terminalCommands: this.commands }, null, 2)}\n`)
     }
     return this.settings()
   }
 
   /** Asks the window for the pane and waits until its shell has started (or why it could not). */
   async open(opening: AgentTerminalOpening): Promise<AgentTerminalOutcome> {
-    await this.load()
     const host = this.host
     if (!host) throw new Error('MDE is still starting. Try again in a moment.')
     if (this.pending.size >= AGENT_TERMINAL_PENDING_LIMIT) throw new Error('MDE is still opening other terminals. Try again in a moment.')

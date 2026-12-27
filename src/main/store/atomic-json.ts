@@ -57,10 +57,3 @@ export async function writeTextAtomic(target: string, contents: string, mode?: n
     throw error
   }
 }
-
-/**
- * Replaces `target` with `value` as pretty JSON, written the same atomic way.
- */
-export async function writeJsonAtomic(target: string, value: unknown): Promise<void> {
-  await writeTextAtomic(target, `${JSON.stringify(value, null, 2)}\n`)
-}

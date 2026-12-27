@@ -1,6 +1,3 @@
-import { promises as fs } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MDE_MCP_ALLOW_COMMANDS_MS, type AgentTerminalOpenRequest } from '../src/shared/mde-mcp'
 import {
@@ -10,6 +7,8 @@ import {
   type AgentTerminalHost,
   type AgentTerminalOpening,
 } from '../src/main/mcp/agent-terminals'
+import type { Database } from '../src/main/store/database'
+import { memoryDatabase } from './helpers/database'
 
 const palette = { foreground: '#ffffff', background: '#000000' }
 const opening: AgentTerminalOpening = {
@@ -20,15 +19,14 @@ const opening: AgentTerminalOpening = {
   from: 'Fix login',
 }
 
-let folder: string
+let db: Database
 
-beforeEach(async () => {
-  folder = await fs.mkdtemp(join(tmpdir(), 'mde-agent-terminals-'))
+beforeEach(() => {
+  db = memoryDatabase()
 })
 
-afterEach(async () => {
+afterEach(() => {
   vi.useRealTimers()
-  await fs.rm(folder, { recursive: true, force: true })
 })
 
 function setup(options: { window?: boolean; start?: (terminalId: string) => Promise<void> } = {}) {
@@ -49,7 +47,7 @@ function setup(options: { window?: boolean; start?: (terminalId: string) => Prom
     run: (terminalId, command) => { ran.push([terminalId, command]) },
     now: () => now,
   }
-  const terminals = new AgentTerminals(folder)
+  const terminals = new AgentTerminals(db)
   terminals.attach(host)
   /** Lets the open's settings load, so the request reaches the window. */
   const opened = async (value: AgentTerminalOpening = opening) => {
@@ -144,12 +142,12 @@ describe('AgentTerminals', () => {
     await terminals.claim({ requestId: sent[0]!.requestId, terminalId: 'p1', palette })
     await expect(result).resolves.toMatchObject({ command: 'running' })
     expect(ran).toEqual([['p1', 'npm run dev']])
-    expect(JSON.parse(await fs.readFile(join(folder, 'mde-mcp.json'), 'utf8'))).toEqual({ terminalCommands: 'run' })
-    expect((await new AgentTerminals(folder).settings()).commands).toBe('run')
+    expect(db.setting('mde-mcp')).toEqual({ terminalCommands: 'run' })
+    expect((await new AgentTerminals(db).settings()).commands).toBe('run')
   })
 
-  it('revokes the hour from the settings, and ignores an unreadable settings file', async () => {
-    await fs.writeFile(join(folder, 'mde-mcp.json'), '{ not json')
+  it('revokes the hour from the settings, and ignores a choice it does not know', async () => {
+    db.saveSetting('mde-mcp', { terminalCommands: 'always' })
     const { terminals, sent, opened } = setup()
     expect(await terminals.settings()).toEqual({ commands: 'ask', allowedUntil: null })
     const result = opened()

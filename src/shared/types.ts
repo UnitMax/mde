@@ -1155,6 +1155,8 @@ export type ChatEvent =
   | { type: 'subagent'; threadId: string; sessionId: string }
   /** An MCP server of this target changed (connected, failed, lost its tools); not tied to one thread. */
   | { type: 'mcp'; target: OpenCodeTarget }
+  /** OpenCode's models or providers changed for a folder of this target, or for any of them when none is named. */
+  | { type: 'models'; target: OpenCodeTarget; directory?: string }
 
 export interface InboxSetReadRequest {
   id: string
@@ -1196,6 +1198,8 @@ export interface InboxRemoveRequest {
   id: string
   /** Also remove the thread's Git worktree, which Git refuses while it has uncommitted changes. */
   removeWorktree?: boolean
+  /** Also delete the conversation from OpenCode, with those of its subagents. */
+  deleteConversation?: boolean
 }
 
 export type OpenCodeTarget =

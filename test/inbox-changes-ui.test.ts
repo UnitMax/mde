@@ -582,6 +582,27 @@ it.each([false, true])('opens Files on the first click in a narrow window (colla
   expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
 })
 
+it.each([
+  { platform: 'darwin', first: true },
+  { platform: 'win32', first: false },
+  { platform: 'linux', first: false }
+] as const)('has the sidebar button above the views only on a Mac ($platform)', async ({ platform, first }) => {
+  const before = useWorkspace.getState().platform
+  useWorkspace.setState({ platform: { platform, isWindows: platform === 'win32' } })
+  try {
+    await sidebar()
+    for (const open of [true, false]) {
+      expect(sidebarToggle().getAttribute('aria-expanded')).toBe(String(open))
+      const views = container.querySelector('[data-testid="inbox-activity-bar"] [role="tablist"]')!
+      const follows = Boolean(sidebarToggle().compareDocumentPosition(views) & Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(follows).toBe(first)
+      if (open) await act(async () => sidebarToggle().click())
+    }
+  } finally {
+    useWorkspace.setState({ platform: before })
+  }
+})
+
 it('refreshes the Changes tab by hand, and keeps the list while it does', async () => {
   await sidebar()
   await act(async () => tab('changes')!.click())

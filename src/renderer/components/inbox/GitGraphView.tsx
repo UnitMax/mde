@@ -25,6 +25,7 @@ import {
   type PlacedThread,
 } from './GitGraphThreads'
 import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
+import { windowSettings } from '@/lib/window-settings'
 
 /** Commits read at first, and added each time the list nears its end. */
 export const GRAPH_PAGE = 400
@@ -63,7 +64,7 @@ export const laneColor = (index: number): string => LANE_COLORS[index % LANE_COL
 
 function storedScope(): GitGraphScope {
   try {
-    const value = localStorage.getItem(SCOPE_KEY)
+    const value = windowSettings.getItem(SCOPE_KEY)
     return value === 'local' || value === 'head' ? value : 'all'
   } catch {
     return 'all'
@@ -71,15 +72,15 @@ function storedScope(): GitGraphScope {
 }
 
 function saveScope(scope: GitGraphScope): void {
-  try { localStorage.setItem(SCOPE_KEY, scope) } catch { /* the choice is only a convenience */ }
+  try { windowSettings.setItem(SCOPE_KEY, scope) } catch { /* the choice is only a convenience */ }
 }
 
 function storedColumns(): boolean {
-  try { return localStorage.getItem(COLUMNS_KEY) !== 'off' } catch { return true }
+  try { return windowSettings.getItem(COLUMNS_KEY) !== 'off' } catch { return true }
 }
 
 function saveColumns(shown: boolean): void {
-  try { localStorage.setItem(COLUMNS_KEY, shown ? 'on' : 'off') } catch { /* the choice is only a convenience */ }
+  try { windowSettings.setItem(COLUMNS_KEY, shown ? 'on' : 'off') } catch { /* the choice is only a convenience */ }
 }
 
 const short = (hash: string): string => hash.slice(0, 7)

@@ -20,6 +20,7 @@ import type {
   InboxThread,
   InboxUpdateFolderRequest,
   OpenCodeModelRef,
+  OpenCodeTarget,
 } from '@shared/types'
 import { rememberChoice } from '@shared/inbox-composer'
 import { appendLive, mergePending, pruneLive, type LivePart } from '@/lib/chat'
@@ -133,7 +134,9 @@ interface InboxChatStore {
    * shows it reads the draft again and takes focus. `caret` is where the added text ends. It stays
    * until a composer has taken it, so it does not matter whether the box was there yet.
    */
-  draftReloads: Record<string, { id: number; caret: number }>
+  draftReloads: Record<string, { id: number; caret: number | null }>
+  /** Deletes a thread's unsent message with its files; an open box empties. */
+  clearDraft: (threadId: string) => Promise<void>
 
   /** Lets go of a draft reload a composer has taken, unless a newer one has been set since. */
   clearDraftReload: (threadId: string, id: number) => void
@@ -231,7 +234,19 @@ const refreshing = new Map<string, Promise<void>>()
 export function cancelScheduledRefreshes(): void {
   for (const timer of refreshTimers.values()) clearTimeout(timer)
   refreshTimers.clear()
+  for (const timer of optionsTimers.values()) clearTimeout(timer)
+  optionsTimers.clear()
+  staleOptions.clear()
 }
+
+/** One change arrives as an event for the providers and one for the models; they are read once. */
+export const OPTIONS_REFRESH_DELAY_MS = 200
+const optionsTimers = new Map<string, ReturnType<typeof setTimeout>>()
+/** Options that changed while nothing on screen used them: shown as they are, and read again on the next `loadOptions`. */
+const staleOptions = new Set<string>()
+/** The newest read whose answer was taken, per options key: a slower, older read does not undo it. */
+const optionsTaken = new Map<string, number>()
+let optionsReads = 0
 /**
  * When this app last changed the messages held for a thread's agent (sent one, took one back). A read
  * of the service that began before then cannot know of the change, so it does not get to undo it.
@@ -258,6 +273,50 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
       refreshTimers.delete(threadId)
       void get().refresh(threadId)
     }, CHAT_REFRESH_DELAY_MS))
+  }
+
+  /** Reads the options and shows the answer, unless a read that began later has answered already. */
+  const readOptions = async (key: { folderId: string } | { threadId: string }): Promise<void> => {
+    const id = optionsKey(key)
+    const read = ++optionsReads
+    staleOptions.delete(id)
+    let next: OptionsState
+    try {
+      next = { status: 'ready', value: await window.api.chat.options(key) }
+    } catch (error) {
+      next = { status: 'error', error: ipcErrorMessage(error, 'Something went wrong.') }
+    }
+    if (read < (optionsTaken.get(id) ?? 0)) return
+    // A failed read does not count as taken: an older one that still succeeds is better than its error.
+    if (next.status === 'ready') optionsTaken.set(id, read)
+    const current = get().options[id]
+    if (current?.status === 'ready') {
+      // Working choices stay on screen when reading them again fails; they are asked for again on the next open.
+      if (next.status === 'error') { staleOptions.add(id); return }
+      // OpenCode announces its models every few minutes. The same answer must not redraw an open menu.
+      if (next.status === 'ready' && JSON.stringify(next.value) === JSON.stringify(current.value)) return
+    }
+    set((state) => ({ options: { ...state.options, [id]: next } }))
+  }
+
+  /** Reads the options of what is open on this folder again; those of other threads wait until they are opened. */
+  const refreshOptions = (target: OpenCodeTarget, directory: string | undefined): void => {
+    const { inboxThreads, selectedInboxThreadId } = useWorkspace.getState()
+    const targetKey = mcpTargetKey(target)
+    const affected = (place: { target: OpenCodeTarget; directory: string } | undefined): boolean => place !== undefined &&
+      mcpTargetKey(place.target) === targetKey && (directory === undefined || place.directory === directory)
+    const refresh = (key: { folderId: string } | { threadId: string }, open: boolean): void => {
+      const id = optionsKey(key)
+      if (!get().options[id]) return
+      staleOptions.add(id)
+      if (!open || optionsTimers.has(id)) return
+      optionsTimers.set(id, setTimeout(() => {
+        optionsTimers.delete(id)
+        if (get().options[id]) void readOptions(key)
+      }, OPTIONS_REFRESH_DELAY_MS))
+    }
+    for (const folder of get().folders) if (affected(folder)) refresh({ folderId: folder.id }, selectedInboxThreadId === null)
+    for (const thread of inboxThreads) if (affected(thread)) refresh({ threadId: thread.id }, thread.id === selectedInboxThreadId)
   }
 
   return {
@@ -369,14 +428,10 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
     loadOptions: async (key, force = false) => {
       const id = optionsKey(key)
       const current = get().options[id]
-      if (!force && current && current.status !== 'error') return
-      set((state) => ({ options: { ...state.options, [id]: { status: 'loading' } } }))
-      try {
-        const value = await window.api.chat.options(key)
-        set((state) => ({ options: { ...state.options, [id]: { status: 'ready', value } } }))
-      } catch (error) {
-        set((state) => ({ options: { ...state.options, [id]: { status: 'error', error: ipcErrorMessage(error, 'Something went wrong.') } } }))
-      }
+      if (!force && current && current.status !== 'error' && !staleOptions.has(id)) return
+      // Choices that are only out of date stay usable while they are read again.
+      if (force || current?.status !== 'ready') set((state) => ({ options: { ...state.options, [id]: { status: 'loading' } } }))
+      await readOptions(key)
     },
 
     createThread: async (input, options) => {
@@ -590,6 +645,12 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
       }
     },
 
+    clearDraft: async (threadId) => {
+      await window.api.chat.draft({ key: `thread:${threadId}`, action: 'clear' })
+      // No caret: whoever deletes it from elsewhere is not about to type here.
+      set((state) => ({ draftReloads: { ...state.draftReloads, [threadId]: { id: (state.draftReloads[threadId]?.id ?? 0) + 1, caret: null } } }))
+    },
+
     clearDraftReload: (threadId, id) => {
       set((state) => {
         if (state.draftReloads[threadId]?.id !== id) return {}
@@ -695,6 +756,11 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
       // An MCP server changed. It belongs to no thread, so it is passed on before the thread is looked up.
       if (event.type === 'mcp') {
         useInboxMcp.getState().refreshTarget(mcpTargetKey(event.target))
+        return
+      }
+      // Neither do OpenCode's models: they belong to a folder, which a new thread or any open one can be in.
+      if (event.type === 'models') {
+        refreshOptions(event.target, event.directory)
         return
       }
       if (!get().threads[event.threadId]) return
