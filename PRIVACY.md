@@ -204,7 +204,9 @@ Outside the user-data directory MDE creates:
 MDE up to 0.2.1 kept its data in separate JSON files and folders, and the window's settings in Chromium's local storage.
 The first start of a later version moves all of it into the database and then deletes it there, together with files that
 still older versions left (`opencode-tui.json`, `opencode-notifications.json`, `codex-status.json` and
-`terminal-references.json`). The old local storage is in use during that start, so the next one deletes it.
+`terminal-references.json`). The old local storage is in use during that start, so cleanup waits until the next start.
+Until cleanup finishes, the database holds the names of the old stores and a fingerprint of their file metadata.
+MDE leaves items that changed after import in place, including local storage if an earlier version wrote new settings.
 
 Before that, MDE offers to save a backup. It is a ZIP file, where you choose to put it, with those files as they were and
 Chromium's `Local Storage` folder and `Preferences`. Both the backup and draft attachment import skip symbolic links, hard links and junctions. MDE asks you to

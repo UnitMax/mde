@@ -13,7 +13,7 @@ export interface OldWindow {
 /** Noted in the new database until the old files and Chromium's old `localStorage` are deleted. */
 export const CLEANUP_SETTING = 'import.cleanup'
 export interface Cleanup {
-  files: string[]
+  files: Record<string, string>
 }
 
 /**

@@ -4,7 +4,7 @@ import type { MessageBoxOptions, SaveDialogOptions } from 'electron'
 import { renameOver, whileBusy } from '../atomic-json'
 import { databaseProblem, DATABASE_FILE, openDatabase, type Database } from '../database'
 import { StoredFileError } from '../stored-file'
-import { filesBelow, hasOldSettings, isOldFile, LOCAL_STORAGE, oldFiles, PREFERENCES, readRegularFile } from './old-files'
+import { cleanupFingerprint, filesBelow, hasOldSettings, isOldFile, LOCAL_STORAGE, oldFiles, PREFERENCES, readRegularFile } from './old-files'
 import { readOldData, type OldData } from './read'
 import { CLEANUP_SETTING, writeOldData, type Cleanup, type OldWindow } from './write'
 import { writeZip, type ZipEntry } from './zip'
@@ -153,7 +153,12 @@ async function build(folder: string, data: OldData, window: OldWindow): Promise<
     db = openDatabase(unfinished)
     // Written through to the disk, since the old files are deleted on the strength of it.
     db.exec('PRAGMA synchronous = FULL; PRAGMA fullfsync = ON; PRAGMA checkpoint_fullfsync = ON')
-    const cleanup: Cleanup = { files: (await oldFiles(folder)).filter((name) => !data.kept.has(name)) }
+    const cleanup: Cleanup = { files: {} }
+    for (const name of [...await oldFiles(folder), LOCAL_STORAGE]) {
+      if (data.kept.has(name)) continue
+      const fingerprint = await cleanupFingerprint(folder, name)
+      if (fingerprint) cleanup.files[name] = fingerprint
+    }
     await writeOldData(db, folder, data, window, cleanup)
     db.close()
     // Opening checks the whole file.
@@ -217,11 +222,13 @@ export async function finishImport(db: Database, folder: string, storageOpen: bo
   if (!cleanup) return
   const remove = (name: string): Promise<void> => whileBusy(() => fs.rm(join(folder, name), { recursive: true, force: true }))
   try {
-    for (const name of Array.isArray(cleanup.files) ? cleanup.files : []) {
-      if (typeof name === 'string' && isOldFile(name)) await remove(name)
+    const pending: Cleanup = { files: {} }
+    for (const [name, fingerprint] of Object.entries(cleanup.files ?? {})) {
+      if (typeof fingerprint !== 'string' || (name !== LOCAL_STORAGE && !isOldFile(name))) continue
+      if (storageOpen && name === LOCAL_STORAGE) pending.files[name] = fingerprint
+      else if (await cleanupFingerprint(folder, name) === fingerprint) await remove(name)
     }
-    if (!storageOpen) await remove(LOCAL_STORAGE)
-    db.saveSetting(CLEANUP_SETTING, storageOpen ? { files: [] } satisfies Cleanup : undefined)
+    db.saveSetting(CLEANUP_SETTING, Object.keys(pending.files).length ? pending : undefined)
   } catch (error) {
     console.warn(`[import] Could not delete all of the old files (${problem(error)}); the next start tries again.`)
   }

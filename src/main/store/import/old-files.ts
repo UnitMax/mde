@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { constants, promises as fs, type Stats } from 'node:fs'
 import { join, relative } from 'node:path'
 
@@ -83,5 +84,31 @@ export async function readRegularFile(file: string, original: Stats): Promise<Bu
     return await handle.readFile()
   } finally {
     await handle.close()
+  }
+}
+
+/** A temporary comparison for deferred deletion. Do not follow links or store a list of private file names. */
+export async function cleanupFingerprint(folder: string, name: string): Promise<string | undefined> {
+  const hash = createHash('sha256')
+  const visit = async (path: string): Promise<void> => {
+    const file = join(folder, path)
+    const stat = await fs.lstat(file, { bigint: true })
+    hash.update(JSON.stringify([path, String(stat.ino), String(stat.mode)]))
+    if (stat.isDirectory()) {
+      for (const child of (await fs.readdir(file)).sort()) {
+        // LevelDB's lock and diagnostic logs can change on shutdown without a settings change.
+        if (name === LOCAL_STORAGE && ['LOCK', 'LOG', 'LOG.old'].includes(child)) continue
+        await visit(join(path, child))
+      }
+    } else {
+      hash.update(JSON.stringify([String(stat.size), String(stat.mtimeNs), String(stat.ctimeNs)]))
+    }
+  }
+  try {
+    await visit(name)
+    return hash.digest('hex')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
   }
 }
