@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
-import { Bot, Box, FileWarning, Globe, Inbox, KeyRound, ListTodo, MessageCircleQuestionMark, PenLine, type LucideIcon } from 'lucide-react'
+import { Bot, Box, FileWarning, History, Globe, Inbox, KeyRound, ListTodo, MessageCircleQuestionMark, PenLine, type LucideIcon } from 'lucide-react'
 import type { HostTarget } from '@shared/types'
-import type { DamagedCopy, OpenCodeData, StoredData } from '@shared/stored-data'
+import type { DamagedCopy, EarlierData, OpenCodeData, StoredData } from '@shared/stored-data'
 import { StoredDraftsDialog } from '@/components/settings/StoredDraftsDialog'
 import { SettingRow, SettingsGroup, SettingsQueryContext, settingsMatch } from '@/components/settings/settings-ui'
 import {
@@ -148,7 +148,7 @@ export function StoredDataSettings({ onSection }: { onSection: (section: Setting
     work.catch((reason) => setError(ipcErrorMessage(reason, 'Could not open the folder.')))
   }
   const size = (bytes: number | undefined): string => bytes === undefined ? '…' : bytes === 0 ? 'None' : formatFileSize(bytes)
-  const other = data ? data.threads.bytes + data.todo.bytes + data.damaged.reduce((sum, copy) => sum + copy.bytes, 0) : 0
+  const other = data ? data.threads.bytes + data.todo.bytes + [...data.damaged, ...data.earlier].reduce((sum, item) => sum + item.bytes, 0) : 0
   const parts = data ? [
     { color: COLORS.drafts, bytes: data.drafts.bytes },
     { color: COLORS.sideChats, bytes: data.sideChats.bytes },
@@ -163,6 +163,15 @@ export function StoredDataSettings({ onSection }: { onSection: (section: Setting
     text: `MDE set ${copy.name} aside when it could not be read, and has not used it since. Nothing can be recovered from it afterwards.`,
     action: 'Delete copy',
     run: () => window.api.storedData.removeDamaged({ name: copy.name }),
+  })
+
+  const askEarlier = ({ place }: EarlierData): void => setQuestion({
+    title: 'Delete the data of the earlier version?',
+    text: place === 'roaming'
+      ? 'This deletes the folder %APPDATA%\\mde with everything in it: the threads, unsent messages, to-dos, settings and browser logins of MDE 0.2.1 or earlier. It cannot be undone. What this version keeps stays.'
+      : 'This deletes the threads, unsent messages, to-dos and settings in these files and cannot be undone. What this version keeps stays.',
+    action: 'Delete data',
+    run: () => window.api.storedData.removeEarlier({ place }),
   })
 
   return (
@@ -270,6 +279,21 @@ export function StoredDataSettings({ onSection }: { onSection: (section: Setting
             keywords="damaged corrupt backup stored data privacy delete"
             control={<Amount size={formatFileSize(copy.bytes)} color={COLORS.other}>
               <RowButton onClick={() => askDamaged(copy)}>Delete…</RowButton>
+            </Amount>}
+          />
+        ))}
+        {data?.earlier.map((item) => (
+          <SettingRow
+            key={item.place}
+            testId="stored-earlier"
+            icon={icon(History)}
+            title="Data of an earlier version"
+            description={item.place === 'roaming'
+              ? 'In %APPDATA%\\mde, where MDE 0.2.1 and earlier keep it. This version does not use it.'
+              : 'Files of MDE 0.2.1 or earlier in the data folder. This version does not use them.'}
+            keywords="old previous version downgrade leftover files roaming appdata stored data privacy delete"
+            control={<Amount size={formatFileSize(item.bytes)} color={COLORS.other}>
+              <RowButton onClick={() => askEarlier(item)}>Delete…</RowButton>
             </Amount>}
           />
         ))}

@@ -16,6 +16,7 @@ import { USAGE_HISTORY_SPANS } from '@shared/types'
 import { isQuitOpenCode } from '@shared/quit'
 import { isChord, MAX_SHORTCUT_KEYS, SHORTCUT_COMMANDS } from '@shared/shortcuts'
 import { isTerminalRef, TERMINAL_READ_CHAR_LIMIT } from '@shared/terminal-references'
+import { EARLIER_PLACES } from '@shared/stored-data'
 import { isWindowSetting, WINDOW_SETTING_LIMIT } from '@shared/window-settings'
 
 export type IpcChannel = (typeof IpcChannels)[keyof typeof IpcChannels]
@@ -394,6 +395,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.storedOpenCodeReveal]: object({ kind, distro: optional(distro) }),
   [IpcChannels.storedSideChatsClear]: noPayload,
   [IpcChannels.storedDamagedRemove]: object({ name: string(200) }),
+  [IpcChannels.storedEarlierRemove]: object({ place: oneOf(...EARLIER_PLACES) }),
   [IpcChannels.toolReviewerSettings]: noPayload,
   [IpcChannels.toolReviewerTest]: object({ ...reviewPolicy, sample: oneOf(...Object.keys(REVIEW_SAMPLES)) }),
   [IpcChannels.mdeMcpSetTerminalSettings]: object({ commands: oneOf('ask', 'run'), allowedUntil: optional((value) => value === null) }),

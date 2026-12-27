@@ -20,11 +20,12 @@ const full: StoredData = {
   browser: { pages: 3, bytes: 1024 * 1024 },
   keys: { reviewer: 1, sandboxes: 1 },
   damaged: [{ name: 'mde.db.damaged-17', bytes: 4096 }],
+  earlier: [],
   sandboxes: 1,
 }
 const empty: StoredData = {
   drafts: { count: 0, files: 0, bytes: 0 }, sideChats: { count: 0, threads: 0, bytes: 0 }, threads: { count: 0, bytes: 0 },
-  todo: { tasks: 0, automations: 0, bytes: 0 }, browser: { pages: 0, bytes: 0 }, keys: { reviewer: 0, sandboxes: 0 }, damaged: [], sandboxes: 0,
+  todo: { tasks: 0, automations: 0, bytes: 0 }, browser: { pages: 0, bytes: 0 }, keys: { reviewer: 0, sandboxes: 0 }, damaged: [], earlier: [], sandboxes: 0,
 }
 const messages: StoredDraftSize[] = [
   { key: 'draft:drf_1', preview: 'Customer logs', files: 2, attachmentName: 'a.log', bytes: 3 * 1024 * 1024, folderId: 'fld_app', updatedAt: Date.now() - 86_400_000 * 3 },
@@ -39,6 +40,7 @@ const read = vi.fn(async () => stored)
 const openCode = vi.fn(async () => places)
 const clearSideChats = vi.fn(async () => { stored = { ...stored, sideChats: empty.sideChats } })
 const removeDamaged = vi.fn(async () => { stored = { ...stored, damaged: [] } })
+const removeEarlier = vi.fn(async ({ place }: { place: string }) => { stored = { ...stored, earlier: stored.earlier.filter((item) => item.place !== place) } })
 const revealOpenCode = vi.fn(async () => undefined)
 const draft = vi.fn(async (request: ChatDraftRequest) => { unsent = unsent.filter((item) => item.key !== request.key); return { text: '', revision: 0, attachments: [] } })
 
@@ -60,7 +62,7 @@ beforeEach(() => {
   unsent = messages
   places = [{ target: { kind: 'native' }, state: 'measured', bytes: 32 * 1024 * 1024 }]
   const known: Record<string, Record<string, unknown>> = {
-    storedData: { read, openCode, clearSideChats, removeDamaged, revealOpenCode, drafts: async () => unsent, reveal: vi.fn(async () => undefined) },
+    storedData: { read, openCode, clearSideChats, removeDamaged, removeEarlier, revealOpenCode, drafts: async () => unsent, reveal: vi.fn(async () => undefined) },
     chat: { draft, drafts: async () => ({ drafts: [], threads: [] }) },
   }
   vi.stubGlobal('api', new Proxy(known, {
@@ -138,6 +140,20 @@ describe('Settings, Stored data', () => {
     await click(q('[data-testid="stored-confirm"]'))
     expect(removeDamaged).toHaveBeenLastCalledWith({ name: 'mde.db.damaged-17' })
     expect(q('[data-testid="stored-damaged"]')).toBeNull()
+  })
+
+  it('shows what an earlier version left in each place, and deletes one after asking', async () => {
+    stored = { ...empty, earlier: [{ place: 'data', bytes: 2048 }, { place: 'roaming', bytes: 1024 * 1024 }] }
+    await show('win32')
+    const rows = (): HTMLElement[] => Array.from(document.body.querySelectorAll<HTMLElement>('[data-testid="stored-earlier"]'))
+    expect(q('[data-testid="stored-total"]')!.textContent).toBe('1.0 MB kept by MDE')
+    expect(rows().map((item) => item.textContent)).toEqual([expect.stringContaining('2.0 KB'), expect.stringContaining('%APPDATA%\\mde')])
+    await click(rows()[1]!.querySelector('button'))
+    expect(removeEarlier).not.toHaveBeenCalled()
+    expect(q('[role="alertdialog"]')!.textContent).toContain('with everything in it')
+    await click(q('[data-testid="stored-confirm"]'))
+    expect(removeEarlier).toHaveBeenCalledExactlyOnceWith({ place: 'roaming' })
+    expect(rows()).toHaveLength(1)
   })
 
   it('lists the unsent messages, and deletes the chosen ones after a second press', async () => {

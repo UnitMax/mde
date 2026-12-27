@@ -150,6 +150,7 @@ const validPayloads = {
   [IpcChannels.storedOpenCodeReveal]: { kind: 'wsl', distro: 'Ubuntu-24.04' },
   [IpcChannels.storedSideChatsClear]: undefined,
   [IpcChannels.storedDamagedRemove]: { name: 'mde.db.damaged-1700000000000' },
+  [IpcChannels.storedEarlierRemove]: { place: 'roaming' },
   [IpcChannels.toolReviewerSettings]: undefined,
   [IpcChannels.toolReviewerSave]: { baseUrl: 'https://openrouter.ai/api/v1', model: 'vendor/model:free', askMediumRisk: true, key: null },
   [IpcChannels.toolReviewerTest]: { sample: 'curl', askMediumRisk: true },

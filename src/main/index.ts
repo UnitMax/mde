@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { app, BrowserWindow, dialog, nativeImage, nativeTheme, powerMonitor, safeStorage, screen, session, shell, type MessageBoxOptions, type MessageBoxReturnValue } from 'electron'
 import { removeSiteLogs, SITE_LOG_FEATURES } from './browser-data'
-import { currentDataFolder, dataHome, moveDataFolder } from './data-folder'
+import { currentDataFolder, DATA_FOLDER, dataHome, moveDataFolder } from './data-folder'
 import { DEV_DATA_FOLDER, prepareDevData } from './dev-data'
 import { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import { IpcEvents } from '@shared/ipc'
@@ -388,12 +388,16 @@ if (!bridgeLaunch) registerRendererScheme()
 // On Windows the data moves out of the roaming profile. A development build keeps its data apart from the installed
 // app's, and can run beside it.
 let dataFolderReady = true
+/** Where MDE up to 0.2.1 has its data on Windows, when this one has another folder. */
+let roamingFolder: string | undefined
 if (!bridgeLaunch && !app.commandLine.hasSwitch('user-data-dir')) {
   try {
     const appData = app.getPath('appData')
     const home = dataHome(appData)
     const folder = app.isPackaged ? moveDataFolder(appData, home) : prepareDevData(home, process.platform, currentDataFolder(appData, home))
     if (folder !== app.getPath('userData')) app.setPath('userData', folder)
+    const earlier = join(appData, DATA_FOLDER)
+    if (app.isPackaged && folder !== earlier) roamingFolder = earlier
   } catch (error) {
     console.error(`[app] ${error instanceof Error ? error.message : String(error)}`)
     dataFolderReady = false
@@ -677,7 +681,7 @@ if (bridgeLaunch) {
       mainPage,
       ptyManager,
       titleBar,
-      { db, dataFolder, recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, saveWindowSetting: (setting, value) => {
+      { db, dataFolder, roamingFolder, recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, saveWindowSetting: (setting, value) => {
         windowSettings.save(setting, value)
         if (setting === THEME_SETTING) toastWindows.webContents()?.send(ToastWindowEvents.settings, value)
       }, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },

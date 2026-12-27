@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import { InboxAsideHistory } from '../src/main/inbox/asides'
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { dataFolderLaunch, parseDataFolder } from '../src/main/opencode/data-folder'
 import { browserDataBytes, removeSiteLogs } from '../src/main/browser-data'
+import { removeEarlierData } from '../src/main/earlier-data'
 import { removeDamagedCopy, storedData } from '../src/main/stored-data'
 import { memoryDatabase } from './helpers/database'
 
@@ -21,7 +22,7 @@ describe('what is stored', () => {
   it('is nothing in a new database', async () => {
     expect(await storedData({ db: memoryDatabase(), folder, browserBytes: none, keys })).toEqual({
       drafts: { count: 0, files: 0, bytes: 0 }, sideChats: { count: 0, threads: 0, bytes: 0 }, threads: { count: 0, bytes: 0 },
-      todo: { tasks: 0, automations: 0, bytes: 0 }, browser: { pages: 0, bytes: 0 }, keys: { reviewer: 1, sandboxes: 0 }, damaged: [], sandboxes: 0,
+      todo: { tasks: 0, automations: 0, bytes: 0 }, browser: { pages: 0, bytes: 0 }, keys: { reviewer: 1, sandboxes: 0 }, damaged: [], earlier: [], sandboxes: 0,
     })
   })
 
@@ -62,6 +63,53 @@ describe('what is stored', () => {
     for (const name of ['mde.db', 'mcp-token', '../mde.db.damaged-17', 'mde.db.damaged-18']) await expect(removeDamagedCopy(folder, name)).rejects.toThrow('no longer there')
     await removeDamagedCopy(folder, 'mde.db.damaged-17')
     expect(readdirSync(folder).sort()).toEqual(['inbox.json.damaged-3', 'mcp-token', 'mde.db'])
+  })
+})
+
+describe('what an earlier version left', () => {
+  const write = (name: string, text = 'x'): void => {
+    mkdirSync(join(folder, name, '..'), { recursive: true })
+    writeFileSync(join(folder, name), text)
+  }
+  const places = (): { folder: string; roaming: string } => ({ folder: join(folder, 'Local'), roaming: join(folder, 'Roaming') })
+  const earlier = async () => (await storedData({ db: memoryDatabase(), ...places(), browserBytes: none, keys })).earlier
+
+  it('is found beside the database, and only its files are deleted', async () => {
+    for (const name of ['mde.db', 'mcp-token', 'copy.zip', 'inbox.json.damaged-3']) write(`Local/${name}`)
+    expect(await earlier()).toEqual([])
+    write('Local/inbox.json', '12345')
+    write('Local/inbox-drafts/attachments/a', '123')
+    write('Local/workspace.json.12.34.tmp', '1')
+    expect(await earlier()).toEqual([{ place: 'data', bytes: 9 }])
+    await removeEarlierData(places(), 'data')
+    expect(await earlier()).toEqual([])
+    expect(readdirSync(places().folder).sort()).toEqual(['copy.zip', 'inbox.json.damaged-3', 'mcp-token', 'mde.db'])
+  })
+
+  it('is found in the roaming profile, which goes whole unless that version is open', async () => {
+    write('Local/mde.db')
+    write('Roaming/copy.zip')
+    expect(await earlier()).toEqual([])
+    await expect(removeEarlierData(places(), 'roaming', 'win32')).rejects.toThrow('no longer there')
+    write('Roaming/inbox.json', '12345')
+    write('Roaming/Partitions/mde-browser/Cookies', '123')
+    write('Roaming/lockfile', '')
+    expect(await earlier()).toEqual([{ place: 'roaming', bytes: 9 }])
+    await expect(removeEarlierData(places(), 'roaming', 'win32')).rejects.toThrow('Close it')
+    expect(existsSync(join(places().roaming, 'inbox.json'))).toBe(true)
+    rmSync(join(places().roaming, 'lockfile'))
+    await removeEarlierData(places(), 'roaming', 'win32')
+    expect(readdirSync(folder)).toEqual(['Local'])
+    await expect(removeEarlierData({ folder: places().folder }, 'roaming')).rejects.toThrow('no longer there')
+  })
+
+  it('is left alone where the roaming folder is a link to another one', async () => {
+    write('Local/mde.db')
+    write('other/inbox.json')
+    symlinkSync(join(folder, 'other'), places().roaming, 'junction')
+    expect(await earlier()).toEqual([])
+    await expect(removeEarlierData(places(), 'roaming', 'win32')).rejects.toThrow('no longer there')
+    expect(existsSync(join(folder, 'other', 'inbox.json'))).toBe(true)
   })
 })
 

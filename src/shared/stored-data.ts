@@ -14,11 +14,22 @@ export interface StoredData {
   keys: { reviewer: number; sandboxes: number }
   /** Whole copies of damaged data that MDE set aside and never reads again. */
   damaged: DamagedCopy[]
+  /** What an earlier MDE left that this one never reads, by where it is. */
+  earlier: EarlierData[]
   sandboxes: number
 }
 
 export interface DamagedCopy {
   name: string
+  bytes: number
+}
+
+/** `data` is MDE's data folder; `roaming` the folder MDE up to 0.2.1 uses on Windows. */
+export const EARLIER_PLACES = ['data', 'roaming'] as const
+export type EarlierPlace = (typeof EARLIER_PLACES)[number]
+
+export interface EarlierData {
+  place: EarlierPlace
   bytes: number
 }
 

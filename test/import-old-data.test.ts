@@ -251,12 +251,12 @@ describe('moving the data of an earlier MDE into the database', () => {
     await expect(importOldData(fresh.run)).resolves.toBe(true)
     expect(existsSync(join(folder, 'mde.db'))).toBe(false)
     open().saveSetting('quit', { openCode: 'keep' })
-    // An earlier MDE was started again and wrote its files: they are not this MDE's to take or to delete.
+    // An earlier MDE was started again and wrote its files: Settings shows them, and only the person deletes them.
     await write('inbox.json', { threads: [thread('ses_later')] })
     await expect(importOldData(fresh.run)).resolves.toBe(true)
     await finishImport(opened[0]!, folder, false)
     expect(existsSync(join(folder, 'inbox.json'))).toBe(true)
-    expect(existsSync(join(folder, 'Local Storage'))).toBe(true)
+    expect(existsSync(join(folder, 'Local Storage'))).toBe(false)
     expect(fresh.asked).toEqual([])
   })
 })

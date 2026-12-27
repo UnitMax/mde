@@ -1,6 +1,6 @@
 import type { SandboxAvailability, SandboxDecision, SandboxDiskUsage, SandboxExportResult, SandboxModelProvider, SandboxRef, SandboxRule, SandboxSettingsView, SandboxSettingsUpdate, SandboxState, SandboxSummary } from './sandbox'
 import type { QuitSettings } from './quit'
-import type { OpenCodeData, StoredData, StoredDraftSize } from './stored-data'
+import type { EarlierPlace, OpenCodeData, StoredData, StoredDraftSize } from './stored-data'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from './tool-reviewer'
 import type { InboxTerminalConfiguration, InboxTerminalSettings } from './inbox-terminal'
 import type { TaskbarAttentionRequest } from './taskbar-attention'
@@ -279,6 +279,7 @@ export const IpcChannels = {
   storedOpenCodeReveal: 'stored-data:reveal-opencode',
   storedSideChatsClear: 'stored-data:clear-side-chats',
   storedDamagedRemove: 'stored-data:remove-damaged',
+  storedEarlierRemove: 'stored-data:remove-earlier',
   toolReviewerSettings: 'tool-reviewer:settings',
   toolReviewerSave: 'tool-reviewer:save',
   toolReviewerTest: 'tool-reviewer:test',
@@ -865,6 +866,7 @@ export interface RendererApi {
     revealOpenCode(target: HostTarget): Promise<void>
     clearSideChats(): Promise<void>
     removeDamaged(req: { name: string }): Promise<void>
+    removeEarlier(req: { place: EarlierPlace }): Promise<void>
   }
   /** What quitting MDE does with OpenCode's background service. Only macOS asks. */
   quit: {

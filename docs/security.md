@@ -19,6 +19,8 @@ encrypted, which the question says, and leaves out the MCP token. The ZIP writer
 beside the chosen destination and only cleans up a file it created. Backup traversal skips symbolic links, junctions
 and special files. Before copying bytes, MDE checks the opened file's identity and resolved path. It checks both the
 chosen destination and its resolved parent to keep the ZIP out of locations migration deletes or replaces.
+Deleting an earlier version's data from Settings names only one of two places, never a path: the same fixed names in the user-data
+directory, or MDE's folder in the roaming profile, which has to hold MDE's data and not be a link.
 Draft attachment import checks the same file identity and path. Linked files and linked attachment directories
 are treated as missing copies, so the draft remains available without importing unrelated bytes.
 

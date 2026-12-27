@@ -210,20 +210,21 @@ export async function importOldData(options: ImportOptions): Promise<boolean> {
  * notes as taken over goes, also when it changed since: Chromium writes to its folder by itself, and nothing would ever
  * read or show what stayed. What cannot be deleted is tried again at the next start.
  *
- * Chromium's folder with the old `localStorage` goes as a whole, since MDE has no use for it any more and Chromium keeps
- * the text of single entries long after they were deleted. It must not have the folder open (`storageOpen`), as it does
- * once the import has read it, so that is left to the next start.
+ * Chromium's folder with the old `localStorage` goes as a whole at every start, also when an earlier MDE filled it again:
+ * MDE has no use for it any more, and Chromium keeps the text of single entries long after they were deleted. Chromium
+ * must not have it open (`storageOpen`), as it does once the import has read it, so that is left to the next start.
  */
 export async function finishImport(db: Database, folder: string, storageOpen: boolean): Promise<void> {
   const cleanup = db.setting(CLEANUP_SETTING) as Partial<Cleanup> | undefined
-  if (!cleanup) return
   const remove = (name: string): Promise<void> => whileBusy(() => fs.rm(join(folder, name), { recursive: true, force: true }))
   try {
-    for (const name of Array.isArray(cleanup.files) ? cleanup.files : []) {
-      if (typeof name === 'string' && isOldFile(name)) await remove(name)
+    if (cleanup) {
+      for (const name of Array.isArray(cleanup.files) ? cleanup.files : []) {
+        if (typeof name === 'string' && isOldFile(name)) await remove(name)
+      }
+      db.saveSetting(CLEANUP_SETTING, undefined)
     }
     if (!storageOpen) await remove(LOCAL_STORAGE)
-    db.saveSetting(CLEANUP_SETTING, storageOpen ? { files: [] } satisfies Cleanup : undefined)
   } catch (error) {
     console.warn(`[import] Could not delete all of the old files (${problem(error)}); the next start tries again.`)
   }

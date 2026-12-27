@@ -213,6 +213,11 @@ your unsent messages and their attachments. After verifying the backup, MDE does
 when you remove things later. Files that were damaged, and that you chose to leave out, stay where they are, as do
 `<name>.damaged-<time>` copies that 0.2.1 made.
 
+When you use MDE 0.2.1 or earlier again after that, it writes such files anew: in MDE's data folder, or on Windows in
+`%APPDATA%\mde`, with its browser's logins. Later versions do not read them. Settings → Stored data shows them, and the files you left
+out, as **Data of an earlier version** and can delete them; on Windows that deletes the whole folder `%APPDATA%\mde`. MDE never deletes them by
+itself, since they can hold work you did there. Only the `Local Storage` folder in MDE's data folder is deleted at every start.
+
 Versions before 0.2 may have left status-plugin files and temporary snapshots elsewhere. MDE no longer
 reads or writes them; removal is manual (see the upgrade notes in `docs/architecture.md`).
 

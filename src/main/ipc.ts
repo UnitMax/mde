@@ -9,9 +9,10 @@ import { resolveWslExecutable } from './windows-executable'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestRequest, ToolReviewerTestResult } from '@shared/tool-reviewer'
 import type { ToolReviewerSettingsStore } from './inbox/tool-reviewer-settings'
 import type { QuitSettings } from '@shared/quit'
-import type { OpenCodeData, StoredData, StoredDraftSize } from '@shared/stored-data'
+import type { EarlierPlace, OpenCodeData, StoredData, StoredDraftSize } from '@shared/stored-data'
 import type { Database } from './store/database'
 import { removeDamagedCopy, storedData } from './stored-data'
+import { removeEarlierData } from './earlier-data'
 import { openCodeDataFolder } from './opencode/data-folder'
 import { serviceTargetKey, targetSession } from './opencode/service/discovery'
 import type { HostTarget } from '@shared/types'
@@ -425,6 +426,8 @@ export function registerIpcHandlers(
     db: Database
     /** MDE's data folder. */
     dataFolder: string
+    /** Where an earlier MDE has its data on Windows, when that is another folder. */
+    roamingFolder?: string
     recorder: InboxRecorder
     chat: InboxChatService
     openCodeConfig: OpenCodeConfigService
@@ -652,6 +655,7 @@ export function registerIpcHandlers(
     return storedData({
       db: inbox.db,
       folder: inbox.dataFolder,
+      roaming: inbox.roamingFolder,
       browserBytes: async () => browser ? browser.dataBytes() : 0,
       keys: async () => {
         const settings = await inbox.sandboxes?.manager.settingsView()
@@ -666,6 +670,8 @@ export function registerIpcHandlers(
   handle<void, void>(IpcChannels.storedReveal, async () => { await shell.openPath(inbox.dataFolder) })
   handle<void, void>(IpcChannels.storedSideChatsClear, () => chat.clearAsides())
   handle<{ name: string }, void>(IpcChannels.storedDamagedRemove, ({ name }) => removeDamagedCopy(inbox.dataFolder, name))
+  handle<{ place: EarlierPlace }, void>(IpcChannels.storedEarlierRemove, ({ place }) =>
+    removeEarlierData({ folder: inbox.dataFolder, roaming: inbox.roamingFolder }, place))
   /** The places whose OpenCode the Inbox uses: this Mac, or the WSL distributions of its projects and threads. */
   const openCodePlaces = async (): Promise<{ target: HostTarget; running: boolean }[]> => {
     if (process.platform === 'darwin') return [{ target: { kind: 'native' }, running: true }]

@@ -245,7 +245,8 @@ const api: RendererApi = {
     reveal: () => ipcRenderer.invoke(IpcChannels.storedReveal),
     revealOpenCode: (target) => ipcRenderer.invoke(IpcChannels.storedOpenCodeReveal, target),
     clearSideChats: () => ipcRenderer.invoke(IpcChannels.storedSideChatsClear),
-    removeDamaged: (req) => ipcRenderer.invoke(IpcChannels.storedDamagedRemove, req)
+    removeDamaged: (req) => ipcRenderer.invoke(IpcChannels.storedDamagedRemove, req),
+    removeEarlier: (req) => ipcRenderer.invoke(IpcChannels.storedEarlierRemove, req)
   },
   quit: {
     settings: () => ipcRenderer.invoke(IpcChannels.quitSettings),

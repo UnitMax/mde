@@ -1,6 +1,7 @@
 import { promises as fs } from 'node:fs'
 import { join } from 'node:path'
 import type { DamagedCopy, StoredData } from '@shared/stored-data'
+import { earlierData } from './earlier-data'
 import type { Database } from './store/database'
 
 /** A file MDE set aside as damaged, `mde.db` or one of the files of 0.2.1, with the changes SQLite had beside it. */
@@ -27,13 +28,15 @@ export interface StoredDataSources {
   db: Database
   /** MDE's data folder. */
   folder: string
+  /** The folder of an earlier MDE in the roaming profile, on Windows. */
+  roaming?: string
   /** What the pages opened in the MDE browser left on the disk. */
   browserBytes(): Promise<number>
   keys(): Promise<StoredData['keys']>
 }
 
 /** Counts and measures what MDE keeps. The texts themselves stay in the database. */
-export async function storedData({ db, folder, browserBytes, keys }: StoredDataSources): Promise<StoredData> {
+export async function storedData({ db, folder, roaming, browserBytes, keys }: StoredDataSources): Promise<StoredData> {
   const sum = (sql: string): Record<string, number> => db.get<Record<string, number>>(sql)!
   const drafts = sum(`SELECT count(*) AS count, coalesce(sum(octet_length(data)), 0) AS bytes FROM draft
     WHERE json_array_length(data, '$.attachments') > 0 OR trim(json_extract(data, '$.text'), char(9, 10, 13, 32)) <> ''`)
@@ -54,6 +57,7 @@ export async function storedData({ db, folder, browserBytes, keys }: StoredDataS
     browser: { pages: pages.count!, bytes: pages.bytes! + await browserBytes() },
     keys: await keys(),
     damaged: await damagedCopies(folder),
+    earlier: await earlierData({ folder, roaming }),
     sandboxes: sum('SELECT count(*) AS count FROM sandbox').count!,
   }
 }

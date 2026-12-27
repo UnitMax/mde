@@ -122,6 +122,17 @@ describe('Settings', () => {
     useInboxView.setState({ deleteConversation: false })
   })
 
+  it('finds what an earlier version left, by a word only its keywords have', async () => {
+    const none = { count: 0, bytes: 0 }
+    Object.assign(window.api, { storedData: { openCode: async () => [], read: async () => ({
+      drafts: { ...none, files: 0 }, sideChats: { ...none, threads: 0 }, threads: none, todo: { tasks: 0, automations: 0, bytes: 0 },
+      browser: { pages: 0, bytes: 0 }, keys: { reviewer: 0, sandboxes: 0 }, damaged: [], earlier: [{ place: 'data', bytes: 1 }], sandboxes: 0,
+    }) } })
+    await show()
+    await type('downgrade')
+    expect(q('[data-testid="stored-earlier"]')).not.toBeNull()
+  })
+
   it('finds the full file paths switch of the Inbox, by its name and by a word only its keywords have', async () => {
     useInboxView.setState({ fullFilePaths: false })
     await show()

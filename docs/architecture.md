@@ -111,7 +111,7 @@ an interrupted deletion, MDE verifies the destination has a valid MDE database o
 If verification fails it retires the cleanup marker and preserves the source. While an earlier MDE is
 open or a file is in use, MDE goes on in the old folder and tries again at the next start. The MCP bridge, a process of its
 own, works out the same folder at each call without moving it, and has none of its files open (see "MDE MCP"). A folder with data in the new place always wins, so what an earlier version
-writes when it is used again is left alone. `--user-data-dir` switches all of this off.
+writes when it is used again is only shown in Settings → Stored data. `--user-data-dir` switches all of this off.
 
 **Stored data.** What MDE keeps is in one SQLite file, `mde.db` in the user-data directory, through the SQLite that comes
 with Electron (`node:sqlite`). `src/main/store/database.ts` is the only module that opens it, and only the running MDE has
@@ -152,7 +152,7 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
   MDE has started once more.
 - **Settings → Stored data** (`StoredDataSettings.tsx`, `src/main/stored-data.ts`) counts and measures each kind with
   `octet_length`, adds what pages left in the MDE browser's storage (`browserDataBytes`, without the empty databases and
-  graphics caches Chromium makes for every profile, so cleared data is none), and lists copies that were set aside as damaged. The sizes of
+  graphics caches Chromium makes for every profile, so cleared data is none), and lists copies that were set aside as damaged and what an earlier version left. The sizes of
   OpenCode's data folders come from `du`, run where OpenCode runs (`src/main/opencode/data-folder.ts`), and never start a
   WSL distribution. Something new that says anything about the person or their work belongs on that page too. Its list of
   unsent messages deletes through the drafts' own calls, so an open message box empties as well.
@@ -178,7 +178,11 @@ settings in `localStorage`. The first start without a database that finds any of
    What changed since the import goes too, since nothing would ever read or show it. Chromium itself changes that folder
    after the import, so a comparison would keep it for good.
 
-Files an earlier version writes afterwards, when it is started again, are left alone and not read. The import can go once
+Files an earlier version writes afterwards, when it is started again, are not read. They can be real work, so MDE does not
+delete them by itself, but nobody should have to know of them either: Settings → Stored data shows them and deletes them when asked
+(`src/main/earlier-data.ts`), with the files that were left out of the import. On Windows that version has a folder of its
+own in the roaming profile, which goes whole, unless it is open. Only an installed MDE without `--user-data-dir` looks
+there. `Local Storage` is not on that page, since Chromium has it open while MDE runs: it goes at every start. The import can go once
 nobody updates from 0.2 any more.
 
 To Do is in `todo_project` and `todo_task`, in the order it shows them.
