@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -113,6 +113,16 @@ describe('where MDE keeps its data', () => {
     writeFileSync(join(to(), 'mde.db'), 'new')
     expect([current(), move()]).toEqual([to(), to()])
     expect(readFileSync(join(from(), 'inbox.json'), 'utf8')).toBe('threads')
+  })
+
+  it('moves again after going back to an earlier MDE the way the backup says', () => {
+    old()
+    expect(move()).toBe(to())
+    renameSync(to(), join(local, 'mde-new'))
+    old()
+    expect([current(), move(), move()]).toEqual([from(), to(), to()])
+    expect(existsSync(from())).toBe(false)
+    expect(readFileSync(join(to(), 'inbox.json'), 'utf8')).toBe('threads')
   })
 
   it('leaves a folder of that name alone that has something else in it', () => {

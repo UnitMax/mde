@@ -351,6 +351,8 @@ describe('the backup before it', () => {
     for await (const { name, data } of readZip(join(outside, 'mde-backup-2026-12-05.zip'))) files[name] = data.toString('base64')
     const { 'READ ME.txt': readme, ...rest } = files
     expect(Buffer.from(readme!, 'base64').toString()).toContain('To go back to an earlier version')
+    // With the folder left there, a later update would stay in the roaming profile (data-folder.test.ts).
+    expect(Buffer.from(readme!, 'base64').toString()).toContain('rename the folder %LOCALAPPDATA%\\mde')
     // Not the MCP secret, the mark of a running Chromium, or a copy kept of a damaged file.
     const { 'mcp-token': _token, 'Local Storage/leveldb/LOCK': _lock, 'inbox.json.damaged-5': _damaged, ...expected } = before
     expect(rest).toEqual(expected)

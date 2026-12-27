@@ -164,7 +164,9 @@ settings in `localStorage`. The first start without a database that finds any of
 
 1. It offers a backup: a ZIP file of the old files, Chromium's `Local Storage` folder and its `Preferences`, written where
    the person chooses and read back. It skips symbolic links and junctions and asks for another location if migration
-   would remove the ZIP. Its `READ ME.txt` explains how to restore the files for 0.2.1.
+   would remove the ZIP. Its `READ ME.txt` explains how to restore the files for 0.2.1. On
+   Windows that includes renaming `%LOCALAPPDATA%\mde`: MDE never moves data into a folder that has something in it, so
+   with that one left there a later update would stay in the roaming profile.
 2. It reads every file as strictly as the store that wrote it, and the window's settings through a hidden, empty page on
    the window's origin (`old-settings.html`). A file that cannot be read stops it; a damaged one can be left out, and then
    stays in the folder with all that depends on it.
