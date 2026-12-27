@@ -6,7 +6,7 @@ Security-relevant design and maintenance notes. The privacy and network statemen
 ## Stored data
 
 MDE's data is in one SQLite file, `mde.db` in the user-data directory, made with mode 0600 on POSIX systems, as are the
-files SQLite makes beside it. The running MDE holds it alone. Only the API keys and the proxy password in it are encrypted
+files SQLite makes beside it and the copy an update keeps (`mde.db.before-<version>`). The running MDE holds it alone. Only the API keys and the proxy password in it are encrypted
 (`safeStorage`); a sandbox's password and token, drafts and everything else are plain, and protected by the account and
 the disk's encryption. SQL is fixed text in main; values reach it only as bound parameters, and no channel takes SQL, a
 table or a setting's name outside a fixed list. SQLite's extensions cannot be loaded. What is deleted is overwritten

@@ -142,6 +142,7 @@ describe('bringing an older database up to date', () => {
     expect(db.all('SELECT * FROM note')).toEqual([{ text: 'kept', color: 'RED' }])
     db.close()
     expect(readdirSync(directory).sort()).toEqual(['mde.db', 'mde.db.before-3'])
+    if (process.platform !== 'win32') expect(statSync(`${file}.before-3`).mode & 0o777).toBe(0o600)
     const before = new DatabaseSync(`${file}.before-3`)
     expect(before.prepare('SELECT * FROM note').all()).toEqual([{ text: 'kept' }])
     before.close()

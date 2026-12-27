@@ -272,7 +272,11 @@ export function openDatabase(file: string, steps: readonly ((db: Database) => vo
     const before = `${file}.before-${steps.length}`
     if (!memory) rmSync(before, { force: true })
     if (version === steps.length) return db
-    if (version > 0 && !memory) db.run('VACUUM INTO ?', before)
+    if (version > 0 && !memory) {
+      // Made first here too: SQLite would let other accounts read it.
+      closeSync(openSync(before, 'wx', 0o600))
+      db.run('VACUUM INTO ?', before)
+    }
     db.transaction(() => {
       for (const step of steps.slice(version)) step(db)
       db.exec(`PRAGMA user_version = ${steps.length}`)
