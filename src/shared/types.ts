@@ -1155,6 +1155,8 @@ export type ChatEvent =
   | { type: 'subagent'; threadId: string; sessionId: string }
   /** An MCP server of this target changed (connected, failed, lost its tools); not tied to one thread. */
   | { type: 'mcp'; target: OpenCodeTarget }
+  /** OpenCode's models or providers changed for a folder of this target, or for any of them when none is named. */
+  | { type: 'models'; target: OpenCodeTarget; directory?: string }
 
 export interface InboxSetReadRequest {
   id: string

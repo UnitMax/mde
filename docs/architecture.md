@@ -434,7 +434,7 @@ line endings, trailing-comma style and the layout of neighbouring entries), and 
 together with a revision check and serialized, atomic writes. The security properties are in
 `docs/security.md` under "OpenCode configuration boundary". OpenCode reloads the file by itself within a
 few seconds (verified against OpenCode 2.2.6), so there is no restart step; after a save MDE only drops
-the model list it cached for the Inbox so that the model picker asks again.
+the model list it cached for the Inbox, and reads it again when OpenCode says that its models changed.
 
 ### MDE MCP
 
@@ -1664,8 +1664,13 @@ The folder, model and agent last used are remembered (`inbox.composer`); otherwi
 starts with OpenCode's default model and the Build agent. The agents and models are read in that order
 (cached for a minute per place): a folder OpenCode has not loaded yet lists no agents and no models, the
 next model list can still miss some providers, and a default asked for meanwhile is one of OpenCode's own
-rather than the configured one. So the models are read again until a non-empty list keeps its size (a first
-list with models is believed at once; eight tries, 0.25 seconds apart), and only then the default. Sending creates the OpenCode session in
+rather than the configured one. So the models are read again until a non-empty list keeps its size (eight
+tries, 0.25 seconds apart), and only then the default. A first list with models is believed at once only for a
+place that was read complete before and whose agents were there without waiting. OpenCode sends `provider.updated`
+and `model.updated`, naming the folder, once it has finished loading one and whenever what it offers changes:
+MDE then forgets its cached answer and sends a `models` chat event (also when the event stream reconnects). The
+window reads the choices of what is open again, keeping the old ones on screen until the new ones are there, and
+those of other threads when they are opened. Sending creates the OpenCode session in
 the folder (or in a new worktree, below), records it as a chat thread, selects it, and sends the
 prompt.
 

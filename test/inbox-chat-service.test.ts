@@ -322,8 +322,10 @@ describe('Inbox chat service', () => {
       skills: [],
     })
     expect(calls[0]?.request.query).toEqual({ 'location[directory]': '/home/me/app' })
+    // The models were read twice: the first list of a new place may still miss some providers.
+    expect(calls).toHaveLength(6)
     await service.chatOptions({ folderId: folder.id })
-    expect(calls).toHaveLength(5)
+    expect(calls).toHaveLength(6)
     await expect(service.chatOptions({ folderId: 'fld_gone' })).rejects.toThrow('no longer in the Inbox')
     await expect(service.chatOptions({ threadId: 'ses_gone' })).rejects.toThrow('no longer in the Inbox')
   })
@@ -392,11 +394,88 @@ describe('Inbox chat service', () => {
     expect(order.indexOf('agent.list')).toBeLessThan(order.indexOf('model.list'))
   })
 
-  it('believes a first model list that has models, and gives up on a folder with none', async () => {
+  it('does not believe the first list of a new place, though its agents are there, when providers are still missing', async () => {
+    const { service, folder, request } = setup({
+      'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] },
+      'provider.list': { data: [] },
+      'model.default': { data: null },
+    })
+    const entry = (providerID: string) => ({ id: 'm', providerID, name: 'M' })
+    const all = [entry('openrouter'), entry('opencode'), entry('llama.cpp')]
+    const lists = [all.slice(0, 1), all.slice(0, 2), all, all]
+    let reads = 0
+    const answer = request.getMockImplementation()!
+    request.mockImplementation(async (target, operation, req) =>
+      operation === 'model.list' ? { data: lists[Math.min(reads++, lists.length - 1)] } : answer(target, operation, req))
+    const options = await service.chatOptions({ folderId: folder.id })
+    expect(options.models.map((item) => item.providerId)).toEqual(['openrouter', 'opencode', 'llama.cpp'])
+    service.stop()
+  })
+
+  it('reads a known place until it settles again when OpenCode had let go of it', async () => {
+    const { service, folder, request, calls, advance } = setup({
+      'provider.list': { data: [] },
+      'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] },
+      'model.default': { data: null },
+    })
+    const agents = [{ id: 'build', name: 'Build', mode: 'primary' }]
+    let empty = 0
+    const answer = request.getMockImplementation()!
+    request.mockImplementation(async (target, operation, req) =>
+      operation === 'agent.list' ? { data: empty-- > 0 ? [] : agents } : answer(target, operation, req))
+    const modelReads = async (): Promise<number> => {
+      calls.length = 0
+      advance(60_000)
+      await service.chatOptions({ folderId: folder.id })
+      return calls.filter((call) => call.operation === 'model.list').length
+    }
+    expect(await modelReads()).toBe(2)
+    expect(await modelReads()).toBe(1)
+    empty = 1
+    expect(await modelReads()).toBe(2)
+    service.stop()
+  })
+
+  it.each(['model.updated', 'provider.updated'])('forgets the choices of the folder %s names, and tells the window', async (type) => {
+    const { service, folder, calls, events } = setup({
+      'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] },
+      'provider.list': { data: [] },
+      'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] },
+      'model.default': { data: null },
+    })
+    const other = service.addFolder({ directory: '/home/me/other', target: wsl })
+    const emit = (directory?: string, target = wsl) => (service as unknown as {
+      onEvent(event: { type: string; data: Record<string, unknown>; directory?: string }, target: typeof wsl): void
+    }).onEvent({ type, data: {}, ...(directory ? { directory } : {}) }, target)
+    const asks = async (id: string): Promise<boolean> => {
+      const before = calls.length
+      await service.chatOptions({ folderId: id })
+      return calls.length > before
+    }
+    await asks(folder.id)
+    await asks(other.id)
+    emit('/home/me/app')
+    expect(events).toEqual([{ type: 'models', target: wsl, directory: '/home/me/app' }])
+    expect(await asks(other.id)).toBe(false)
+    expect(await asks(folder.id)).toBe(true)
+    emit('/home/me/app', { kind: 'wsl', distro: 'Other' })
+    expect(await asks(folder.id)).toBe(false)
+    // Without a folder it is about all of them.
+    emit()
+    expect(events.at(-1)).toEqual({ type: 'models', target: wsl })
+    expect(await asks(folder.id)).toBe(true)
+    expect(await asks(other.id)).toBe(true)
+    service.stop()
+  })
+
+  it('believes a first model list of a settled place, and gives up on a folder with none', async () => {
     const agents = { 'agent.list': { data: [{ id: 'build', name: 'Build', mode: 'primary' }] }, 'provider.list': { data: [] }, 'model.default': { data: null } }
     const loaded = setup({ ...agents, 'model.list': { data: [{ id: 'model-1', providerID: 'provider-1', name: 'Model' }] } })
     await loaded.service.chatOptions({ folderId: loaded.folder.id })
-    expect(loaded.calls.filter((call) => call.operation === 'model.list')).toHaveLength(1)
+    expect(loaded.calls.filter((call) => call.operation === 'model.list')).toHaveLength(2)
+    loaded.advance(60_000)
+    await loaded.service.chatOptions({ folderId: loaded.folder.id })
+    expect(loaded.calls.filter((call) => call.operation === 'model.list')).toHaveLength(3)
     const empty = setup({ ...agents, 'model.list': { data: [] } })
     expect((await empty.service.chatOptions({ folderId: empty.folder.id })).models).toEqual([])
     expect(empty.calls.filter((call) => call.operation === 'model.list')).toHaveLength(8)

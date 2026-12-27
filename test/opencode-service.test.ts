@@ -422,6 +422,9 @@ describe('OpenCode service events', () => {
     expect(parseServiceEvent('nope')).toBeNull()
     expect(parseServiceEvent('{"type":"BAD TYPE","data":{}}')).toBeNull()
     expect(parseServiceEvent('{"type":"x.y","data":[]}')).toBeNull()
+    expect(parseServiceEvent('{"type":"model.updated","location":{"directory":"/home/me/app"},"data":{}}'))
+      .toEqual({ type: 'model.updated', data: {}, directory: '/home/me/app' })
+    expect(parseServiceEvent('{"type":"model.updated","location":{"directory":7},"data":{}}')).toEqual({ type: 'model.updated', data: {} })
     const lines = fixture('question.jsonl').trim().split('\n').map(parseServiceEvent)
     expect(lines.every(Boolean)).toBe(true)
     const created = lines.find((event) => event?.type === 'form.created')!

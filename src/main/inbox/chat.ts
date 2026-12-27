@@ -147,7 +147,8 @@ const AGENT_ATTEMPTS = 6
 const AGENT_RETRY_MS = 250
 /**
  * Models behave alike: the first list of a folder that has not loaded yet is empty, the next can still miss some
- * providers. Read every AGENT_RETRY_MS until the list is non-empty and stops growing, at most this often.
+ * providers. Read every AGENT_RETRY_MS until the list is non-empty and stops growing, at most this often. A list that
+ * was believed too early all the same is mended by the events OpenCode sends once the folder has loaded.
  */
 const MODEL_ATTEMPTS = 8
 /**
@@ -350,6 +351,8 @@ export class InboxChatService {
   private readonly options = new Map<string, { at: number; value: Promise<ChatOptions> }>()
   /** Places (service + directory) whose MCP list has been answered once, so an empty one is believed. */
   private readonly mcpSettled = new Set<string>()
+  /** Places whose model list was once read complete, so that a later first list is believed at once. */
+  private readonly modelsSettled = new Set<string>()
   private readonly mcpListing = new Map<string, Promise<ChatMcpState>>()
   private configuredExecutable = 'opencode'
   private readonly titleRegenerations = new Map<string, Promise<void>>()
@@ -416,6 +419,7 @@ export class InboxChatService {
         if (!reconnected) return
         // Servers may have changed while the stream was down, whether or not a thread is open.
         this.dependencies.send({ type: 'mcp', target })
+        this.modelsChanged(target)
         for (const threadId of this.subscribed.keys()) {
           const thread = this.dependencies.store.get(threadId)
           if (thread && serviceTargetKey(thread.target) === serviceTargetKey(target)) {
@@ -432,6 +436,7 @@ export class InboxChatService {
     // A restart can pick up a new model configuration for every folder in this sandbox.
     const prefix = `${serviceTargetKey(target)}\n`
     for (const key of this.options.keys()) if (key.startsWith(prefix)) this.options.delete(key)
+    for (const key of this.modelsSettled) if (key.startsWith(prefix)) this.modelsSettled.delete(key)
     this.streams.stop(target)
     this.dependencies.client.forget?.(target)
   }
@@ -490,6 +495,7 @@ export class InboxChatService {
     this.dependencies.client.reset()
     this.options.clear()
     this.mcpSettled.clear()
+    this.modelsSettled.clear()
   }
 
   folders(): InboxFoldersState {
@@ -574,9 +580,22 @@ export class InboxChatService {
     this.options.clear()
   }
 
+  /**
+   * The models or providers of a folder changed, which OpenCode also says once it has finished loading one. An answer
+   * from before, also one still being read, is not kept, and the window asks again.
+   */
+  private modelsChanged(target: OpenCodeTarget, directory?: string): void {
+    const prefix = `${serviceTargetKey(target)}\n`
+    if (directory !== undefined) this.options.delete(`${prefix}${directory}`)
+    else for (const key of this.options.keys()) if (key.startsWith(prefix)) this.options.delete(key)
+    this.dependencies.send({ type: 'models', target, ...(directory !== undefined ? { directory } : {}) })
+  }
+
   /** Agents and models where a folder or thread lives; cached for a minute per place. */
   async chatOptions(request: ChatOptionsRequest): Promise<ChatOptions> {
     const place = this.place(request)
+    // The events that say a folder has finished loading carry no session, so the stream must run with no thread open.
+    this.streams.ensure(place.target)
     const key = `${serviceTargetKey(place.target)}\n${place.directory}`
     const cached = this.options.get(key)
     const now = this.dependencies.now()
@@ -1996,6 +2015,10 @@ export class InboxChatService {
       this.dependencies.send({ type: 'mcp', target })
       return
     }
+    if (event.type === 'model.updated' || event.type === 'provider.updated') {
+      this.modelsChanged(target, event.directory)
+      return
+    }
     const threadId = serviceEventSessionId(event)
     if (threadId && (event.type === 'session.model.selected' || event.type === 'session.agent.selected')) {
       const parent = this.subagentParents.get(`${serviceTargetKey(target)}\n${threadId}`)
@@ -2076,10 +2099,10 @@ export class InboxChatService {
 
   private async loadOptions(folder: { target: OpenCodeTarget; directory: string }): Promise<ChatOptions> {
     const query = { 'location[directory]': folder.directory }
-    const agentList = await this.loadAgents(folder, query)
+    const { agents: agentList, waited } = await this.loadAgents(folder, query)
     // After the agents, which wait for the folder to finish loading. The default model is asked for only once the
     // models are complete: before that OpenCode names one of its own instead of the configured one.
-    const models = await this.loadModels(folder, query)
+    const models = await this.loadModels(folder, query, waited)
     const [providers, defaultModel] = await Promise.all([
       this.dependencies.client.request(folder.target, 'provider.list', { query }).catch(() => ({ data: [] })),
       this.dependencies.client.request(folder.target, 'model.default', { query }).catch(() => ({ data: null })),
@@ -2201,10 +2224,10 @@ export class InboxChatService {
   private async loadAgents(
     folder: { target: OpenCodeTarget },
     query: Record<string, string>,
-  ): Promise<ChatAgent[]> {
+  ): Promise<{ agents: ChatAgent[]; waited: boolean }> {
     for (let attempt = 1; ; attempt += 1) {
       const agents = parseAgents(await this.dependencies.client.request(folder.target, 'agent.list', { query }))
-      if (agents.length > 0) return agents
+      if (agents.length > 0) return { agents, waited: attempt > 1 }
       if (attempt >= AGENT_ATTEMPTS) throw new Error('OpenCode has not finished loading this folder yet. Try again in a moment.')
       await this.pause(AGENT_RETRY_MS)
     }
@@ -2212,15 +2235,25 @@ export class InboxChatService {
 
   /**
    * OpenCode's model list for a folder. A folder it has not loaded yet lists no models, and right after that only
-   * some providers' models, so once a list came back empty it is read again until two lists in a row are the same
-   * size. A first list with models is believed at once. A folder that really has no models costs a few tries.
+   * some providers' models (its agents are there by then), so the list is read until two in a row are the same size.
+   * A first list is believed at once only for a place that was read complete before and whose agents were there
+   * without waiting. A folder that really has no models costs a few tries.
    */
-  private async loadModels(folder: { target: OpenCodeTarget }, query: Record<string, string>): Promise<unknown> {
+  private async loadModels(
+    folder: { target: OpenCodeTarget; directory: string },
+    query: Record<string, string>,
+    waited: boolean,
+  ): Promise<unknown> {
+    const key = `${serviceTargetKey(folder.target)}\n${folder.directory}`
+    const settled = !waited && this.modelsSettled.has(key)
     let previous: number | null = null
     for (let attempt = 1; ; attempt += 1) {
       const models = await this.dependencies.client.request(folder.target, 'model.list', { query })
       const size = modelCount(models)
-      if (size > 0 && (attempt === 1 || size === previous)) return models
+      if (size > 0 && ((attempt === 1 && settled) || size === previous)) {
+        this.modelsSettled.add(key)
+        return models
+      }
       if (attempt >= MODEL_ATTEMPTS) return models
       previous = size
       await this.pause(AGENT_RETRY_MS)
