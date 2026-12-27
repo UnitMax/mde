@@ -163,6 +163,8 @@ async function build(folder: string, data: OldData, window: OldWindow): Promise<
     db.close()
     // Opening checks the whole file.
     openDatabase(unfinished).close()
+    // Left by a database that is gone. SQLite would put its changes into the new one.
+    await whileBusy(() => fs.rm(join(folder, `${DATABASE_FILE}-wal`), { force: true }))
     await renameOver(unfinished, join(folder, DATABASE_FILE))
     await syncFolder(folder)
   } catch (error) {

@@ -284,6 +284,19 @@ describe('what the window kept by itself', () => {
   })
 })
 
+it('is not undone by what a database that is gone left beside it', async () => {
+  const file = join(folder, 'mde.db')
+  const gone = openDatabase(file)
+  gone.saveSetting('quit', { openCode: 'keep' })
+  const wal = await fs.readFile(`${file}-wal`)
+  gone.close()
+  await fs.rm(file)
+  await fs.writeFile(`${file}-wal`, wal)
+  await write('quit.json', { openCode: 'quit' })
+  await expect(importOldData(options(['Continue Without Backup']).run)).resolves.toBe(true)
+  await expect(new QuitSettingsStore(open()).get()).resolves.toEqual({ openCode: 'quit' })
+})
+
 describe('the backup before it', () => {
   it('skips linked folders and files while keeping ordinary files beside them', async () => {
     await write('inbox-drafts/index.json', { version: 1, drafts: {} })
