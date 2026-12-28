@@ -15,7 +15,7 @@ export type ShortcutGroupId = 'everywhere' | 'inbox' | 'message' | 'terminal' | 
 export type ShortcutId =
   | 'view-todo' | 'switcher' | 'find' | 'rename' | 'zoom-in' | 'zoom-out' | 'zoom-reset'
   | 'new-thread' | 'search-threads' | 'go-to-file' | 'focus-message' | 'toggle-sidebar' | 'toggle-terminal' | 'git-graph'
-  | 'back' | 'forward' | 'quote'
+  | 'back' | 'forward' | 'quote' | 'ask-side'
   | 'newline' | 'send-background' | 'save-draft' | 'next-agent' | 'dictate' | 'quote-up' | 'quote-down'
   | 'terminal-fullscreen' | 'terminal-newline'
   | 'browser-reload' | 'browser-back' | 'browser-forward' | 'browser-devtools'
@@ -92,6 +92,7 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   command('back', 'inbox', 'Back', IN_INBOX, ['Alt+Left'], { macKeys: ['Cmd+['], detail: 'To the thread opened before', keywords: 'history previous' }),
   command('forward', 'inbox', 'Forward', IN_INBOX, ['Alt+Right'], { macKeys: ['Cmd+]'], keywords: 'history next' }),
   command('quote', 'inbox', 'Quote the selected text', ['inbox'], ['Q'], { letter: true, keywords: 'reply answer' }),
+  command('ask-side', 'inbox', 'Ask on the side about the selected text', ['inbox'], ['S'], { letter: true, keywords: 'btw side chat question' }),
 
   command('newline', 'message', 'New line', ['message'], ['Shift+Enter', 'Ctrl+J'], { macKeys: ['Shift+Enter', 'Ctrl+J'], shift: true, keywords: 'break' }),
   command('send-background', 'message', 'Send in the background', IN_INBOX, ['Ctrl+Enter'], {

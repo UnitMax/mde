@@ -124,7 +124,7 @@ told that the file is locked. Calls are synchronous; a row takes a few hundredth
   (`synchronous = NORMAL`). SQLite overwrites deleted content (`secure_delete`) and gives back space on closing.
   To clear old copies of deleted or edited text, the first write that changes rows schedules a checkpoint that
   truncates `mde.db-wal` a second later (`Database.run`, `TIDY_MS`). Further writes share that deadline.
-- **Tables.** `thread` is the center: a thread's `draft` with its `attachment` rows, its `aside` and its `review` rows
+- **Tables.** `thread` is the center: a thread's `draft` with its `attachment` rows, its `side_turn` and its `review` rows
   refer to it and are deleted with it, in the same step. For that reason a thread is always updated in place and never
   written with `REPLACE`, which deletes the old row first. A new thread's draft refers to none. `folder`, `automation`,
   `todo_project`, `todo_task`, `sandbox`, `terminal_directory` and `browser_page` are each a list of their own.
@@ -888,7 +888,7 @@ worktree also stores `worktree` (the folder's directory, the worktree's root, th
 the branch it was cut from); like `forkedFrom` it is optional, and a malformed one is dropped
 without losing the thread. A thread evicted by the 5,000-thread limit leaves its worktree on disk,
 for the user to remove with `git worktree remove`. `put` tells the chat service of each thread it evicts
-(`onEvicted`), which stops its reviews; its draft, side questions and review decisions went with its row. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
+(`onEvicted`), which stops its reviews; its draft, side chats and review decisions went with its row. The renderer loads the list once at startup (`inbox:list`) and then follows `inbox:changed` pushes,
 so opening the Inbox never waits for OpenCode or Git.
 
 **Usage.** The **Usage** button at the foot of the Inbox's thread list opens `InboxUsageDialog`, an overview of OpenCode's
@@ -921,7 +921,8 @@ asked), the columns are plain model calls in gray.
 
 The right-hand sidebar is laid out like VS Code's: a 44 px column of icons along the window's right edge (the
 activity bar, `components/inbox/InboxActivityBar.tsx`) chooses the view shown in the resizable panel beside it.
-The sidebar holds what is worked in: Files, Terminal, Browser and To Do (offered as described for each). Changes, Tools and
+The sidebar holds what is worked in: Files, Terminal, Browser and To Do (offered as described for each), and the
+side chats of an open thread. Changes, Tools and
 Subagents, which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
 sidebar only when pinned there: after a line, each marked with a small pin, in the order pinned. Being a column, it
 takes no more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and
@@ -1285,7 +1286,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   writable container layers. Docker rounds these sizes. Shared images, build cache and Docker logs are
   excluded. Missing measurements leave the total unavailable. Measuring a stopped sandbox leaves it stopped.
   Stop keeps this storage. MDE imposes no persistent storage quota and never clears caches automatically.
-- **Removing.** Deleting an Inbox thread clears its entry, draft and aside history. Even the last thread leaves
+- **Removing.** Deleting an Inbox thread clears its entry, draft and side chats. Even the last thread leaves
   the sandbox, its files and OpenCode conversations intact. Containers can keep running after thread removal
   or when MDE quits. **Delete sandbox** in the overview warns about permanent loss. **Bring back changes and
   keep sandbox** dismisses the warning on success or before offering another branch. Cancelling that choice
@@ -1735,7 +1736,7 @@ shortcut of their own, so the shortcut list has no entry for them.
 **Quoting.** Text selected in a conversation can be quoted into the message box, from a **Quote**
 button that shows beside the selection or from **Quote** in the right-click menu (which, like Copy, is
 offered only when the click lands on the selection, and not for a selection of blank space). The button
-(`ChatQuoteButton`) waits until the pointer is let go instead of chasing a selection that is still being
+(`ChatQuoteButton`, with **Ask on the side** in the same frame) waits until the pointer is let go instead of chasing a selection that is still being
 made. It sits below the end of the selection, centered on where the pointer was let go; for a selection
 made upward, or when there is no room below, it sits above (`quoteButtonPlace`, kept inside the
 visible conversation). It follows the selection as the conversation scrolls, goes when the selection
@@ -2233,20 +2234,55 @@ more entry there, with whatever it needs from the thread added to `SlashActions`
 left out of `SlashActions` is not offered. The entry points
 (typing `/`, the list keys, Escape) are in the keyboard shortcut list.
 
-**Side questions (`/btw`).** `/btw <question>` asks something about the conversation without becoming
-part of it, as OpenCode's own `/btw` does: the answer is written from the conversation as it stands, no
-message is added to the thread, and the agent is neither interrupted nor told, so it also works while the
-agent is busy, which is what it is for. The quotes attached in the message box go with the question, as
-block quotes in front of it the way a message carries them, and leave the box (a command marks this with
-`takesQuotes`; `/btw` on its own, and the other commands, leave them for the next message). The main process (`InboxChatService.aside`, the `chat:aside`
-channel) sends OpenCode's `POST /api/session/{sessionID}/generate`, which generates text from the session's
-context without writing to its history, with OpenCode's own preamble in front of the question ("a quick
-side question about the conversation so far; answer directly and concisely in markdown; do not call any
-tools and do not take any actions"). The model that answers is the one set on the session, not the
-service's default (a session whose model is unavailable fails with that model's own error). A model
-call over the whole conversation takes longer than a read of the service, so this request waits up to
-three minutes instead of thirty seconds. A service without the route says to update OpenCode, and an
-empty answer says that OpenCode gave none.
+**Side chats (`/btw`).** `/btw <question>` (or `/side`) asks something about the conversation without becoming
+part of it, and the answer can be asked about further. No message is added to the thread, and the agent is neither
+interrupted nor told, so it also works while the agent is busy, which is what it is for. Each question goes
+through OpenCode's `POST /api/session/{sessionID}/generate` (`InboxChatService.askSideChat`, `chat:side-ask`),
+which generates text from the session's context without writing to its history. OpenCode knows nothing of a side
+chat: MDE keeps it, and sends what was said in it before along with each question (`sidePrompt` in
+`src/main/inbox/side-chats.ts`, behind OpenCode's own `/btw` preamble: answer concisely from what you already know,
+call no tools, take no actions). Of a long side chat the newest 60,000 characters go along (`recentTurns`). So no
+session is made and nothing is left behind in OpenCode, every answer is about the thread as it stands at that moment,
+and the provider's cache of the conversation is used. The price is that an answer arrives whole and that the model
+cannot look anything up. It can read files: the project files that a question of the side chat names with `@path` are
+attached, for the later questions too. A hidden fork would stream and could use tools, but it is a session of its own
+in OpenCode, knows the thread only as it was when forked, and copies a request the agent is still working on.
+
+The model that answers is the one set on the session. A question waits up to three minutes instead of thirty seconds,
+and **Stop** (`chat:side-stop`) closes the request, which ends the model's work, and puts the question back in the box.
+One side chat has one question at a time; several can be answered at once. A service without the route says to update
+OpenCode, and an empty answer says that OpenCode gave none.
+
+*Where it shows.* A thread has a **Side chats** view in the right-hand sidebar (`InboxSideChat`, tab `side`). Opening
+one (`/btw`, the activity bar, the count in the thread's header, a mark in the conversation) brings the sidebar up;
+closing it (the X, or Escape in it) puts the sidebar back as it was, hidden or on its former view (`showSidebar` and
+`hideSideChats` in `store/side-chats.ts`). `/btw` with a question always starts a new side chat and gives its box the
+keyboard (`movesFocus` on the command), so the next line typed is a follow-up; alone it opens the last one. The title
+is a menu of the thread's side chats, each named after its first question (`sideChatTitle`). An answer can be copied, or
+added to the message box as a quote (**Add to message**, over `sendTextToThread`). When the thread went on between two
+questions, a dashed line says by how many steps (`movedOn`, from the newest message at each question). An answer that
+comes while its side chat is not on screen colours the count on the activity bar. A failure says why, with a Retry.
+
+*About a passage.* Selected text can be asked about with **Ask on the side** beside the Quote button, in the right-click
+menu, or with the `ask-side` key (S). The passage goes before the question as a block quote, as in a message; `/btw`
+takes the quotes attached to the message box the same way (`takesQuotes`). `SideChatMarks` draws a small mark beside
+the conversation where each side chat was asked: at the passage, or else at the message that was the newest then (or the
+last one still showing before it, when that is folded away). It opens the side chat, and the passage of the open one is
+painted.
+
+*Continue as thread* forks the whole conversation (`chat:fork` with `sideChatId`) and gives the new session what was said
+as a `synthetic` message that starts nothing (`POST /api/session/{sessionID}/synthetic`, `resume: false`), which the
+agent reads with the first message. Until then OpenCode holds it in the session inbox and the new thread says so
+(`sideChatHeld`). As with any fork, a turn the agent is still working on is left out; the note names its request and says
+that it goes on in the original. The thread is named after the side chat. When the note cannot be given, the fork is
+deleted again.
+
+*What is kept.* `SideChats` (the `side_turn` table) keeps each answered question with its answer, when it arrived, the
+newest message then and the message a passage is from; the rows with the same `chat_id` are one side chat. The newest
+20 side chats of a thread are kept (an answer is cut at 100,000 characters), and they go with their thread. A write that
+fails does not fail the question (one warning in the log). Questions that failed or were stopped, and what is typed but
+not asked, are not kept. The side questions of 0.3.0 and earlier became side chats of one question each. A thread whose
+worktree was deleted shows its side chats, to be read only.
 
 **Compaction.** Compacting summarizes the conversation so far to free up context: OpenCode replaces
 the older messages, from the model's point of view, with a summary and keeps the latest ones as they
@@ -2287,40 +2323,13 @@ old count would be wrong, so `contextUsage` marks it `compacted`: the pill reads
 dark and calm, and the breakdown shows the size before and the summary's size instead of the old
 composition. The first finished reply after the compaction measures it again.
 
-A side question is shown as a card of its own above the message box (`ChatAside`), not in the conversation:
-a `btw` mark and the question (two lines, the rest in the tooltip), the quotes it was asked about as quote
-cards under it, a thinking state while the answer is on
-its way, then the answer as Markdown with the same renderer as the agent's messages (it scrolls when it is
-long), a Copy button and a dismiss button, and a line saying that it is not added to the conversation, with
-the time the answer arrived (and the day, when that was not today). A failure shows the reason and a Retry
-that asks the same question again. An answer that arrives while another thread is open is there when the
-thread is. Escape dismisses the card (the first Escape only closes an open command list; from inside the
-card, the caret goes back to the box), and a conversation that is following its end stays at its end when
-the card appears.
-
-**Side question history.** Dismissing the card only closes it: every answered side question is kept per
-thread, so it can be looked at again. The main process keeps them (`InboxAsideHistory`,
-`src/main/inbox/asides.ts`, the `aside` table): the question, the
-answer and when it arrived, the newest 20 per thread (an answer is cut at 100,000 characters). It records
-an answer as part of `chat:aside` and returns the kept entry; `chat:aside-history` reads a thread's list.
-A write that fails does not fail the question (one warning in the log). They go with their thread, and one
-answered after its thread was removed is only shown.
-Failed questions are not kept. The renderer (`store/inbox-aside.ts`) holds, per
-thread, the history (read once when the thread is first opened), the question being asked, and which one
-the card shows. With more than one, the card's header has a pager (earlier / later, "2 / 5"); asking a new
-question shows it in the same card, and an answer that arrives while the card is closed or on an earlier
-question joins the history without moving the card. The way back to a closed card is a chip in the message
-box's status line (`AsideHistoryChip`, the `btw` mark and "2 side questions", shown once the thread has a side
-question), which opens the card on the newest one and closes it again; `/btw` with no question does the
-same once there is a history (without one it still asks for a question).
-
 **Next-message suggestion.** Once a thread's turn has ended and stood still for five seconds
 (`SUGGESTION_DELAY_MS`) with the message box empty (nothing typed, quoted or attached), the thread's own model
 guesses the message the person would most likely send next, and the empty box shows it as ghost text with a
 Tab key cap. Tab (or the right arrow), or a click on the key cap, takes it into the box, where it can be changed or sent; Enter in the
 empty box never sends it untaken. Typing hides it and clearing the box shows it again; Escape in the empty
-box puts it away for the rest of the turn (before it closes a side-question card). The guess goes through the
-same `generate` route as a side question (`InboxChatService.suggest`, `chat:suggest`), so it adds nothing to
+box puts it away for the rest of the turn. The guess goes through the
+same `generate` route as a side chat (`InboxChatService.suggest`, `chat:suggest`), so it adds nothing to
 the conversation, emits no session events (verified live with OpenCode 2.2.6: the thread does not flip to
 working, so no done sound or toast) and uses the thread's current model; `SUGGEST_PREAMBLE` in
 `src/main/inbox/suggestion.ts` asks for one line in the person's voice, or `NONE`, and `cleanSuggestion` strips
@@ -2367,8 +2376,7 @@ reviewer's last finding while it runs, the evidence when it is met, and why it s
 that was started before a newer event arrived is dropped (`goalChangedAt`), so a slow answer cannot put an
 old state back.
 
-While a goal exists the thread shows **`ChatGoalCard`** above the message box (in the same slot as the
-`/btw` card, which stacks below it). It has a target mark and the word GOAL, a status line, the round, the
+While a goal exists the thread shows **`ChatGoalCard`** above the message box. It has a target mark and the word GOAL, a status line, the round, the
 objective, the reviewer's reason under its own heading (Last check, Evidence or Why), and the
 actions that fit: Pause while it is active (Resume while paused, Dismiss once it is met) and a clear
 button. The objective and the reason each show three lines; when the text is cut off there (measured,
@@ -2681,9 +2689,9 @@ takes the same colour. The box reaches 16 px past the transcript's column on eac
 the replies' text does.
 
 What is good to know but not touched while writing is in a **status line** under a thread's box
-(`chat-status-line`): the running background tasks, the sandbox, the permission mode, the MCP servers and side questions on the left, the
+(`chat-status-line`): the running background tasks, the sandbox, the permission mode, the MCP servers on the left, the
 context meter on the right. Its chips are a size smaller and say in words what the toolbar would only show as an
-icon (`Ask first`, `2 MCP`, `2 side questions`, `38% context`): they read `ChipPlaceContext` (`'status'`) and take
+icon (`Ask first`, `2 MCP`, `38% context`): they read `ChipPlaceContext` (`'status'`) and take
 `statusChip` instead of `toolbarChip`. On the new-thread page the permission mode and the MCP chip sit in the
 strip under the box, beside the schedule. The controls
 are quiet text and icons that take a background only on hover, with no dividers and no borders; a

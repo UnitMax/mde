@@ -6,6 +6,7 @@ import { isViewCall, isViewTool } from '@shared/view-tool'
 import { VIEW_INPUT_LIMIT } from '@shared/view-spec'
 import { FILE_MENTION_LIMIT, isMentionablePath } from '@shared/file-mentions'
 import { MCP_SERVER_NAME } from '@shared/mcp'
+import { SIDE_CHAT_SOURCE } from '@shared/side-chats'
 import { imageSize } from '../../image-size'
 import type {
   ChatAgent,
@@ -920,6 +921,13 @@ export function parseGeneratedText(value: unknown): string {
 export function holdsCompaction(value: unknown): boolean {
   const response = record(value)
   return Array.isArray(response?.data) && response.data.some((item) => record(item)?.type === 'compaction')
+}
+
+/** Whether the session inbox holds what was said in the side chat this thread was continued from, for its first message. */
+export function holdsSideChat(value: unknown): boolean {
+  const response = record(value)
+  return Array.isArray(response?.data) &&
+    response.data.some((item) => record(record(record(item)?.payload)?.metadata)?.source === SIDE_CHAT_SOURCE)
 }
 
 /** The session inbox: what the service holds for the agent, oldest first. */

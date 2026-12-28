@@ -359,7 +359,7 @@ export class InboxStore {
     for (const id of dropped) this.evicted(id)
   }
 
-  /** Forgets a thread; its draft, side questions and review decisions go with it. */
+  /** Forgets a thread; its draft, side chats and review decisions go with it. */
   remove(id: string): boolean {
     const thread = this.threads.get(id)
     if (!thread) return false

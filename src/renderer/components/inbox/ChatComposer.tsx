@@ -1,15 +1,15 @@
 import { ComposerAttachments, ComposerDropTarget } from '@/components/inbox/ComposerAttachments'
 import { forwardRef, type KeyboardEvent as ReactKeyboardEvent, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ForwardedRef, type ReactNode } from 'react'
-import { Mic, Paperclip, PenLine, File as FileIcon, Folder, Bot, Check, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
+import { Mic, Paperclip, PenLine, Bot, Check, ChevronDown, Hammer, ListChecks, LoaderCircle, Square } from 'lucide-react'
 import { readFileTreeDrop, isFileDrop } from '@/terminal/drop'
 import { TERMINAL_DROP_ATTRIBUTE, TERMINAL_DROP_EVENT, type TerminalDropDetail } from '@/terminal/reference-drag'
 import { terminalReferenceTokens } from '@shared/terminal-references'
 import { useInboxChat } from '@/store/inbox-chat'
 import type { ChatDelivery, ChatDraft, ChatDraftChoice, ChatDraftKey, ChatDraftRequest, ChatAgent, ChatFileEntry, ChatSkill, OpenCodeModelRef } from '@shared/types'
-import { fileMentionTokens, fileTriggerAt } from '@shared/file-mentions'
+import { fileTriggerAt } from '@shared/file-mentions'
 import { skillMentions, skillTriggerAt } from '@shared/skills'
 import { joinPairs, leadingPairs, MESSAGE_TEXT_LIMIT, tidySelection, type QuotePair } from '@/lib/chat-quote'
-import { applyFile, describeFile, enterFolder } from '@/lib/file-mentions'
+import { applyFile, enterFolder } from '@/lib/file-mentions'
 import { applySkill, filterSkills } from '@/lib/skills'
 import { applyCommand, filterCommands, parseInvocation, slashTriggerAt, type SlashCommand, type SlashInvocation } from '@/lib/slash-commands'
 import {
@@ -22,6 +22,8 @@ import { CompletionPicker, type CompletionItem } from '@/components/inbox/Comple
 import { ContextMeter, type ContextCompact } from '@/components/inbox/ContextMeter'
 import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
 import { onInboxComposerFocusRequest } from '@/lib/inbox-composer-focus'
+import { fileCompletion } from '@/components/inbox/file-completion'
+import { useFileMentions, type FileScope } from '@/components/inbox/use-file-mentions'
 import { ChatQuotePairs, type DraftQuote, type QuoteSource } from '@/components/inbox/ChatQuotePairs'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
 import { preferences, registerComposer, state as dictation, stop as stopDictation, toggle } from '@/voice/dictation'
@@ -191,17 +193,6 @@ const NO_SKILLS: ChatSkill[] = []
 const TOO_LONG = `A message can hold up to ${MESSAGE_TEXT_LIMIT.toLocaleString('en-US')} characters. Attach long logs as a file instead.`
 const NO_COMMANDS: readonly SlashCommand[] = []
 const NO_ITEMS: CompletionItem[] = []
-const NO_FILES: ChatFileEntry[] = []
-
-/** Typing in a name waits this long for a pause before the project is searched. */
-const FILE_SEARCH_MS = 60
-/** A path is checked against the project once typing has paused this long. */
-const FILE_CHECK_MS = 300
-/** A path that was not there when it was checked is looked for again after this long, since an agent may have made it since. */
-const FILE_MISSING_RECHECK_MS = 5000
-/** What was found about the paths a message writes after an `@`, by path. */
-type CheckedFiles = ReadonlyMap<string, { exists: boolean; at: number }>
-const NO_CHECKED: CheckedFiles = new Map()
 
 export interface ChatComposerProps {
   draftKey?: ChatDraftKey
@@ -256,7 +247,7 @@ export interface ChatComposerProps {
   footer?: ReactNode
   /**
    * The quiet line under the box, for what is good to know about the thread but not touched while writing: the
-   * permissions, the MCP servers, side questions, the sandbox. The context meter joins it on the right.
+   * permissions, the MCP servers, the sandbox. The context meter joins it on the right.
    */
   status?: ReactNode
   /**
@@ -269,13 +260,11 @@ export interface ChatComposerProps {
    * command, not a message to send. The new-thread page has none, because a command acts on a thread.
    */
   commands?: readonly SlashCommand[]
-  /** Escape was pressed in the box and nothing in the box used it; return true when the page did (it closed something). */
-  onEscape?: () => boolean
   /**
    * The folder (new thread) or thread whose files an `@` offers, and whose files a message may name. Without
    * it the box has no file picker.
    */
-  fileScope?: { folderId: string } | { threadId: string }
+  fileScope?: FileScope
   /**
    * Whether an Inbox terminal pane can be dropped into the message. A sandbox thread has no MDE MCP to read it
    * through, so its box takes none: it does not light up, and a pane let go over it is not put in.
@@ -334,7 +323,6 @@ export const ChatComposer = forwardRef(function ChatComposer({
   status,
   unavailable,
   commands = NO_COMMANDS,
-  onEscape,
   fileScope,
   terminalDrops = true,
   suggestion = null,
@@ -495,7 +483,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
   // since the person may install it in between, and shown until no terminal is left in the message.
   const [mcpNotice, setMcpNotice] = useState<'missing' | 'outdated' | null>(null)
   const checkMdeMcp = async (): Promise<void> => {
-    const place = scope.current
+    const place = fileScope
     if (!place) return
     const target = 'threadId' in place
       ? useWorkspace.getState().inboxThreads.find((thread) => thread.id === place.threadId)?.target
@@ -576,78 +564,11 @@ export const ChatComposer = forwardRef(function ChatComposer({
     [commands, cursor, text],
   )
   // An `@word` at the caret lists the files and folders of the project that fit it. Which place that is comes
-  // from the page; the answer is only kept for the place and the word it was asked for.
-  const scopeKey = fileScope ? ('folderId' in fileScope ? `folder:${fileScope.folderId}` : `thread:${fileScope.threadId}`) : null
-  const scope = useRef(fileScope)
-  scope.current = fileScope
-  const fileTrigger = useMemo(
-    () => (!slashTrigger && scopeKey && cursor?.text === text ? fileTriggerAt(text, cursor.at) : null),
-    [slashTrigger, scopeKey, cursor, text],
-  )
-  const [fileResults, setFileResults] = useState<{ scope: string; query: string; entries: ChatFileEntry[] } | null>(null)
+  // from the page.
+  const mentions = useFileMentions({ scope: fileScope, text, cursor, enabled: !slashTrigger })
+  const { trigger: fileTrigger, entries: fileEntries, ranges: mentionRanges } = mentions
   // The folder Tab last stepped into: Tab again before its list has come finishes it, as the list would.
   const enteredFolder = useRef<string | null>(null)
-  const fileQuery = fileTrigger?.query ?? null
-  useEffect(() => {
-    if (fileQuery === null || !scopeKey) {
-      setFileResults(null)
-      return undefined
-    }
-    let current = true
-    // The list stays as it was until the answer for the longer word arrives, so it does not blink while typing.
-    const timer = window.setTimeout(() => {
-      Promise.resolve()
-        .then(() => window.api.chat.files({ ...scope.current!, query: fileQuery }))
-        .catch((): ChatFileEntry[] => [])
-        .then((entries) => { if (current) setFileResults({ scope: scopeKey, query: fileQuery, entries }) })
-    }, FILE_SEARCH_MS)
-    return () => { current = false; window.clearTimeout(timer) }
-  }, [fileQuery, scopeKey])
-  const fileEntries = fileTrigger && fileResults?.scope === scopeKey ? fileResults.entries : NO_FILES
-  // What the project is known to have of the paths the message writes: they are marked as files in the text, and
-  // the sender attaches them. A path that is still being typed is not asked about.
-  const [checked, setChecked] = useState<{ scope: string; paths: CheckedFiles }>({ scope: '', paths: NO_CHECKED })
-  const known = checked.scope === scopeKey ? checked.paths : NO_CHECKED
-  const remember = (found: ReadonlyMap<string, boolean>): void => {
-    const at = Date.now()
-    // What was found belongs to the place it was asked of; another place starts over.
-    setChecked((current) => {
-      const paths = new Map(current.scope === scopeKey ? current.paths : NO_CHECKED)
-      for (const [path, exists] of found) paths.set(path, { exists, at })
-      return { scope: scopeKey ?? '', paths }
-    })
-  }
-  useEffect(() => {
-    if (!scopeKey || !text.includes('@')) return undefined
-    const caret = cursor?.text === text ? cursor.at : -1
-    const now = Date.now()
-    const unknown = [...new Set(fileMentionTokens(text)
-      .filter((token) => !(caret >= token.start && caret <= token.end))
-      .map((token) => token.path))]
-      .filter((path) => {
-        const entry = known.get(path)
-        return !entry || (!entry.exists && now - entry.at > FILE_MISSING_RECHECK_MS)
-      })
-      .slice(0, 20)
-    if (unknown.length === 0) return undefined
-    const timer = window.setTimeout(() => {
-      Promise.resolve()
-        .then(() => window.api.chat.checkFiles({ ...scope.current!, paths: unknown }))
-        .catch((): ChatFileEntry[] => [])
-        .then((found) => {
-          const existing = new Set(found.map((entry) => entry.path))
-          remember(new Map(unknown.map((path) => [path, existing.has(path)])))
-        })
-    }, FILE_CHECK_MS)
-    return () => window.clearTimeout(timer)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, cursor, scopeKey, known])
-  const mentionRanges = useCallback(
-    (value: string) => fileMentionTokens(value)
-      .filter((token) => known.get(token.path)?.exists)
-      .map((token) => ({ from: token.start, to: token.end })),
-    [known],
-  )
   const trigger = useMemo(
     () => (!slashTrigger && !fileTrigger && skills.length > 0 && cursor?.text === text ? skillTriggerAt(text, cursor.at) : null),
     [slashTrigger, fileTrigger, skills, cursor, text],
@@ -672,7 +593,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     setText(value)
     setCursor({ text: value, at: value.length })
     // A suggestion that ends in a $word or is one slash word is ready to send, without opening a list.
-    setDismissed(completionKey(value, value.length, commands.length > 0, scopeKey !== null))
+    setDismissed(completionKey(value, value.length, commands.length > 0, fileScope !== undefined))
     persist(value)
   }
   // The message as a command, when it starts with the name of one.
@@ -847,7 +768,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     persist(next.text)
     setCursor({ text: next.text, at: next.caret })
     // The file is known to be there, so it is marked at once and not after the check.
-    remember(new Map([[entry.path, true]]))
+    mentions.found(entry.path)
   }
   const completeCommand = (command: SlashCommand): void => {
     if (!slashTrigger) return
@@ -892,9 +813,10 @@ export const ChatComposer = forwardRef(function ChatComposer({
       if (attached.length) setQuotes(attached)
       persist(written, quotes)
       setError(ipcErrorMessage(reason, `Could not run /${command.name}.`))
-    } finally {
       setFocusAt(0)
+      return
     }
+    if (!command.movesFocus) setFocusAt(0)
   }
   // Enter, a click and Tab on a row of the open list. A command that takes an argument is written into the
   // box to be finished; one that takes nothing runs, unless it is only being completed (Tab).
@@ -903,7 +825,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       if (fileTrigger) {
         // Tab steps into a folder, like a shell; Tab on the folder itself (the first row once in it) and Enter finish.
         // Before the list for a folder just stepped into has come, Tab finishes that folder and Enter waits.
-        if (fileResults?.query !== fileTrigger.query) {
+        if (mentions.entriesFor !== fileTrigger.query) {
           if (completeOnly && enteredFolder.current === fileTrigger.query) pickFile({ path: fileTrigger.query, directory: true })
           return
         }
@@ -932,7 +854,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     setText(body)
     setCursor({ text: body, at: body.length })
     // A recalled message that ends in a $word, or is one slash word, is ready to edit or send, without opening a list.
-    setDismissed(completionKey(body, body.length, commands.length > 0, scopeKey !== null))
+    setDismissed(completionKey(body, body.length, commands.length > 0, fileScope !== undefined))
     persist(body, attached)
   }
   const recallMessage = (event: KeyboardEvent): void => {
@@ -1066,12 +988,6 @@ export const ChatComposer = forwardRef(function ChatComposer({
         return
       }
     }
-    // With no list to close, Escape belongs to the page: it closes the side question shown above the box.
-    if (event.key === 'Escape' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && onEscape?.()) {
-      event.preventDefault()
-      event.stopPropagation()
-      return
-    }
     // Up from the very start of the box goes to the answer to the last quote.
     if (event.key === 'ArrowUp' && quotes.length > 0 && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey &&
       messageRef.current?.caret() === 0 && !messageRef.current.hasSelection()) {
@@ -1180,18 +1096,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
         testId: `slash-option-${command.name}`,
       }))
       : fileTrigger
-        ? fileEntries.map((entry) => {
-          const { name, folder } = describeFile(entry.path)
-          const self = entry.directory && entry.path === fileTrigger.query
-          return {
-            key: entry.path,
-            label: name,
-            hint: self ? 'this folder' : undefined,
-            description: folder || undefined,
-            icon: entry.directory ? <Folder aria-hidden className="h-3.5 w-3.5" /> : <FileIcon aria-hidden className="h-3.5 w-3.5" />,
-            testId: `file-option-${entry.path}`,
-          }
-        })
+        ? fileEntries.map((entry) => fileCompletion(entry, fileTrigger.query))
       : matches.map((skill) => ({
         key: skill.id,
         label: `$${skill.id}`,

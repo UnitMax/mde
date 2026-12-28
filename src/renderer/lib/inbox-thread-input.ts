@@ -3,7 +3,7 @@
  * attaches it as a quote above its message box), and whoever has text to send, such as the Inbox terminal,
  * hands it over by thread id.
  */
-type ThreadInput = (text: string) => void
+type ThreadInput = (text: string, from?: string) => void
 
 const inputs = new Map<string, ThreadInput>()
 
@@ -15,11 +15,12 @@ export function registerThreadInput(threadId: string, input: ThreadInput): () =>
   }
 }
 
-/** Gives the text to the thread. False when the thread is not open, so there is nowhere to put it. */
-export function sendTextToThread(threadId: string, text: string): boolean {
+/** Gives the text to the thread; `from` names where it is from, for its card. False when the thread is not open, so there is nowhere to put it. */
+export function sendTextToThread(threadId: string, text: string, from?: string): boolean {
   const input = inputs.get(threadId)
   if (!input || !text.trim()) return false
-  input(text)
+  if (from === undefined) input(text)
+  else input(text, from)
   return true
 }
 

@@ -155,10 +155,9 @@ import type {
   ChatUsageState,
   ChatBackgroundState,
   ChatSetDeliveryRequest,
-  ChatAsideRequest,
-  ChatAsideAnswer,
-  ChatAsideEntry,
-  ChatAsideHistoryRequest,
+  ChatSideAskRequest,
+  ChatSideRequest,
+  ChatSideTurn,
   ChatSuggestRequest,
   ChatSuggestion,
   ChatGoal,
@@ -668,7 +667,7 @@ export function registerIpcHandlers(
   })
   handle<void, StoredDraftSize[]>(IpcChannels.storedDrafts, () => chat.draftSizes())
   handle<void, void>(IpcChannels.storedReveal, async () => { await shell.openPath(inbox.dataFolder) })
-  handle<void, void>(IpcChannels.storedSideChatsClear, () => chat.clearAsides())
+  handle<void, void>(IpcChannels.storedSideChatsClear, () => chat.clearSideChats())
   handle<{ name: string }, void>(IpcChannels.storedDamagedRemove, ({ name }) => removeDamagedCopy(inbox.dataFolder, name))
   handle<{ place: EarlierPlace }, void>(IpcChannels.storedEarlierRemove, ({ place }) =>
     removeEarlierData({ folder: inbox.dataFolder, roaming: inbox.roamingFolder }, place))
@@ -936,8 +935,10 @@ export function registerIpcHandlers(
   handle<ChatSendRequest, ChatPendingMessage | null>(IpcChannels.chatSend, (req) => chat.send(req))
   handle<ChatDiscardPendingRequest, void>(IpcChannels.chatDiscardPending, (req) => chat.discardPending(req))
   handle<ChatSetDeliveryRequest, void>(IpcChannels.chatSetDelivery, (req) => chat.setDelivery(req))
-  handle<ChatAsideRequest, ChatAsideAnswer>(IpcChannels.chatAside, (req) => chat.aside(req))
-  handle<ChatAsideHistoryRequest, ChatAsideEntry[]>(IpcChannels.chatAsideHistory, (req) => chat.asideHistory(req))
+  handle<ChatSideAskRequest, ChatSideTurn | null>(IpcChannels.chatSideAsk, (req) => chat.askSideChat(req))
+  handle<ChatSideRequest, void>(IpcChannels.chatSideStop, (req) => chat.stopSideChat(req))
+  handle<ChatThreadRequest, ChatSideTurn[]>(IpcChannels.chatSideTurns, (req) => chat.sideTurns(req))
+  handle<ChatSideRequest, void>(IpcChannels.chatSideDelete, (req) => chat.deleteSideChat(req))
   handle<ChatSuggestRequest, ChatSuggestion>(IpcChannels.chatSuggest, (req) => chat.suggest(req))
   handle<ChatMcpRequest, ChatMcpState>(IpcChannels.chatMcp, (req) => chat.mcpList(req))
   handle<ChatUsageRequest, ChatUsageState>(IpcChannels.chatUsage, (req) => chat.usage(req))

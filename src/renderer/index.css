@@ -2329,9 +2329,14 @@
   }
 }
 
-/* The answer to a side question (ChatAside) settles in the same way. */
-.chat-aside {
+/* The answers of a side chat (InboxSideChat) settle in the same way. They are a size below the conversation's. */
+.side-chat-answer {
   animation: mde-pending-in 180ms ease-out;
+}
+
+/* The editor ends an answer that ends in a list with an empty paragraph, which would be a blank line under it. */
+.side-chat-answer .ProseMirror > p:last-child:has(> br.ProseMirror-trailingBreak:only-child) {
+  display: none;
 }
 
 /* The goal card (ChatGoalCard) settles in too, and a light runs along its top edge while the agent works toward the goal. */
@@ -2354,7 +2359,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .chat-pending,
-  .chat-aside,
+  .side-chat-answer,
   .chat-goal {
     animation: none;
   }

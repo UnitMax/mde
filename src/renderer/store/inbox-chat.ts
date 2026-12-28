@@ -67,6 +67,8 @@ export interface ChatThreadState {
   pending: ChatPendingMessage[]
   /** Whether OpenCode holds a compaction until the agent is done. Kept when a refetch cannot say. */
   compactionHeld: boolean
+  /** Whether OpenCode holds the side chat this thread was continued from, for its first message. As `compactionHeld`. */
+  sideChatHeld?: boolean
   /** The thread's goal (`/goal`), or null for none. Kept up to date by the service's goal events. */
   goal: ChatGoal | null
   /**
@@ -181,7 +183,7 @@ interface InboxChatStore {
    * touched. With `focus`, the new thread's box takes the caret even when there is no text to put in it.
    * A rejection means no thread was made.
    */
-  forkThread: (threadId: string, input?: { messageId: string; text: string }, options?: { focus?: boolean }) => Promise<InboxThread>
+  forkThread: (threadId: string, input?: { messageId: string; text: string }, options?: { focus?: boolean; sideChatId?: string }) => Promise<InboxThread>
   /**
    * Gives a thread another permission mode; a working agent follows it from its next step. A rejection means the
    * thread keeps the mode it had.
@@ -504,6 +506,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
               revert: page.revert === undefined ? thread.revert : page.revert,
               pending: mergePending(thread.pending, read, messages),
               compactionHeld: page.compactionHeld ?? thread.compactionHeld,
+              sideChatHeld: page.sideChatHeld ?? thread.sideChatHeld,
             }
           })
         } catch (error) {
@@ -660,7 +663,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
     },
 
     forkThread: async (threadId, input, options) => {
-      const result = await window.api.chat.fork({ threadId, ...(input ? { messageId: input.messageId } : {}) })
+      const result = await window.api.chat.fork({ threadId, ...(input ? { messageId: input.messageId } : {}), ...(options?.sideChatId ? { sideChatId: options.sideChatId } : {}) })
       const forkId = result.thread.id
       const workspace = useWorkspace.getState()
       workspace.upsertInboxThread(result.thread)

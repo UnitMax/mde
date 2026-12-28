@@ -21,6 +21,8 @@ export interface SlashCommand {
    * leave the box. Only when something is written: a command run on its own leaves them for the next message.
    */
   takesQuotes?: boolean
+  /** Running it takes the keyboard elsewhere, so the box does not take it back. */
+  movesFocus?: boolean
   /** Does the work. A rejection puts the text back in the box and is shown under it. */
   run: (args: string) => void | Promise<void>
 }
@@ -93,10 +95,10 @@ export function parseInvocation(commands: readonly SlashCommand[], text: string)
  * thread, which has no conversation yet, has nothing to ask about, fork or compact, so it gives `goal` alone.
  */
 export interface SlashActions {
-  /** Asks a side question about the conversation; the answer is shown apart from it. */
-  ask?: (question: string) => void | Promise<void>
-  /** Opens the thread's earlier side questions; left out while it has none. */
-  asked?: () => void
+  /** Asks a question in a new side chat, which opens beside the conversation. */
+  ask?: (question: string) => void
+  /** Opens the thread's side chats: the last one, or a new one when there is none. */
+  sideChats?: () => void
   /** Forks the whole conversation into a new thread, which is opened. */
   fork?: () => void | Promise<void>
   /** Compacts the conversation: it is summarized to free up context. */
@@ -107,17 +109,20 @@ export interface SlashActions {
 
 /** The commands of the Inbox message box that `actions` can do. A new one is another entry here, with what it needs added to {@link SlashActions}. */
 export function slashCommands(actions: SlashActions): SlashCommand[] {
-  const { ask, fork, compact, goal } = actions
+  const { ask, sideChats, fork, compact, goal } = actions
   const commands: SlashCommand[] = []
   if (ask) {
     commands.push({
       name: 'btw',
-      description: 'Ask a side question. It is answered from this conversation and not added to it.',
-      // On its own it opens the earlier side questions, once there are any.
-      argument: { hint: 'your question', required: !actions.asked },
+      aliases: ['side'],
+      description: 'Ask on the side. The answer opens beside the conversation and is not added to it.',
+      // On its own it opens the side chats.
+      argument: { hint: 'your question', required: !sideChats },
       // A question about a quoted passage needs the passage: the model cannot tell which part was meant.
       takesQuotes: true,
-      run: (question) => question ? ask(question) : actions.asked?.(),
+      // A follow-up is written in the side chat's own box.
+      movesFocus: true,
+      run: (question) => question ? ask(question) : sideChats?.(),
     })
   }
   if (fork) {

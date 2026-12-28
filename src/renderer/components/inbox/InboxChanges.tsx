@@ -21,6 +21,7 @@ import { useInboxBrowser } from '@/store/inbox-browser'
 import { InboxBrowser } from './InboxBrowser'
 import { useInboxSavedPermissions } from '@/store/inbox-saved-permissions'
 import { InboxActivityBar, SIDEBAR_TAB_LABELS, tabsFor, type SidebarTab } from './InboxActivityBar'
+import { InboxSideChat } from './InboxSideChat'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
 import { cn } from '@/lib/utils'
@@ -653,6 +654,7 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
         {tab === 'tools' && thread && <SidebarPanel tab="tools" testId="inbox-tools-panel"><InboxToolCalls thread={thread} /></SidebarPanel>}
         {tab === 'subagents' && thread && <SidebarPanel tab="subagents" testId="inbox-subagents-panel"><InboxSubagents thread={thread} /></SidebarPanel>}
         {tab === 'images' && thread && <SidebarPanel tab="images" testId="inbox-images-panel"><InboxImages thread={thread} /></SidebarPanel>}
+        {tab === 'side' && thread && <InboxSideChat key={thread.id} thread={thread} />}
         {tab === 'terminal' && <TerminalAside />}
         {tab === 'todo' && <TodoPanel />}
         {tab === 'browser' && <SidebarPanel tab="browser" testId="inbox-browser-panel"><InboxBrowser /></SidebarPanel>}

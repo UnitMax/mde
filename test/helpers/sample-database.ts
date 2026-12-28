@@ -1,8 +1,8 @@
-import { InboxAsideHistory } from '../../src/main/inbox/asides'
 import { InboxAutomations } from '../../src/main/inbox/automations'
 import { InboxDraftStore } from '../../src/main/inbox/drafts'
 import { ReviewHistory } from '../../src/main/inbox/review-history'
 import { InboxStore } from '../../src/main/inbox/store'
+import { SideChats } from '../../src/main/inbox/side-chats'
 import { ToolReviewerSettingsStore } from '../../src/main/inbox/tool-reviewer-settings'
 import { BrowserHistory } from '../../src/main/browser-history'
 import { AgentTerminals } from '../../src/main/mcp/agent-terminals'
@@ -55,9 +55,9 @@ export async function fillSample(db: Database): Promise<void> {
   await drafts.add('thread:ses_one', 'notes.txt', 'text/plain', new Uint8Array([1, 2, 3]))
   await drafts.text('draft:drf_new', 'A new thread', { folderId: 'fld_app', choice: { agent: 'build', worktree: { base: 'main' } } })
   await drafts.save()
-  const asides = new InboxAsideHistory(db, () => 5)
-  asides.add('ses_one', 'Why?', 'Because.')
-  asides.add('ses_one', 'And then?', 'Nothing.')
+  const sideChats = new SideChats(db, () => 5)
+  sideChats.add('ses_one', { chatId: 'chat_1', question: 'Why?', answer: 'Because.', messageId: 'msg_1', sourceId: 'msg_0' })
+  sideChats.add('ses_one', { chatId: 'chat_1', question: 'And then?', answer: 'Nothing.', messageId: 'msg_2' })
   const reviews = new ReviewHistory(db)
   reviews.add('ses_one', { callId: 'prt_1', by: 'model', decision: 'once', reason: 'Only reads', model: 'reviewer', at: 5, ms: 20 })
   reviews.add('ses_one', { callId: 'prt_2', by: 'you', decision: 'reject', at: 6 })
@@ -115,7 +115,8 @@ export async function readSample(db: Database): Promise<Record<string, unknown>>
     draft: own,
     attachment: [...await drafts.bytes('thread:ses_one', own.attachments[0]!.id)],
     newThreads: await drafts.list(),
-    asides: threads.map((id) => new InboxAsideHistory(db).list(id)),
+    // What 0.3.0 called them; the samples of releases keep the name.
+    asides: threads.map((id) => new SideChats(db).list(id)),
     reviews: threads.map((id) => new ReviewHistory(db).list(id)),
     automations: scheduled.list(),
     todo: await loadWorkspace(),

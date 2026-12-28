@@ -59,9 +59,10 @@ The database holds:
 - **Inbox projects**: the folders you add (path, target, name, the icon you picked for it — the name of a built-in icon and its color, or one emoji — and timestamps; at most 200), the worktrees MDE created for you (the same record and a name made from the folder and branch; at most 100, so that more conversations can be started in them) and the folder, model and agent
   you last chose in the Inbox composer (kept apart for sandbox threads).
 - **Unsent messages** and copies of their attachments (see **Inbox attachments and saved drafts**).
-- **Side questions**: the answered `/btw` side questions of each
-  Inbox thread (the question, the answer and when it arrived, the newest 20 per thread), so they can
-  be read again after their card is closed and after a restart. They do not expire otherwise.
+- **Side chats**: the answered `/btw` questions of each Inbox thread (the question, the answer, when it arrived, and
+  the IDs of the messages it was asked at and about; the newest 20 side chats per thread), so they can be read and
+  continued after a restart. They do not expire otherwise. You can delete one from its menu, or all of them in
+  Settings → Stored data.
 - **Review decisions**: for each tool call in an "Auto (reviewed)" thread, who
   decided about it (the reviewer's rules or model, or you), what (allowed once, always allowed or
   rejected), when, the model's name and how long the review took, and the reviewer's reason, at most 300 characters,
@@ -106,7 +107,7 @@ The database holds:
   bridge MDE asked OpenCode to stop, so it can ask OpenCode to start them again. Nothing else.
 - **The window's settings**, listed below.
 
-What belongs to an Inbox conversation (its unsent message with the attachments, its side questions and its review
+What belongs to an Inbox conversation (its unsent message with the attachments, its side chats and its review
 decisions) is deleted together with it, also when it drops out beyond the limit. When MDE saves a deletion or edit,
 it normally clears the old content from both `mde.db` and `mde.db-wal` within about a second. Copies that a file system,
 an SSD or a backup keeps are out of its reach.
@@ -281,11 +282,12 @@ file or folder, MDE gives the service its address and where it was written; the 
 (or lists the folder) itself and sends it to the model provider you chose with the message, as it does for
 any attachment, and returns it with the conversation. The draft keeps only the text you typed.
 
-The message box's `/btw` side question sends the question to the same local service, which answers it
-from the conversation as it stands and may send that conversation and the question to the model provider
-you chose, as it does for any message. It does not add either to the conversation. MDE keeps each
-answered question and its answer for the thread in its database (see above), unencrypted, so they
-can be read again; a question that failed is not kept.
+A side chat (`/btw`) sends each question to the same local service, with what was said in that side chat before and the
+addresses of the project files its questions name. The service answers from the conversation as it stands and may send
+the conversation, the side chat and those files to the model provider you chose, as it does for any message. It adds
+nothing to the conversation. MDE keeps each answered question and its answer in its database (see above), unencrypted;
+a question that failed or was stopped is not kept. **Continue as thread** gives what was said to the new conversation,
+which OpenCode keeps like any other.
 
 The next-message suggestion (off by default; Inbox settings → "Suggest next message") works the same way:
 five seconds after a thread's turn ends, MDE asks the same local service to guess your next message from
@@ -656,7 +658,7 @@ Conversation caches and terminal scrollback are not intentionally persisted, but
 swap, diagnostics and crash dumps can contain process memory. Some console errors include paths or
 command diagnostics; no remote MDE log uploader is configured.
 
-Parking a thread does not delete it. Removing a thread removes MDE's record, its draft, its side questions and its review decisions, not
+Parking a thread does not delete it. Removing a thread removes MDE's record, its draft, its side chats and its review decisions, not
 OpenCode's conversation history, provider data, shell history or backups. A thread that drops out beyond the 5,000-thread limit
 loses all of these at once. Removing a project leaves
 its drafts. Worktrees and their branches have the separate lifecycle described above.

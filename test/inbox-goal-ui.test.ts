@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatGoal, ChatGoalRequest, ChatMessage, ChatMessagesPage, ChatOptions, ChatRequests, InboxFolder, InboxThread } from '../src/shared/types'
 import { GOAL_REVIEW_DELAY_MS, GOAL_WAIT_DELAY_MS } from '../src/renderer/components/inbox/ChatGoalCard'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
-import { useInboxAside } from '../src/renderer/store/inbox-aside'
+import { useSideChats } from '../src/renderer/store/side-chats'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { messageInput, pressMessageKey, setMessageText } from './helpers/chat-input'
@@ -121,7 +121,7 @@ beforeEach(() => {
     selectedInboxThreadId: 'ses_one',
   })
   useInboxChat.setState({ folders: [folder], composer: { folderId: 'fld_app' }, foldersLoaded: true, options: {}, threads: {}, recent: [], titleRegenerations: {} })
-  useInboxAside.setState({ threads: {} })
+  useSideChats.setState({ threads: {} })
 })
 afterEach(async () => {
   for (const root of roots.splice(0)) await act(async () => root.unmount())

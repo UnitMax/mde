@@ -33,7 +33,7 @@ import { initWorkspaceStore } from './store/workspace'
 import { InboxStore } from './inbox/store'
 import { InboxRecorder } from './inbox/recorder'
 import { readThreadPreview } from './inbox/preview'
-import { InboxAsideHistory } from './inbox/asides'
+import { SideChats } from './inbox/side-chats'
 import { ReviewHistory } from './inbox/review-history'
 import { InboxAutomations } from './inbox/automations'
 import { InboxDraftStore } from './inbox/drafts'
@@ -559,7 +559,7 @@ if (bridgeLaunch) {
     const toolReviewer = toolReviewerSettings = new ToolReviewerSettingsStore(db, keyCipher)
     inboxChat = new InboxChatService({
       drafts: inboxDrafts,
-      asides: new InboxAsideHistory(db),
+      sideChats: new SideChats(db),
       worktrees: new InboxWorktrees(),
       thumbnail: previewAttachment,
       client: serviceClient,

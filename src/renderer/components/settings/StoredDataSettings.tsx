@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button'
 import { SwitchRow } from '@/components/ui/switch'
 import { formatFileSize } from '@/lib/file-viewer'
 import { ipcErrorMessage } from '@/lib/ipc-error'
-import { useInboxAside } from '@/store/inbox-aside'
+import { useSideChats } from '@/store/side-chats'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { useInboxView } from '@/store/inbox-view'
 import { useSandboxOverview } from '@/store/sandbox-overview'
@@ -206,20 +206,20 @@ export function StoredDataSettings({ onSection }: { onSection: (section: Setting
         <SettingRow
           testId="stored-side-chats"
           icon={icon(MessageCircleQuestionMark)}
-          title="Side questions"
+          title="Side chats"
           description={data?.sideChats.count
             ? `${data.sideChats.count} in ${plural(data.sideChats.threads, 'thread')}. Each is deleted with its thread.`
-            : 'Asked with /btw, with their answers. Each is deleted with its thread.'}
+            : 'What was asked with /btw, with the answers. Each is deleted with its thread.'}
           keywords="btw side chats questions answers stored data privacy sensitive delete"
           control={<Amount size={size(data?.sideChats.bytes)} color={COLORS.sideChats}>
             {!!data?.sideChats.count && (
               <RowButton data-testid="stored-side-chats-clear" onClick={() => setQuestion({
-                title: `Delete ${data.sideChats.count === 1 ? 'the side question' : `all ${data.sideChats.count} side questions`}?`,
+                title: `Delete ${data.sideChats.count === 1 ? 'the side chat' : `all ${data.sideChats.count} side chats`}?`,
                 text: 'This deletes the questions and answers of every thread and cannot be undone. The threads stay.',
-                action: 'Delete side questions',
+                action: 'Delete side chats',
                 run: async () => {
                   await window.api.storedData.clearSideChats()
-                  useInboxAside.getState().forgetHistory()
+                  useSideChats.getState().forgetAll()
                 },
               })}>Delete…</RowButton>
             )}

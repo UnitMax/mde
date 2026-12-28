@@ -510,37 +510,15 @@ describe('the skills shown in the text', () => {
 })
 
 describe('Escape in the message box', () => {
-  it('closes the open list and nothing else', async () => {
+  it('closes the open list, and goes no further', async () => {
     const { all } = makeCommands()
-    const onEscape = vi.fn(() => true)
-    const { container, box } = await setup({ commands: all, onEscape })
+    const { container, box } = await setup({ commands: all })
+    const outside = vi.fn()
+    window.addEventListener('keydown', outside)
     await type(box, '/')
     await press(box, 'Escape')
+    window.removeEventListener('keydown', outside)
     expect(picker(container)).toBeNull()
-    expect(onEscape).not.toHaveBeenCalled()
-  })
-
-  it('is the page\'s when no list is open, and is used up when the page closed something', async () => {
-    const onEscape = vi.fn(() => true)
-    const { box } = await setup({ onEscape })
-    const used = await press(box, 'Escape')
-    expect(onEscape).toHaveBeenCalledOnce()
-    expect(used.defaultPrevented).toBe(true)
-  })
-
-  it('is left alone when the page had nothing to close', async () => {
-    const onEscape = vi.fn(() => false)
-    const { box } = await setup({ onEscape })
-    const unused = await press(box, 'Escape')
-    expect(onEscape).toHaveBeenCalledOnce()
-    expect(unused.defaultPrevented).toBe(false)
-  })
-
-  it('is not the page\'s with a modifier held', async () => {
-    const onEscape = vi.fn(() => true)
-    const { box } = await setup({ onEscape })
-    await press(box, 'Escape', { shiftKey: true })
-    await press(box, 'Escape', { ctrlKey: true })
-    expect(onEscape).not.toHaveBeenCalled()
+    expect(outside).not.toHaveBeenCalled()
   })
 })

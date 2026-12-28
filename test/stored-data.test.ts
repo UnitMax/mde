@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, w
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { InboxAsideHistory } from '../src/main/inbox/asides'
+import { SideChats } from '../src/main/inbox/side-chats'
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { dataFolderLaunch, parseDataFolder } from '../src/main/opencode/data-folder'
 import { browserDataBytes, removeSiteLogs } from '../src/main/browser-data'
@@ -34,9 +34,9 @@ describe('what is stored', () => {
     // A sent message leaves an empty draft behind, which is not one.
     await drafts.text('thread:ses_b', ' \n')
     await drafts.save()
-    const asides = new InboxAsideHistory(db)
-    asides.add('ses_a', 'Wh\u00fc?', 'Yes')
-    asides.add('ses_a', 'And?', 'No')
+    const sideChats = new SideChats(db)
+    sideChats.add('ses_a', { chatId: 'c1', question: 'Wh\u00fc?', answer: 'Yes' })
+    sideChats.add('ses_a', { chatId: 'c2', question: 'And?', answer: 'No' })
     db.run('INSERT INTO browser_page VALUES (?, ?, ?)', 'http://localhost/', 'App', 1)
     db.run('INSERT INTO sandbox VALUES (?, ?, ?)', 'sbx', 0, '{}')
     const data = await storedData({ db, folder, browserBytes: async () => 120, keys })
@@ -50,7 +50,7 @@ describe('what is stored', () => {
       { key: 'draft:drf_1', preview: '', files: 1, attachmentName: 'log.txt', bytes: 5000, folderId: 'fld_app', updatedAt: expect.any(Number) },
       { key: 'thread:ses_a', preview: 'Unsent ä', files: 0, bytes: 9 },
     ])
-    asides.clear()
+    sideChats.clear()
     expect((await storedData({ db, folder, browserBytes: none, keys })).sideChats).toEqual({ count: 0, threads: 0, bytes: 0 })
   })
 

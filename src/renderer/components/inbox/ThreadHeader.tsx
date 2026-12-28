@@ -70,6 +70,10 @@ import { inboxChangesKey, useInboxChanges } from '@/store/inbox-changes'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxFind } from '@/store/inbox-find'
 import { useInboxHistory, useInboxHistoryAvailable } from '@/store/inbox-history'
+import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
+import { sideChatList } from '@/lib/side-chats'
+import { panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
+import { hideSideChats, useSideChats } from '@/store/side-chats'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
 import { useUnreportedSubagents } from '@/store/subagent-unreported'
 import { useWorkspace } from '@/store/workspace'
@@ -294,11 +298,38 @@ function ImagesButton({ threadId, directory }: { threadId: string; directory: st
 }
 
 /** The line between the counts and the tools, while there is a count. */
+/** How many side chats the thread has, opening them in the right-hand sidebar; pressed again, it puts them away. */
+function SideChatsButton({ threadId }: { threadId: string }): JSX.Element | null {
+  const state = useSideChats((store) => store.threads[threadId])
+  const count = useMemo(() => (state ? sideChatList(state.turns, state.asking).length : 0), [state])
+  const onTab = useInboxChanges((store) => store.tab === 'side')
+  const collapsed = useWorkspace((store) => store.fileTreeCollapsed)
+  const squeezed = useInboxRoom(panelSqueezedOut)
+  const shown = onTab && !collapsed && !squeezed
+  if (count === 0) return null
+  const label = `${count} side ${count === 1 ? 'chat' : 'chats'}`
+  return (
+    <button
+      type="button"
+      data-testid="inbox-thread-side-chats"
+      aria-pressed={shown}
+      aria-label={label}
+      title={`${label} (/btw). ${shown ? 'Hide' : 'Show'} them.`}
+      onClick={() => shown ? hideSideChats() : useSideChats.getState().show(threadId)}
+      className={cn(COUNT_BUTTON, 'font-medium text-fg-muted hover:text-fg', shown && 'bg-active text-fg hover:bg-active')}
+    >
+      <SlashCommandIcon name="btw" className={cn('h-3.5 w-3.5', state!.unseen.length > 0 && 'text-accent')} />
+      {count}
+    </button>
+  )
+}
+
 function CountsSeparator({ threadId }: { threadId: string }): JSX.Element | null {
+  const sideChats = useSideChats((store) => { const state = store.threads[threadId]; return Boolean(state && (state.turns.length > 0 || Object.keys(state.asking).length > 0)) })
   const changes = useInboxChanges((state) => state.entries[inboxChangesKey(threadId)]?.value)
   const calls = useInboxChat((state) => state.threads[threadId]?.messages.some((message) => message.kind === 'assistant' && message.parts.some((part) => part.kind === 'tool')))
   const pictures = useInboxChat((state) => state.threads[threadId]?.messages.some((message) => message.kind === 'user' && message.attachments?.some((file) => file.mime.startsWith('image/'))))
-  if (!(changes?.available && changes.fileCount > 0) && !calls && !pictures) return null
+  if (!(changes?.available && changes.fileCount > 0) && !calls && !pictures && !sideChats) return null
   return <span aria-hidden="true" className="mx-0.5 h-4 w-px shrink-0 bg-line" />
 }
 
@@ -450,6 +481,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
           <ToolsButton threadId={thread.id} />
           <SubagentsButton threadId={thread.id} />
           <ImagesButton threadId={thread.id} directory={thread.worktreeRemovedAt !== undefined ? null : thread.directory} />
+          <SideChatsButton threadId={thread.id} />
           <CountsSeparator threadId={thread.id} />
           <Button variant="ghost" size="icon" aria-label="Find in the thread" title="Find in the thread" data-testid="inbox-thread-find" className="text-fg-muted" onClick={find}>
             <Search className="h-3.5 w-3.5" />

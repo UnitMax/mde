@@ -102,10 +102,9 @@ import type {
   ChatPendingMessage,
   ChatSendRequest,
   ChatSetDeliveryRequest,
-  ChatAsideRequest,
-  ChatAsideAnswer,
-  ChatAsideEntry,
-  ChatAsideHistoryRequest,
+  ChatSideAskRequest,
+  ChatSideRequest,
+  ChatSideTurn,
   ChatSuggestRequest,
   ChatSuggestion,
   ChatGoal,
@@ -227,8 +226,10 @@ export const IpcChannels = {
   chatSend: 'chat:send',
   chatDiscardPending: 'chat:discard-pending',
   chatSetDelivery: 'chat:set-delivery',
-  chatAside: 'chat:aside',
-  chatAsideHistory: 'chat:aside-history',
+  chatSideAsk: 'chat:side-ask',
+  chatSideStop: 'chat:side-stop',
+  chatSideTurns: 'chat:side-turns',
+  chatSideDelete: 'chat:side-delete',
   chatSuggest: 'chat:suggest',
   chatMcp: 'chat:mcp',
   chatMcpSet: 'chat:mcp-set',
@@ -764,12 +765,17 @@ export interface RendererApi {
     /** Changes a held message between steering (read at the agent's next step) and queued (sent when it is done). */
     setDelivery(req: ChatSetDeliveryRequest): Promise<void>
     /**
-     * Asks a side question about a thread (the `/btw` command). The answer comes from the conversation as it
-     * stands and is not added to it; the agent is neither interrupted nor told.
+     * Asks a question in a side chat of a thread (`/btw`). The answer comes from the conversation as it stands and what
+     * was said in the side chat before, and is not added to the conversation; the agent is neither interrupted nor told.
+     * Null when it was stopped.
      */
-    aside(req: ChatAsideRequest): Promise<ChatAsideAnswer>
-    /** A thread's answered side questions, oldest first. */
-    asideHistory(req: ChatAsideHistoryRequest): Promise<ChatAsideEntry[]>
+    askSideChat(req: ChatSideAskRequest): Promise<ChatSideTurn | null>
+    /** Stops the answer a side chat is waiting for. */
+    stopSideChat(req: ChatSideRequest): Promise<void>
+    /** The answered questions of a thread's side chats, oldest first. */
+    sideTurns(req: ChatThreadRequest): Promise<ChatSideTurn[]>
+    /** Deletes a side chat. */
+    deleteSideChat(req: ChatSideRequest): Promise<void>
     /** Guesses the message the person would most likely send next in a thread; nothing is added to the conversation. */
     suggest(req: ChatSuggestRequest): Promise<ChatSuggestion>
     /** The MCP servers OpenCode has for a folder or thread, with how each stands. Never cached. */

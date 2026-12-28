@@ -225,7 +225,7 @@ the validated `chat:*` channels.
   lead to the thread), the project's saved "Always allow" approvals (listed by the thread's folder; one is removed only when
   that list holds it), session update, deleting a session (only that of a recorded
   thread, when the person ticked it in the delete dialog), staging or clearing a revert, fork, compact, one-off text generation for a
-  side question, running a slash command of the session, reading the goal plugin's state, listing or cancelling the inbox items the service holds for a busy agent, changing their
+  side chat, giving a new fork what was said in one, running a slash command of the session, reading the goal plugin's state, listing or cancelling the inbox items the service holds for a busy agent, changing their
   delivery, and listing, connecting and disconnecting MCP servers). The skill list (`GET /api/skill`)
   takes only the `location[directory]` query. OpenCode answers with each skill's full text and file path;
   the main process keeps the id, name and a one-line description and drops the rest, so neither reaches
@@ -251,15 +251,18 @@ the validated `chat:*` channels.
   `{ delivery }`; nothing else can be put in the body. `chat:send` returns the message as the service
   accepted it. Its payload may carry a `delivery` from the same fixed set (anything else is refused),
   which is added to the prompt body as the one extra field `delivery`; left out, nothing is sent. The
-  `chat:aside` channel (the `/btw` side question) accepts only a recorded thread ID and a `question` of
+  `chat:side-ask` channel (a question of a `/btw` side chat) accepts only a recorded thread ID, the side chat's ID (up to
+  200 characters, only ever compared with what MDE keeps), two optional message IDs and a `question` of
   ordinary prompt text: at most 100,000 characters, no control characters other than tab and line breaks,
   and not blank; any other field is refused. The main process, not the renderer, builds the prompt: it puts
   OpenCode's own side-question preamble (answer from what you already know; call no tools and take no
   actions) in front of the question and sends `POST /api/session/{sessionID}/generate` with the body
-  `{ prompt }`, with a longer timeout than the service's other calls because it is a model call. The service
+  `{ prompt }`, and `files` for the paths written after an `@` that the project really has, found as for a message, with a longer timeout than the service's other calls because it is a model call. The service
   writes nothing to the conversation for it. The answer is reduced to its text, stripped of control
   characters and cut at the chat text limit, and the renderer shows it with the same read-only Markdown as
-  assistant messages (raw HTML stays off). The `chat:fork` channel accepts only a recorded thread ID and an optional message ID
+  assistant messages (raw HTML stays off). The earlier questions and
+  answers in the prompt are the ones MDE kept, not text the renderer sends. `chat:side-stop`, `chat:side-turns` and
+  `chat:side-delete` take the same IDs and reach no service. The `chat:fork` channel accepts only a recorded thread ID, an optional side chat ID and an optional message ID
   of the same `msg_` form, and sends `POST /api/session/{sessionID}/fork` with the body
   `{ before }`, where `before` is that message ID or `null`. For a fork of the whole conversation the
   main process, not the renderer, decides what `before` is (see "Forking a thread" in

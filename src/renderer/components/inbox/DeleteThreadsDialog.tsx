@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { inboxThreadWorking, inboxWorktreeShared } from '@/lib/inbox'
 import { ipcErrorMessage } from '@/lib/ipc-error'
-import { useInboxAside } from '@/store/inbox-aside'
+import { useSideChats } from '@/store/side-chats'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useInboxView } from '@/store/inbox-view'
@@ -23,7 +23,7 @@ const counted = (count: number, one: string, many = `${one}s`): string => count 
 
 /** What goes from MDE with a single thread, naming only what there is. */
 function removedWith(draft: boolean, sideChats: number): string {
-  const parts = ['the thread', ...(draft ? ['its unsent message'] : []), ...(sideChats ? [sideChats === 1 ? 'its side question' : `its ${sideChats} side questions`] : [])]
+  const parts = ['the thread', ...(draft ? ['its unsent message'] : []), ...(sideChats ? [sideChats === 1 ? 'its side chat' : `its ${sideChats} side chats`] : [])]
   const last = parts.pop()!
   return parts.length ? `${parts.join(', ')} and ${last}` : last
 }
@@ -74,9 +74,9 @@ export function DeleteThreadsDialog({ threads: asked, onClose }: { threads: Inbo
   const threads = left.map((thread) => allThreads.find((item) => item.id === thread.id) ?? thread)
   const single = threads.length === 1 ? threads[0]! : null
   const draft = useInboxDrafts((state) => single !== null && state.threadDrafts.includes(single.id))
-  const sideChats = useInboxAside((state) => single ? state.threads[single.id]?.history.length ?? 0 : 0)
-  const loadAsides = useInboxAside((state) => state.load)
-  useEffect(() => { if (single) void loadAsides(single.id) }, [single?.id, loadAsides])
+  const sideChats = useSideChats((state) => single ? new Set(state.threads[single.id]?.turns.map((turn) => turn.chatId)).size : 0)
+  const loadSideChats = useSideChats((state) => state.load)
+  useEffect(() => { if (single) void loadSideChats(single.id) }, [single?.id, loadSideChats])
 
   // A sandbox's OpenCode only answers while its containers run, and deleting a thread does not start them.
   const reachable = (thread: InboxThread): boolean => {
@@ -132,7 +132,7 @@ export function DeleteThreadsDialog({ threads: asked, onClose }: { threads: Inbo
         <AlertDialogDescription className="text-pretty">
           {single
             ? `Removes ${removedWith(draft, sideChats)} from MDE.`
-            : 'Removes the threads from MDE, with their unsent messages and side questions.'}
+            : 'Removes the threads from MDE, with their unsent messages and side chats.'}
           {worktrees > 0 && ` Their ${counted(worktrees, 'worktree', 'worktrees')} ${worktrees === 1 ? 'is' : 'are'} kept.`}
         </AlertDialogDescription>
 

@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { useSubagentConversation } from '@/components/inbox/use-subagent-conversation'
 import { attachSubagentReports, turnStats } from '@/lib/chat'
-import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
+import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import { activityPlans, type RenderBlock } from '@/lib/chat-tools'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
@@ -147,11 +147,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
   const parentName = trail.length > 1 ? trail[trail.length - 2]!.label : (thread.customTitle ?? thread.title)
 
   const removed = thread.worktreeRemovedAt !== undefined
-  const fileSource = useMemo<ChatFileSource | null>(() => removed ? null : {
-    directory: thread.directory,
-    exists: createFileLookup((path) => window.api.files.list({ sessionId: thread.id, path })),
-    open: ({ path }, beside) => useWorkspace.getState().openFile(thread.id, path, beside || undefined),
-  }, [removed, thread.directory, thread.id])
+  const fileSource = useThreadFileSource(thread)
 
   const imageScope = useMemo<ChatImageScope>(() => ({
     threadId: thread.id,

@@ -156,25 +156,25 @@ describe('the Inbox commands', () => {
     const { ask, fork, compact, goal } = actions()
     const command = named('btw', slashCommands({ ask, fork, compact, goal }))
     expect(command).toMatchObject({ name: 'btw', argument: { required: true } })
-    expect(command.description).toMatch(/side question/)
+    expect(command.description).toMatch(/on the side/)
     await command.run('why SQLite?')
     expect(ask).toHaveBeenCalledWith('why SQLite?')
     expect(fork).not.toHaveBeenCalled()
     expect(compact).not.toHaveBeenCalled()
   })
 
-  it('opens the earlier side questions with /btw on its own once there are some, and still asks one that is given', async () => {
+  it('opens the side chats with /btw on its own, asks in a new one when a question is given, and leaves the keyboard to it', async () => {
     const ask = vi.fn()
-    const asked = vi.fn()
+    const sideChats = vi.fn()
     expect(named('btw', slashCommands({ ...actions(), ask })).argument).toEqual({ hint: 'your question', required: true })
-    const command = named('btw', slashCommands({ ...actions(), ask, asked }))
-    expect(command.argument?.required).toBe(false)
+    const command = named('btw', slashCommands({ ...actions(), ask, sideChats }))
+    expect(command).toMatchObject({ aliases: ['side'], movesFocus: true, argument: { hint: 'your question', required: false } })
     await command.run('')
-    expect(asked).toHaveBeenCalledOnce()
+    expect(sideChats).toHaveBeenCalledOnce()
     expect(ask).not.toHaveBeenCalled()
     await command.run('why?')
     expect(ask).toHaveBeenCalledWith('why?')
-    expect(asked).toHaveBeenCalledOnce()
+    expect(sideChats).toHaveBeenCalledOnce()
   })
 
   it('has /fork, which takes nothing and forks the whole conversation', async () => {

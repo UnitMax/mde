@@ -11,6 +11,7 @@ import {
 import { clickedSelection, conversationMarkdown, menuTarget, messageMarkdown, type MenuTarget } from '@/lib/chat-menu'
 import { quoteBlock } from '@/lib/chat-quote'
 import { ipcErrorMessage } from '@/lib/ipc-error'
+import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
 import { WebLinkMenuItems } from '@/components/WebLinkMenuItems'
 
 /** What the right-click landed on, taken when it happened so that a streaming update cannot change it. */
@@ -30,6 +31,7 @@ function MenuItems({
   transcriptRef,
   onCopy,
   onQuote,
+  onAsk,
 }: {
   snapshot: Snapshot
   messages: readonly ChatMessage[]
@@ -37,6 +39,7 @@ function MenuItems({
   transcriptRef: RefObject<HTMLElement | null>
   onCopy: (text: string) => void
   onQuote: (text: string) => void
+  onAsk?: (text: string) => void
 }): JSX.Element {
   // Only worked out while the menu is open: it is the whole conversation.
   const conversation = conversationMarkdown(messages)
@@ -56,6 +59,12 @@ function MenuItems({
                     <Quote aria-hidden />
                     Quote
                   </ContextMenuItem>,
+                  ...(onAsk ? [
+                    <ContextMenuItem key="ask" data-testid="chat-menu-ask-side" onSelect={() => onAsk(selection)}>
+                      <SlashCommandIcon name="btw" />
+                      Ask on the side
+                    </ContextMenuItem>,
+                  ] : []),
                 ]
               : []),
           ]
@@ -138,6 +147,7 @@ export function ChatTranscriptMenu({
   transcriptRef,
   onCopyError,
   onQuote,
+  onAsk,
   children,
 }: {
   messages: readonly ChatMessage[]
@@ -148,11 +158,13 @@ export function ChatTranscriptMenu({
   onCopyError: (message: string | null) => void
   /** Quotes the selected text in the message box. */
   onQuote: (text: string) => void
+  /** Asks about the selected text in a side chat. */
+  onAsk?: (text: string) => void
   children: ReactNode
 }): JSX.Element {
   const [snapshot, setSnapshot] = useState<Snapshot>(NOTHING)
-  // The quote is added once the menu has closed: the message box has to be free to take the focus.
-  const quoteAfterClose = useRef<string | null>(null)
+  // The quote is added (and a side chat opened) once the menu has closed: its box has to be free to take the focus.
+  const afterClose = useRef<(() => void) | null>(null)
 
   const take = (event: MouseEvent<HTMLElement>): void => {
     const transcript = transcriptRef.current
@@ -184,9 +196,9 @@ export function ChatTranscriptMenu({
         data-testid="chat-menu"
         onCloseAutoFocus={(event) => {
           event.preventDefault()
-          const quote = quoteAfterClose.current
-          quoteAfterClose.current = null
-          if (quote) onQuote(quote)
+          const run = afterClose.current
+          afterClose.current = null
+          run?.()
         }}
       >
         <MenuItems
@@ -195,7 +207,8 @@ export function ChatTranscriptMenu({
           complete={complete}
           transcriptRef={transcriptRef}
           onCopy={copy}
-          onQuote={(text) => { quoteAfterClose.current = text }}
+          onQuote={(text) => { afterClose.current = () => onQuote(text) }}
+          onAsk={onAsk && ((text) => { afterClose.current = () => onAsk(text) })}
         />
       </ContextMenuContent>
     </ContextMenu>

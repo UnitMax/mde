@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import type { InboxAutomation } from '@shared/automations'
 import { BROWSER_HISTORY_LIMIT, browserUrl, type BrowserHistoryEntry } from '@shared/browser'
 import { INBOX_TERMINAL_SESSION_ID } from '@shared/inbox-terminal'
-import type { ChatAsideEntry, InboxComposerState, InboxFolder, InboxThread } from '@shared/types'
+import type { InboxComposerState, InboxFolder, InboxThread } from '@shared/types'
 import type { WorkspaceData } from '@shared/ipc'
-import { ASIDE_HISTORY_LIMIT } from '../../inbox/asides'
+import { SIDE_CHAT_LIMIT } from '../../inbox/side-chats'
 import { automationsIn } from '../../inbox/automations'
 import { draftsIn, type StoredDraft } from '../../inbox/drafts'
 import { REVIEW_HISTORY_LIMIT, reviewRecord, type ReviewRecord } from '../../inbox/review-history'
@@ -17,6 +17,14 @@ import { parseStoredObject, readStoredText, StoredFileError } from '../stored-fi
 import { validateWorkspace } from '../workspace'
 import { OLD_DATA, readRegularFile } from './old-files'
 
+/** An answered side question (`/btw`), as MDE kept them before there were side chats. */
+interface OldAside {
+  id: string
+  question: string
+  answer: string
+  askedAt: number
+}
+
 /** All that the files of an earlier MDE hold, checked the way that MDE checked it. */
 export interface OldData {
   threads: InboxThread[]
@@ -24,7 +32,7 @@ export interface OldData {
   composer: InboxComposerState
   drafts: Record<string, StoredDraft>
   /** By thread, like the review decisions, and oldest first. Only of threads that are there. */
-  asides: Map<string, ChatAsideEntry[]>
+  asides: Map<string, OldAside[]>
   reviews: Map<string, ReviewRecord[]>
   automations: InboxAutomation[]
   todo: WorkspaceData
@@ -50,7 +58,7 @@ const SETTINGS = {
 /** A time as the database takes it: whole milliseconds. */
 const moment = (value: unknown): number => typeof value === 'number' && Number.isSafeInteger(Math.trunc(value)) ? Math.trunc(value) : 0
 
-function isAside(value: unknown): value is ChatAsideEntry {
+function isAside(value: unknown): value is OldAside {
   if (!value || typeof value !== 'object') return false
   const { id, question, answer, askedAt } = value as Record<string, unknown>
   return typeof id === 'string' && id !== '' && typeof question === 'string' && typeof answer === 'string' &&
@@ -105,10 +113,10 @@ export async function readOldData(folder: string, leftOut: ReadonlySet<string> =
   const drafts = Object.fromEntries(Object.entries(understood).filter(([key]) =>
     !key.startsWith('thread:') || threadIds.has(key.slice('thread:'.length))))
 
-  const asides = new Map<string, ChatAsideEntry[]>()
+  const asides = new Map<string, OldAside[]>()
   for (const [threadId, list] of Object.entries((await object(OLD_DATA.asides)).threads ?? {})) {
     if (threadIds.has(threadId) && Array.isArray(list)) {
-      asides.set(threadId, list.filter(isAside).slice(-ASIDE_HISTORY_LIMIT).map((aside) => ({ ...aside, askedAt: moment(aside.askedAt) })))
+      asides.set(threadId, list.filter(isAside).slice(-SIDE_CHAT_LIMIT).map((aside) => ({ ...aside, askedAt: moment(aside.askedAt) })))
     }
   }
 

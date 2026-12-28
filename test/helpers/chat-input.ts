@@ -2,7 +2,7 @@ import { act } from 'react'
 import { EditorView } from '@codemirror/view'
 
 export function messageInput(container: HTMLElement): EditorView {
-  const content = container.querySelector<HTMLElement>('[data-testid="chat-input"] .cm-content')
+  const content = container.querySelector<HTMLElement>(':is([data-testid="chat-input"], [data-testid="side-chat-input"]) .cm-content')
   const view = content && EditorView.findFromDOM(content)
   if (!view) throw new Error('Message input is not mounted')
   return view

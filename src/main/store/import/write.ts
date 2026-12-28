@@ -33,8 +33,9 @@ export async function writeOldData(db: Database, folder: string, data: OldData, 
     each('folder', data.folders, (folder) => db.run('INSERT INTO folder VALUES (?, ?)', folder.id, JSON.stringify(folder)))
     each('draft', Object.entries(data.drafts), ([key, draft]) => writeDraft(db, key, draft))
     for (const [threadId, list] of data.asides) {
-      each('aside', list, ({ id, question, answer, askedAt }) => db.run(
-        'INSERT INTO aside (id, thread_id, question, answer, asked_at) VALUES (?, ?, ?, ?, ?)', id, threadId, question, answer, askedAt,
+      // Each side question of an earlier version is a side chat of its own.
+      each('side_turn', list, ({ id, question, answer, askedAt }) => db.run(
+        'INSERT INTO side_turn (id, chat_id, thread_id, question, answer, asked_at) VALUES (?, ?, ?, ?, ?, ?)', id, id, threadId, question, answer, askedAt,
       ))
     }
     for (const [threadId, list] of data.reviews) {

@@ -3,6 +3,8 @@ import { Quote } from 'lucide-react'
 import { selectedTextIn } from '@/lib/chat-menu'
 import { quoteBlock } from '@/lib/chat-quote'
 import { QUOTE_BUTTON_HEIGHT, QUOTE_BUTTON_WIDTH, quoteButtonPlace } from '@/lib/quote-button-place'
+import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
+import { cn } from '@/lib/utils'
 import { useShortcutLabel } from '@/store/shortcuts'
 
 interface Offer {
@@ -47,21 +49,27 @@ function place(selection: Selection | null, transcript: HTMLElement, layer: HTML
   return { text, left: spot.left - frame.left, top: spot.top - frame.top }
 }
 
+const BUTTON = 'flex h-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[7px] px-2.5 text-[12px] font-medium text-fg transition-colors hover:bg-hover'
+const KEY = 'ml-0.5 rounded border border-line-strong px-1 font-sans text-[10.5px] leading-[15px] text-fg-subtle'
+
 const same = (a: Offer | null, b: Offer | null): boolean =>
   a === b || (a !== null && b !== null && a.text === b.text && a.left === b.left && a.top === b.top)
 
 /**
- * A small Quote button that shows beside text selected in the conversation. Clicking it adds the text to
- * the message box as a quote. It waits until the pointer is let go, so that it is not chasing a selection
- * that is still being made, and it follows the selection when the conversation scrolls. Drawn over the
+ * Two small buttons that show beside text selected in the conversation: Quote adds the text to the message box as a
+ * quote, and "Ask on the side" opens a side chat about it. They wait until the pointer is let go, so that they are not chasing a selection
+ * that is still being made, and they follow the selection when the conversation scrolls. Drawn over the
  * conversation, which it must be placed in.
  */
 export function ChatQuoteButton({
   transcriptRef,
   onQuote,
+  onAsk,
 }: {
   transcriptRef: RefObject<HTMLElement | null>
   onQuote: (text: string) => void
+  /** Asks about the text in a side chat; left out where there are none. */
+  onAsk?: (text: string) => void
 }): JSX.Element {
   const layer = useRef<HTMLDivElement>(null)
   const [offer, setOffer] = useState<Offer | null>(null)
@@ -119,28 +127,35 @@ export function ChatQuoteButton({
   }, [transcriptRef])
 
   const quoteKey = useShortcutLabel('quote')
+  const askKey = useShortcutLabel('ask-side')
+  const take = (use: (text: string) => void): void => {
+    if (!offer) return
+    use(offer.text)
+    window.getSelection()?.removeAllRanges()
+    setOffer(null)
+  }
   return (
     <div ref={layer} className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       {offer && (
-        <button
-          type="button"
-          data-testid="chat-quote-button"
-          aria-label="Quote the selected text"
-          title={`Quote in your message${quoteKey.hint}`}
+        <div
+          style={{ left: offer.left, top: offer.top, width: onAsk ? QUOTE_BUTTON_WIDTH : undefined, height: QUOTE_BUTTON_HEIGHT }}
+          className="soft-card pointer-events-auto absolute flex items-center rounded-lg border bg-elevated p-px [animation:mde-menu-in_90ms_ease-out]"
           // The selection must still be there when the click arrives, and the box must be left to take the focus.
           onMouseDown={(event) => event.preventDefault()}
-          onClick={() => {
-            onQuote(offer.text)
-            window.getSelection()?.removeAllRanges()
-            setOffer(null)
-          }}
-          style={{ left: offer.left, top: offer.top, width: QUOTE_BUTTON_WIDTH, height: QUOTE_BUTTON_HEIGHT }}
-          className="pointer-events-auto absolute flex items-center justify-center gap-1.5 soft-card rounded-lg border bg-elevated text-[12px] font-medium text-fg transition-colors [animation:mde-menu-in_90ms_ease-out] hover:bg-hover"
         >
-          <Quote aria-hidden className="h-3.5 w-3.5 text-accent" />
-          Quote
-          {quoteKey.text && <kbd aria-hidden className="ml-0.5 rounded border border-line-strong px-1 font-sans text-[10.5px] leading-[15px] text-fg-subtle">{quoteKey.text}</kbd>}
-        </button>
+          <button type="button" data-testid="chat-quote-button" aria-label="Quote the selected text" title={`Quote in your message${quoteKey.hint}`} onClick={() => take(onQuote)} className={BUTTON}>
+            <Quote aria-hidden className="h-3.5 w-3.5 text-accent" />
+            Quote
+            {quoteKey.text && <kbd aria-hidden className={KEY}>{quoteKey.text}</kbd>}
+          </button>
+          {onAsk && (
+            <button type="button" data-testid="chat-ask-side-button" aria-label="Ask on the side about the selected text" title={`Ask in a side chat${askKey.hint}`} onClick={() => take(onAsk)} className={cn(BUTTON, 'flex-1')}>
+              <SlashCommandIcon name="btw" className="h-3.5 w-3.5 text-accent" />
+              Ask on the side
+              {askKey.text && <kbd aria-hidden className={KEY}>{askKey.text}</kbd>}
+            </button>
+          )}
+        </div>
       )}
     </div>
   )

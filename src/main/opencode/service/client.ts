@@ -31,7 +31,7 @@ export const SERVICE_OPERATIONS = {
   'session.inbox.update': { method: 'PATCH', path: '/api/session/{sessionID}/inbox/{inboxID}' },
   'session.interrupt': { method: 'POST', path: '/api/session/{sessionID}/interrupt' },
   // One-off text from the session's context. It reads the conversation and writes nothing to it, so it is
-  // the answer to a side question (`/btw`); it can run while the agent works.
+  // the answer to a question of a side chat (`/btw`); it can run while the agent works.
   'session.generate': { method: 'POST', path: '/api/session/{sessionID}/generate' },
   // Summarizes the conversation to free up context. The service answers at once with the request it holds and
   // does the work in the background: a `compaction` message that is running, then completed or failed.
@@ -43,6 +43,8 @@ export const SERVICE_OPERATIONS = {
   'session.revert.stage': { method: 'POST', path: '/api/session/{sessionID}/revert/stage' },
   'session.revert.clear': { method: 'DELETE', path: '/api/session/{sessionID}/revert' },
   'session.fork': { method: 'POST', path: '/api/session/{sessionID}/fork' },
+  // Text the model reads that the person did not type: what was said in the side chat a thread was continued from.
+  'session.synthetic': { method: 'POST', path: '/api/session/{sessionID}/synthetic' },
   'session.switchAgent': { method: 'POST', path: '/api/session/{sessionID}/agent' },
   'session.switchModel': { method: 'POST', path: '/api/session/{sessionID}/model' },
   'session.permission.list': { method: 'GET', path: '/api/session/{sessionID}/permission' },
@@ -106,6 +108,8 @@ export interface ServiceRequest {
   body?: unknown
   /** How long to wait for the answer, for a request that makes the service call a model; the default is for quick reads. */
   timeoutMs?: number
+  /** Ends the request before its answer; it then fails with an `AbortError`. */
+  signal?: AbortSignal
   /** Called right before each attempt is sent, after the service was found; what it throws stops the request. */
   beforeSend?(): void
 }
@@ -281,7 +285,10 @@ export class OpenCodeServiceClient {
       },
       body,
       redirect: 'error',
-      signal: AbortSignal.timeout(request.timeoutMs ?? this.options.timeoutMs ?? SERVICE_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.any([
+        AbortSignal.timeout(request.timeoutMs ?? this.options.timeoutMs ?? SERVICE_REQUEST_TIMEOUT_MS),
+        ...(request.signal ? [request.signal] : []),
+      ]),
     })
     const text = await readLimitedText(response, this.options.maxResponseBytes ?? ((operation === 'session.message.list' || operation === 'session.message.get' || operation === 'session.prompt' || operation === 'session.inbox.list') ? 32 * 1024 * 1024 : SERVICE_MAX_RESPONSE_BYTES))
     if (!response.ok) {

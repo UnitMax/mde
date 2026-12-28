@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from 'react'
-import { FileDiff, Folder, Globe, Image as ImageIcon, ListTodo, PanelBottom, PanelRightClose, PanelRightOpen, PanelTop, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { FileDiff, Folder, Globe, Image as ImageIcon, ListTodo, MessageCircleQuestionMark, PanelBottom, PanelRightClose, PanelRightOpen, PanelTop, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { ActivityBarFrame, activityButtonClass, TerminalNewsDot } from './ActivityBarFrame'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { useHiddenTerminalNews } from './terminal-news'
@@ -13,15 +13,18 @@ import { subagentTally } from '@/lib/subagent-list'
 import { countThreadImages } from '@/lib/chat-images'
 import { toolCallCount } from '@/lib/tool-review'
 import { cn } from '@/lib/utils'
+import { sideChatList } from '@/lib/side-chats'
 import { useShortcutLabel } from '@/store/shortcuts'
+import { useSideChats } from '@/store/side-chats'
 
-export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'todo', 'changes', 'tools', 'subagents', 'images'] as const
+export const SIDEBAR_TABS = ['files', 'terminal', 'browser', 'todo', 'side', 'changes', 'tools', 'subagents', 'images'] as const
 export type SidebarTab = (typeof SIDEBAR_TABS)[number]
-export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', subagents: 'Subagents', images: 'Images', terminal: 'Terminal', browser: 'Browser', todo: 'To Do' }
-const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, subagents: Split, images: ImageIcon, terminal: SquareTerminal, browser: Globe, todo: ListTodo }
+export const SIDEBAR_TAB_LABELS: Record<SidebarTab, string> = { files: 'Files', changes: 'Changes', tools: 'Tools', subagents: 'Subagents', images: 'Images', terminal: 'Terminal', browser: 'Browser', todo: 'To Do', side: 'Side chats' }
+const SIDEBAR_TAB_ICONS: Record<SidebarTab, LucideIcon> = { files: Folder, changes: FileDiff, tools: Wrench, subagents: Split, images: ImageIcon, terminal: SquareTerminal, browser: Globe, todo: ListTodo, side: MessageCircleQuestionMark }
 
 /**
- * The sidebar always offers Files, Terminal and To Do, and Browser while it is turned on: what is worked in. Changes and Tools,
+ * The sidebar always offers Files, Terminal and To Do, and Browser while it is turned on: what is worked in. A thread
+ * has its side chats there too. Changes and Tools,
  * which are checked on, open as peeks from the thread header's counts; only one pinned there joins the sidebar, after
  * the others and in the order pinned. A new thread has neither yet.
  */
@@ -30,7 +33,7 @@ export const tabsFor = (threadId: string | undefined, pinned: readonly InboxPinn
   'terminal',
   ...(browserEnabled ? ['browser' as const] : []),
   'todo',
-  ...(threadId ? pinned : []),
+  ...(threadId ? ['side' as const, ...pinned] : []),
 ]
 
 /** Whether a view is one of those pinned in, after the line on the activity bar. */
@@ -62,7 +65,10 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   const subagents = useInboxChat((s) => (threadId ? s.threads[threadId]?.messages : undefined))
   const helpers = useMemo(() => subagentTally(subagents ?? []).all, [subagents])
   const pictures = useMemo(() => countThreadImages(subagents ?? []), [subagents])
-  const counts: Partial<Record<SidebarTab, number>> = { changes: changed, tools: calls, subagents: helpers, images: pictures }
+  const sideState = useSideChats((s) => (threadId ? s.threads[threadId] : undefined))
+  const sideChats = useMemo(() => (sideState ? sideChatList(sideState.turns, sideState.asking).length : 0), [sideState])
+  const sideNews = (sideState?.unseen.length ?? 0) > 0
+  const counts: Partial<Record<SidebarTab, number>> = { side: sideChats, changes: changed, tools: calls, subagents: helpers, images: pictures }
   const spoken = (item: SidebarTab, count: number): string => {
     const label = SIDEBAR_TAB_LABELS[item]
     if (count === 0) return label
@@ -70,6 +76,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
     if (item === 'tools') return `${label}, ${plural(count, 'call', 'calls')}`
     if (item === 'subagents') return `${label}, ${count}`
     if (item === 'images') return `${label}, ${count}`
+    if (item === 'side') return `${label}, ${count}${sideNews ? ', new answer' : ''}`
     return label
   }
 
@@ -89,6 +96,10 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
     // As in VS Code, the view already shown hides the sidebar; any view opens it.
     if (next === tab && !collapsed) {
       workspace.toggleFileTree()
+      return
+    }
+    if (next === 'side' && threadId) {
+      useSideChats.getState().show(threadId, undefined, pointer)
       return
     }
     // A view chosen with the pointer hands the keyboard to the terminal; one chosen with the keyboard keeps it.
@@ -171,7 +182,10 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
                 <span
                   aria-hidden
                   data-testid={`inbox-sidebar-count-${item}`}
-                  className="absolute bottom-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full bg-elevated px-[3px] text-[9px] font-semibold leading-none tabular-nums text-fg-muted ring-1 ring-line-strong"
+                  className={cn(
+                    'absolute bottom-0.5 right-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-[3px] text-[9px] font-semibold leading-none tabular-nums ring-1',
+                    item === 'side' && sideNews ? 'bg-accent text-accent-fg ring-accent' : 'bg-elevated text-fg-muted ring-line-strong',
+                  )}
                 >
                   {count > 99 ? '99+' : count}
                 </span>

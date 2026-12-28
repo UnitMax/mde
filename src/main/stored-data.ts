@@ -41,8 +41,8 @@ export async function storedData({ db, folder, roaming, browserBytes, keys }: St
   const drafts = sum(`SELECT count(*) AS count, coalesce(sum(octet_length(data)), 0) AS bytes FROM draft
     WHERE json_array_length(data, '$.attachments') > 0 OR trim(json_extract(data, '$.text'), char(9, 10, 13, 32)) <> ''`)
   const files = sum('SELECT count(*) AS count, coalesce(sum(octet_length(bytes)), 0) AS bytes FROM attachment')
-  const asides = sum(`SELECT count(*) AS count, count(DISTINCT thread_id) AS threads,
-    coalesce(sum(octet_length(question) + octet_length(answer)), 0) AS bytes FROM aside`)
+  const sideChats = sum(`SELECT count(DISTINCT chat_id) AS count, count(DISTINCT thread_id) AS threads,
+    coalesce(sum(octet_length(question) + octet_length(answer)), 0) AS bytes FROM side_turn`)
   const threads = sum('SELECT count(*) AS count, coalesce(sum(octet_length(data)), 0) AS bytes FROM thread')
   const reviews = sum('SELECT coalesce(sum(octet_length(data)), 0) AS bytes FROM review')
   const tasks = sum('SELECT count(*) AS count, coalesce(sum(octet_length(data)), 0) AS bytes FROM todo_task')
@@ -51,7 +51,7 @@ export async function storedData({ db, folder, roaming, browserBytes, keys }: St
   const pages = sum('SELECT count(*) AS count, coalesce(sum(octet_length(url) + octet_length(title)), 0) AS bytes FROM browser_page')
   return {
     drafts: { count: drafts.count!, files: files.count!, bytes: drafts.bytes! + files.bytes! },
-    sideChats: { count: asides.count!, threads: asides.threads!, bytes: asides.bytes! },
+    sideChats: { count: sideChats.count!, threads: sideChats.threads!, bytes: sideChats.bytes! },
     threads: { count: threads.count!, bytes: threads.bytes! + reviews.bytes! },
     todo: { tasks: tasks.count!, automations: automations.count!, bytes: tasks.bytes! + projects.bytes! + automations.bytes! },
     browser: { pages: pages.count!, bytes: pages.bytes! + await browserBytes() },

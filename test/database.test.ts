@@ -96,12 +96,12 @@ describe('opening the database', () => {
       const db = open()
       const onDisk = (): boolean => [file, `${file}-wal`].some((path) => existsSync(path) && readFileSync(path).includes('SECRET'))
       db.run('INSERT INTO thread VALUES (?, ?)', 'ses_a', '{}')
-      db.run('INSERT INTO aside (id, thread_id, question, answer, asked_at) VALUES (?, ?, ?, ?, ?)', 'a', 'ses_a', 'SECRET?', 'SECRET '.repeat(2000), 1)
+      db.run('INSERT INTO side_turn (id, chat_id, thread_id, question, answer, asked_at) VALUES (?, ?, ?, ?, ?, ?)', 'a', 'c', 'ses_a', 'SECRET?', 'SECRET '.repeat(2000), 1)
       db.run('INSERT INTO draft VALUES (?, ?, ?)', 'thread:ses_a', 'ses_a', '{"text":"SECRET"}')
       db.run('INSERT INTO attachment VALUES (?, ?, ?)', 'f', 'thread:ses_a', Buffer.from('SECRET '.repeat(50_000)))
       expect(onDisk()).toBe(true)
       db.run('DELETE FROM thread WHERE id = ?', 'ses_a')
-      expect(db.get('SELECT (SELECT count(*) FROM aside) + (SELECT count(*) FROM attachment) AS n')).toEqual({ n: 0 })
+      expect(db.get('SELECT (SELECT count(*) FROM side_turn) + (SELECT count(*) FROM attachment) AS n')).toEqual({ n: 0 })
       vi.advanceTimersByTime(TIDY_MS)
       expect(onDisk()).toBe(false)
       // It goes on working, and closing it while another is due is no trouble.
@@ -216,11 +216,11 @@ describe('changing the database', () => {
     for (const id of ['ses_one', 'ses_two']) {
       db.run('INSERT INTO draft VALUES (?, ?, ?)', `thread:${id}`, id, '{}')
       db.run('INSERT INTO attachment VALUES (?, ?, ?)', `file-${id}`, `thread:${id}`, new Uint8Array([1]))
-      db.run('INSERT INTO aside (id, thread_id, question, answer, asked_at) VALUES (?, ?, ?, ?, ?)', 'a', id, 'Q', 'A', 1)
+      db.run('INSERT INTO side_turn (id, chat_id, thread_id, question, answer, asked_at) VALUES (?, ?, ?, ?, ?, ?)', 'a', 'c', id, 'Q', 'A', 1)
       db.run('INSERT INTO review (thread_id, data) VALUES (?, ?)', id, '{}')
     }
     db.run('DELETE FROM thread WHERE id = ?', 'ses_one')
-    for (const table of ['draft', 'attachment', 'aside', 'review']) {
+    for (const table of ['draft', 'attachment', 'side_turn', 'review']) {
       expect(db.get(`SELECT count(*) AS count FROM ${table}`), table).toEqual({ count: 1 })
     }
   })

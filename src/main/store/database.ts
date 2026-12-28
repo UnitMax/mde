@@ -53,6 +53,25 @@ const STEPS: readonly ((db: Database) => void)[] = [
     CREATE TABLE browser_page (url TEXT PRIMARY KEY, title TEXT NOT NULL, visited_at INTEGER NOT NULL) STRICT;
     CREATE INDEX browser_page_visited ON browser_page (visited_at);
   `),
+  // Side questions became side chats: the questions with the same `chat_id` are one. Each of 0.3.0's becomes its own.
+  (db) => db.exec(`
+    CREATE TABLE side_turn (
+      number INTEGER PRIMARY KEY,
+      id TEXT NOT NULL,
+      chat_id TEXT NOT NULL,
+      thread_id TEXT NOT NULL REFERENCES thread (id) ON DELETE CASCADE,
+      question TEXT NOT NULL,
+      answer TEXT NOT NULL,
+      asked_at INTEGER NOT NULL,
+      -- The thread's newest message when it was asked, and the one a quoted passage is from. None when not known.
+      message_id TEXT,
+      source_id TEXT
+    ) STRICT;
+    CREATE INDEX side_turn_thread ON side_turn (thread_id);
+    INSERT INTO side_turn (number, id, chat_id, thread_id, question, answer, asked_at)
+      SELECT number, id, id, thread_id, question, answer, asked_at FROM aside;
+    DROP TABLE aside;
+  `),
 ]
 
 /** Time from the first write in a batch to checkpointing and emptying the WAL. */

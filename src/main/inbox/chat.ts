@@ -1,7 +1,7 @@
 import type { ChatDraftList, ChatDraftRequest, ImageReadResponse } from '@shared/types'
 import type { StoredDraftSize } from '@shared/stored-data'
 import type { ChatImageRequest } from '@shared/ipc'
-import type { InboxAsideHistory } from './asides'
+import { recentTurns, sideChatNote, sidePrompt, type SideChats } from './side-chats'
 import { ReviewHistory } from './review-history'
 import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggestion'
 import type { InboxDraftStore } from './drafts'
@@ -12,10 +12,10 @@ import type { SandboxStack } from '@shared/sandbox'
 import type {
   ChatAgent,
   ChatCreateRequest,
-  ChatAsideAnswer,
-  ChatAsideEntry,
-  ChatAsideHistoryRequest,
-  ChatAsideRequest,
+  ChatSideAskRequest,
+  ChatSideRequest,
+  ChatSideTurn,
+  ChatThreadRequest,
   ChatSuggestion,
   ChatSuggestRequest,
   ChatDiscardPendingRequest,
@@ -100,6 +100,7 @@ import {
   messageImageBytes,
   parseModels,
   holdsCompaction,
+  holdsSideChat,
   parsePendingMessages,
   parsePermissions,
   parseSavedPermissions,
@@ -121,6 +122,7 @@ import {
 } from '../opencode/service/parse'
 import { skillMentions } from '@shared/skills'
 import { isMentionablePath } from '@shared/file-mentions'
+import { SIDE_CHAT_SOURCE, sideChatTitle } from '@shared/side-chats'
 import { mentionAttachments, resolveFile } from './file-mentions'
 import type { InboxRecorder } from './recorder'
 import { SandboxStoppedError } from '../sandbox/stopped'
@@ -180,17 +182,8 @@ const REVERT_ATTEMPTS = 40
 const REVERT_RETRY_MS = 250
 /** Pages of messages read to find where the agent's current turn began, at most. */
 const TURN_SCAN_PAGES = 10
-/**
- * What OpenCode's own `/btw` puts before the question: it keeps the answer short and keeps the model from
- * using tools, which a side question must never do while the agent is at work in the same folder.
- */
-export const ASIDE_PREAMBLE = [
-  'The user is asking a quick side question about the conversation so far.',
-  'Answer directly and concisely in markdown from what you already know.',
-  'Do not call any tools and do not take any actions.',
-].join(' ')
 /** A side question is a model call over the whole conversation, which takes longer than a read of the service. */
-export const ASIDE_TIMEOUT_MS = 180_000
+export const SIDE_TIMEOUT_MS = 180_000
 /**
  * Clearing a title makes OpenCode run its title agent before it answers, a model call that a slow (often free) model
  * can take well over the usual 30 s for.
@@ -204,8 +197,8 @@ export const USAGE_TIMEOUT_MS = 180_000
 
 export interface InboxChatDependencies {
   drafts?: InboxDraftStore
-  /** Where answered side questions are kept; without it they are not kept. */
-  asides?: InboxAsideHistory
+  /** Where side chats are kept; without it they are not kept. */
+  sideChats?: SideChats
   /** Git worktrees for threads; without it, worktree mode is unavailable. */
   worktrees?: Pick<InboxWorktrees, 'info' | 'create' | 'remove' | 'discard' | 'list' | 'removeRoot' | 'deleteBranch'>
   thumbnail?(bytes: Buffer): string | undefined
@@ -355,6 +348,8 @@ export class InboxChatService {
   private readonly modelsSettled = new Set<string>()
   private readonly mcpListing = new Map<string, Promise<ChatMcpState>>()
   private configuredExecutable = 'opencode'
+  /** The side chats waiting for an answer, each with what stops it. */
+  private readonly sideAsks = new Map<string, AbortController>()
   private readonly titleRegenerations = new Map<string, Promise<void>>()
   private readonly titleReads = new Map<string, { renamed: boolean }>()
   /** Keeps a thread working while its agent's turn is over but its background work goes on. */
@@ -779,9 +774,9 @@ export class InboxChatService {
     await this.dependencies.drafts?.save()
   }
 
-  /** Deletes the kept side questions of every thread. */
-  clearAsides(): void {
-    this.dependencies.asides?.clear()
+  /** Deletes the side chats of every thread. */
+  clearSideChats(): void {
+    this.dependencies.sideChats?.clear()
   }
 
   /** Every draft that holds something, with the room it takes. */
@@ -817,7 +812,7 @@ export class InboxChatService {
 
   /**
    * Deletes a thread from the Inbox with everything MDE keeps for it: its draft, and with its row in the database its
-   * side questions and the decisions on its tool calls. Its running reviews end in the same step, so none outlives it.
+   * side chats and the decisions on its tool calls. Its running reviews end in the same step, so none outlives it.
    */
   async forgetThread(threadId: string): Promise<void> {
     const remove = (): void => this.dependencies.recorder.remove(threadId)
@@ -1079,7 +1074,7 @@ export class InboxChatService {
     const inbox = request.cursor || !own
       ? undefined
       : await this.dependencies.client.request(thread.target, 'session.inbox.list', { params: { sessionID: thread.id } })
-        .then((answer) => ({ pending: parsePendingMessages(answer, this.dependencies.thumbnail), compactionHeld: holdsCompaction(answer) }))
+        .then((answer) => ({ pending: parsePendingMessages(answer, this.dependencies.thumbnail), compactionHeld: holdsCompaction(answer), sideChatHeld: holdsSideChat(answer) }))
         .catch(() => undefined)
     const heldAt = performance.now()
     const [page, active, session] = await Promise.all([
@@ -1273,40 +1268,73 @@ export class InboxChatService {
   }
 
   /**
-   * Answers a side question from the thread's conversation as it stands, without adding anything to it:
+   * Answers a question of a side chat from the thread's conversation as it stands, without adding anything to it:
    * the service writes no message and does not wake or disturb the agent, so this also works while the
-   * agent is busy. The answer is the thread's current model's, and it is Markdown.
+   * agent is busy. The answer is the thread's current model's, and it is Markdown. OpenCode keeps nothing of a side
+   * chat, so what was said in it before goes along with the question, and so do the files it names with `@path`.
+   * Null when it was stopped.
    */
-  async aside(request: ChatAsideRequest): Promise<ChatAsideAnswer> {
+  async askSideChat(request: ChatSideAskRequest): Promise<ChatSideTurn | null> {
     this.assertEnabled()
+    const { chatId, messageId, sourceId } = request
     const thread = this.thread(request.threadId)
     const question = request.question.trim()
     if (!question) throw new Error('Ask a question.')
-    await this.wake(thread)
-    let answer: unknown
+    if (this.sideAsks.has(chatId)) throw new Error('This side chat is still being answered.')
+    const stop = new AbortController()
+    this.sideAsks.set(chatId, stop)
     try {
-      answer = await this.dependencies.client.request(thread.target, 'session.generate', {
+      await this.wake(thread)
+      const earlier = recentTurns(this.dependencies.sideChats?.list(thread.id, chatId) ?? [])
+      // The new question first: of too many files, those named in it are the ones it needs.
+      const files = await this.sideFiles(thread, [question, ...earlier.map((turn) => turn.question)].join('\n'))
+      if (stop.signal.aborted) return null
+      const answer = await this.dependencies.client.request(thread.target, 'session.generate', {
         params: { sessionID: thread.id },
-        body: { prompt: `${ASIDE_PREAMBLE}\n${question}` },
-        timeoutMs: ASIDE_TIMEOUT_MS,
+        body: { prompt: sidePrompt(earlier, question), ...(files.length ? { files } : {}) },
+        timeoutMs: SIDE_TIMEOUT_MS,
+        signal: stop.signal,
       })
+      const text = parseGeneratedText(answer)
+      if (!text) throw new Error('OpenCode gave no answer. Try asking again.')
+      if (stop.signal.aborted) return null
+      const turn = { chatId, question, answer: text, ...(messageId ? { messageId } : {}), ...(sourceId ? { sourceId } : {}) }
+      return this.dependencies.sideChats?.add(thread.id, turn) ?? { ...turn, id: `${chatId}:${this.dependencies.now()}`, askedAt: this.dependencies.now() }
     } catch (error) {
+      if (stop.signal.aborted) return null
       // A route the service does not know answers 404 with no body; a missing session says so by name.
       if (error instanceof OpenCodeServiceError && error.status === 404 && error.tag === undefined) {
         throw new Error('This OpenCode service cannot answer side questions. Update OpenCode and try again.')
       }
       throw error
+    } finally {
+      if (this.sideAsks.get(chatId) === stop) this.sideAsks.delete(chatId)
     }
-    const text = parseGeneratedText(answer)
-    if (!text) throw new Error('OpenCode gave no answer. Try asking again.')
-    const entry = this.dependencies.asides?.add(thread.id, question, text)
-      ?? { id: `${this.dependencies.now()}`, question, answer: text, askedAt: this.dependencies.now() }
-    return { text, entry }
   }
 
-  /** The thread's answered side questions, oldest first. */
-  async asideHistory(request: ChatAsideHistoryRequest): Promise<ChatAsideEntry[]> {
-    return this.dependencies.asides?.list(request.threadId) ?? []
+  /** The files a side chat names. They are an extra: without them, or without the folder, the question goes on its own. */
+  private async sideFiles(thread: InboxThread, text: string): Promise<{ uri: string; name: string }[]> {
+    if (!text.includes('@') || thread.worktreeRemovedAt !== undefined) return []
+    const named = await mentionAttachments((query) => this.findFiles(thread, query), thread.directory, text).catch(() => [])
+    return named.map(({ uri, name }) => ({ uri, name }))
+  }
+
+  /** Stops the answer a side chat is waiting for, which ends the model's work on it too. */
+  stopSideChat(request: ChatSideRequest): void {
+    this.sideAsks.get(request.chatId)?.abort()
+    // Free for its next question at once, however long the stopped one takes to end.
+    this.sideAsks.delete(request.chatId)
+  }
+
+  /** The answered questions of a thread's side chats, oldest first. */
+  sideTurns(request: ChatThreadRequest): ChatSideTurn[] {
+    return this.dependencies.sideChats?.list(request.threadId) ?? []
+  }
+
+  /** Deletes a side chat. An answer it is waiting for is stopped. */
+  deleteSideChat(request: ChatSideRequest): void {
+    this.stopSideChat(request)
+    this.dependencies.sideChats?.remove(request.threadId, request.chatId)
   }
 
   /**
@@ -1477,7 +1505,8 @@ export class InboxChatService {
   /**
    * Forks a thread into a new one that starts with a copy of the conversation. OpenCode copies the
    * messages under new IDs inside the service, and the new session works in the same directory.
-   * Nothing is stopped or changed in the original.
+   * Nothing is stopped or changed in the original. With a side chat, the new thread goes on from it: it is named after
+   * it, and its agent reads what was said in it with the first message.
    */
   async fork(request: ChatForkRequest): Promise<ChatForkResult> {
     this.assertEnabled()
@@ -1492,6 +1521,8 @@ export class InboxChatService {
 
   private async forkSession(request: ChatForkRequest, source: InboxThread): Promise<ChatForkResult> {
     this.streams.ensure(source.target)
+    const sideTurns = request.sideChatId ? this.dependencies.sideChats?.list(source.id, request.sideChatId) : undefined
+    if (request.sideChatId && !sideTurns?.length) throw new Error('This side chat is no longer there.')
     const { before, text } = request.messageId ? { before: request.messageId, text: undefined } : await this.forkBoundary(source)
     let answer: unknown
     try {
@@ -1509,6 +1540,7 @@ export class InboxChatService {
     }
     const created = parseCreatedSession(answer)
     const model = parseSessionInfo(answer).model
+    if (sideTurns) await this.bringSideChat(source, created.id, sideTurns, text)
     // A fork works with the same permissions as its source. They are given to it outright rather than trusting the
     // copy to carry them; if that fails the fork still exists, and runs under the configuration alone, as it says.
     let permissionMode = source.permissionMode
@@ -1529,7 +1561,27 @@ export class InboxChatService {
       ...(model ? { model } : {}),
       ...(permissionMode ? { permissionMode } : {}),
     })
+    if (sideTurns) return { thread: this.dependencies.recorder.setCustomTitle(thread.id, sideChatTitle(sideTurns[0]!.question)) ?? thread }
     return { thread, ...(text ? { text } : {}) }
+  }
+
+  /**
+   * Gives a new fork what was said in a side chat, as context its agent reads with the first message; nothing runs until
+   * then. A fork that cannot have it is not what was asked for, so it is deleted again and nothing is left behind.
+   */
+  private async bringSideChat(source: InboxThread, sessionID: string, turns: readonly ChatSideTurn[], unfinished?: string): Promise<void> {
+    try {
+      await this.dependencies.client.request(source.target, 'session.synthetic', {
+        params: { sessionID },
+        body: { text: sideChatNote(turns, unfinished), description: `Side chat: ${sideChatTitle(turns[0]!.question)}`, metadata: { source: SIDE_CHAT_SOURCE }, resume: false },
+      })
+    } catch (error) {
+      await this.dependencies.client.request(source.target, 'session.remove', { params: { sessionID } }).catch(() => undefined)
+      if (error instanceof OpenCodeServiceError && error.status === 404 && error.tag === undefined) {
+        throw new Error('This OpenCode service cannot continue a side chat as a thread. Update OpenCode and try again.')
+      }
+      throw error
+    }
   }
 
   /**

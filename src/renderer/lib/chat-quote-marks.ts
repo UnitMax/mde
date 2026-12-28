@@ -198,6 +198,18 @@ export function paintQuoteSources(ranges: readonly (Range | null)[]): void {
   }
 }
 
+/** The highlight of the passage the open side chat is about. */
+export const SIDE_SOURCE_HIGHLIGHT = 'chat-side-source'
+
+/** Marks the passage the open side chat is about, or none. */
+export function paintSideSource(range: Range | null): void {
+  const highlights = registry()
+  const Highlight = (globalThis as { Highlight?: new (...ranges: Range[]) => unknown }).Highlight
+  if (!highlights || !Highlight) return
+  if (range) highlights.set(SIDE_SOURCE_HIGHLIGHT, new Highlight(range))
+  else highlights.delete(SIDE_SOURCE_HIGHLIGHT)
+}
+
 /** Flashes the range for a moment, as the place a jump landed on. */
 export function flashQuoteSource(range: Range, ms = 1400): () => void {
   const highlights = registry()

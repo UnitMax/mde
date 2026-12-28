@@ -196,18 +196,14 @@ describe('the suggestion in the message box', () => {
     expect(ghost(container)).toBeNull()
   })
 
-  it('Escape puts it away before anything else Escape closes', async () => {
+  it('Escape puts it away', async () => {
     const onDismissSuggestion = vi.fn()
-    const onEscape = vi.fn(() => true)
-    const { box, rerender, container } = await setup({ suggestion: 'Commit it', onDismissSuggestion, onEscape })
+    const { box, rerender, container } = await setup({ suggestion: 'Commit it', onDismissSuggestion })
     const escape = await pressMessageKey(box, 'Escape')
     expect(escape.defaultPrevented).toBe(true)
     expect(onDismissSuggestion).toHaveBeenCalledTimes(1)
-    expect(onEscape).not.toHaveBeenCalled()
-    await rerender({ suggestion: null, onDismissSuggestion, onEscape })
+    await rerender({ suggestion: null, onDismissSuggestion })
     expect(ghost(container)).toBeNull()
-    await pressMessageKey(box, 'Escape')
-    expect(onEscape).toHaveBeenCalledTimes(1)
   })
 
   it('tells the page whether the box is blank', async () => {

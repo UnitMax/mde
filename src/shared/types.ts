@@ -709,6 +709,11 @@ export interface ChatForkRequest {
    * copied, except what a staged revert hides and, while the agent is working, the unfinished turn.
    */
   messageId?: string
+  /**
+   * Go on from this side chat of the thread: the whole conversation is copied, and the new thread's agent is told what
+   * was said in the side chat.
+   */
+  sideChatId?: string
 }
 
 export interface ChatForkResult {
@@ -774,6 +779,8 @@ export interface ChatMessagesPage {
    * `pending` it comes with the newest page only, and is absent when OpenCode did not answer.
    */
   compactionHeld?: boolean
+  /** Whether OpenCode holds a side chat this thread was continued from, for its first message. As `compactionHeld`. */
+  sideChatHeld?: boolean
   /** With the thread's own newest page only; see `lib/chat-open-timing.ts`. */
   timing?: ChatReadTiming
 }
@@ -1050,38 +1057,44 @@ export interface ChatSetDeliveryRequest {
 }
 
 /**
- * A side question about a thread: OpenCode answers it from the conversation so far, and neither the
- * question nor the answer becomes part of the conversation. It can be asked while the agent works.
+ * A question of a side chat (`/btw`) about a thread: OpenCode answers it from the conversation as it stands, and neither
+ * the question nor the answer becomes part of the conversation. It can be asked while the agent works.
  */
-export interface ChatAsideRequest {
+export interface ChatSideAskRequest {
   threadId: string
+  /** The side chat it goes on with, or a new ID to start one. */
+  chatId: string
+  /** May start with quoted passages, as a message does. */
   question: string
+  /** The newest message of the conversation as the person sees it. */
+  messageId?: string
+  /** The message a quoted passage is from. */
+  sourceId?: string
 }
 
-export interface ChatAsideAnswer {
-  /** The answer, in Markdown. */
-  text: string
-  /** The question and answer as kept in the thread's history. */
-  entry: ChatAsideEntry
-}
-
-/** An answered side question, kept so it can be looked at again. */
-export interface ChatAsideEntry {
+/** One answered question of a side chat, as it is kept. The turns with the same `chatId`, in order, are the side chat. */
+export interface ChatSideTurn {
   id: string
+  chatId: string
   question: string
   /** The answer, in Markdown. */
   answer: string
   /** When the answer arrived, in milliseconds since the epoch. */
   askedAt: number
+  /** The thread's newest message when it was asked; absent for what 0.3.0 and earlier kept. */
+  messageId?: string
+  sourceId?: string
 }
 
-export interface ChatAsideHistoryRequest {
+/** Names one side chat of a thread. */
+export interface ChatSideRequest {
   threadId: string
+  chatId: string
 }
 
 /**
  * Asks for the message the person would most likely send next in a thread, guessed from the conversation as it
- * stands. Like a side question, nothing is added to the conversation and the agent is not told.
+ * stands. Like a side chat, nothing is added to the conversation and the agent is not told.
  */
 export interface ChatSuggestRequest {
   threadId: string

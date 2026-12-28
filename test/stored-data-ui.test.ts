@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OpenCodeData, StoredData, StoredDraftSize } from '../src/shared/stored-data'
 import type { ChatDraftRequest, InboxThread } from '../src/shared/types'
 import { SettingsDialog } from '../src/renderer/components/SettingsDialog'
-import { useInboxAside } from '../src/renderer/store/inbox-aside'
+import { useSideChats } from '../src/renderer/store/side-chats'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxDrafts } from '../src/renderer/store/inbox-drafts'
 import { useWorkspace } from '../src/renderer/store/workspace'
@@ -124,14 +124,14 @@ describe('Settings, Stored data', () => {
   })
 
   it('deletes side questions and damaged copies only after asking, and measures again', async () => {
-    useInboxAside.setState({ threads: { ses_one: { history: [{ id: 'a', question: 'Q', answer: 'A', askedAt: 1 }], pending: null, at: 0 } } })
+    useSideChats.setState({ threads: { ses_one: { turns: [{ id: 'a', chatId: 'c', question: 'Q', answer: 'A', askedAt: 1 }], asking: {}, open: 'c', quotes: {}, drafts: {}, unseen: [] } } })
     await show()
     await click(q('[data-testid="stored-side-chats-clear"]'))
     expect(clearSideChats).not.toHaveBeenCalled()
     await click(q('[data-testid="stored-confirm"]'))
     expect(clearSideChats).toHaveBeenCalledOnce()
     // An open thread does not go on showing them.
-    expect(useInboxAside.getState().threads.ses_one).toEqual({ history: [], pending: null, at: null })
+    expect(useSideChats.getState().threads.ses_one!.turns).toEqual([])
     expect(row('stored-side-chats')).toContain('None')
     await click(button('[data-testid="stored-damaged"]', 'Delete…'))
     removeDamaged.mockRejectedValueOnce(new Error('The file is in use.'))

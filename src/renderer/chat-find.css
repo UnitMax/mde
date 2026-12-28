@@ -25,3 +25,10 @@
   background-color: color-mix(in srgb, var(--color-accent) 45%, transparent);
   color: inherit;
 }
+
+/* The passage the open side chat is about. */
+::highlight(chat-side-source) {
+  background-color: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  text-decoration: underline 1.5px color-mix(in srgb, var(--color-accent) 60%, transparent);
+  text-underline-offset: 3px;
+}

@@ -110,8 +110,10 @@ const validPayloads = {
   [IpcChannels.chatRedo]: { threadId: 'ses_thread' },
   [IpcChannels.chatDiscardPending]: { threadId: 'ses_thread', messageId: 'msg_1995ecb990017ppXoSN0T9zH6a' },
   [IpcChannels.chatSetDelivery]: { threadId: 'ses_thread', messageId: 'msg_1995ecb990017ppXoSN0T9zH6a', delivery: 'queue' },
-  [IpcChannels.chatAside]: { threadId: 'ses_thread', question: 'Why did we pick SQLite?' },
-  [IpcChannels.chatAsideHistory]: { threadId: 'ses_thread' },
+  [IpcChannels.chatSideAsk]: { threadId: 'ses_thread', chatId: 'chat-1', question: 'Why did we pick SQLite?', messageId: 'msg_2', sourceId: 'msg_1' },
+  [IpcChannels.chatSideStop]: { threadId: 'ses_thread', chatId: 'chat-1' },
+  [IpcChannels.chatSideTurns]: { threadId: 'ses_thread' },
+  [IpcChannels.chatSideDelete]: { threadId: 'ses_thread', chatId: 'chat-1' },
   [IpcChannels.chatSuggest]: { threadId: 'ses_thread' },
   [IpcChannels.chatMcp]: { threadId: 'ses_thread' },
   [IpcChannels.chatMcpSet]: { folderId: 'fld_1234', server: 'context 7', enabled: false },
@@ -436,22 +438,26 @@ describe('IPC payload boundary', () => {
     for (const delivery of ['later', 'STEER', '', null, 1, ['queue'], { mode: 'queue' }]) {
       rejects(IpcChannels.chatSend, { threadId: 'ses_thread', text: 'Hi', delivery })
     }
-    // A side question names a recorded thread and has a question of ordinary prompt text; it takes nothing else.
-    expect(() => assertIpcPayload(IpcChannels.chatAside, { threadId: 'ses_thread', question: 'Why SQLite?\nAnd why not Postgres?' })).not.toThrow()
+    // A question of a side chat names a recorded thread and a side chat, and has a question of ordinary prompt text; it takes nothing else.
+    expect(() => assertIpcPayload(IpcChannels.chatSideAsk, { threadId: 'ses_thread', chatId: 'chat-1', question: 'Why SQLite?\nAnd why not Postgres?' })).not.toThrow()
     for (const bad of [
       {},
-      { threadId: 'ses_thread' },
+      { threadId: 'ses_thread', chatId: 'chat-1' },
+      { threadId: 'ses_thread', question: 'Why?' },
+      { threadId: 'ses_thread', chatId: '', question: 'Why?' },
+      { threadId: 'ses_thread', chatId: 'x'.repeat(201), question: 'Why?' },
+      { threadId: 'ses_thread', chatId: 'chat-1', question: 'Why?', messageId: 'ses_1' },
       { question: 'Why?' },
-      { threadId: 'ses_thread', question: '' },
-      { threadId: 'ses_thread', question: ' \n\t ' },
-      { threadId: 'ses_thread', question: 7 },
-      { threadId: 'ses_thread', question: null },
-      { threadId: 'ses_thread', question: 'bell\u0007' },
-      { threadId: 'ses_thread', question: 'x'.repeat(100_001) },
-      { threadId: 'ses_../escape', question: 'Why?' },
-      { threadId: 'msg_1', question: 'Why?' },
-      { threadId: 'ses_thread', question: 'Why?', prompt: 'Injected preamble' },
-    ]) rejects(IpcChannels.chatAside, bad)
+      { threadId: 'ses_thread', chatId: 'chat-1', question: '' },
+      { threadId: 'ses_thread', chatId: 'chat-1', question: ' \n\t ' },
+      { threadId: 'ses_thread', chatId: 'chat-1', question: 7 },
+      { threadId: 'ses_thread', chatId: 'chat-1', question: null },
+      { threadId: 'ses_thread', chatId: 'chat-1', question: 'bell\u0007' },
+      { threadId: 'ses_thread', chatId: 'chat-1', question: 'x'.repeat(100_001) },
+      { threadId: 'ses_../escape', chatId: 'chat-1', question: 'Why?' },
+      { threadId: 'msg_1', chatId: 'chat-1', question: 'Why?' },
+      { threadId: 'ses_thread', chatId: 'chat-1', question: 'Why?', prompt: 'Injected preamble' },
+    ]) rejects(IpcChannels.chatSideAsk, bad)
     // A goal names a recorded thread and either an objective to set or one of the three actions; never both, never anything else.
     for (const action of ['pause', 'resume', 'clear']) {
       expect(() => assertIpcPayload(IpcChannels.chatGoalSet, { threadId: 'ses_thread', action })).not.toThrow()

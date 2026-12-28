@@ -4,8 +4,6 @@ import { registerChatReveal, type ChatImageScope } from '@/lib/chat-images'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AlertTriangle, FoldVertical, LoaderCircle, RefreshCw } from 'lucide-react'
 import type { ChatMessage, ChatPermission, InboxThread, OpenCodeModelRef } from '@shared/types'
-import { ChatAside } from '@/components/inbox/ChatAside'
-import { AsideHistoryChip } from '@/components/inbox/AsideHistoryChip'
 import { ChatFindBar } from '@/components/inbox/ChatFindBar'
 import { ChatBackgroundTasks } from '@/components/inbox/ChatBackgroundTasks'
 import { useBackgroundTasks } from '@/components/inbox/use-background-tasks'
@@ -17,8 +15,11 @@ import { useSandboxReviewerProblem } from '@/components/inbox/sandbox-reviewer'
 import { ChatFileSourceContext, McpServerNamesContext, ReviewedCallsContext } from '@/components/inbox/mcp-context'
 import { ChatMessageView, QuoteRevealContext } from '@/components/inbox/ChatMessageView'
 import { ChatPendingView } from '@/components/inbox/ChatPendingView'
+import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
 import { ChatQuoteButton } from '@/components/inbox/ChatQuoteButton'
 import { ChatQuoteMarks } from '@/components/inbox/ChatQuoteMarks'
+import { SideChatMarks } from '@/components/inbox/SideChatMarks'
+import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import type { DraftQuote, QuoteSource } from '@/components/inbox/ChatQuotePairs'
 import { PermissionCard } from '@/components/inbox/ChatRequestCards'
 import { QuestionCard } from '@/components/inbox/ChatQuestionCard'
@@ -38,7 +39,6 @@ import { selectedTextIn } from '@/lib/chat-menu'
 import { quoteBlock, tidySelection } from '@/lib/chat-quote'
 import { revealFolded } from '@/lib/chat-find'
 import { findQuoteRange, flashQuoteSource, quoteOccurrence, quoteSearchElements } from '@/lib/chat-quote-marks'
-import { createFileLookup, type ChatFileSource } from '@/lib/chat-file-links'
 import { scrollBehavior, TIMELINE_MIN_PROMPTS, timelineEntries } from '@/lib/chat-timeline'
 import { activityPlans, type RenderBlock } from '@/lib/chat-tools'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
@@ -50,7 +50,7 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import { mcpKey } from '@/lib/mcp'
 import { slashCommands } from '@/lib/slash-commands'
 import { SUGGESTION_DELAY_MS, suggestionTurn } from '@/lib/next-suggestion'
-import { asideCount, shownAside, useInboxAside } from '@/store/inbox-aside'
+import { useSideChats } from '@/store/side-chats'
 import { optionsKey, useInboxChat, type ChatThreadState } from '@/store/inbox-chat'
 import { useInboxFind } from '@/store/inbox-find'
 import { useInboxMcp, type McpPlace } from '@/store/inbox-mcp'
@@ -131,22 +131,13 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
   const clearDraftReload = useInboxChat((store) => store.clearDraftReload)
   const replyPermission = useInboxChat((store) => store.replyPermission)
   const replyForm = useInboxChat((store) => store.replyForm)
-  const asides = useInboxAside((store) => store.threads[thread.id])
-  const aside = useMemo(() => shownAside(asides), [asides])
-  const asidesKept = asideCount(asides)
-  const loadAsides = useInboxAside((store) => store.load)
-  const openAsides = useInboxAside((store) => store.open)
-  const stepAside = useInboxAside((store) => store.step)
-  useEffect(() => { if (active) void loadAsides(thread.id) }, [active, loadAsides, thread.id])
-  const askAside = useInboxAside((store) => store.ask)
-  const dismissAside = useInboxAside((store) => store.dismiss)
+  const loadSideChats = useSideChats((store) => store.load)
+  const startSideChat = useSideChats((store) => store.start)
+  const showSideChats = useSideChats((store) => store.show)
+  useEffect(() => { if (active) void loadSideChats(thread.id) }, [active, loadSideChats, thread.id])
   // The files the replies name open in the viewer over the conversation. A deleted worktree has none to open.
   const removed = thread.worktreeRemovedAt !== undefined
-  const fileSource = useMemo<ChatFileSource | null>(() => removed ? null : {
-    directory: thread.directory,
-    exists: createFileLookup((path) => window.api.files.list({ sessionId: thread.id, path })),
-    open: ({ path }, beside) => useWorkspace.getState().openFile(thread.id, path, beside || undefined),
-  }, [removed, thread.directory, thread.id])
+  const fileSource = useThreadFileSource(thread)
   // A subagent row opens the subagent's own conversation in place of this one (`SubagentView`).
   const openSubagentIn = useSubagentNav((store) => store.open)
   const openSubagent = useCallback((crumb: SubagentCrumb) => openSubagentIn(thread.id, crumb), [openSubagentIn, thread.id])
@@ -186,15 +177,21 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     return { messageId: id, label: time ? `${what} · ${time}` : what, ...(occurrence !== undefined ? { occurrence } : {}) }
   }, [])
   const quote = useCallback((text: string) => composer.current?.quote(text, selectionSource(text)), [selectionSource])
-  // Text sent from the Inbox terminal's right-click menu arrives the same way.
-  useEffect(() => (active ? registerThreadInput(thread.id, (text) => composer.current?.quote(text, { label: 'Terminal' })) : undefined), [active, thread.id])
+  // A side chat about the selected text (the button by the selection, the right-click menu or the S key).
+  const askSide = useMemo(() => removed ? undefined : (text: string): void => {
+    const messageId = selectionSource(text)?.messageId
+    startSideChat(thread.id, { quotes: [{ text, ...(messageId ? { messageId } : {}) }] })
+  }, [removed, selectionSource, startSideChat, thread.id])
+  // Text sent from the Inbox terminal's right-click menu, and an answer added from a side chat, arrive the same way.
+  useEffect(() => (active ? registerThreadInput(thread.id, (text, from = 'Terminal') => composer.current?.quote(text, { label: from })) : undefined), [active, thread.id])
   // The quotes in the message box, whose places the conversation marks.
   const [draftQuotes, setDraftQuotes] = useState<readonly DraftQuote[]>([])
-  // Q with text selected in the conversation quotes it, as the button by the selection does.
+  // Q with text selected in the conversation quotes it and S asks about it on the side, as the buttons by the selection do.
   useEffect(() => {
     if (!active) return undefined
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (!isShortcut(event, 'quote') || event.defaultPrevented) return
+      const use = isShortcut(event, 'quote') ? quote : isShortcut(event, 'ask-side') ? askSide : undefined
+      if (!use || event.defaultPrevented) return
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor, .xterm, [role="dialog"], [role="menu"]')) return
       const transcript = scrollRef.current
@@ -203,12 +200,12 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
       const text = selectedTextIn(selection, transcript)
       if (quoteBlock(text) === null) return
       event.preventDefault()
-      quote(text)
+      use(text)
       selection.removeAllRanges()
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [active, quote])
+  }, [active, quote, askSide])
   const stickRef = useRef(true)
   // Where the end was when the view was last at it: how far down the view was, and how tall the conversation. A
   // conversation taller than that, with the view no higher, has grown since and was not scrolled away from.
@@ -513,8 +510,8 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: scrollBehavior() })
   }, [])
 
-  // The cards above the box (a side question, the goal) take room from the conversation, and they change height as they
-  // go, so a conversation that is following its end keeps doing so when the room it has changes.
+  // The goal's card above the box takes room from the conversation, and it changes height as it
+  // goes, so a conversation that is following its end keeps doing so when the room it has changes.
   useEffect(() => {
     const element = scrollRef.current
     if (!element || typeof ResizeObserver === 'undefined') return undefined
@@ -568,17 +565,6 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
       contentObserver?.disconnect()
     }
   }, [follow])
-  // The side question takes room from the conversation, so a conversation that is following its end keeps doing so.
-  const asideId = aside?.id
-  const asideStatus = aside?.status
-  useLayoutEffect(follow, [follow, asideId, asideStatus])
-  // Closed from inside itself (Escape, a button reached by keyboard), the caret goes back to the box instead of nowhere.
-  const closeAside = useCallback(() => {
-    const inside = document.activeElement?.closest('[data-testid="chat-aside"]') != null
-    dismissAside(thread.id)
-    if (inside) requestAnimationFrame(() => composerSlot.current?.querySelector<HTMLElement>('[data-testid="chat-input"] .cm-content')?.focus())
-  }, [dismissAside, thread.id])
-
   const running = state?.running ?? thread.status === 'working'
   // Only the newest step of the agent can be live; one before it that never finished was cut short. It
   // stays live between the agent's steps, until the agent is done.
@@ -659,13 +645,13 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
   }, [agent, model, setGoal, thread.id])
   const commands = useMemo(
     () => slashCommands({
-      ask: (question) => askAside(thread.id, question),
-      asked: asidesKept > 0 ? () => openAsides(thread.id) : undefined,
+      ask: (question) => startSideChat(thread.id, { question }),
+      sideChats: () => showSideChats(thread.id),
       fork: forkAll,
       compact: compactAll,
       goal: changeGoal,
     }),
-    [askAside, openAsides, asidesKept > 0, forkAll, compactAll, changeGoal, thread.id],
+    [startSideChat, showSideChats, forkAll, compactAll, changeGoal, thread.id],
   )
   // The MCP servers of the folder the thread runs in; the chip in the composer keeps this list current.
   const mcpPlace = useMemo<McpPlace>(
@@ -767,7 +753,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
       style={{ '--inbox-code-font': codeViewerFontFamily(codeFamily) } as CSSProperties}
     >
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <ChatTranscriptMenu messages={messages} complete={!state?.older} transcriptRef={scrollRef} onCopyError={setCopyError} onQuote={quote}>
+      <ChatTranscriptMenu messages={messages} complete={!state?.older} transcriptRef={scrollRef} onCopyError={setCopyError} onQuote={quote} onAsk={askSide}>
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -862,6 +848,12 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
               Compaction is waiting for the agent. It starts when the agent finishes.
             </p>
           )}
+          {state?.sideChatHeld && (
+            <p role="status" className="flex items-center gap-1.5 text-xs text-fg-muted" data-testid="chat-side-chat-held">
+              <SlashCommandIcon name="btw" className="h-3 w-3 text-accent" />
+              The side chat came along. The agent reads it with your next message.
+            </p>
+          )}
           {compactError && <p role="alert" className="text-xs text-danger" data-testid="chat-compact-error">{compactError}</p>}
           {copyError && <p role="alert" className="text-xs text-danger" data-testid="chat-copy-error">{copyError}</p>}
           {gate.shut && (state?.error || shown.length === 0) ? <SandboxStoppedState thread={thread} gate={gate} /> : state?.error && (
@@ -880,7 +872,8 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
       {active && <>
         <ChatTimeline entries={prompts} scrollRef={scrollRef} onJump={jumpToPrompt} />
         <ChatQuoteMarks transcriptRef={scrollRef} contentRef={contentRef} quotes={draftQuotes} redraw={messages} />
-        <ChatQuoteButton transcriptRef={scrollRef} onQuote={quote} />
+        <SideChatMarks threadId={thread.id} transcriptRef={scrollRef} contentRef={contentRef} redraw={messages} />
+        <ChatQuoteButton transcriptRef={scrollRef} onQuote={quote} onAsk={askSide} />
       </>}
       {away && <ChatScrollToBottom onClick={scrollToBottom} />}
       {find && (
@@ -901,15 +894,6 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           gutter for the prompt timeline, which sits beside the conversation only: the box keeps one size whether a thread has the rail or not. */}
       <div ref={composerSlot} className="mx-auto w-full max-w-3xl shrink-0 px-2 pb-4 pt-2">
         {goal && <ChatGoalCard key={goal.id} goal={goal} phase={phase} running={running} onAction={(action) => setGoal(thread.id, { action })} />}
-        {aside && (
-          <ChatAside
-            aside={aside}
-            position={{ index: asides?.at ?? 0, count: asidesKept }}
-            onStep={(by) => stepAside(thread.id, by)}
-            onDismiss={closeAside}
-            onRetry={() => void askAside(thread.id, aside.question)}
-          />
-        )}
         {thread.worktreeRemovedAt !== undefined ? <ReadOnlyThreadNotice thread={thread} /> : <>
         <ChatComposer
           ref={composer}
@@ -938,11 +922,6 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           onDismissSuggestion={() => dismissSuggestion(thread.id)}
           onQuotesChange={setDraftQuotes}
           onRevealQuote={revealDraftQuote}
-          onEscape={() => {
-            if (!aside) return false
-            closeAside()
-            return true
-          }}
           status={<>
             {/* A stopped sandbox runs nothing, and its tasks cannot be read: the chip would only say "Tasks unknown". */}
             {!gate.shut && <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />}
@@ -954,7 +933,6 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
               onChange={(mode) => setPermissionMode(thread.id, mode)}
             />
             <McpChip place={mcpPlace} running={running} messages={shown} complete={!state?.older} />
-            <AsideHistoryChip count={asidesKept} open={aside !== null} onToggle={() => aside ? closeAside() : openAsides(thread.id)} />
           </>}
           onStop={() => void interrupt(thread.id)}
           onSend={async (text, attachments) => {

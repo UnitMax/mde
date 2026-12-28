@@ -3,7 +3,7 @@ import type { PermissionRule } from '../src/shared/opencode-config'
 import { THREAD_PERMISSION_MODES, threadPermissionRules, type ThreadPermissionMode } from '../src/shared/permission-modes'
 import type { ChatEvent } from '../src/shared/types'
 import { InboxChatService, type InboxChatDependencies } from '../src/main/inbox/chat'
-import { InboxAsideHistory } from '../src/main/inbox/asides'
+import { SideChats } from '../src/main/inbox/side-chats'
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { InboxRecorder } from '../src/main/inbox/recorder'
 import { INBOX_MAX_THREADS, InboxStore } from '../src/main/inbox/store'
@@ -296,7 +296,7 @@ describe('Inbox reviewed permissions', () => {
       const reviews = new ReviewHistory(db)
       const context = setup(
         { 'session.create': { data: { id: 'ses_r' } }, 'session.permission.list': asked('per_a', ['npm test']), 'session.message.list': messages, 'session.form.list': { data: [] } },
-        { reviewer: reviewer(approves), reviews, drafts: new InboxDraftStore(db), asides: new InboxAsideHistory(db), ...extra },
+        { reviewer: reviewer(approves), reviews, drafts: new InboxDraftStore(db), sideChats: new SideChats(db), ...extra },
         db,
       )
       const thread = await context.service.create({ folderId: context.folder.id, text: 'Go', agent: 'build', model, permissionMode: 'reviewed' })
@@ -319,12 +319,12 @@ describe('Inbox reviewed permissions', () => {
       store.put({ ...store.get('ses_r')!, id: other, lastActivityAt: 2_005 })
       for (const id of ['ses_r', other]) {
         reviews.add(id, record)
-        new InboxAsideHistory(db).add(id, 'Why?', 'Because.')
+        new SideChats(db).add(id, { chatId: 'chat_1', question: 'Why?', answer: 'Because.' })
         await service.draft({ key: `thread:${id}`, action: 'add', name: 'a.txt', mime: 'text/plain', data: new Uint8Array([1]) })
       }
       evict()
       expect(decided(db)).toEqual([other])
-      expect(db.all('SELECT thread_id FROM aside')).toEqual([{ thread_id: other }])
+      expect(db.all('SELECT thread_id FROM side_turn')).toEqual([{ thread_id: other }])
       expect(db.all('SELECT draft_key FROM attachment')).toEqual([{ draft_key: `thread:${other}` }])
       // Its draft is gone from memory too, so no later save brings it back.
       expect((await service.drafts()).threads).toEqual([other])

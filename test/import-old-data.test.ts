@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { MessageBoxOptions } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { InboxAsideHistory } from '../src/main/inbox/asides'
+import { SideChats } from '../src/main/inbox/side-chats'
 import { InboxAutomations } from '../src/main/inbox/automations'
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { ReviewHistory } from '../src/main/inbox/review-history'
@@ -200,7 +200,7 @@ describe('moving the data of an earlier MDE into the database', () => {
     // Its copy was missing before, and is still said to be.
     await expect(drafts.files('draft:drf_new', [missing], 1)).rejects.toThrow('missing')
 
-    expect(new InboxAsideHistory(db).list('ses_one')).toEqual([{ id: 'x', question: 'Why?', answer: 'Because.', askedAt: 5 }])
+    expect(new SideChats(db).list('ses_one')).toEqual([{ id: 'x', chatId: 'x', question: 'Why?', answer: 'Because.', askedAt: 5 }])
     expect(new ReviewHistory(db).list('ses_one')).toEqual([{ callId: 'prt_1', by: 'you', decision: 'reject', at: 5 }])
     const automations = new InboxAutomations(db, { now: () => 0, folderExists: () => true, threadExists: () => true, busy: () => false, run: async () => { throw new Error() }, onChanged: () => undefined })
     automations.load()

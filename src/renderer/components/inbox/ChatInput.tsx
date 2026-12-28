@@ -366,6 +366,9 @@ export interface ChatInputHandle {
 }
 
 interface ChatInputProps {
+  /** The box's accessible name; "Message" unless given. */
+  label?: string
+  testId?: string
   value: string
   disabled: boolean
   placeholder: string
@@ -498,7 +501,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   useLayoutEffect(() => {
     const view = viewRef.current!
     const attributes: Record<string, string> = {
-      'aria-label': 'Message',
+      'aria-label': props.label ?? 'Message',
       'aria-multiline': 'true',
       'aria-disabled': String(props.disabled),
       spellcheck: 'false',
@@ -513,7 +516,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       // While words are dictated into an empty box, they take the placeholder's place.
       ...(dictating ? [] : [editorPlaceholder(props.suggestion ? suggestionPlaceholder(props.suggestion, () => latest.current.onTakeSuggestion?.()) : props.placeholder)]),
     ]) })
-  }, [props.disabled, props.placeholder, props.suggestion, props.controls, props.activeDescendant, dictating])
+  }, [props.label, props.disabled, props.placeholder, props.suggestion, props.controls, props.activeDescendant, dictating])
 
   useLayoutEffect(() => {
     viewRef.current?.dispatch({ effects: setDictation.of(props.dictation ?? null) })
@@ -601,7 +604,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   return (
     <ContextMenu>
       <ContextMenuTrigger asChild onContextMenuCapture={() => setSelected(selectedText() !== '')}>
-        <div ref={hostRef} data-testid="chat-input" />
+        <div ref={hostRef} data-testid={props.testId ?? 'chat-input'} />
       </ContextMenuTrigger>
       <ContextMenuContent
         data-testid="chat-input-menu"

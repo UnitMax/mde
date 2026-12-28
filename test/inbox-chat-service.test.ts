@@ -1,13 +1,14 @@
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatEvent, InboxWorktreeEntry } from '../src/shared/types'
-import { ASIDE_PREAMBLE, ASIDE_TIMEOUT_MS, InboxChatService, TITLE_TIMEOUT_MS, type InboxChatDependencies } from '../src/main/inbox/chat'
+import { SIDE_TIMEOUT_MS, InboxChatService, TITLE_TIMEOUT_MS, type InboxChatDependencies } from '../src/main/inbox/chat'
 import { InboxRecorder, isInboxThreadUnread } from '../src/main/inbox/recorder'
 import { SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from '../src/main/inbox/suggestion'
 import { InboxStore } from '../src/main/inbox/store'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 import { OpenCodeServiceError, SERVICE_REQUEST_TIMEOUT_MS } from '../src/main/opencode/service/client'
 import { parsePermissions } from '../src/main/opencode/service/parse'
+import { SIDE_PREAMBLE, SideChats } from '../src/main/inbox/side-chats'
 import { memoryDatabase, refuseWrites } from './helpers/database'
 
 /** The revision MDE gives a permission request, as a card would send it back. */
@@ -16,7 +17,7 @@ const revisionOf = (request: Record<string, unknown>): string => parsePermission
 const wsl = { kind: 'wsl' as const, distro: 'Ubuntu-24.04' }
 const model = { id: 'model-1', providerId: 'provider-1' }
 
-function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees'], sandboxes?: InboxChatDependencies['sandboxes'], reviewer?: InboxChatDependencies['reviewer'], asides?: InboxChatDependencies['asides']) {
+function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, drafts?: InboxDraftStore, worktrees?: InboxChatDependencies['worktrees'], sandboxes?: InboxChatDependencies['sandboxes'], reviewer?: InboxChatDependencies['reviewer'], sideChats?: InboxChatDependencies['sideChats']) {
   let now = 1_000
   let enabled = true
   let nextId = 0
@@ -41,7 +42,7 @@ function setup(responses: Partial<Record<ServiceOperation, unknown>> = {}, draft
   const openEvents = vi.fn(() => new Promise<ReadableStream<Uint8Array>>(() => {}))
   const service = new InboxChatService({
     drafts,
-    asides,
+    sideChats,
     worktrees,
     sandboxes,
     ...(reviewer ? { reviewer } : {}),
@@ -1238,45 +1239,101 @@ describe('Inbox chat service', () => {
       down.service.stop()
     })
 
-    describe('side questions', () => {
+    describe('side chats', () => {
+      const ask = { threadId: 'ses_new', chatId: 'chat-1' }
+      const asking = async (responses: Parameters<typeof setup>[0] = {}) => {
+        const sideChats = new SideChats(memoryDatabase(['ses_new']))
+        const context = setup({ 'session.create': { data: { id: 'ses_new' } }, 'session.generate': { data: { text: 'Because.' } }, ...responses }, undefined, undefined, undefined, undefined, sideChats)
+        await context.service.create({ folderId: context.folder.id, text: 'Hi', agent: 'build', model })
+        context.calls.length = 0
+        return { ...context, sideChats, bodies: () => context.calls.filter((call) => call.operation === 'session.generate').map((call) => call.request.body as { prompt: string; files?: unknown[] }) }
+      }
+
       it('asks the session for text with the question behind OpenCode\'s side-question preamble, and returns the answer trimmed', async () => {
-        const { service, folder, calls } = setup({
-          'session.create': { data: { id: 'ses_new' } },
-          'session.generate': { data: { text: '\n  **SQLite**, because it needs no server.  \n' } },
+        const { service, calls } = await asking({ 'session.generate': { data: { text: '\n  **SQLite**, because it needs no server.  \n' } } })
+        await expect(service.askSideChat({ ...ask, question: '  Why SQLite?\nAnd the index?  ', messageId: 'msg_2', sourceId: 'msg_1' })).resolves.toMatchObject({
+          chatId: 'chat-1', question: 'Why SQLite?\nAnd the index?', answer: '**SQLite**, because it needs no server.', messageId: 'msg_2', sourceId: 'msg_1',
         })
-        await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
-        calls.length = 0
-        await expect(service.aside({ threadId: 'ses_new', question: '  Why SQLite?\nAnd the index?  ' })).resolves.toMatchObject({
-          text: '**SQLite**, because it needs no server.',
-          entry: { question: 'Why SQLite?\nAnd the index?', answer: '**SQLite**, because it needs no server.' },
-        })
+        // The question never touches the conversation: no prompt, no message, no interrupt.
         expect(calls).toEqual([{
           operation: 'session.generate',
-          request: {
-            params: { sessionID: 'ses_new' },
-            body: { prompt: `${ASIDE_PREAMBLE}\nWhy SQLite?\nAnd the index?` },
-            timeoutMs: ASIDE_TIMEOUT_MS,
-          },
+          request: { params: { sessionID: 'ses_new' }, body: { prompt: `${SIDE_PREAMBLE}\nWhy SQLite?\nAnd the index?` }, timeoutMs: SIDE_TIMEOUT_MS, signal: expect.any(AbortSignal) },
         }])
-        // The question never touches the conversation: no prompt, no message, no interrupt.
-        expect(calls.map((call) => call.operation)).toEqual(['session.generate'])
         service.stop()
       })
 
+      it('goes on from what was said in the same side chat, and from nothing said in another', async () => {
+        const { service, bodies } = await asking()
+        await service.askSideChat({ ...ask, question: 'Why SQLite?' })
+        await service.askSideChat({ ...ask, chatId: 'chat-2', question: 'What is left?' })
+        await service.askSideChat({ ...ask, question: 'And the index?' })
+        const [first, other, second] = bodies()
+        expect(first!.prompt).not.toContain('<side-chat>')
+        expect(other!.prompt).not.toContain('Why SQLite?')
+        expect(second!.prompt).toMatch(/Why SQLite\?[^]*Because\.[^]*And the index\?$/)
+        expect(second!.prompt).not.toContain('What is left?')
+        expect(service.sideTurns({ threadId: 'ses_new' }).map((turn) => turn.question)).toEqual(['Why SQLite?', 'What is left?', 'And the index?'])
+        service.stop()
+      })
+
+      it('attaches the project files a question names, and still has them for the next one', async () => {
+        const { service, bodies } = await asking({ 'fs.find': { data: [{ path: 'src/a.ts', type: 'file' }] } })
+        await service.askSideChat({ ...ask, question: 'What does @src/a.ts do, @alice?' })
+        await service.askSideChat({ ...ask, question: 'And why?' })
+        const file = { uri: 'file:///home/me/app/src/a.ts', name: 'src/a.ts' }
+        expect(bodies().map((body) => body.files)).toEqual([[file], [file]])
+        service.stop()
+      })
+
+      it('stops an answer, keeps nothing of it, and takes the next question at once', async () => {
+        const context = await asking()
+        const answer = context.request.getMockImplementation()!
+        let signal: AbortSignal | undefined
+        context.request.mockImplementationOnce((_target, _operation, request) => new Promise((_resolve, reject) => {
+          signal = request!.signal
+          signal!.addEventListener('abort', () => reject(new DOMException('Stopped', 'AbortError')))
+        }))
+        const stopped = context.service.askSideChat({ ...ask, question: 'Why?' })
+        await vi.waitFor(() => expect(signal).toBeDefined())
+        await expect(context.service.askSideChat({ ...ask, question: 'Twice?' })).rejects.toThrow('still being answered')
+        context.service.stopSideChat(ask)
+        context.request.mockImplementation(answer)
+        const next = context.service.askSideChat({ ...ask, question: 'Better?' })
+        await expect(stopped).resolves.toBeNull()
+        await expect(next).resolves.toMatchObject({ question: 'Better?' })
+        expect(context.sideChats.list('ses_new').map((turn) => turn.question)).toEqual(['Better?'])
+        context.service.stop()
+      })
+
+      it('deletes a side chat with the answer it is waiting for', async () => {
+        const context = await asking()
+        await context.service.askSideChat({ ...ask, question: 'Why?' })
+        let resolve: (value: unknown) => void = () => undefined
+        context.request.mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+        const late = context.service.askSideChat({ ...ask, question: 'And then?' })
+        await vi.waitFor(() => expect(context.request).toHaveBeenLastCalledWith(expect.anything(), 'session.generate', expect.anything()))
+        await Promise.resolve()
+        context.service.deleteSideChat(ask)
+        resolve({ data: { text: 'Too late.' } })
+        await expect(late).resolves.toBeNull()
+        expect(context.sideChats.list('ses_new')).toEqual([])
+        context.service.stop()
+      })
+
       it('tells the model not to use tools or act, and gives it more time than a read of the service', () => {
-        expect(ASIDE_PREAMBLE).toMatch(/side question/)
-        expect(ASIDE_PREAMBLE).toMatch(/Do not call any tools and do not take any actions\./)
-        expect(ASIDE_TIMEOUT_MS).toBeGreaterThan(SERVICE_REQUEST_TIMEOUT_MS)
+        expect(SIDE_PREAMBLE).toMatch(/side question/)
+        expect(SIDE_PREAMBLE).toMatch(/Do not call any tools and do not take any actions\./)
+        expect(SIDE_TIMEOUT_MS).toBeGreaterThan(SERVICE_REQUEST_TIMEOUT_MS)
       })
 
       it('refuses an empty question, a thread the Inbox does not hold, and every question when the Inbox is off, without asking the service', async () => {
         const { service, folder, calls, disable } = setup({ 'session.create': { data: { id: 'ses_new' } }, 'session.generate': { data: { text: 'x' } } })
         await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
         calls.length = 0
-        await expect(service.aside({ threadId: 'ses_new', question: ' \n ' })).rejects.toThrow('Ask a question.')
-        await expect(service.aside({ threadId: 'ses_unknown', question: 'Why?' })).rejects.toThrow()
+        await expect(service.askSideChat({ ...ask, question: ' \n ' })).rejects.toThrow('Ask a question.')
+        await expect(service.askSideChat({ ...ask, threadId: 'ses_unknown', question: 'Why?' })).rejects.toThrow()
         disable()
-        await expect(service.aside({ threadId: 'ses_new', question: 'Why?' })).rejects.toThrow()
+        await expect(service.askSideChat({ ...ask, question: 'Why?' })).rejects.toThrow()
         expect(calls).toEqual([])
         service.stop()
       })
@@ -1284,12 +1341,12 @@ describe('Inbox chat service', () => {
       it('says so when the model answers with nothing, and when the answer is not one', async () => {
         const empty = setup({ 'session.create': { data: { id: 'ses_new' } }, 'session.generate': { data: { text: ' \n ' } } })
         await empty.service.create({ folderId: empty.folder.id, text: 'Hi', agent: 'build', model })
-        await expect(empty.service.aside({ threadId: 'ses_new', question: 'Why?' })).rejects.toThrow('OpenCode gave no answer')
+        await expect(empty.service.askSideChat({ ...ask, question: 'Why?' })).rejects.toThrow('OpenCode gave no answer')
         empty.service.stop()
         for (const answer of [null, {}, { data: null }, { data: { text: 7 } }, { data: [] }]) {
           const odd = setup({ 'session.create': { data: { id: 'ses_new' } }, 'session.generate': answer })
           await odd.service.create({ folderId: odd.folder.id, text: 'Hi', agent: 'build', model })
-          await expect(odd.service.aside({ threadId: 'ses_new', question: 'Why?' })).rejects.toThrow('MDE does not understand')
+          await expect(odd.service.askSideChat({ ...ask, question: 'Why?' })).rejects.toThrow('MDE does not understand')
           odd.service.stop()
         }
       })
@@ -1297,15 +1354,15 @@ describe('Inbox chat service', () => {
       it('says to update OpenCode when the service has no such route, and passes on any other refusal as it is', async () => {
         const old = setup({ 'session.create': { data: { id: 'ses_new' } }, 'session.generate': new OpenCodeServiceError('OpenCode answered with status 404.', 404) })
         await old.service.create({ folderId: old.folder.id, text: 'Hi', agent: 'build', model })
-        await expect(old.service.aside({ threadId: 'ses_new', question: 'Why?' })).rejects.toThrow('Update OpenCode and try again')
+        await expect(old.service.askSideChat({ ...ask, question: 'Why?' })).rejects.toThrow('Update OpenCode and try again')
         old.service.stop()
         const gone = setup({ 'session.create': { data: { id: 'ses_new' } }, 'session.generate': new OpenCodeServiceError('Session not found: ses_new', 404, 'SessionNotFoundError') })
         await gone.service.create({ folderId: gone.folder.id, text: 'Hi', agent: 'build', model })
-        await expect(gone.service.aside({ threadId: 'ses_new', question: 'Why?' })).rejects.toThrow('Session not found')
+        await expect(gone.service.askSideChat({ ...ask, question: 'Why?' })).rejects.toThrow('Session not found')
         gone.service.stop()
         const down = setup({ 'session.create': { data: { id: 'ses_new' } }, 'session.generate': new OpenCodeServiceError('No model is available.', 503, 'ServiceUnavailableError') })
         await down.service.create({ folderId: down.folder.id, text: 'Hi', agent: 'build', model })
-        await expect(down.service.aside({ threadId: 'ses_new', question: 'Why?' })).rejects.toThrow('No model is available.')
+        await expect(down.service.askSideChat({ ...ask, question: 'Why?' })).rejects.toThrow('No model is available.')
         down.service.stop()
       })
     })
@@ -1588,8 +1645,8 @@ describe('Inbox chat service', () => {
     const forked = { data: { id: 'ses_fork', title: 'Fix login (fork #1)', model: { id: 'free-1', providerID: 'opencode' }, fork: { sessionID: 'ses_new', boundary: { type: 'through', messageID: 'msg_9' } } } }
     const none = { data: {} }
     const running = { data: { ses_new: { type: 'running' } } }
-    const started = async (responses: Parameters<typeof setup>[0] = {}) => {
-      const context = setup({ 'session.create': { data: { id: 'ses_new', title: 'Fix login' } }, 'session.fork': forked, 'session.get': { data: {} }, 'session.active': none, ...responses })
+    const started = async (responses: Parameters<typeof setup>[0] = {}, sideChats?: SideChats) => {
+      const context = setup({ 'session.create': { data: { id: 'ses_new', title: 'Fix login' } }, 'session.fork': forked, 'session.get': { data: {} }, 'session.active': none, ...responses }, undefined, undefined, undefined, undefined, sideChats)
       await context.service.create({ folderId: context.folder.id, text: 'Hi', agent: 'build', model })
       await vi.waitFor(() => expect(context.store.get('ses_new')?.branch).toBe('main'))
       context.calls.length = 0
@@ -1609,6 +1666,49 @@ describe('Inbox chat service', () => {
     }
     const user = (id: string, text: string) => ({ id, type: 'user', text })
     const filler = (count: number, prefix: string) => Array.from({ length: count }, (_, index) => ({ id: `msg_${prefix}${String(index).padStart(3, '0')}`, type: 'assistant', content: [] }))
+
+    describe('from a side chat', () => {
+      const withSideChat = async (responses: Parameters<typeof setup>[0] = {}) => {
+        const sideChats = new SideChats(memoryDatabase(['ses_new']))
+        sideChats.add('ses_new', { chatId: 'chat-1', question: 'Why jitter?', answer: 'So they spread out.' })
+        sideChats.add('ses_new', { chatId: 'chat-2', question: 'What is left?', answer: 'The docs.' })
+        return started(responses, sideChats)
+      }
+
+      it('gives the new thread what was said in it, as context that starts nothing, and names it after it', async () => {
+        const { service, store, calls } = await withSideChat()
+        const result = await service.fork({ threadId: 'ses_new', sideChatId: 'chat-1' })
+        expect(calls.map((call) => call.operation)).toEqual(['session.get', 'session.active', 'session.fork', 'session.synthetic'])
+        expect(calls[3]!.request).toMatchObject({ params: { sessionID: 'ses_fork' }, body: { description: 'Side chat: Why jitter?', metadata: { source: 'mde-side-chat' }, resume: false } })
+        const { text } = calls[3]!.request.body as { text: string }
+        expect(text).toContain('So they spread out.')
+        expect(text).not.toContain('What is left?')
+        expect(result.thread).toMatchObject({ id: 'ses_fork', customTitle: 'Why jitter?', forkedFrom: 'ses_new', status: 'idle' })
+        expect(store.get('ses_fork')?.customTitle).toBe('Why jitter?')
+      })
+
+      it('leaves the unfinished request of a working agent to the original, and does not offer it again', async () => {
+        const context = await withSideChat({ 'session.active': running })
+        pages(context, [{ data: [{ id: 'msg_4', type: 'assistant', content: [] }, user('msg_3', 'Add the retries'), { id: 'msg_2', type: 'idle', outcome: 'succeeded' }], cursor: {} }])
+        const result = await context.service.fork({ threadId: 'ses_new', sideChatId: 'chat-1' })
+        const synthetic = context.calls.find((call) => call.operation === 'session.synthetic')!.request.body as { text: string }
+        expect(synthetic.text).toMatch(/Do not do it here[^]*Add the retries/)
+        expect(result.text).toBeUndefined()
+      })
+
+      it('deletes the fork again when it cannot have the side chat, so nothing is left behind', async () => {
+        const { service, store, calls } = await withSideChat({ 'session.synthetic': new OpenCodeServiceError('OpenCode answered with status 404.', 404) })
+        await expect(service.fork({ threadId: 'ses_new', sideChatId: 'chat-1' })).rejects.toThrow('Update OpenCode and try again')
+        expect(calls.at(-1)).toEqual({ operation: 'session.remove', request: { params: { sessionID: 'ses_fork' } } })
+        expect(store.get('ses_fork')).toBeFalsy()
+      })
+
+      it('makes no fork for a side chat that is gone', async () => {
+        const { service, calls } = await withSideChat()
+        await expect(service.fork({ threadId: 'ses_new', sideChatId: 'chat-9' })).rejects.toThrow('no longer there')
+        expect(calls).toEqual([])
+      })
+    })
 
     it('forks the whole conversation of an idle thread and records the new thread beside it', async () => {
       const { service, store, calls } = await started()

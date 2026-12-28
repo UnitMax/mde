@@ -444,7 +444,7 @@ const sidebar = (): Promise<void> => render(createElement(InboxSidebar, { sessio
 
 it('offers Files, Terminal and To Do, then the pinned Changes and Tools, in the activity bar for an open thread, starting on Files', async () => {
   await sidebar()
-  expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'changes', 'tools'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'side', 'changes', 'tools'])
   expect(tab('files')?.getAttribute('aria-label')).toBe('Files')
   // The bar is the last thing on the right, beside the resizable panel.
   const bar = container.querySelector('[data-testid="inbox-activity-bar"]')!
@@ -464,7 +464,7 @@ it('shows the changes on the Changes tab, the same view as the popover, and revi
   expect(changesPanel()?.textContent).toContain('Uncommitted, against HEAD')
   expect(changes).toHaveBeenLastCalledWith({ threadId: thread.id, details: true })
   // One activity bar, whichever view is shown.
-  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(5)
+  expect(container.querySelectorAll('[role="tab"]')).toHaveLength(6)
   const row = changesPanel()!.querySelector<HTMLButtonElement>('[data-testid="inbox-changes-file"]')!
   expect(row.getAttribute('aria-selected')).toBe('false')
   await act(async () => row.click())
@@ -528,6 +528,8 @@ it('moves between the views with the arrow keys, Home and End', async () => {
   await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('todo')
   await key('ArrowDown')
+  expect(useInboxChanges.getState().tab).toBe('side')
+  await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('changes')
   await key('ArrowDown')
   expect(useInboxChanges.getState().tab).toBe('tools')
@@ -553,7 +555,7 @@ it('hides the sidebar when the view already shown is chosen again, and opens it 
   expect(useWorkspace.getState().fileTreeCollapsed).toBe(true)
   expect(container.querySelector('[data-testid="inbox-sidebar-frame"]')).toBeNull()
   // Hidden, the bar stays, and no view is marked as shown.
-  expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'changes', 'tools'])
+  expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'side', 'changes', 'tools'])
   expect(container.querySelector('[role="tab"][aria-selected="true"]')).toBeNull()
   await act(async () => tab('changes')!.click())
   expect(useWorkspace.getState().fileTreeCollapsed).toBe(false)
@@ -1057,7 +1059,7 @@ describe('Pinned views', () => {
     useInboxView.setState({ pinned: [] })
     useInboxChanges.setState({ tab: 'changes' })
     await sidebar()
-    expect(tabNames()).toEqual(['files', 'terminal', 'todo'])
+    expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'side'])
     // A view that is not offered shows Files in its place.
     expect(tab('files')?.getAttribute('aria-selected')).toBe('true')
     expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="separator"]')).toBeNull()
@@ -1066,7 +1068,7 @@ describe('Pinned views', () => {
   it('lists pinned views after a line, marked as pinned, in the order pinned', async () => {
     useInboxView.setState({ pinned: ['tools', 'changes'] })
     await sidebar()
-    expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'tools', 'changes'])
+    expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'side', 'tools', 'changes'])
     expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="separator"]')?.nextElementSibling?.getAttribute('data-tab')).toBe('tools')
     expect(container.querySelector('[data-testid="inbox-sidebar-pinned-changes"]')).not.toBeNull()
   })
@@ -1082,7 +1084,7 @@ describe('Pinned views', () => {
     expect(useInboxView.getState().pinned).toEqual(['tools'])
     expect(useInboxView.getState().peek).toBe('changes')
     expect(localStorage.getItem('mde.inbox-pinned-views')).toBe('tools')
-    expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'tools'])
+    expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'side', 'tools'])
     expect(tab('files')?.getAttribute('aria-selected')).toBe('true')
   })
 
