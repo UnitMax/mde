@@ -1,0 +1,309 @@
+import type { LiveCallKind } from '@shared/live'
+import type { LiveActor, LiveActorState, LiveCaption, LiveEvent, LivePoint } from '../scene'
+import { makeBolt, type Bolt, type Random } from './bolt'
+
+/*
+ * The storm without its drawing: which clouds there are, where lightning strikes and what glows on the water. Places
+ * are shares of the stage, from its top left corner; only bolts and captions are in pixels. Times are seconds.
+ */
+
+/** Where the sea begins, and where the clouds hang and let go of their lightning. */
+export const HORIZON = 0.69
+export const CLOUD_Y = 0.2
+const ORIGIN_Y = 0.27
+export const NAME_Y = 0.115
+/** The nearest and farthest a bolt lands on the water, from the horizon (0) to the front (1). */
+const NEAR = 0.62
+const FAR = 0.1
+
+export type Rgb = readonly [number, number, number]
+export const ICE: Rgb = [138, 176, 255]
+export const VIOLET: Rgb = [176, 150, 255]
+export const RED: Rgb = [255, 92, 74]
+export const AMBER: Rgb = [255, 176, 72]
+export const DAWN: Rgb = [120, 214, 190]
+
+/** How strong a bolt each kind of call makes: a glance at a file is a spark, a command is a crack. */
+const POWER: Record<LiveCallKind, number> = { read: 0.42, search: 0.42, web: 0.7, other: 0.6, edit: 0.85, run: 1, agent: 1 }
+
+/** The most full flashes in a second. More than three can harm people with photosensitive epilepsy. */
+export const FLASHES_PER_SECOND = 2
+/** The light of a bolt past that. */
+const DIM_FLASH = 0.08
+/** Bolts that come at once follow each other by this much. */
+const STAGGER = 0.075
+/** How long a caption can be read at least, and a failure. */
+const READ_SECONDS = 2.4
+const FAILED_SECONDS = 5
+const FADE_SECONDS = 1
+const MAX_LANDINGS = 28
+const MAX_CAPTIONS = 14
+
+export interface Cloud {
+  id: string
+  x: number
+  toX: number
+  /** How much of the cloud is there, 0 to about 1.4. */
+  mass: number
+  toMass: number
+  state: LiveActorState
+  /** When it came into this state. */
+  since: number
+  /** Where the bolt that waits to be answered reaches for. */
+  reach: LivePoint
+  leaving: boolean
+}
+
+export interface Strike {
+  start: number
+  bolt: Bolt
+  color: Rgb
+  power: number
+  /** How much it lights the clouds: less when too many come at once. */
+  light: number
+  origin: LivePoint
+  /** Where it lands, in pixels. */
+  foot: LivePoint
+  sparks: Array<{ angle: number; speed: number }>
+}
+
+/** A place on the water a bolt hit: it glows as long as the call runs, with the call's name under it. */
+export interface Landing {
+  id: string
+  cloudId: string
+  x: number
+  /** From the horizon (0) to the front (1). */
+  depth: number
+  text: string
+  color: Rgb
+  tone: LiveCaption['tone']
+  power: number
+  start: number
+  /** When its call ended; null while it runs. */
+  ended: number | null
+  /** When it is gone. */
+  until: number
+}
+
+export interface Light {
+  x: number
+  y: number
+  strength: number
+  /** How quickly it fades with distance; a higher number is a smaller light. */
+  falloff: number
+  color: Rgb
+}
+
+const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value))
+
+/** A bolt's light `age` seconds after it struck: at once, then dying away, without a second flash. */
+export function flash(age: number): number {
+  return age < 0 ? 0 : age < 0.04 ? age / 0.04 : Math.exp(-(age - 0.04) * 4.6)
+}
+
+/** How bright the bolt itself is, which flickers. */
+export function boltGlow(age: number): number {
+  if (age < 0) return 0
+  if (age < 0.05) return 1
+  if (age < 0.1) return 1 - ((age - 0.05) / 0.05) * 0.5
+  if (age < 0.14) return 0.5 + ((age - 0.1) / 0.04) * 0.45
+  return 0.95 * Math.exp(-(age - 0.14) * 6)
+}
+
+/** Spreads clouds over the sky so that a few stay near the middle and many fill the width. */
+export function cloudPlace(index: number, count: number): number {
+  const width = Math.min(0.9, 0.36 + count * 0.12)
+  return 0.5 + ((index + 0.5) / count - 0.5) * width
+}
+
+/** Where on the screen a depth on the water is. */
+export const waterY = (depth: number): number => HORIZON + (1 - HORIZON) * depth
+
+export class Weather {
+  readonly clouds = new Map<string, Cloud>()
+  strikes: Strike[] = []
+  landings: Landing[] = []
+  /** How overcast it is: 0 is a clear night. */
+  cover = 0
+  /** How hard it rains, from how much the agents do. */
+  rain = 0
+  private width = 1
+  private height = 1
+  private now = 0
+  private lastStart = -1
+  private flashes: number[] = []
+  private recent: number[] = []
+  private cues = 0
+
+  constructor(private readonly random: Random = Math.random, private readonly calm = false) {}
+
+  resize(width: number, height: number): void {
+    // What was struck keeps its shape; it is gone in a moment.
+    this.width = width
+    this.height = height
+  }
+
+  cast(actors: readonly LiveActor[]): void {
+    actors.forEach((actor, index) => {
+      const toX = cloudPlace(index, actors.length)
+      const agents = actor.calls.filter((call) => call.kind === 'agent').length
+      const toMass = actor.state === 'done' ? 0 : actor.state === 'failed' ? 0.6 : 1 + 0.18 * Math.min(2, agents)
+      const cloud = this.clouds.get(actor.id)
+      if (cloud) {
+        Object.assign(cloud, { toX, toMass, leaving: false })
+        if (cloud.state !== actor.state) Object.assign(cloud, { state: actor.state, since: this.now })
+      } else {
+        this.clouds.set(actor.id, {
+          id: actor.id, x: toX, toX, mass: 0, toMass, state: actor.state, since: this.now,
+          reach: { x: this.between(-0.012, 0.012), y: this.between(0.5, 0.56) }, leaving: false,
+        })
+      }
+    })
+    const present = new Set(actors.map((actor) => actor.id))
+    for (const cloud of this.clouds.values()) if (!present.has(cloud.id)) Object.assign(cloud, { leaving: true, toMass: 0 })
+  }
+
+  event(event: LiveEvent): void {
+    const cloud = this.clouds.get(event.actorId)
+    if (!cloud) return
+    if (event.type === 'call') {
+      const { call } = event
+      this.recent.push(this.now)
+      const color = call.kind === 'edit' || call.kind === 'agent' ? VIOLET : ICE
+      this.strike(cloud, { id: `${cloud.id}\n${call.id}`, text: call.label, color, tone: 'plain', power: POWER[call.kind] * (call.subagent ? 0.8 : 1), spread: call.subagent ? 0.055 : 0.02 })
+    } else if (event.type === 'call-ended') {
+      const landing = this.landings.find((item) => item.id === `${cloud.id}\n${event.call.id}`)
+      if (!landing || landing.ended !== null) return
+      landing.ended = Math.max(this.now, landing.start)
+      landing.until = Math.max(landing.start + READ_SECONDS, landing.ended + 0.7)
+      if (event.ok) return
+      Object.assign(landing, { color: RED, tone: 'failed', until: landing.ended + FAILED_SECONDS })
+      // The same place is hit again, in red.
+      this.bolt(cloud, landing, 0.02, 0.9)
+    } else {
+      if (event.from === 'waiting' && event.to === 'working') this.cue(cloud, 'Answered', AMBER, 'waiting')
+      if (event.to === 'failed') this.cue(cloud, 'Failed', RED, 'failed')
+    }
+  }
+
+  step(time: number, dt: number): void {
+    this.now = time
+    // Without movement everything is at once where it would have gone.
+    const ease = (rate: number): number => this.calm ? 1 : 1 - Math.exp(-dt * rate)
+    for (const cloud of this.clouds.values()) {
+      cloud.x += (cloud.toX - cloud.x) * ease(1.1)
+      cloud.mass += (cloud.toMass - cloud.mass) * ease(cloud.toMass > cloud.mass ? 1.1 : 0.55)
+      if (cloud.leaving && cloud.mass < 0.02) this.clouds.delete(cloud.id)
+    }
+    this.strikes = this.strikes.filter((strike) => time - strike.start < 1.6)
+    this.landings = this.landings.filter((landing) => landing.ended === null || time < landing.until + FADE_SECONDS)
+    this.recent = this.recent.filter((at) => time - at < 12)
+    const busy = [...this.clouds.values()].some((cloud) => cloud.toMass > 0)
+    this.cover += ((busy ? 1 : 0) - this.cover) * ease(0.45)
+    this.rain += (Math.min(1, this.recent.length / 10) * this.cover - this.rain) * ease(0.35)
+  }
+
+  /** What lights the clouds and the sea, the strongest first. */
+  lights(limit: number): Light[] {
+    const lights: Light[] = []
+    for (const strike of this.strikes) {
+      const strength = flash(this.now - strike.start) * strike.light * strike.power * 1.3
+      lights.push({ x: strike.origin.x, y: CLOUD_Y, strength, falloff: 13 - 5 * strike.power, color: strike.color })
+    }
+    for (const cloud of this.clouds.values()) {
+      const age = this.now - cloud.since
+      const beat = this.calm ? 0 : Math.sin(this.now * 2.3 + cloud.toX * 20)
+      if (cloud.state === 'waiting') lights.push({ x: cloud.x, y: CLOUD_Y, strength: (0.5 + 0.14 * beat) * cloud.mass, falloff: 13, color: AMBER })
+      else if (cloud.state === 'failed') lights.push({ x: cloud.x, y: CLOUD_Y + 0.03, strength: 0.4 + 0.08 * beat, falloff: 22, color: RED })
+      else if (cloud.state === 'done') lights.push({ x: cloud.x, y: CLOUD_Y, strength: this.calm ? 0 : 0.75 * Math.sin(Math.PI * Math.sqrt(clamp(age / 4, 0, 1))), falloff: 8, color: DAWN })
+      else {
+        // A working cloud murmurs, slowly and faintly.
+        const murmur = this.calm ? 0.14 : 0.13 + 0.09 * Math.sin(this.now * 1.5 + cloud.toX * 31) * Math.sin(this.now * 0.63 + cloud.toX * 13)
+        lights.push({ x: cloud.x + (this.calm ? 0 : 0.035 * Math.sin(this.now * 0.5 + cloud.toX * 40)), y: CLOUD_Y, strength: murmur * cloud.mass, falloff: 22, color: ICE })
+      }
+    }
+    return lights.filter((light) => light.strength > 0.004).sort((a, b) => b.strength - a.strength).slice(0, limit)
+  }
+
+  /** How bright a landing glows. */
+  glow(landing: Landing): number {
+    const age = this.now - landing.start
+    if (age < 0) return 0
+    if (landing.ended === null) return 0.62 + (this.calm ? 0 : 0.14 * Math.sin(age * 3.2) + 0.5 * Math.exp(-age * 4))
+    const left = clamp((landing.until + FADE_SECONDS - this.now) / (landing.until + FADE_SECONDS - landing.ended), 0, 1)
+    return 0.62 * left ** 1.6
+  }
+
+  /** The names of the calls, the newest on top when there are many. */
+  captions(): LiveCaption[] {
+    return this.landings
+      .filter((landing) => this.now >= landing.start)
+      .slice(-MAX_CAPTIONS)
+      .map((landing) => ({
+        id: landing.id,
+        text: landing.text,
+        x: clamp(landing.x * this.width, 70, Math.max(70, this.width - 70)),
+        y: waterY(landing.depth) * this.height + 9,
+        opacity: clamp((this.now - landing.start) / 0.15 + (this.calm ? 1 : 0), 0, 1) * (landing.ended === null ? 1 : clamp((landing.until + FADE_SECONDS - this.now) / FADE_SECONDS, 0, 1)),
+        tone: landing.tone,
+      }))
+  }
+
+  /** Where a cloud's lightning leaves it, in pixels. */
+  origin(cloud: Cloud): LivePoint {
+    return { x: cloud.x * this.width, y: ORIGIN_Y * this.height }
+  }
+
+  /** A bolt for a change of the cloud itself rather than for a call. */
+  private cue(cloud: Cloud, text: string, color: Rgb, tone: LiveCaption['tone']): void {
+    const landing = this.strike(cloud, { id: `${cloud.id}\ncue:${++this.cues}`, text, color, tone, power: 1, spread: 0 })
+    landing.ended = landing.start
+    landing.until = landing.start + (tone === 'failed' ? FAILED_SECONDS : READ_SECONDS)
+  }
+
+  private strike(cloud: Cloud, { id, text, color, tone, power, spread }: Pick<Landing, 'id' | 'text' | 'color' | 'tone' | 'power'> & { spread: number }): Landing {
+    const start = this.calm ? this.now : Math.max(this.now, this.lastStart + STAGGER)
+    this.lastStart = start
+    const landing: Landing = { id, cloudId: cloud.id, ...this.freePlace(cloud), text, color, tone, power, start, ended: null, until: Infinity }
+    this.landings.push(landing)
+    // Beyond what the sea can hold, one that has ended goes first, and otherwise the oldest.
+    if (this.landings.length > MAX_LANDINGS) this.landings.splice(Math.max(0, this.landings.findIndex((item) => item.ended !== null)), 1)
+    this.bolt(cloud, landing, spread, power, start)
+    return landing
+  }
+
+  private bolt(cloud: Cloud, landing: Landing, spread: number, power: number, start = this.now): void {
+    if (this.calm) return
+    const origin = { x: cloud.x + this.between(-spread, spread) + this.between(-0.015, 0.015), y: ORIGIN_Y }
+    const from = { x: origin.x * this.width, y: origin.y * this.height }
+    const foot = { x: landing.x * this.width, y: waterY(landing.depth) * this.height }
+    this.flashes = this.flashes.filter((at) => start - at < 1)
+    const full = this.flashes.length < FLASHES_PER_SECOND
+    if (full) this.flashes.push(start)
+    this.strikes.push({
+      start, color: landing.color, power, light: full ? 1 : DIM_FLASH, origin, foot,
+      bolt: makeBolt(this.random, from, foot, Math.round(2 + power * 6)),
+      sparks: Array.from({ length: Math.round(8 + power * 12) }, () => ({ angle: -Math.PI * this.random(), speed: this.between(40, 210) })),
+    })
+  }
+
+  /** A place under the cloud that is as far as can be from the captions already there. */
+  private freePlace(cloud: Cloud): { x: number; depth: number } {
+    const reach = Math.min(0.17, 0.5 / Math.max(1, this.clouds.size) + 0.03)
+    // In a low window the front of the sea is where the window's own words are.
+    const near = clamp((1 - 80 / this.height - HORIZON) / (1 - HORIZON), FAR, NEAR)
+    let best = { x: cloud.x, depth: FAR }
+    let bestRoom = -1
+    for (let attempt = 0; attempt < 16; attempt += 1) {
+      const place = { x: clamp(cloud.x + this.between(-reach, reach), 0.04, 0.96), depth: this.between(FAR, near) }
+      const room = Math.min(3, ...this.landings.map((other) =>
+        Math.hypot((other.x - place.x) * this.width / 150, (other.depth - place.depth) * (1 - HORIZON) * this.height / 24)))
+      if (room > bestRoom) [best, bestRoom] = [place, room]
+    }
+    return best
+  }
+
+  private between(low: number, high: number): number {
+    return low + (high - low) * this.random()
+  }
+}

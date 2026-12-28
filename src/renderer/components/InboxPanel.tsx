@@ -33,7 +33,6 @@ import { InboxDraftsSection, SECTION_HEADER } from '@/components/inbox/InboxDraf
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
 import { ThreadHoverCard } from '@/components/inbox/ThreadHoverCard'
-import { ThreadEffect } from '@/components/ThreadEffect'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { ThreadRenameDialog, useThreadRename } from '@/components/inbox/ThreadRename'
 import {
@@ -56,7 +55,6 @@ import {
   inboxThreadFolder,
   inboxThreadHome,
   inboxThreadsInProject,
-  inboxThreadWorking,
   inboxCueActive,
   inboxStatusChip,
   inboxSnoozeOptions,
@@ -263,8 +261,6 @@ const InboxThreadRow = memo(function InboxThreadRow({
   const parkLabel = thread.archived ? 'Move to Inbox' : 'Park'
   const ParkIcon = thread.archived ? Inbox : Car
   const unread = isInboxThreadUnread(thread)
-  // Fancy mode lights the row: a storm while it is unread, digital rain while it works (unread comes first).
-  const effect = unread ? 'unread' : inboxThreadWorking(thread) ? 'working' : null
   // The project's own name and icon; once it has been removed from the Inbox, the folder's name and the plain folder.
   const project = useInboxChat((state) => inboxThreadFolder(thread, state.folders))
   const showChanges = useInboxChanges((state) => state.sidebarChanges)
@@ -310,7 +306,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
           <div
             ref={setRowElement}
             className={cn(
-              'group relative isolate rounded-md border',
+              'group relative rounded-md border',
               multiSelected
                 ? 'border-transparent bg-active ring-1 ring-inset ring-accent'
                 : selected
@@ -318,7 +314,6 @@ const InboxThreadRow = memo(function InboxThreadRow({
                   : 'border-transparent hover:bg-hover',
             )}
           >
-          {effect && <ThreadEffect kind={effect} seed={thread.id} />}
           {!multiSelected && <ThreadHoverCard thread={thread} anchor={rowElement} project={project} branch={branch} hasDraft={hasDraft} />}
           {/* One line: the title, where it runs when that is not the project's own checkout, and what is going on in it or
               how long ago it last did something. Everything else about the thread is in the hover card. */}

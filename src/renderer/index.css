@@ -2467,28 +2467,53 @@
 }
 
 /*
- * Fancy mode (src/renderer/fancy). The animated background is a canvas behind everything (FancyBackground); panels
- * that carry `fancy-glass` turn into frosted glass over it while it is on, and stay solid otherwise. The page's
- * own `--color-panel` is what is thinned, so every theme keeps its look. The thread effects are canvases at a
- * negative z-index inside an isolated row, so they sit above the row's color and below its text.
+ * The live view (components/live/LiveView.tsx). Its words are placed by the player and lie on a scene with colors of its
+ * own, so they take theirs from the scene's tone and not from the theme.
  */
-[data-fancy-bg] .fancy-glass {
-  background-color: color-mix(in srgb, var(--color-panel) 64%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.3);
-  backdrop-filter: blur(14px) saturate(1.3);
+.live-view {
+  --live-fg: #eef4ff;
+  --live-muted: #b4c1d6;
+  --live-waiting: #ffc56b;
+  --live-failed: #ff9d92;
+  --live-done: #9be5c6;
+  --live-ground: #05070b;
+  --live-veil: rgb(9 13 21 / 0.72);
+  color: var(--live-fg);
 }
 
-.fancy-thread-effect {
-  mix-blend-mode: normal;
+.live-view[data-tone='light'] {
+  --live-fg: #141a24;
+  --live-muted: #465064;
+  --live-waiting: #8a4b00;
+  --live-failed: #b3261e;
+  --live-done: #10684a;
+  --live-ground: #ffffff;
+  --live-veil: rgb(255 255 255 / 0.78);
 }
 
-/* The terminal's lightning lies over its text: on a dark theme it adds light (screen) instead of covering it. */
-.fancy-terminal-strike {
-  mix-blend-mode: screen;
+.live-view :is(.live-name, .live-caption) {
+  position: absolute;
+  top: 0;
+  left: 0;
+  text-shadow: 0 0 2px var(--live-ground), 0 1px 7px var(--live-ground), 0 0 14px var(--live-ground);
 }
 
-:root[data-mode='light'] .fancy-terminal-strike {
-  mix-blend-mode: normal;
+.live-caption {
+  max-width: 22rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.live-caption[data-tone='waiting'] {
+  color: var(--live-waiting);
+}
+
+.live-caption[data-tone='failed'] {
+  color: var(--live-failed);
 }
 
 /*

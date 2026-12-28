@@ -9,7 +9,6 @@ import { Input } from '@/components/ui/input'
 import { AboutSettingsPanel } from '@/components/AboutSettingsPanel'
 import { BrowserSettings } from '@/components/BrowserSettings'
 import { SandboxSettingsPanel } from '@/components/inbox/SandboxSettings'
-import { FancyModeSettings } from '@/components/FancyModeSettings'
 import { KeyboardShortcutsSettings, ResetShortcuts, ShortcutNotice } from '@/components/KeyboardShortcutsSettings'
 import { QuitSettingsRow } from '@/components/settings/QuitSettingsRow'
 import { NotificationSettings } from '@/components/NotificationSettings'
@@ -231,7 +230,6 @@ export function SettingsDialog(): JSX.Element {
             <RowSelect value={settings.codeFamily} onChange={(codeFamily) => updateSettings({ codeFamily })} testId="code-font-family">{fontItems}</RowSelect>
           } />
         </SettingsGroup>
-        <FancyModeSettings />
       </SettingsPage>
     ),
     voice: () => <VoiceSettings searching={searching} />,

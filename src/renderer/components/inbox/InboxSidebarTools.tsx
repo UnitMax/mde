@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Box, CalendarClock, ChartColumn, FolderCog } from 'lucide-react'
+import { Activity, Box, CalendarClock, ChartColumn, FolderCog } from 'lucide-react'
 import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
 import { InboxUsageDialog } from '@/components/inbox/InboxUsageDialog'
 import { SandboxOverviewDialog } from '@/components/inbox/SandboxOverview'
@@ -7,6 +7,8 @@ import { inboxProjects } from '@/lib/inbox'
 import { useInboxAutomations } from '@/store/inbox-automations'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxView } from '@/store/inbox-view'
+import { useLiveView } from '@/store/live-view'
+import { useShortcutLabel } from '@/store/shortcuts'
 import { useSandboxOverview } from '@/store/sandbox-overview'
 import { useRunningSandboxes } from '@/store/sandbox-status'
 import { useInboxLock } from '@/lib/inbox-root'
@@ -16,7 +18,7 @@ export const SIDEBAR_FOOTER_BUTTON =
 
 /**
  * The Inbox's tools at the foot of the thread list, used now and then: the projects, the sandboxes (with how many
- * run), the automations (a dot while any are on) and the usage overview.
+ * run), the automations (a dot while any are on), the usage overview and the live view.
  */
 export function InboxSidebarTools(): JSX.Element {
   // Usage opens on the project the Inbox is narrowed to, if it is.
@@ -24,6 +26,8 @@ export function InboxSidebarTools(): JSX.Element {
   const project = useInboxChat((state) => (projectId && inboxProjects(state.folders).find((folder) => folder.id === projectId)) || null)
   const [projectsOpen, setProjectsOpen] = useState(false)
   const [usageOpen, setUsageOpen] = useState(false)
+  const showLive = useLiveView((state) => state.show)
+  const liveKey = useShortcutLabel('live-view')
   const showSandboxes = useSandboxOverview((state) => state.show)
   const loadAutomations = useInboxAutomations((state) => state.load)
   const openAutomations = useInboxAutomations((state) => state.openManager)
@@ -60,6 +64,9 @@ export function InboxSidebarTools(): JSX.Element {
       </button>
       <button type="button" data-testid="inbox-usage-button" aria-label="Usage" title="Usage" onClick={() => setUsageOpen(true)} className={SIDEBAR_FOOTER_BUTTON}>
         <ChartColumn aria-hidden="true" className="h-4 w-4" />
+      </button>
+      <button type="button" data-testid="live-view-button" aria-label="Live view" aria-keyshortcuts={liveKey.aria} title={`Live view${liveKey.hint}`} onClick={showLive} className={SIDEBAR_FOOTER_BUTTON}>
+        <Activity aria-hidden="true" className="h-4 w-4" />
       </button>
       <InboxProjectsDialog open={projectsOpen} onOpenChange={setProjectsOpen} />
       <InboxUsageDialog open={usageOpen} onOpenChange={setUsageOpen} project={project} />

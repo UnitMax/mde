@@ -6,6 +6,8 @@ The Inbox starts and continues OpenCode conversations as chats, through OpenCode
 Git changes and Markdown and Mermaid preview beside them. A terminal with tabs and split panes is one key away, with
 Git changes in each pane's header, and To Do (F7) keeps a list for each of your projects in the sidebar, where a to-do
 can start a thread.
+**Live view** (F8, or the last button under the thread list) shows all agents at work at once, as a storm: every thread is a
+cloud, every tool call a bolt of lightning. Click a thread's name to open it.
 To run something again and again, pick a schedule from the **Run once** menu under the new-thread message box
 (every hour, every day at 9:00, weekdays, or your own): sending then saves an automation that starts a new
 thread each time, while MDE is open; a run missed while it was closed is made up once. The calendar-clock

@@ -87,7 +87,6 @@ import {
 import { terminalPrimarySelectionMode } from '@/terminal/clipboard'
 import { TerminalPaneHeader } from '@/components/TerminalPaneHeader'
 import { TerminalPaneOverlay } from '@/components/TerminalPaneOverlay'
-import { TerminalStrike } from '@/components/TerminalStrike'
 import { isShortcut } from '@/store/shortcuts'
 import { formatChord } from '@shared/shortcuts'
 import { useTerminalPlace } from '@/store/terminal-place'
@@ -813,7 +812,6 @@ function TerminalPane({
         onFocus={onFocus}
         isFullscreen={isFullscreen}
       />
-      <TerminalStrike terminalId={pane.terminalId} />
       <TerminalPaneOverlay
         visible={paneOverlayVisible}
         number={paneOverlayNumber}

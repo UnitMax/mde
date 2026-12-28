@@ -317,55 +317,6 @@ showing as a thin rounded bar on hover). With more than one pane, the pane that 
 border and glow, and the titles of the others are muted; a lone pane is not singled out. The switch applies
 at once.
 
-The Appearance section ends with **Fancy mode** (`src/renderer/fancy/`, `FancyModeSettings`), an opt-in extra that
-is off by default. Its settings (`enabled`, `background`, `backgroundEnabled`, `threadEffects`, `terminalStrikes`) live in the window's settings under
-`mde.fancy-mode`, read and written by `fancy/settings.ts` and held in the `useFancyMode` store. Turned on, it does three
-things, each a canvas drawn by the one shared animation loop in `fancy/scheduler.ts` (a single
-`requestAnimationFrame` for everything, a frame rate per task, no drawing while the page is hidden). Under the system's
-reduced-motion setting nothing animates: each canvas draws one still picture.
-
-- **An animated background**, chosen from three: **Aurora** (curtains of light with shimmering rays over faint
-  stars), **Constellation** (a drifting star network; signals hop along its links, shooting stars cross, and the stars
-  near the cursor lean toward it) and **Contours** (a topographic map of drifting noise traced with marching squares,
-  `backgrounds/contours-math.ts`, with every fourth line heavier). `FancyBackground` is a canvas at `-z-10` in `App`'s
-  root, which is `isolate`d, so it sits above the root's color and below every panel; it lets every click through. The
-  panels that carry `fancy-glass` (both sidebars, the activity bar) become frosted
-  glass over it, by a rule in `index.css` that applies only under the `data-fancy-bg` attribute `App` sets while the
-  background is on; terminals and dialogs stay solid. All three are 2D canvases, not shaders: terminals hold WebGL
-  contexts, Chromium drops the oldest one past a limit, and a background must never take a terminal's. Each draws at
-  full strength and `backgroundOpacity(palette)` sets the layer's opacity, the largest (up to 0.6 on a dark theme, 0.4
-  on a light one) at which body text keeps a contrast of 4.5 against a bright peak of the theme's own colors, so a
-  theme whose text has little to spare (One Dark) gets a fainter background; `test/fancy-color.test.ts` holds every
-  theme to it. The colors are the theme's: its accent, its green, and two hues turned 52 degrees either way from the
-  accent (`rotateHue`), so every theme gets a set that sits together. The settings show a small live preview of each
-  background, moving while it is hovered or chosen.
-- **Thread effects** in the Inbox's thread list (`ThreadEffect`, a canvas at `-z-10` in the row, which is `isolate`d so
-  the effect sits above the row's color and below its text): an unread thread gets a storm (`thread-effects/lightning.ts`:
-  two arcs of current crackle round the border, small arcs jump in from the edge, and every one to three seconds a
-  forked bolt, from midpoint displacement, cracks across the row, flashing twice, lighting the row and throwing
-  sparks), and a working thread gets digital rain (`thread-effects/matrix-rain.ts`: falling columns of katakana and
-  digits, or digits and letters where the fonts cannot draw katakana, with a glowing head, a band of light sweeping down
-  and a packet of light running along the lower edge). A thread that is both unread and working shows the storm. The
-  working effect also shows in the list's Working group, since it uses the same row. A row draws only while on screen
-  (`IntersectionObserver`), so a long list costs what the visible rows cost.
-- **Terminal lightning** (`TerminalStrike` in every `TerminalPane`, drawn by `fancy/terminal-strike.ts`): each time a
-  command is entered in a terminal, two or three forked bolts crack down through the whole pane a moment apart, the
-  pane flashes faintly, a current races round its border and sparks fly where the bolts land; it is over in under a
-  second and the canvas is empty between strikes. A command is Enter on its own (`\r` from xterm's `onData`) while
-  the terminal is on its normal screen: `terminal/command-events.ts` tells the pane's listener, and ignores pastes and
-  full-screen programs (the alternate screen). The canvas lies over the text at `z-20`, so on a dark theme it is
-  blended with `screen` and only adds light. A new command cuts the last strike short. It shares the bolt drawing
-  (`drawLightningBolt`, `lightningColors`) with the thread storm, runs only while it plays, and draws nothing under
-  reduced motion.
-
-In the settings, every choice that needs fancy mode sits in one group on a rail under its switch, shown only while it
-is on; the terminal lightning has a small terminal with a **Try it** button.
-
-The geometry and the timing of the effects (`generateBolt`, `strikeEnvelope`, `roundedPerimeter`, the rain's
-simulation, the contour lines) are pure functions with tests; the drawing itself was checked by eye in headless
-Chromium. Fancy mode must stay cheap: add nothing that runs outside the shared loop, and nothing that draws for a row
-that is not on screen.
-
 The Settings dialog is a single dialog mounted by `App` (`src/renderer/components/SettingsDialog.tsx`)
 and opened through the workspace store's `openSettings(section)`, so any view can open it at a
 given section. The Settings button at the foot of the left sidebar opens it at Appearance and is there in every view.
@@ -384,8 +335,8 @@ under Appearance.
 **Search.** Typing in the field (Ctrl+F from anywhere in Settings) shows the matching settings of every page at once
 under their section, still editable in place, with the words marked; every word must match. Rows match their name,
 description and keywords. Every page is built of such rows, including the larger panels (Notifications, Browser,
-Tool reviewer, MDE MCP, Sandboxes, whose form fields and cards are search-aware themselves, Fancy mode, the Inbox
-sidebar terminal); what belongs to a row but is drawn outside it (WebRTC's warning, Fancy mode's previews) follows its
+Tool reviewer, MDE MCP, Sandboxes, whose form fields and cards are search-aware themselves, the Inbox
+sidebar terminal); what belongs to a row but is drawn outside it (such as WebRTC's warning) follows its
 row through `useSettingVisible`. Keyboard shortcuts follow the Settings search too, which then replaces their own
 field. A `SettingsBlock` matches as a whole by its title and keywords and is then shown entire; only the theme tiles
 and About use one. A new setting must be searchable (see `AGENTS.md`).
@@ -778,8 +729,8 @@ for each filter that is on (Unread, Parked, the project) sits under the row with
 the message box. Settings → Inbox has the same switches.
 
 **Sidebar foot.** Under the thread list, as T3 Code has it, are the tools used now and then (`InboxSidebarTools`):
-**Projects** (the project manager), **Sandboxes**, **Automations** (a dot while any are on) and **Usage**, and at the
-right end MDE's **Settings** (`SettingsButton`), which the left sidebar has at its foot in every view.
+**Projects** (the project manager), **Sandboxes**, **Automations** (a dot while any are on), **Usage** and **Live view**,
+and at the right end MDE's **Settings** (`SettingsButton`), which the left sidebar has at its foot in every view.
 
 **Project filter.** With two or more projects, the Filter menu's **Project** section ("All projects", with a layers
 icon) narrows the Inbox to one of them. It lists every project by name with its picture, the number of
@@ -919,6 +870,47 @@ The dialog sends the columns that have activity in groups of that size, so closi
 long history after the group under way, and last the same length of time before the range, for the arrows beside the
 figures. Until the split is there, and if it fails or OpenCode ignores `to` (its answer's range then ends later than
 asked), the columns are plain model calls in gray.
+
+### Live view
+
+The **Live view** button at the foot of the thread list, or F8 (not in a terminal, where the key is the program's), shows
+the agents at work as a scene over the whole window (`components/live/LiveView.tsx`, `store/live-view.ts`). Escape, F8 or
+X closes it; a click on a thread's name opens the thread. On stage are the threads that work or wait for the person when it
+opens, those that start later, and those that finish while it is open. When there are more than the scene has room for,
+waiting threads come first, then working, failed and done ones, and a line says how many busy ones are not shown.
+
+**The parts.** They are apart so that another scene (a Matrix, a road, an office) needs nothing but itself:
+
+- `src/main/inbox/live-activity.ts` follows `session.tool.*` in the service events of every thread and its subagents, also
+  of threads that are not open, and sends `live:activity`: a call began (its kind and a label of at most 60 characters, such
+  as a file's name or the command) or ended, well or not. A command that exits with anything but 0 has failed. It only
+  listens between `live:watch` with `active: true` and `false`, keeps nothing, and leaves out questions and to-do lists.
+  A subagent in the background counts as running until its own session stops, though OpenCode answers the call at once.
+  Calls already running when the view opens are not known.
+- `live/cast.ts` turns the Inbox's threads and that activity into actors and events.
+- `live/scene.ts` is the contract. A scene gets an element, the cast and the events, and draws. For each frame it says where
+  the names and captions go; it never draws words and knows nothing of React, the Inbox or OpenCode.
+- `live/player.ts` runs a scene: loading, size, the frame loop (which rests while the window is hidden), placing the words,
+  asking for less detail when frames take longer than 24 ms on average, and starting a scene again that lost the graphics
+  card (twice, then the view says so and still lists the threads).
+- `live/scenes.ts` lists the scenes.
+
+**Adding a scene.** Make a folder beside `live/storm/` that exports a function from `LiveStage` to `LivePerformance`, and add
+an entry to `LIVE_SCENES`. Its code is loaded when it is first shown. From the second scene on, the view has a button to
+choose one; the choice is kept in `mde.live-view-scene`. Two rules hold for every scene: with `calm` (the system asks for
+less motion) nothing moves or flashes, and nothing ever flashes more than three times a second. A scene that uses WebGL
+gives its context back in `dispose` (`WEBGL_lose_context`), because the terminals need theirs and Chromium drops the oldest
+past a limit.
+
+**The storm** (`live/storm/`). Every thread is a cloud over a night sea, and every tool call a bolt from it: a spark for
+reading a file, a crack for a command, violet for edits and subagents. The place it hits glows, with the call's label, for
+as long as the call runs (at least 2.4 seconds), and rings run out over the water. A failed call is hit again in red. A
+thread that needs the person has an amber bolt that hangs half way until it is answered. A finished thread's cloud clears
+into a star, a failed one smoulders red. The rain follows how many calls there were in the last 12 seconds, and with nothing
+at work the night is clear. `weather.ts` is all of that without drawing, and tested; it lets two bolts a second light the
+sky and dims the others. `sky.ts` is one shader for the sky, clouds, moon, sea and rain, drawn at no more than 1.3 million
+pixels; `paint.ts` draws the bolts with a 2D canvas, sharp on top, and soft into two small pictures the shader uses as light
+and as reflection.
 
 ### Inbox sidebar activity bar
 

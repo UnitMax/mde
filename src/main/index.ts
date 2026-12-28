@@ -340,6 +340,8 @@ function createWindow(): void {
   mainWindow.webContents.on('did-start-loading', () => fileViewerKey.setOpen(false))
   // Nor a meter: the page asks for the readings again when it shows one.
   mainWindow.webContents.on('did-start-loading', () => wslResources.setEnabled(false))
+  // Nor the live view.
+  mainWindow.webContents.on('did-start-loading', () => inboxChat?.watchLive(false))
   // Nor a browser panel, so no page is left over a window that is loading again.
   mainWindow.webContents.on('did-start-loading', () => browser?.setBounds(null))
   mainWindow.webContents.on('before-input-event', (event, input) => {
@@ -572,6 +574,9 @@ if (bridgeLaunch) {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(IpcEvents.chatEvent, event)
         }
+      },
+      sendLive: (activity) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.liveActivity, activity)
       },
       onMcpServers: (target, directory, servers) => bridgeStandby?.revive(target, directory, servers),
       reviewer: toolReviewer,

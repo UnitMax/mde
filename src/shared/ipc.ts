@@ -7,6 +7,7 @@ import type { TaskbarAttentionRequest } from './taskbar-attention'
 import type { DesktopToast } from './desktop-toasts'
 import type { ShortcutOverrides } from './shortcuts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
+import type { LiveActivity } from './live'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
   AgentTerminalClaim,
@@ -319,6 +320,8 @@ export const IpcChannels = {
   inboxComposerKeyActive: 'inbox-composer-key:active',
   /** The renderer is ready, so F6, F7 and F8 should open its sections. */
   todoKeyActive: 'todo-key:active',
+  /** The live view was opened or closed. */
+  liveWatch: 'live:watch',
   fileViewerOpen: 'file-viewer:open',
   shortcutsSet: 'shortcuts:set',
   windowSettingsSave: 'window-settings:save',
@@ -360,6 +363,8 @@ export const IpcEvents = {
   /** The projects changed outside the window (an agent added one through the MDE MCP); read them again. */
   inboxFoldersChanged: 'inbox:folders-changed',
   chatEvent: 'chat:event',
+  /** An agent began or ended a tool call, while the live view is open. */
+  liveActivity: 'live:activity',
   /** A sandbox's network log, questions or status changed. */
   sandboxChanged: 'sandbox:changed',
   /** The automations changed: one was saved, removed, paused, or ran. Carries all of them. */
@@ -983,6 +988,11 @@ export interface RendererApi {
     setActive(active: boolean): Promise<void>
     /** F7 was pressed while it is: show or hide To Do. */
     onToggle(listener: () => void): () => void
+  }
+  live: {
+    /** Says whether the live view is open: only then is it told what the agents do. */
+    watch(active: boolean): Promise<void>
+    onActivity(listener: (activity: LiveActivity) => void): () => void
   }
   /** The MDE browser in the Inbox sidebar; see `src/shared/browser.ts`. */
   browser: {

@@ -373,7 +373,7 @@ function FileTree({
   return (
     <aside
       data-testid="file-tree-panel"
-      className="fancy-glass flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel"
+      className="flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel"
     >
         <div className={SIDEBAR_TITLE_ROW}>
           <span className={SIDEBAR_TITLE_TEXT}>Files</span>

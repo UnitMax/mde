@@ -15,7 +15,6 @@ import { inTerminal } from '@/lib/inbox-file-picker'
 import { InboxThreadView } from '@/components/InboxThreadView'
 import { BesideFilePane } from '@/components/inbox/BesideFilePane'
 import { SettingsDialog } from '@/components/SettingsDialog'
-import { FancyBackground } from '@/components/FancyBackground'
 import { OpenCodeConfigDialog } from '@/components/inbox/OpenCodeConfigDialog'
 import { InboxSearchDialog } from '@/components/inbox/InboxSearchDialog'
 import { isShortcut, sendShortcuts } from '@/store/shortcuts'
@@ -23,12 +22,12 @@ import { startAlerts } from '@/lib/alert-controller'
 import { startToasts } from '@/lib/toast-controller'
 import { startDesktopToasts } from '@/lib/desktop-toasts'
 import { ImageViewer } from '@/components/images/ImageViewer'
+import { LiveView } from '@/components/live/LiveView'
 import { Toaster } from '@/components/Toaster'
 import { SandboxBringBackDialog } from '@/components/inbox/SandboxBringBack'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { useWorkspace } from '@/store/workspace'
 import { useInboxView } from '@/store/inbox-view'
-import { useFancyBackgroundOn } from '@/store/fancy-mode'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxLock, useInboxRoot } from '@/lib/inbox-root'
 import { useInboxTerminal } from '@/store/inbox-terminal'
@@ -40,7 +39,6 @@ import { conversationMinWidth, panelSqueezedOut, useInboxRoom } from '@/store/in
 export function App(): JSX.Element {
   const init = useWorkspace((state) => state.init)
   const ready = useWorkspace((state) => state.ready)
-  const fancyBackground = useFancyBackgroundOn()
   const openFiles = useWorkspace((state) => state.openFiles)
   const openFileAction = useWorkspace((state) => state.openFile)
   const opencodeConfigOpen = useWorkspace((state) => state.opencodeConfigDialog.open)
@@ -251,9 +249,7 @@ export function App(): JSX.Element {
   }, [threadListHidden])
 
   return (
-    // Isolated, so the fancy background (a negative z-index) lands above this color and below every panel.
-    <div className="relative isolate flex h-full w-full flex-col overflow-hidden bg-bg" data-fancy-bg={fancyBackground || undefined}>
-      <FancyBackground />
+    <div className="relative isolate flex h-full w-full flex-col overflow-hidden bg-bg">
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         <Sidebar />
 
@@ -315,6 +311,7 @@ export function App(): JSX.Element {
       </div>
       <Toaster />
       <ImageViewer />
+      <LiveView />
       <SandboxBringBackDialog />
     </div>
   )

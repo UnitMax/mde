@@ -964,6 +964,8 @@ export function registerIpcHandlers(
   handle<ChatSubagentRequest, void>(IpcChannels.chatWatchSubagent, (req) => chat.watchSubagent(req.threadId, req.sessionId))
   handle<ChatSubagentRequest, void>(IpcChannels.chatUnwatchSubagent, (req) => chat.unwatchSubagent(req.threadId, req.sessionId))
 
+  handle<{ active: boolean }, void>(IpcChannels.liveWatch, ({ active }) => chat.watchLive(active))
+
   handle<WindowChromeColors, void>(IpcChannels.windowChromeSet, (req) => titleBar.setColors(req))
 
   handle<TaskbarAttentionRequest, void>(IpcChannels.attentionUpdate, (req) => taskbar?.update(req))

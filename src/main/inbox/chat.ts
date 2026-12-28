@@ -1,6 +1,7 @@
 import type { ChatDraftList, ChatDraftRequest, ImageReadResponse } from '@shared/types'
 import type { StoredDraftSize } from '@shared/stored-data'
 import type { ChatImageRequest } from '@shared/ipc'
+import type { LiveActivity } from '@shared/live'
 import { recentTurns, sideChatNote, sidePrompt, type SideChats } from './side-chats'
 import { ReviewHistory } from './review-history'
 import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggestion'
@@ -124,6 +125,7 @@ import { skillMentions } from '@shared/skills'
 import { isMentionablePath } from '@shared/file-mentions'
 import { SIDE_CHAT_SOURCE, sideChatTitle } from '@shared/side-chats'
 import { mentionAttachments, resolveFile } from './file-mentions'
+import { LiveActivityFeed } from './live-activity'
 import type { InboxRecorder } from './recorder'
 import { SandboxStoppedError } from '../sandbox/stopped'
 import { InboxSearch } from './search'
@@ -207,6 +209,8 @@ export interface InboxChatDependencies {
   recorder: InboxRecorder
   /** Pushes a live change to the renderer. */
   send(event: ChatEvent): void
+  /** Pushes what an agent does to the live view while it is open. */
+  sendLive?(activity: LiveActivity): void
   /** Told of the MCP servers OpenCode listed for a directory, so a failed MDE MCP bridge can be connected again. */
   onMcpServers?(target: OpenCodeTarget, directory: string, servers: readonly ChatMcpServer[]): void
   /** Whether the Inbox can be used on this platform (macOS, or Windows with WSL). */
@@ -363,9 +367,15 @@ export class InboxChatService {
   private readonly modeChangedAt = new Map<string, number>()
   /** Who decided about each tool call of a reviewed thread, for the call's mark. */
   private readonly reviews: ReviewHistory
+  /** Tells the live view, while it is open, of the tool calls of every thread. */
+  private readonly live: LiveActivityFeed
 
   constructor(private readonly dependencies: InboxChatDependencies) {
     this.reviews = dependencies.reviews ?? new ReviewHistory(null)
+    this.live = new LiveActivityFeed({
+      threadOf: async (target, sessionId) => (await this.sessionOwner(target, sessionId))?.threadId ?? null,
+      send: (activity) => dependencies.sendLive?.(activity),
+    })
     this.gate = new ReviewGate({
       readRequest: (threadId, sessionId, requestId) => this.gateRequest(threadId, sessionId, requestId),
       context: (threadId) => this.reviewContext(threadId),
@@ -412,6 +422,7 @@ export class InboxChatService {
       isFinal: (error) => error instanceof SandboxStoppedError,
       onConnected: (target, reconnected) => {
         if (!reconnected) return
+        this.live.reconnected(target)
         // Servers may have changed while the stream was down, whether or not a thread is open.
         this.dependencies.send({ type: 'mcp', target })
         this.modelsChanged(target)
@@ -2032,7 +2043,13 @@ export class InboxChatService {
     else this.watchedSubagents.delete(key)
   }
 
+  /** The live view was opened or closed. */
+  watchLive(active: boolean): void {
+    this.live.setActive(active)
+  }
+
   private onEvent(event: ServiceEvent, target: OpenCodeTarget): void {
+    this.live.apply(event, target)
     const sessionId = serviceEventSessionId(event)
     const requestId = typeof event.data.id === 'string' && /^per_[A-Za-z0-9_-]{1,200}$/.test(event.data.id) ? event.data.id : null
     if (event.type === 'permission.replied' && requestId) this.gate.settle(requestId)

@@ -133,10 +133,8 @@ These are short texts under the following names:
   still in the Inbox. Also the ID of the To Do project that was open.
 - `mde.model-favorites`: provider and model identifiers for models
   starred in the Inbox model chooser. This does not store prompts or credentials.
-- `mde.fancy-mode`: whether fancy mode is on, whether its animated
-  background is shown and which one is chosen, whether the Inbox's unread and working threads are animated,
-  and whether terminals are struck by lightning when a command is entered. Nothing is recorded about the commands
-  themselves. Nothing leaves the device; the animations are drawn locally.
+- `mde.live-view-scene`: the scene chosen for the live view, once there is more than one. What the live view shows of the
+  agents' work (file names, commands) is only passed on while it is open and is never stored or sent anywhere.
 - `mde.inbox-terminal-layout`: the tabs of the Inbox terminal: the names you gave them and each one's arrangement
   (a tree of pane IDs, split IDs, horizontal or vertical directions, and numeric divider ratios). It holds no terminal
   content or pane titles; the terminal's shells are not restored on the next run.

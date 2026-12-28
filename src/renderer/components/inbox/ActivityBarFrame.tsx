@@ -28,7 +28,7 @@ export function ActivityBarFrame({ sidebarOpen, toggle, children, ...props }: { 
   const isMac = useWorkspace((state) => state.platform?.platform === 'darwin')
   if (isMac) {
     return (
-      <nav className="fancy-glass flex h-full min-h-0 w-11 shrink-0 flex-col border-l border-line bg-panel" {...props}>
+      <nav className="flex h-full min-h-0 w-11 shrink-0 flex-col border-l border-line bg-panel" {...props}>
         {/* The line under it is only see-through while the sidebar is closed, so the toggle does not move. */}
         {toggle && (
           <div className={cn('app-drag flex h-(--window-row) shrink-0 items-center justify-center border-b', sidebarOpen ? 'border-line' : 'border-transparent')}>
@@ -41,8 +41,8 @@ export function ActivityBarFrame({ sidebarOpen, toggle, children, ...props }: { 
   }
   return (
     <nav className="flex h-full min-h-0 w-11 shrink-0 flex-col" {...props}>
-      <div aria-hidden className={cn('app-drag h-(--window-row) shrink-0', sidebarOpen && 'fancy-glass border-b border-line bg-panel')} />
-      <div className="fancy-glass flex min-h-0 flex-1 flex-col items-center border-l border-line bg-panel py-2">
+      <div aria-hidden className={cn('app-drag h-(--window-row) shrink-0', sidebarOpen && 'border-b border-line bg-panel')} />
+      <div className="flex min-h-0 flex-1 flex-col items-center border-l border-line bg-panel py-2">
         {children}
         {toggle && <div className="mt-auto">{toggle}</div>}
       </div>

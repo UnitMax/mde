@@ -4,6 +4,7 @@ import type { AgentTerminalOpenRequest } from '@shared/mde-mcp'
 import type { TerminalReadRequest } from '@shared/terminal-references'
 import type { InboxAutomation } from '@shared/automations'
 import type { BrowserState } from '@shared/browser'
+import type { LiveActivity } from '@shared/live'
 import type { SandboxState } from '@shared/sandbox'
 import { WINDOW_SETTINGS_LOAD, type WindowSettings } from '@shared/window-settings'
 import type {
@@ -306,6 +307,10 @@ const api: RendererApi = {
   todoKey: {
     setActive: (active) => ipcRenderer.invoke(IpcChannels.todoKeyActive, { active }),
     onToggle: (listener) => subscribe<void>(IpcEvents.todoKeyToggle, () => listener())
+  },
+  live: {
+    watch: (active) => ipcRenderer.invoke(IpcChannels.liveWatch, { active }),
+    onActivity: (listener) => subscribe<LiveActivity>(IpcEvents.liveActivity, listener)
   },
   browser: {
     state: () => ipcRenderer.invoke(IpcChannels.browserState),

@@ -537,6 +537,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.terminalKeyActive]: object({ active: boolean }),
   [IpcChannels.inboxComposerKeyActive]: object({ active: boolean }),
   [IpcChannels.todoKeyActive]: object({ active: boolean }),
+  [IpcChannels.liveWatch]: object({ active: boolean }),
   [IpcChannels.fileViewerOpen]: object({ open: boolean }),
   [IpcChannels.shortcutsSet]: object({ overrides: shortcutOverrides }),
   [IpcChannels.shortcutsRecording]: object({ active: boolean }),

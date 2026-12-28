@@ -7,6 +7,7 @@ import { InboxPanel } from '../src/renderer/components/InboxPanel'
 import { InboxProjectsDialog, type ProjectsDialogStart } from '../src/renderer/components/inbox/InboxProjectsDialog'
 import { ProjectIcon } from '../src/renderer/components/inbox/ProjectIcon'
 import { InboxSidebarTools } from '../src/renderer/components/inbox/InboxSidebarTools'
+import { useLiveView } from '../src/renderer/store/live-view'
 import { INBOX_FOLDER_SYMBOLS } from '../src/shared/inbox-folder-icons'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
@@ -520,6 +521,15 @@ describe('Inbox sidebar with projects', () => {
     expect(project('ses_a').icon?.getAttribute('data-icon')).toBe('folder')
     // The worktree thread loses its project with it.
     expect(project('ses_d').icon?.getAttribute('data-icon')).toBe('folder')
+  })
+
+  it('opens the live view from its button at the foot of the thread list', async () => {
+    await act(async () => root.render(createElement(InboxSidebarTools)))
+    const button = document.body.querySelector<HTMLElement>('[data-testid="live-view-button"]')!
+    expect(button.getAttribute('title')).toBe('Live view (F8)')
+    await act(async () => button.click())
+    expect(useLiveView.getState().open).toBe(true)
+    useLiveView.getState().close()
   })
 
   it('opens the project manager from its button at the foot of the thread list', async () => {

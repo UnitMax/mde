@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import ts from 'typescript'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -92,5 +93,14 @@ describe('the databases of released versions', () => {
     const tables = (from: Database): unknown[] => from.all('SELECT type, name, sql FROM sqlite_master ORDER BY name')
     expect(tables(db)).toEqual(tables(open('new.db')))
     expect(db.get<{ user_version: number }>('PRAGMA user_version')!.user_version).toBeGreaterThanOrEqual(steps.length)
+  })
+
+  it('of 0.3.0: loses the choices of fancy mode, which is gone', () => {
+    writeFileSync(join(folder, 'mde.db'), gunzipSync(readFileSync(join(SAMPLES, '0.3.0.db.gz'))))
+    const old = new DatabaseSync(join(folder, 'mde.db'))
+    old.exec(`INSERT INTO window_setting VALUES ('mde.fancy-mode', '{"enabled":true}')`)
+    const kept = old.prepare("SELECT key FROM window_setting WHERE key != 'mde.fancy-mode' ORDER BY key").all()
+    old.close()
+    expect(open('mde.db').all('SELECT key FROM window_setting ORDER BY key')).toEqual(kept)
   })
 })

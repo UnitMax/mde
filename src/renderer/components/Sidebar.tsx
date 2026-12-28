@@ -43,7 +43,7 @@ export function Sidebar(): JSX.Element {
       onPointerLeave={threadListHidden ? peek.list.onPointerLeave : undefined}
       onBlur={threadListHidden ? peek.list.onBlur : undefined}
       className={cn(
-        'fancy-glass flex shrink-0 flex-col border-r border-line bg-panel',
+        'flex shrink-0 flex-col border-r border-line bg-panel',
         // Its resize handle reaches a little over the conversation's edge.
         resize.handle && 'relative z-10',
         // Hidden, it slides in over the conversation from the left edge and out again, and takes no room.

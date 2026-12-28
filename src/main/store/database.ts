@@ -71,6 +71,8 @@ const STEPS: readonly ((db: Database) => void)[] = [
     INSERT INTO side_turn (number, id, chat_id, thread_id, question, answer, asked_at)
       SELECT number, id, id, thread_id, question, answer, asked_at FROM aside;
     DROP TABLE aside;
+    -- Fancy mode is gone, and its choices with it.
+    DELETE FROM window_setting WHERE key = 'mde.fancy-mode';
   `),
 ]
 

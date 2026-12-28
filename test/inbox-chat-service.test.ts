@@ -1,6 +1,6 @@
 import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { describe, expect, it, vi } from 'vitest'
-import type { ChatEvent, InboxWorktreeEntry } from '../src/shared/types'
+import type { ChatEvent, InboxWorktreeEntry, OpenCodeTarget } from '../src/shared/types'
 import { SIDE_TIMEOUT_MS, InboxChatService, TITLE_TIMEOUT_MS, type InboxChatDependencies } from '../src/main/inbox/chat'
 import { InboxRecorder, isInboxThreadUnread } from '../src/main/inbox/recorder'
 import { SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from '../src/main/inbox/suggestion'
@@ -2161,6 +2161,22 @@ describe('Inbox chat service', () => {
       ])
       service.stop()
     })
+  })
+
+  it('tells the live view what a thread nobody opened does, while the view is open', async () => {
+    const { service, folder } = setup({ 'session.create': { data: { id: 'ses_new' } } })
+    await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
+    const sendLive = vi.fn()
+    const inside = service as unknown as { dependencies: { sendLive: typeof sendLive }; onEvent(event: { type: string; data: Record<string, unknown> }, target: OpenCodeTarget): void }
+    inside.dependencies.sendLive = sendLive
+    const { target } = folder
+    const called = (id: string): void => inside.onEvent({ type: 'session.tool.called', data: { sessionID: 'ses_new', id, input: { command: 'npm test' } } }, target)
+    called('call_1')
+    service.watchLive(true)
+    called('call_2')
+    await vi.waitFor(() => expect(sendLive).toHaveBeenCalledTimes(1))
+    expect(sendLive).toHaveBeenCalledWith({ type: 'started', threadId: 'ses_new', callId: 'call_2', kind: 'run', label: 'npm test', subagent: false })
+    service.stop()
   })
 
   it('pushes live changes only for subscribed threads', async () => {

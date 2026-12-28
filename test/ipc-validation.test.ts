@@ -200,6 +200,7 @@ const validPayloads = {
   [IpcChannels.terminalKeyActive]: { active: true },
   [IpcChannels.inboxComposerKeyActive]: { active: true },
   [IpcChannels.todoKeyActive]: { active: true },
+  [IpcChannels.liveWatch]: { active: true },
   [IpcChannels.fileViewerOpen]: { open: true },
   [IpcChannels.shortcutsSet]: { overrides: { 'new-thread': ['Ctrl+Shift+N'], 'toggle-sidebar': [] } },
   [IpcChannels.shortcutsRecording]: { active: true },
@@ -660,6 +661,7 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.terminalKeyActive, {})
     rejects(IpcChannels.inboxComposerKeyActive, { active: 1 })
     rejects(IpcChannels.todoKeyActive, { active: 'yes' })
+    rejects(IpcChannels.liveWatch, {})
     rejects(IpcChannels.shortcutsRecording, { active: 1 })
     rejects(IpcChannels.windowSettingsSave, { setting: 'mde.unknown', value: 'on' })
     rejects(IpcChannels.windowSettingsSave, { setting: 'mde.inbox-previews', value: 1 })
