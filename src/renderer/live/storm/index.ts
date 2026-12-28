@@ -1,4 +1,5 @@
 import type { LivePerformance, LivePoint, LiveStage } from '../scene'
+import { inPixels, plainContext, sizeCanvas, stageCanvas } from '../canvas'
 import { Painter } from './paint'
 import { MAX_CLOUDS, MAX_LIGHTS, MAX_RINGS, Sky } from './sky'
 import { NAME_Y, Weather } from './weather'
@@ -15,21 +16,11 @@ const NAME_TOP = 60
  * call runs. A subagent is a small cloud of its own, tied to the one it came from. A thread that needs the person has a bolt that hangs unfinished; a finished one clears into a star.
  */
 export function createStorm({ host, calm, fail }: LiveStage, random: () => number = Math.random): LivePerformance {
-  const layer = (): HTMLCanvasElement => {
-    const canvas = document.createElement('canvas')
-    canvas.style.cssText = 'position:absolute;inset:0;width:100%;height:100%'
-    return canvas
-  }
-  const plain = (canvas: HTMLCanvasElement, alpha: boolean): CanvasRenderingContext2D => {
-    const context = canvas.getContext('2d', { alpha })
-    if (!context) throw new Error('No canvas is available.')
-    return context
-  }
-  const skyCanvas = layer()
-  const frontCanvas = layer()
-  const glow = plain(document.createElement('canvas'), false)
-  const mirror = plain(document.createElement('canvas'), false)
-  const front = plain(frontCanvas, true)
+  const skyCanvas = stageCanvas()
+  const frontCanvas = stageCanvas()
+  const glow = plainContext(document.createElement('canvas'), false)
+  const mirror = plainContext(document.createElement('canvas'), false)
+  const front = plainContext(frontCanvas, true)
   const sky = new Sky(skyCanvas, random)
   const lost = (): void => fail(new Error('The graphics card stopped drawing the scene.'))
   skyCanvas.addEventListener('webglcontextlost', lost)
@@ -44,19 +35,9 @@ export function createStorm({ host, calm, fail }: LiveStage, random: () => numbe
     const { width, height, ratio } = size
     const wanted = Math.min(ratio, 1.25) * detail
     const scale = Math.min(wanted, Math.sqrt(MAX_SKY_PIXELS * detail / (width * height)))
-    const set = (canvas: HTMLCanvasElement, by: number): void => {
-      canvas.width = Math.max(1, Math.round(width * by))
-      canvas.height = Math.max(1, Math.round(height * by))
-    }
-    set(skyCanvas, scale)
-    set(frontCanvas, Math.min(2, ratio))
-    set(glow.canvas, GLOW_HEIGHT / height)
-    set(mirror.canvas, GLOW_HEIGHT / height)
-  }
-  /** Lets a context draw in CSS pixels, whatever its canvas has. */
-  const inPixels = (context: CanvasRenderingContext2D): CanvasRenderingContext2D => {
-    context.setTransform(context.canvas.width / size.width, 0, 0, context.canvas.height / size.height, 0, 0)
-    return context
+    sizeCanvas(skyCanvas, width, height, scale)
+    sizeCanvas(frontCanvas, width, height, Math.min(2, ratio))
+    for (const { canvas } of [glow, mirror]) sizeCanvas(canvas, width, height, GLOW_HEIGHT / height)
   }
 
   return {
@@ -74,9 +55,9 @@ export function createStorm({ host, calm, fail }: LiveStage, random: () => numbe
     frame: (time, dt) => {
       const { width, height } = size
       weather.step(time, dt)
-      painter.glow(inPixels(glow), width, height, time)
-      painter.mirror(inPixels(mirror), width, height, time)
-      painter.front(inPixels(front), width, height, time)
+      painter.glow(inPixels(glow, width, height), width, height, time)
+      painter.mirror(inPixels(mirror, width, height), width, height, time)
+      painter.front(inPixels(front, width, height), width, height, time)
       const clouds = [...weather.clouds.values()]
       sky.draw({
         // Without movement the sky stands still too.

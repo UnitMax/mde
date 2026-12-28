@@ -896,10 +896,12 @@ waiting threads come first, then working, failed and done ones, and a line says 
   asking for less detail when frames take longer than 24 ms on average, and starting a scene again that lost the graphics
   card (twice, then the view says so and still lists the threads).
 - `live/scenes.ts` lists the scenes.
+- For scenes to use: `live/shader.ts` (a canvas filled by one fragment shader), `live/canvas.ts` and `live/layout.ts` (shares
+  the width among the threads).
 
 **Adding a scene.** Make a folder beside `live/storm/` that exports a function from `LiveStage` to `LivePerformance`, and add
-an entry to `LIVE_SCENES`. Its code is loaded when it is first shown. From the second scene on, the view has a button to
-choose one; the choice is kept in `mde.live-view-scene`. Two rules hold for every scene: with `calm` (the system asks for
+an entry to `LIVE_SCENES`. Its code is loaded when it is first shown. The clapperboard button in the view's corner chooses
+the scene; the choice is kept in `mde.live-view-scene`. Two rules hold for every scene: with `calm` (the system asks for
 less motion) nothing moves or flashes, and nothing ever flashes more than three times a second. A scene that uses WebGL
 gives its context back in `dispose` (`WEBGL_lose_context`), because the terminals need theirs and Chromium drops the oldest
 past a limit.
@@ -918,6 +920,28 @@ at work the night is clear. `weather.ts` is all of that without drawing, and tes
 sky and dims the others. `sky.ts` is one shader for the sky, clouds, moon, sea and rain, drawn at no more than 1.3 million
 pixels; `paint.ts` draws the bolts with a 2D canvas, sharp on top, and soft into two small pictures the shader uses as light
 and as reflection.
+
+**Night City** (`live/city/`). Every thread is a tower with its name on the roof and a neon color of its own. A call lights a
+floor for as long as it runs, with its label on a sign under it: someone with a lamp for reading and searching, welding
+sparks for an edit, racks of machines for a command, a beam from the roof into the clouds for the web. Every call that is
+done builds a floor, at the same scale for all towers, so their heights compare how much the agents did since the view was
+opened; after 26 calls a tower grows ever more slowly, and the exact count stands over its door. A failed call trips its
+floor and builds none. A subagent has a lower tower beside its thread's, with its name on the roof, a crane while it works
+and a sky bridge to whoever started it; it stays on its side, and its calls count for its own tower and its thread's. A
+thread that needs the person sweeps the sky with searchlights, a finished one turns gold floor by floor under fireworks, a
+failed one goes dark. Traffic and rain follow how much is done.
+
+- `skyline.ts` is all of that without drawing, in the city's own units (the stage is 100 high). Towers get narrower at fixed
+  floors and rooms take whole floors in one part of a tower, so signs, towers and names cannot overlap; tests hold it to that
+  in several window sizes, also while towers grow.
+- `camera.ts`: the fronts of all towers are in one plane, which the projection keeps still on the stage while the camera
+  drifts. So the page's words stay exactly on their signs, and everything before and behind moves with true depth.
+- `build.ts` turns the skyline and the time into two lists: boxes (everything solid) and streaks (everything that is light:
+  sparks, headlights, beams, fireworks). The city around the towers is one such list that never changes.
+- `renderer.ts` and `shaders.ts` draw them with WebGL 2, each list in one call: the city upside down at half size for the wet
+  street to show, then as it is with a depth buffer, four samples a pixel and light in true amounts, then the glow around
+  bright things and the look of film. Windows, signs, rain and mist are worked out in the shaders. At most 2.4 million pixels
+  are drawn; `setDetail` lowers that and the samples. Without WebGL 2 the view says so and lists the threads.
 
 ### Inbox sidebar activity bar
 

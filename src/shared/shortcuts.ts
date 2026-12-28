@@ -89,7 +89,7 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   command('focus-message', 'inbox', 'Focus the message box', WHOLE_INBOX, ['F9'], { main: true, detail: 'Press it again to go to the terminal', keywords: 'keyboard composer' }),
   command('toggle-sidebar', 'inbox', 'Show or hide the sidebar', WHOLE_INBOX, ['F10'], { main: true, detail: 'With files, terminal and browser', keywords: 'right' }),
   command('git-graph', 'inbox', 'Show or hide the Git graph', IN_INBOX, ['Mod+Shift+G'], { keywords: 'commits history' }),
-  command('live-view', 'inbox', 'Show or hide the live view', IN_INBOX, ['F8'], { detail: 'The agents at work, as a storm over the sea', keywords: 'storm lightning agents working scene' }),
+  command('live-view', 'inbox', 'Show or hide the live view', IN_INBOX, ['F8'], { detail: 'The agents at work, drawn as a scene', keywords: 'storm lightning night city agents working scene' }),
   command('back', 'inbox', 'Back', IN_INBOX, ['Alt+Left'], { macKeys: ['Cmd+['], detail: 'To the thread opened before', keywords: 'history previous' }),
   command('forward', 'inbox', 'Forward', IN_INBOX, ['Alt+Right'], { macKeys: ['Cmd+]'], keywords: 'history next' }),
   command('quote', 'inbox', 'Quote the selected text', ['inbox'], ['Q'], { letter: true, keywords: 'reply answer' }),

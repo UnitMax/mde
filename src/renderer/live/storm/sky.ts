@@ -1,3 +1,4 @@
+import { NOISE, ShaderCanvas, uniformList } from '../shader'
 import { CLOUD_Y, HORIZON, MAX_HELPERS, type Light } from './weather'
 
 export const MAX_CLOUDS = 8
@@ -20,20 +21,14 @@ export interface SkyFrame {
   mirror: HTMLCanvasElement
 }
 
-const VERTEX = 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'
-
 const FRAGMENT = `precision highp float;
 uniform vec2 size;uniform float time,cover,rain;
-uniform sampler2D noise,glow,mirror;
+uniform sampler2D glow,mirror;
 uniform vec4 lights[${MAX_LIGHTS}];uniform vec3 colors[${MAX_LIGHTS}];
 uniform vec2 clouds[${MAX_CLOUDS}];uniform vec4 rings[${MAX_RINGS}];uniform vec3 puffs[${MAX_HELPERS}];
 const float H=${(1 - HORIZON).toFixed(3)};const float CY=${(1 - CLOUD_Y).toFixed(3)};
 
-float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
-// Smooth noise from one read of a small picture of random dots.
-float soft(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return texture2D(noise,(i+f+.5)/256.).r;}
-float cloudy(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*soft(p);p=mat2(1.6,1.2,-1.2,1.6)*p+3.1;a*=.5;}return s;}
-
+${NOISE}
 float density(vec2 u,float asp){
   if(u.y<.44)return 0.;
   vec2 p=vec2(u.x*asp,u.y);
@@ -116,83 +111,29 @@ void main(){
   gl_FragColor=vec4(pow(max(c,0.),vec3(.86)),1.);
 }`
 
-function shader(gl: WebGLRenderingContext, type: number, source: string): WebGLShader {
-  const made = gl.createShader(type)
-  if (!made) throw new Error('The graphics card gave no shader.')
-  gl.shaderSource(made, source)
-  gl.compileShader(made)
-  if (!gl.getShaderParameter(made, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(made) ?? 'The storm could not be compiled.')
-  return made
-}
-
 /** The sky and the sea, drawn by one shader: clouds lit from inside, the moon and stars, rain, and the water with all of it in it. */
 export class Sky {
-  private readonly gl: WebGLRenderingContext
-  private readonly places: Record<string, WebGLUniformLocation | null> = {}
+  private readonly shader: ShaderCanvas
 
-  constructor(readonly canvas: HTMLCanvasElement, random: () => number) {
-    const gl = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' })
-    if (!gl) throw new Error('WebGL is not available.')
-    this.gl = gl
-    const program = gl.createProgram()
-    if (!program) throw new Error('The graphics card gave no program.')
-    gl.attachShader(program, shader(gl, gl.VERTEX_SHADER, VERTEX))
-    gl.attachShader(program, shader(gl, gl.FRAGMENT_SHADER, FRAGMENT))
-    gl.linkProgram(program)
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) || 'The storm could not be linked.')
-    gl.useProgram(program)
-    // One triangle that covers the stage.
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer())
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW)
-    const corner = gl.getAttribLocation(program, 'p')
-    gl.enableVertexAttribArray(corner)
-    gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['size', 'time', 'cover', 'rain', 'lights', 'colors', 'clouds', 'rings', 'puffs']) this.places[name] = gl.getUniformLocation(program, name)
-    ;['noise', 'glow', 'mirror'].forEach((name, unit) => {
-      gl.uniform1i(gl.getUniformLocation(program, name), unit)
-      gl.activeTexture(gl.TEXTURE0 + unit)
-      gl.bindTexture(gl.TEXTURE_2D, gl.createTexture())
-      const wrap = name === 'noise' ? gl.REPEAT : gl.CLAMP_TO_EDGE
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-    })
-    gl.activeTexture(gl.TEXTURE0)
-    const dots = Uint8Array.from({ length: 256 * 256 }, () => Math.floor(random() * 256))
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, 256, 256, 0, gl.LUMINANCE, gl.UNSIGNED_BYTE, dots)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+  constructor(canvas: HTMLCanvasElement, random: () => number) {
+    this.shader = new ShaderCanvas(canvas, FRAGMENT, ['glow', 'mirror'], random)
   }
 
   draw(frame: SkyFrame): void {
-    const { gl, places } = this
-    if (gl.isContextLost()) return
-    const { width, height } = this.canvas
-    ;[frame.glow, frame.mirror].forEach((canvas, index) => {
-      gl.activeTexture(gl.TEXTURE1 + index)
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas)
+    this.shader.draw({ glow: frame.glow, mirror: frame.mirror }, {
+      // Kept small, so that the drift of the clouds stays smooth after hours.
+      time: frame.time % 3600,
+      cover: frame.cover,
+      rain: frame.rain,
+      clouds: uniformList(MAX_CLOUDS, 2, frame.clouds.map(({ x, mass }) => [x, mass])),
+      puffs: uniformList(MAX_HELPERS, 3, frame.puffs.map(({ x, y, mass }) => [x, 1 - y, mass])),
+      lights: uniformList(MAX_LIGHTS, 4, frame.lights.map(({ x, y, strength, falloff }) => [x, 1 - y, strength, falloff])),
+      colors: uniformList(MAX_LIGHTS, 3, frame.lights.map(({ color }) => color.map((channel) => channel / 255))),
+      rings: uniformList(MAX_RINGS, 4, frame.rings.map(({ x, depth, age, strength }) => [x, depth, age, strength])),
     })
-    const fill = (count: number, per: number, values: readonly number[][]): Float32Array => {
-      const all = new Float32Array(count * per)
-      values.slice(0, count).forEach((value, index) => all.set(value, index * per))
-      return all
-    }
-    gl.viewport(0, 0, width, height)
-    gl.uniform2f(places.size!, width, height)
-    // Kept small, so that the drift of the clouds stays smooth after hours.
-    gl.uniform1f(places.time!, frame.time % 3600)
-    gl.uniform1f(places.cover!, frame.cover)
-    gl.uniform1f(places.rain!, frame.rain)
-    gl.uniform2fv(places.clouds!, fill(MAX_CLOUDS, 2, frame.clouds.map(({ x, mass }) => [x, mass])))
-    gl.uniform3fv(places.puffs!, fill(MAX_HELPERS, 3, frame.puffs.map(({ x, y, mass }) => [x, 1 - y, mass])))
-    gl.uniform4fv(places.lights!, fill(MAX_LIGHTS, 4, frame.lights.map(({ x, y, strength, falloff }) => [x, 1 - y, strength, falloff])))
-    gl.uniform3fv(places.colors!, fill(MAX_LIGHTS, 3, frame.lights.map(({ color }) => color.map((channel) => channel / 255))))
-    gl.uniform4fv(places.rings!, fill(MAX_RINGS, 4, frame.rings.map(({ x, depth, age, strength }) => [x, depth, age, strength])))
-    gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 
   dispose(): void {
-    // The terminals draw with WebGL too, and a page only has so many contexts: this one is given back at once.
-    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+    this.shader.dispose()
   }
 }

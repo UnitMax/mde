@@ -58,14 +58,17 @@ export interface LiveCaption extends LivePoint {
   text: string
   opacity: number
   tone: 'plain' | 'waiting' | 'failed'
+  /** The most pixels it may take before it is cut; what fits a normal caption when left out. */
+  width?: number
   /** The name of someone, such as a subagent, rather than of something they do. */
   name?: boolean
 }
 
 /** Where the words go after a frame. The player draws them as page text, so they are sharp and look alike in every scene. */
 export interface LiveWords {
-  /** The top middle of each actor's name. An actor without a place has its name hidden. */
-  names: ReadonlyMap<string, LivePoint>
+  /** The top middle of each actor's name, or its bottom middle with `above`. `width` is the most pixels it may take. An actor without a
+   *  place has its name hidden. */
+  names: ReadonlyMap<string, LivePoint & { above?: boolean; width?: number }>
   captions: readonly LiveCaption[]
 }
 

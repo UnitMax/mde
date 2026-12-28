@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { LiveActor, LiveAgent, LiveCall } from '../src/renderer/live/scene'
+import { shareStage } from '../src/renderer/live/layout'
 import { makeBolt } from '../src/renderer/live/storm/bolt'
-import { flash, FLASHES_PER_SECOND, HORIZON, MAX_HELPERS, RED, shareSky, waterY, Weather } from '../src/renderer/live/storm/weather'
+import { flash, FLASHES_PER_SECOND, HORIZON, MAX_HELPERS, RED, waterY, Weather } from '../src/renderer/live/storm/weather'
 
 /** The same numbers every time. */
 function dice(seed = 7): () => number {
@@ -111,12 +112,12 @@ describe('the storm', () => {
 
   it('spreads any number of clouds over the sky', () => {
     for (let count = 1; count <= 8; count += 1) {
-      const places = shareSky(Array.from({ length: count }, () => 0)).map(({ x }) => x)
+      const places = shareStage(Array.from({ length: count }, () => 0)).map(({ x }) => x)
       expect(places[0]! + places.at(-1)!).toBeCloseTo(1)
       expect(places[0]).toBeGreaterThan(0.05)
     }
     // One with subagents gets more of it.
-    const [few, many] = shareSky([0, 3])
+    const [few, many] = shareStage([0, 3])
     expect(many!.width).toBeGreaterThan(few!.width * 2)
   })
 

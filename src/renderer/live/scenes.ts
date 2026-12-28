@@ -11,6 +11,15 @@ export const LIVE_SCENES: readonly LiveScene[] = [
     capacity: 8,
     load: () => import('./storm').then((module) => module.createStorm),
   },
+  {
+    id: 'city',
+    label: 'Night City',
+    description: 'Towers in the rain; every tool call lights a floor, and builds one when it is done.',
+    tone: 'dark',
+    ground: '#0b0d18',
+    capacity: 8,
+    load: () => import('./city').then((module) => module.createCity),
+  },
 ]
 
 /** The scene with this ID, or the first one when there is none (any more). */

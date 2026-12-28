@@ -182,7 +182,8 @@ export class LivePlayer {
       if (!element) continue
       const at = names.get(actor.id)
       element.style.visibility = at ? 'visible' : 'hidden'
-      if (at) element.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translateX(-50%)`
+      if (at) element.style.maxWidth = at.width === undefined ? '' : `${Math.round(at.width)}px`
+      if (at) element.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px) translate(-50%, ${at.above ? '-100%' : '0'})`
     }
     const shown = new Set<string>()
     for (const caption of captions) {
@@ -198,6 +199,7 @@ export class LivePlayer {
       if (element.textContent !== caption.text) element.textContent = caption.text
       element.dataset.tone = caption.tone
       if (caption.name) element.dataset.name = ''
+      element.style.maxWidth = caption.width === undefined ? '' : `${Math.round(caption.width)}px`
       element.style.opacity = caption.opacity.toFixed(2)
       element.style.transform = `translate(${caption.x.toFixed(1)}px, ${caption.y.toFixed(1)}px) translateX(-50%)`
     }

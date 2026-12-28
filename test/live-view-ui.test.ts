@@ -132,7 +132,7 @@ describe('the live view', () => {
     expect(told.events).toMatchObject([{ type: 'call', actorId: 'a', call: { label: 'npm test' } }])
     expect(q('live-caption')?.textContent).toBe('npm test')
     expect(q('live-thread-b')?.textContent).toBe('Thread bNeeds permission')
-    expect(q('live-thread-b')?.parentElement?.style.transform).toBe('translate(100.0px, 50.0px) translateX(-50%)')
+    expect(q('live-thread-b')?.parentElement?.style.transform).toBe('translate(100.0px, 50.0px) translate(-50%, 0)')
     await act(async () => tell({ type: 'agent-started', threadId: 'a', agentId: 'ses_x', name: 'Look', by: null }))
     expect(q('live-thread-a')?.textContent).toContain('1 subagent')
     await act(async () => tell({ type: 'ended', threadId: 'a', callId: 'c1', ok: true }))

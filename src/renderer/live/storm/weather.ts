@@ -1,5 +1,6 @@
 import type { LiveCallKind } from '@shared/live'
 import type { LiveActor, LiveActorState, LiveAgent, LiveCaption, LiveEvent, LivePoint } from '../scene'
+import { besideTheirParents, shareStage } from '../layout'
 import { jaggedPath, makeBolt, type Bolt, type Random } from './bolt'
 
 /*
@@ -148,36 +149,7 @@ export function boltGlow(age: number): number {
   return 0.95 * Math.exp(-(age - 0.14) * 6)
 }
 
-/**
- * Spreads clouds over the sky so that a few stay near the middle and many fill the width. A thread with subagents gets a
- * wider part of it. Gives the middle of each part and its width.
- */
-export function shareSky(agents: readonly number[]): Array<{ x: number; width: number }> {
-  const weights = agents.map((count) => 1 + 0.45 * Math.min(4, count))
-  const total = weights.reduce((sum, weight) => sum + weight, 0)
-  const width = Math.min(0.92, 0.36 + total * 0.12)
-  let left = 0.5 - width / 2
-  return weights.map((weight) => {
-    const part = width * weight / total
-    left += part
-    return { x: left - part / 2, width: part }
-  })
-}
-
 const helperId = (actorId: string, agentId: string): string => `${actorId}\nagent:${agentId}`
-
-/** Each subagent followed by those it started, so that their clouds hang side by side. */
-export function besideTheirParents(agents: readonly LiveAgent[]): LiveAgent[] {
-  const known = new Set(agents.map((agent) => agent.id))
-  const ordered = new Set<LiveAgent>()
-  const add = (agent: LiveAgent): void => {
-    if (ordered.has(agent)) return
-    ordered.add(agent)
-    for (const other of agents) if (other.by === agent.id) add(other)
-  }
-  for (const agent of agents) if (agent.by === null || !known.has(agent.by)) add(agent)
-  return [...ordered]
-}
 
 /** Where on the screen a depth on the water is. */
 export const waterY = (depth: number): number => HORIZON + (1 - HORIZON) * depth
@@ -209,7 +181,7 @@ export class Weather {
   }
 
   cast(actors: readonly LiveActor[]): void {
-    const parts = shareSky(actors.map((actor) => actor.agents.length))
+    const parts = shareStage(actors.map((actor) => actor.agents.length))
     actors.forEach((actor, index) => {
       const toX = parts[index]!.x
       const agents = actor.agents.length
