@@ -5,8 +5,9 @@ see the [README](../README.md).
 
 ## Local speech
 
-`src/renderer/voice` binds a recording to the original Inbox composer. Unmounting
-the composer invalidates pending results. During capture the main process owns a tray icon, with actions to reveal MDE or
+`src/renderer/voice` binds a recording to the message box it was started in: the Inbox composer or a side
+chat's box, which share `useDictation` (`voice/use-dictation.ts`). Unmounting
+the box invalidates pending results. During capture the main process owns a tray icon, with actions to reveal MDE or
 discard audio. The renderer normally stops just before five minutes. Independently, the main
 process discards unfinished capture at five minutes, on renderer loss, suspend or detected lock.
 It sends `voice:interrupted` to clear the live preview when it interrupts a running renderer.
@@ -18,7 +19,9 @@ new settled words are appended so they fade in. The box glows meanwhile (`data-d
 that does not stream gets a capsule centred above the box with a waveform of the last four seconds of
 peaks, the time and a discard button (`VoiceCapsule`). The send button (or Enter, Ctrl+Enter on the
 new-thread page) stays available while recording: it stops the recording, waits for the words to be
-inserted, and then sends the message with them in one step (`sendDictation` in `ChatComposer.tsx`).
+inserted, and then sends the message with them in one step (`send` in `useDictation`). A side chat's box puts
+its buttons below the text while it records, so that the words have its whole width, and the capsule shows
+only as many of the newest bars as fit.
 If nothing was heard, nothing is sent. Both indicators scale bar heights to the
 90th percentile of the last three seconds of peaks, with a noise floor, capped gain and gradual
 decay. This happens in the renderer and leaves the audio unchanged. `voice/dictation.ts` polls the

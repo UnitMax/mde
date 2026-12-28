@@ -11,6 +11,7 @@ import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { hideSideChats, resetSideChatLoads, useSideChats } from '../src/renderer/store/side-chats'
 import { useWorkspace } from '../src/renderer/store/workspace'
+import { cancel, preferences } from '../src/renderer/voice/dictation'
 import { messageInput, pressMessageKey, setMessageText } from './helpers/chat-input'
 
 const roots: Root[] = []
@@ -40,7 +41,14 @@ const fork = vi.fn(async (_request: unknown) => ({ thread: thread('ses_fork', { 
 const send = vi.fn(async (_request: unknown) => null)
 const writeText = vi.fn(async (_text: string) => undefined)
 const files = vi.fn(async (_request: { query: string }) => [{ path: 'src/login.ts', directory: false }])
+const voice = {
+  start: vi.fn(async () => undefined),
+  level: vi.fn(async () => ({ level: 0.4, streams: true, committed: 'why', tentative: ' did' })),
+  stop: vi.fn(async () => ({ text: 'why did it break?', backend: 'Vulkan' })),
+  cancel: vi.fn(async () => undefined),
+}
 const api = {
+  voice,
   inbox: {
     setRead: vi.fn(async () => null),
     folders: vi.fn(async () => ({ folders: [folder], composer: {} })),
@@ -114,6 +122,8 @@ beforeEach(() => {
   useSideChats.setState({ threads: {} })
 })
 afterEach(async () => {
+  await act(async () => cancel())
+  preferences.setState({ enabled: false })
   for (const root of roots.splice(0)) await act(async () => root.unmount())
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
@@ -208,6 +218,44 @@ describe('a side chat', () => {
     expect(panel()).not.toBeNull()
     await pressMessageKey(sideBox(), 'Escape')
     expect(panel()).toBeNull()
+  })
+
+  it('is dictated into, with the words shown as they come, and asks them with one press of Enter', async () => {
+    const container = await render()
+    act(() => useSideChats.getState().start('ses_one'))
+    expect(byId('side-chat-dictate')).toBeNull()
+    act(() => preferences.setState({ enabled: true }))
+    await click('side-chat-dictate')
+    await vi.waitFor(() => expect(byId('chat-dictation')?.textContent).toBe('why did'))
+    // Only the box it was started in shows it.
+    expect(byId('side-chat-box')!.contains(byId('chat-dictation'))).toBe(true)
+    expect(all('voice-stop')).toHaveLength(1)
+    expect(byId('side-chat-box')!.hasAttribute('data-dictating')).toBe(true)
+    await pressMessageKey(sideBox(), 'Enter')
+    await answered(1)
+    expect(askSideChat).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ question: 'why did it break?' }))
+    expect(sideBox().state.doc.toString()).toBe('')
+    expect(messageInput(container).state.doc.toString()).toBe('')
+    expect(byId('side-chat-dictate')).not.toBeNull()
+  })
+
+  it('puts dictated words in the box when it is stopped, and drops the recording when another side chat is shown', async () => {
+    preferences.setState({ enabled: true })
+    await render()
+    act(() => useSideChats.getState().start('ses_one'))
+    await setMessageText(sideBox(), 'So')
+    await click('side-chat-dictate')
+    await vi.waitFor(() => expect(byId('chat-dictation')).not.toBeNull())
+    await click('voice-stop')
+    await vi.waitFor(() => expect(sideBox().state.doc.toString()).toBe('So why did it break? '))
+    expect(askSideChat).not.toHaveBeenCalled()
+    await click('side-chat-dictate')
+    await vi.waitFor(() => expect(byId('voice-stop')).not.toBeNull())
+    voice.cancel.mockClear()
+    await act(async () => useSideChats.getState().start('ses_one'))
+    expect(voice.cancel).toHaveBeenCalled()
+    expect(byId('voice-stop')).toBeNull()
+    expect(sideBox().state.doc.toString()).toBe('')
   })
 
   it('names a file of the project with @', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowUp, Check, ChevronDown, Copy, CornerUpLeft, Ellipsis, FileText, GitFork, LoaderCircle, Plus, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { AlertTriangle, ArrowUp, Check, ChevronDown, Copy, CornerUpLeft, Ellipsis, FileText, GitFork, LoaderCircle, Mic, Plus, RefreshCw, Square, Trash2 } from 'lucide-react'
 import type { ChatSideTurn, InboxThread } from '@shared/types'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
@@ -22,8 +22,10 @@ import { movedOn, sideChatList, sideChatMarkdown, sideQuestion, type SideChat } 
 import { dayTimeLabel } from '@/lib/time-label'
 import { cn } from '@/lib/utils'
 import { useInboxChat } from '@/store/inbox-chat'
-import { isShortcut } from '@/store/shortcuts'
+import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
 import { hideSideChats, useSideChats, type SideQuote } from '@/store/side-chats'
+import { useDictation } from '@/voice/use-dictation'
+import { VoiceCapsule, VoiceStopPill } from '@/voice/VoiceUi'
 
 /** How long a Copy button says it has copied. */
 const COPIED_MS = 1500
@@ -352,7 +354,7 @@ function Answer({ turn, canAdd, onAdd, onCopy }: { turn: ChatSideTurn; canAdd: b
 /** Taken by the box that first shows after it, so that opening the panel for another reason does not take the keyboard. */
 let focused = 0
 
-/** The side chat's own message box: Enter asks, `@` names a file for it to read. */
+/** The side chat's own message box: Enter asks, `@` names a file for it to read, and it is dictated into as the Inbox's is. */
 function SideBox({ threadId, chatId, chat }: { threadId: string; chatId: string; chat: SideChat | null }): JSX.Element {
   const text = useSideChats((store) => store.threads[threadId]?.drafts[chatId] ?? '')
   const quotes = useSideChats((store) => store.threads[threadId]?.quotes[chatId] ?? NO_QUOTES)
@@ -371,7 +373,17 @@ function SideBox({ threadId, chatId, chat }: { threadId: string; chatId: string;
   const picking = trigger !== null && entries.length > 0 && dismissed !== word
   const at = Math.min(active, Math.max(entries.length - 1, 0))
   const waiting = chat?.ask?.error === null
-  const canAsk = text.trim().length > 0 && !waiting
+  const box = useRef<HTMLDivElement>(null)
+  const dictateKey = useShortcutLabel('dictate')
+  const voice = useDictation({
+    box,
+    id: chatId,
+    ready: true,
+    insert: (words) => !!input.current?.insertWord(words),
+    onSend: () => void useSideChats.getState().ask(threadId, chatId, text),
+  })
+  // While recording, the words still to come are the question.
+  const canAsk = !waiting && (voice.active ? voice.recording : text.trim().length > 0 && !voice.sending)
 
   useEffect(() => {
     if (focus === focused) return undefined
@@ -406,7 +418,9 @@ function SideBox({ threadId, chatId, chat }: { threadId: string; chatId: string;
     write(applyFile(text, trigger, entry))
   }
   const ask = (): void => {
-    if (canAsk) void useSideChats.getState().ask(threadId, chatId, text)
+    if (!canAsk) return
+    if (voice.active) void voice.send()
+    else void useSideChats.getState().ask(threadId, chatId, text)
   }
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.isComposing) return
@@ -440,7 +454,12 @@ function SideBox({ threadId, chatId, chat }: { threadId: string; chatId: string;
   }
 
   return (
-    <div className="soft-card relative mx-2.5 shrink-0 rounded-2xl border bg-elevated focus-within:border-accent/60" data-testid="side-chat-box">
+    <div ref={box} className="soft-card relative mx-2.5 shrink-0 rounded-2xl border bg-elevated focus-within:border-accent/60" data-testid="side-chat-box" data-dictating={voice.preview ? '' : undefined}>
+      {voice.waveform && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-3 flex justify-center">
+          <VoiceCapsule />
+        </div>
+      )}
       {picking && (
         <CompletionPicker id={listId} label="Files" testId="side-file-picker" items={entries.map((entry) => fileCompletion(entry, trigger.query))} active={at} onActive={setActive} onPick={(index) => pick(index)} />
       )}
@@ -451,9 +470,10 @@ function SideBox({ threadId, chatId, chat }: { threadId: string; chatId: string;
           ))}
         </div>
       )}
-      {/* One line is as tall as the button with the same room around it, so the two are centered; with more, it stays at the last line. */}
-      <div className="flex items-end gap-1 pr-[7px]">
-        <div className="min-w-0 flex-1 [&_.cm-content]:min-h-0! [&_.cm-content]:py-[9.5px]!">
+      {/* One line is as tall as the button with the same room around it, so the two are centered; with more, it stays at the last line.
+          While dictating, the buttons go below: the words then have the whole width of a narrow sidebar. */}
+      <div className={cn('flex items-end gap-1 pr-[7px]', voice.active && 'flex-wrap justify-end')}>
+        <div className={cn('min-w-0 flex-1 [&_.cm-content]:min-h-0! [&_.cm-content]:py-[9.5px]!', voice.active && 'basis-full')}>
           <ChatInput
             ref={input}
             label="Ask in the side chat"
@@ -461,11 +481,12 @@ function SideBox({ threadId, chatId, chat }: { threadId: string; chatId: string;
             autoFocus={false}
             value={text}
             disabled={false}
-            placeholder={quotes.length > 0 ? 'Ask about this…' : chat ? 'Ask a follow-up…' : 'Ask about this thread…'}
+            placeholder={quotes.length > 0 ? 'Ask about this…' : chat ? 'Ask a follow-up…' : 'Ask a question…'}
             maxLength={QUESTION_LIMIT}
             controls={picking ? listId : undefined}
             activeDescendant={picking ? `${listId}-${at}` : undefined}
             mentionRanges={mentions.ranges}
+            dictation={voice.preview}
             onChange={(next, caretAt) => {
               useSideChats.getState().setDraft(threadId, chatId, next)
               setCursor({ text: next, at: caretAt })
@@ -476,6 +497,11 @@ function SideBox({ threadId, chatId, chat }: { threadId: string; chatId: string;
             onPaste={() => undefined}
           />
         </div>
+        {voice.active ? <span className="mb-[7px] mr-auto pl-[7px]"><VoiceStopPill /></span> : voice.enabled && (
+          <button type="button" data-testid="side-chat-dictate" aria-label="Dictate" title={`Dictate${dictateKey.hint}`} onMouseDown={keepFocus} onClick={voice.toggle} className="mb-[7px] flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-fg-subtle transition-colors hover:bg-hover hover:text-fg">
+            <Mic aria-hidden className="h-4 w-4" />
+          </button>
+        )}
         {waiting ? (
           <button type="button" data-testid="side-chat-stop" aria-label="Stop" title="Stop, and put the question back" onMouseDown={keepFocus} onClick={() => useSideChats.getState().stop(threadId, chatId)} className="mb-[7px] flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-fg text-bg transition-opacity hover:opacity-90">
             <Square aria-hidden className="h-2.5 w-2.5 fill-current" />

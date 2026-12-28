@@ -13,7 +13,7 @@ system trays and menu bars. Its menu can discard the recording. MDE discards act
 on suspend, renderer failure or a detected screen lock. Linux lock detection depends on the
 desktop reporting a locked state. The native helpers
 and main process handle audio in memory, without a recording history or network transcription.
-The transcript becomes ordinary Inbox draft text, subject to the same storage, history and
+The transcript becomes ordinary text of the Inbox draft or the side chat it was dictated into, subject to the same storage, history and
 provider behavior as typed input. Opening a suggested model link visits Hugging Face in a browser.
 Model files are read in place, so a file on a network share uses the operating system's file access.
 

@@ -26,7 +26,7 @@ import { fileCompletion } from '@/components/inbox/file-completion'
 import { useFileMentions, type FileScope } from '@/components/inbox/use-file-mentions'
 import { ChatQuotePairs, type DraftQuote, type QuoteSource } from '@/components/inbox/ChatQuotePairs'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
-import { preferences, registerComposer, state as dictation, stop as stopDictation, toggle } from '@/voice/dictation'
+import { useDictation } from '@/voice/use-dictation'
 import { VoiceCapsule, VoiceStopPill } from '@/voice/VoiceUi'
 import { ChatSendButton } from '@/components/inbox/ChatSendButton'
 import { ChipPlaceContext, ComposerSizeContext, toolbarChip, useComposerSize, useMeasuredComposerSize } from '@/components/inbox/composer-toolbar'
@@ -457,28 +457,17 @@ export const ChatComposer = forwardRef(function ChatComposer({
   useEffect(() => onInboxComposerFocusRequest(() => messageRef.current?.focus()), [])
   // An Inbox terminal pane dropped on the box (Ctrl+Shift+drag): it goes into the text as a terminal the agent can read.
   const composerRef = useRef<HTMLDivElement>(null)
-  const voice = preferences()
-  useEffect(() => {
-    const element = composerRef.current
-    if (!element || !voice.enabled || disabled || sending || !loaded) return
-    return registerComposer({
-      element,
-      insert: (text) => currentKey.current === draftKey && !!messageRef.current?.insertWord(text),
-    })
-  }, [voice.enabled, disabled, sending, loaded, draftKey])
-  // A dictation into this box: a model that shows words while recording puts them in the box as they come;
-  // otherwise a waveform floats above it.
-  const voiceTarget = dictation((s) => s.target)
-  const voicePhase = dictation((s) => s.phase)
-  const voiceStreams = dictation((s) => s.streams)
-  const voicePreview = dictation((s) => s.preview)
-  const voiceActive = !!voiceTarget && voiceTarget.element === composerRef.current &&
-    (voicePhase === 'opening' || voicePhase === 'recording' || voicePhase === 'transcribing')
-  const voiceInline = voiceActive && voiceStreams === true
-  const voiceCapsule = voiceActive && voiceStreams === false && voicePhase !== 'opening'
-  // Send while dictating: the recording stops, its words go in the box, and the message goes out with them.
-  // 'stopping' while the words are worked out; then the next render, which has them in `text`, sends.
-  const [voiceSend, setVoiceSend] = useState<{ step: 'stopping' | 'ready'; background: boolean } | null>(null)
+  // Sending while dictating stops the recording, and the message goes out with its words.
+  const voice = useDictation({
+    box: composerRef,
+    id: draftKey,
+    ready: !disabled && !sending && loaded,
+    insert: (words) => currentKey.current === draftKey && !!messageRef.current?.insertWord(words),
+    onSend: (background) => {
+      if (invocation && !background) void runCommand(invocation)
+      else void send(background)
+    },
+  })
   // The agent reads a terminal through the MDE MCP; without it the reference is only words. Asked on each drop,
   // since the person may install it in between, and shown until no terminal is left in the message.
   const [mcpNotice, setMcpNotice] = useState<'missing' | 'outdated' | null>(null)
@@ -547,7 +536,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
   // Saving as a draft needs no agent or model, since nothing is started: only something to keep.
   // While recording, the words still to come count as something to send.
   const canSendDictation = ready && !disabled && !sendBlocked && !sending && !adding && loaded && Boolean(agent) && Boolean(model) &&
-    voiceActive && voicePhase === 'recording' && !voiceSend
+    voice.recording
   const canSave = Boolean(onSaveDraft) && !disabled && !sending && !adding && loaded && (text.trim().length > 0 || draft.attachments.length > 0 || quotes.length > 0)
 
   // Completion: a `/word` at the very start of the message offers the commands that fit it, and a `$word`
@@ -585,7 +574,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     if (mcpNotice && terminalReferenceTokens(text).length === 0) setMcpNotice(null)
   }, [mcpNotice, text])
   const blank = loaded && text === '' && quotes.length === 0 && draft.attachments.length === 0
-  const ghost = suggestion && blank && !disabled && !sending && !voiceActive ? suggestion : null
+  const ghost = suggestion && blank && !disabled && !sending && !voice.active ? suggestion : null
   const tint = options?.status === 'ready' ? agentTint(options.value.agents.find((item) => item.id === agent), agent) : undefined
   const takeSuggestion = (value: string): void => {
     resetHistory()
@@ -915,17 +904,8 @@ export const ChatComposer = forwardRef(function ChatComposer({
 
   const sendDictation = async (background = false): Promise<void> => {
     if (!canSendDictation) return
-    setVoiceSend({ step: 'stopping', background })
-    const inserted = await stopDictation()
-    setVoiceSend(inserted ? { step: 'ready', background } : null)
+    await voice.send(background)
   }
-  useEffect(() => {
-    if (voiceSend?.step !== 'ready') return
-    setVoiceSend(null)
-    if (invocation && !voiceSend.background) void runCommand(invocation)
-    else void send(voiceSend.background)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [voiceSend])
 
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.isComposing) return
@@ -945,7 +925,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     }
     if (allowBackgroundSend && isShortcut(event, 'send-background')) {
       event.preventDefault()
-      void (voiceActive ? sendDictation(true) : send(true))
+      void (voice.active ? sendDictation(true) : send(true))
       return
     }
     // Plain Enter chooses from the open list instead of sending half a message.
@@ -1006,7 +986,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      if (voiceActive) void sendDictation()
+      if (voice.active) void sendDictation()
       else if (invocation) void runCommand(invocation)
       else void send()
     }
@@ -1136,7 +1116,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
         // An agent other than Build (Plan, mostly) wears its colour on the box's edge, so its mode shows before a word is sent.
         data-agent-tint={tint ? '' : undefined}
         data-chat-composer=""
-        data-dictating={voiceInline ? '' : undefined}
+        data-dictating={voice.preview ? '' : undefined}
         className={cn(
           'soft-card relative rounded-2xl border bg-elevated data-[terminal-drop-over]:outline data-[terminal-drop-over]:outline-2 data-[terminal-drop-over]:outline-accent',
           tint
@@ -1144,7 +1124,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
             : 'focus-within:border-accent/60',
         )}
       >
-        {voiceCapsule && (
+        {voice.waveform && (
           <div className="pointer-events-none absolute inset-x-0 bottom-full z-20 mb-3 flex justify-center">
             <VoiceCapsule />
           </div>
@@ -1199,7 +1179,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
           // With quotes attached, the box is for what goes to the whole message; each quote has its own answer.
           placeholder={quotes.length > 0 ? 'Anything else to add…' : placeholder}
           suggestion={ghost}
-          dictation={voiceInline ? voicePreview : null}
+          dictation={voice.preview}
           onTakeSuggestion={() => {
             if (!ghost) return
             takeSuggestion(ghost)
@@ -1236,7 +1216,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
         <ComposerSizeContext.Provider value={toolbarBox}>
           <div ref={toolbarRef} className="flex min-w-0 items-center gap-2 px-2 pb-2">
             <div className="flex min-w-0 flex-1 items-center gap-0.5">
-              {voiceActive ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={`Dictate${dictateKey.hint}`} className={iconButton} disabled={disabled || sending || !loaded} onMouseDown={(event) => event.preventDefault()} onClick={() => void toggle(composerRef.current)}><Mic className="size-4" /></button>}
+              {voice.active ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={`Dictate${dictateKey.hint}`} className={iconButton} disabled={disabled || sending || !loaded} onMouseDown={(event) => event.preventDefault()} onClick={voice.toggle}><Mic className="size-4" /></button>}
               {draftKey && <button type="button" aria-label="Attach files" title="Attach files" disabled={disabled || sending || adding || !loaded} className={iconButton} onClick={() => inputRef.current?.click()}><Paperclip className="h-4 w-4" /></button>}
               {unavailable ? (
                 <span data-testid="chat-composer-unavailable" className="flex min-w-0 items-center gap-2 px-2 text-[12.5px] text-fg-muted">
@@ -1283,7 +1263,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
                 </button>
               )}
               <span className="w-1.5" aria-hidden="true" />
-              {running && onStop && !voiceActive && !voiceSend && !text.trim() && draft.attachments.length === 0 && quotes.length === 0 ? (
+              {running && onStop && !voice.active && !voice.sending && !text.trim() && draft.attachments.length === 0 && quotes.length === 0 ? (
                 <button
                   type="button"
                   aria-label="Stop"
@@ -1298,12 +1278,12 @@ export const ChatComposer = forwardRef(function ChatComposer({
                   running={running}
                   delivery={delivery}
                   onDeliveryChange={setDelivery}
-                  disabled={voiceActive ? !canSendDictation : invocation ? !canRun || missingArgument || strayArgument : !canSend}
-                  sending={sending || !!voiceSend}
+                  disabled={voice.active ? !canSendDictation : invocation ? !canRun || missingArgument || strayArgument : !canSend}
+                  sending={sending || voice.sending}
                   backgroundShortcut={allowBackgroundSend ? backgroundKey.text || undefined : undefined}
                   scheduled={invocation ? undefined : scheduled}
                   command={invocation ? { name: invocation.command.name, icon: <SlashCommandIcon name={invocation.command.name} className="h-4 w-4" /> } : undefined}
-                  onSend={() => void (voiceActive ? sendDictation() : invocation ? runCommand(invocation) : send())}
+                  onSend={() => void (voice.active ? sendDictation() : invocation ? runCommand(invocation) : send())}
                   onMenuClosed={() => messageRef.current?.focus()}
                 />
               )}

@@ -2672,7 +2672,7 @@ html.mde-toast-window body {
  * Voice dictation. The message box glows while a streaming model listens, and its words fade in where they will
  * be inserted. For non-streaming models a waveform capsule shows the recording (src/renderer/voice/VoiceUi.tsx).
  */
-[data-chat-composer][data-dictating] {
+.soft-card[data-dictating] {
   border-color: color-mix(in oklab, var(--color-accent) 55%, transparent);
   box-shadow:
     0 0 0 4px color-mix(in oklab, var(--color-accent) 12%, transparent),
@@ -2681,7 +2681,7 @@ html.mde-toast-window body {
   transition: border-color 200ms, box-shadow 200ms;
 }
 
-:root[data-mode='dark'] [data-chat-composer][data-dictating] {
+:root[data-mode='dark'] .soft-card[data-dictating] {
   box-shadow:
     0 0 0 4px color-mix(in oklab, var(--color-accent) 12%, transparent),
     0 18px 36px -20px color-mix(in srgb, var(--color-shade) 80%, transparent);

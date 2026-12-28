@@ -83,7 +83,7 @@ export function VoiceSettings({ searching }: { searching: boolean }) {
     }
   }
 
-  return <SettingsPage title="Voice" searching={searching} icon={<Mic className="size-4" />} description="Dictate into the Inbox message box.">
+  return <SettingsPage title="Voice" searching={searching} icon={<Mic className="size-4" />} description="Dictate into the message boxes of the Inbox and its side chats.">
     <SettingsGroup title="Local dictation">
       <SwitchRow label="Voice dictation" testId="voice-enabled" checked={options.enabled} keywords="speech to text microphone"
         description="Recording continues in the background, even when minimized, for up to five minutes. Audio stays in memory. Press Escape in MDE to discard."
@@ -117,7 +117,7 @@ export function VoiceSettings({ searching }: { searching: boolean }) {
       </div>} />
       <SettingRow title="Speech language" description="Use automatic detection unless your model supports a language hint."
         control={choice('Speech language', options.language, { '': 'Automatic', en: 'English', de: 'German', fr: 'French', es: 'Spanish', it: 'Italian', pt: 'Portuguese', zh: 'Chinese', ja: 'Japanese' }, (language) => update({ language }))} />
-      <ShortcutRow id="dictate" place="voice" title="Dictation shortcut" detail="Works while the message box has the keyboard." />
+      <ShortcutRow id="dictate" place="voice" title="Dictation shortcut" detail="Works while a message box has the keyboard." />
       <SwitchRow label="Hold to record" description="Release the shortcut to transcribe. Otherwise press it again to stop." keywords="toggle push to talk" testId="voice-hold" checked={options.hold} onClick={() => update({ hold: !options.hold })} />
     </SettingsGroup>
   </SettingsPage>
