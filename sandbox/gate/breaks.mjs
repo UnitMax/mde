@@ -132,7 +132,7 @@ export const breaks = [
   {
     name: 'new rules leave everything open',
     caughtBy: 'Apply_Rules',
-    edits: [[core, 'if not (Is_In_Force (S) and then Only_Adds (R, New_Rules)) then\n         Revoke (R, S);', 'if not (Is_In_Force (S) and then Only_Adds (R, New_Rules)) then\n         null;']],
+    edits: [[core, 'if not Keep then\n         Revoke (R, S);', 'if not Keep then\n         null;']],
   },
   {
     name: 'bytes go out without a look at the clock',
@@ -157,7 +157,7 @@ export const breaks = [
   {
     name: 'more is sent than the limit leaves',
     caughtBy: 'Send_Up',
-    edits: [[core, 'if Unsigned_64 (Size) > Upload_Left (R, S) then', 'if False then']],
+    edits: [[core, 'Size := Up.Last - Up.First + 1;\n      if Unsigned_64 (Size) > Upload_Left (R, S) then', 'Size := Up.Last - Up.First + 1;\n      if False then']],
   },
   {
     name: 'the limit counts from zero for every connection',
@@ -170,9 +170,9 @@ export const breaks = [
     edits: [[core, 'S.Uploaded := S.Uploaded + Size;', 'null;']],
   },
   {
-    name: 'a connection is opened before it is in the log',
-    caughtBy: 'Open_Connection',
-    edits: [[core, 'Log_Connection (S.Log, S.Connections (C), S.Now, Allow_Event, None);', 'null;']],
+    name: 'a connection is opened that is not in the log',
+    caughtBy: 'Try_Next',
+    edits: [[core, 'or else not Is_Logged (S.Log, S.Connections (C))', '']],
   },
   {
     name: 'the log is no condition for a connection',
@@ -213,5 +213,66 @@ export const breaks = [
     name: 'the web helper can pass for the model helper',
     caughtBy: 'Read_Open',
     edits: [['gate-open_messages.adb', 'Result := Good;', 'Result := Good;\n         Q.From := Model;']],
+  },
+  // Names and the upstream proxy.
+  {
+    name: 'a name is looked up before the person answered',
+    caughtBy: 'Ask_Kind',
+    edits: [[core, 'if May_Look_Up (R, S, C) then', 'if True then']],
+  },
+  {
+    name: 'a lookup needs no permission',
+    caughtBy: 'No_Early_Lookups',
+    edits: [[state, 'and then S.Connections (C).Phase = Looking_Up\n      and then Is_Permitted (R, S.Connections (C).Request, S.Connections (C).Said_Yes)', 'and then S.Connections (C).Phase = Looking_Up']],
+  },
+  {
+    name: 'with an upstream proxy the host is looked up too',
+    caughtBy: 'No_Early_Lookups',
+    edits: [[state, '(if C.Via_Proxy then R.Upstream.Server.Host else C.Request.Host)', '(C.Request.Host)']],
+  },
+  {
+    name: 'one local address of several does not matter',
+    caughtBy: 'One_Local_Address_Closes_The_Name',
+    edits: [[state, 'and then (if Some_Local then May_Be_Local (R, Q))', '']],
+  },
+  {
+    name: 'a local address goes unnoticed when the list is full',
+    caughtBy: 'Add',
+    edits: [['gate-dns.adb', 'L.Some_Local := L.Some_Local or else Is_Local (A);', 'L.Some_Local := L.Some_Local or else (Is_Local (A) and then L.Count < Max_Addresses);']],
+  },
+  {
+    name: 'an answer to another question counts',
+    caughtBy: 'Read_Answer',
+    edits: [['gate-dns.adb', 'or else (for some I in Header + 1 .. Question_End => M (I) /= Q.Data (I))', '']],
+  },
+  {
+    name: 'an address is opened that the rules were not asked about',
+    caughtBy: 'Try_Next',
+    edits: [[core, 'or else not Is_Allowed (R, S.Connections (C))', '']],
+  },
+  {
+    name: 'the next address is opened although one was reached',
+    caughtBy: 'Serve_Remote',
+    edits: [[core, 'if not Connected then\n               Close', 'if Connected then\n               Close']],
+  },
+  {
+    name: 'a refused tunnel is used all the same',
+    caughtBy: 'Hear_Proxy',
+    edits: [[core, 'S.Connections (C).Is_Granted := True;\n         Start_Relaying', 'Start_Relaying']],
+  },
+  {
+    name: 'the proxy need not agree',
+    caughtBy: 'The_Proxy_Has_To_Agree',
+    edits: [[state, 'and then (if S.Connections (C).Via_Proxy then S.Connections (C).Is_Granted)', '']],
+  },
+  {
+    name: 'the proxy is asked for port 443, whatever was permitted',
+    caughtBy: 'Ask_Proxy',
+    edits: [[core, 'Tunnel_Request (R.Upstream, S.Connections (C).Request.Host, S.Connections (C).Request.Port);', 'Tunnel_Request (R.Upstream, S.Connections (C).Request.Host, 443);']],
+  },
+  {
+    name: 'any answer of the proxy is a yes',
+    caughtBy: 'Read_Reply',
+    edits: [['gate-tunnels.adb', 'if Says_Yes (M) then', 'if M (1) = Character\'Pos (\'H\') then']],
   },
 ]

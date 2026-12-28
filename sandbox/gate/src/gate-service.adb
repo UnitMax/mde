@@ -15,7 +15,7 @@ package body Gate.Service with SPARK_Mode, Refined_State => (Memory => (Current_
    Longest_Wait : constant Time := 5_000;
 
    function Is_Ready return Boolean is (Is_Sound (Current_Rules, State)) with
-     Refined_Global => (Input => (Current_Rules, State, Net.Is_Open, Net.Opened_For));
+     Refined_Global => (Input => (Current_Rules, State, Net.Is_Open, Net.Reached_For));
 
    --  What the loop waits for, and for how long at most.
    procedure Plan (Wanted : out Readiness; At_Most : out Time) with
@@ -46,6 +46,16 @@ package body Gate.Service with SPARK_Mode, Refined_State => (Memory => (Current_
             when Reading | Asking =>
                Wanted.Helper_Read (C) := True;
                Not_After (State.Connections (C).Deadline);
+            when Looking_Up =>
+               Wanted.Helper_Read (C) := True;
+               Wanted.DNS_Read (C) := True;
+               Not_After (State.Connections (C).Deadline);
+               Not_After (State.Connections (C).Ask_Again);
+            when Tunnelling =>
+               Wanted.Helper_Read (C) := True;
+               Wanted.Remote_Write (C) := not State.Connections (C).Is_Asked;
+               Wanted.Remote_Read (C) := True;
+               Not_After (State.Connections (C).Deadline);
             when Connecting =>
                Wanted.Helper_Read (C) := True;
                Wanted.Remote_Write (C) := True;
@@ -67,7 +77,7 @@ package body Gate.Service with SPARK_Mode, Refined_State => (Memory => (Current_
       Ready   : Readiness;
       At_Most : Time;
    begin
-      Net.Start (MDE.Run);
+      Net.Start (MDE.Run, State.Computer);
       loop
          pragma Loop_Invariant (Is_Sound (Current_Rules, State));
          Plan (Wanted, At_Most);
@@ -83,6 +93,9 @@ package body Gate.Service with SPARK_Mode, Refined_State => (Memory => (Current_
             pragma Loop_Invariant (Is_Sound (Current_Rules, State));
             if Ready.Helper_Read (C) then
                Hear_Helper (Current_Rules, State, Buffers, C);
+            end if;
+            if Ready.DNS_Read (C) then
+               Hear_DNS (Current_Rules, State, C);
             end if;
             if Ready.Remote_Write (C) then
                Serve_Remote (Current_Rules, State, Buffers, C);

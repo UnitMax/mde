@@ -21,11 +21,13 @@ import (
 
 // These tests see a gate only from outside, through its three socket files, and hold the one in Go and the one in
 // SPARK (sandbox/gate) to the same behaviour. `npm run gate` sets GATE_MAIN to the SPARK program; without it only the
-// Go gate is tested. Hosts are addresses here, so no name has to be looked up.
+// Go gate is tested. Names are looked up at a server of the test's own (both_names_test.go).
 
 type runningGate struct {
 	root       string
 	web, model Open
+	dns        *fakeDNS
+	spark      bool
 }
 
 func eachGate(t *testing.T, test func(t *testing.T, g *runningGate)) {
@@ -41,13 +43,13 @@ func gateRoot(t *testing.T) *runningGate {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(root) })
-	return &runningGate{root: root, web: gateAt(root + "/web/gate.sock"), model: gateAt(root + "/model/gate.sock")}
+	return &runningGate{root: root, dns: newFakeDNS(t), web: gateAt(root + "/web/gate.sock"), model: gateAt(root + "/model/gate.sock")}
 }
 
 func startGoGate(t *testing.T) *runningGate {
 	t.Helper()
 	g := gateRoot(t)
-	gate := &Gate{State: NewState(), Resolve: systemResolver, Dial: dialTCP}
+	gate := &Gate{State: NewState(), Resolve: g.dns.resolve, Dial: dialTCP}
 	control := &Control{State: gate.State}
 	for name, handle := range map[string]func(net.Conn){
 		"control": control.Serve,
@@ -71,7 +73,16 @@ func startSparkGate(t *testing.T) *runningGate {
 		t.Skip("GATE_MAIN is not set")
 	}
 	g := gateRoot(t)
-	command := exec.Command(path, g.root)
+	g.spark = true
+	for name, text := range map[string]string{
+		"resolv.conf": "# a comment\nsearch wrong.example\noptions ndots:0\nnameserver 127.0.0.1\nnameserver 127.0.0.99\n",
+		"hosts":       "127.0.0.1 localhost\n::1 ip6-localhost\n127.0.0.1\tother host.docker.internal # this computer\n",
+	} {
+		if err := os.WriteFile(filepath.Join(g.root, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	command := exec.Command(path, g.root, g.root+"/resolv.conf", fmt.Sprint(g.dns.port), g.root+"/hosts")
 	var output bytes.Buffer
 	command.Stdout, command.Stderr = &output, &output
 	if err := command.Start(); err != nil {

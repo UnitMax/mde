@@ -38,7 +38,7 @@ package Gate.Link with SPARK_Mode is
    --  One message from MDE. Lost: it makes no sense, so the link has to end.
    procedure Handle (L : in out Link_State; R : in out Rule_Set; S : in out Gate_State; M : Bytes; Lost : out Boolean)
    with
-     Global => (In_Out => (World, Is_Open, Opened_For, Time_Is_Fresh)),
+     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S)
                and then M'First = 1 and then M'Last in 1 .. Max_Message
                and then L.Output.Count <= Out_Size - 256,
@@ -62,13 +62,13 @@ package Gate.Link with SPARK_Mode is
 
    --  Reads what MDE sent, if Ready says there is something, and handles every message that is complete.
    procedure Hear (L : in out Link_State; R : in out Rule_Set; S : in out Gate_State; Ready : Boolean) with
-     Global => (In_Out => (World, Is_Open, Opened_For, Time_Is_Fresh)),
+     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S);
 
    --  Sends what is new in the log and the questions.
    procedure Speak (L : in out Link_State; R : Rule_Set; S : in out Gate_State) with
-     Global => (In_Out => World, Proof_In => (Is_Open, Opened_For)),
+     Global => (In_Out => World, Proof_In => (Is_Open, Reached_For)),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S) and then Only_MDE_Could_Do_More (S'Old, S);
 

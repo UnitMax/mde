@@ -8,13 +8,27 @@ package body Gate.Promises with SPARK_Mode is
    procedure Model_Helper_Reaches_Only_Models (R : Rule_Set; Q : Request; Said_Yes : Boolean) is null;
    procedure Allowed_Hosts_Are_Allowed (R : Rule_Set; Q : Request) is null;
 
-   procedure Every_Use_Is_Permitted (R : Rule_Set; S : Gate_State; C : Slot; Count : Unsigned_64) is
+   procedure Every_Use_Is_Permitted (R : Rule_Set; S : Gate_State; C : Slot; Data : Bytes) is
       pragma Annotate (GNATprove, Unhide_Info, "Expression_Function_Body", Allows);
    begin
       null;
    end Every_Use_Is_Permitted;
 
-   procedure Silence_Means_Stop (R : Rule_Set; S : Gate_State; C : Slot; Count : Unsigned_64) is null;
+   procedure One_Local_Address_Closes_The_Name (R : Rule_Set; S : Gate_State; C : Slot) is
+      pragma Annotate (GNATprove, Unhide_Info, "Expression_Function_Body", Allows);
+   begin
+      null;
+   end One_Local_Address_Closes_The_Name;
+
+   procedure The_Proxy_Has_To_Agree (R : Rule_Set; S : Gate_State; C : Slot; Count : Unsigned_64) is
+      pragma Annotate (GNATprove, Unhide_Info, "Expression_Function_Body", Allows);
+   begin
+      null;
+   end The_Proxy_Has_To_Agree;
+
+   procedure The_Proxy_Is_Asked_For_That_Host (R : Rule_Set; S : Gate_State; C : Slot; Data : Bytes) is null;
+   procedure Silence_Means_Stop (R : Rule_Set; S : Gate_State; C : Slot; Data : Bytes) is null;
+   procedure No_Early_Lookups (R : Rule_Set; S : Gate_State; C : Slot) is null;
    procedure The_Upload_Limit_Is_Exact (R : Rule_Set; S : Gate_State; C : Slot; Count : Unsigned_64) is null;
    procedure Nothing_Leaves_Unseen (R : Rule_Set; S : Gate_State; C : Slot) is null;
 

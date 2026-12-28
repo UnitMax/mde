@@ -36,6 +36,7 @@ package Gate.Log with SPARK_Mode, Pure is
       Shown        : Details;
       Direct_Model : Boolean := False;
       Why          : Reason := None;
+      Detail       : Natural range 0 .. 999 := 0;   --  what an upstream proxy answered that did not open a tunnel
       Sent         : Unsigned_64 := 0;
       Received     : Unsigned_64 := 0;
    end record;

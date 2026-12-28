@@ -110,7 +110,7 @@ package body Gate.Link with SPARK_Mode is
       Put_U8 (O, Route'Pos (E.Shown.Via));
       Put_U8 (O, Boolean'Pos (E.Direct_Model));
       Put_U8 (O, Reason'Pos (E.Why));
-      Put_U16 (O, 0);   --  TO DO with the upstream part: what the upstream proxy answered
+      Put_U16 (O, Unsigned_16 (E.Detail));
       Put_U16 (O, Unsigned_16 (E.Port));
       Put_U64 (O, E.Sent);
       Put_U64 (O, E.Received);
@@ -140,7 +140,7 @@ package body Gate.Link with SPARK_Mode is
 
    --  Type, ID (8), 1 for yes.
    procedure Handle_Answer (L : in out Link_State; R : Rule_Set; S : in out Gate_State; M : Bytes) with
-     Global => (In_Out => (World, Is_Open, Opened_For, Time_Is_Fresh)),
+     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S) and then M'First = 1 and then M'Last = 10
                and then L.Output.Count <= Out_Size - 256,
      Post   => Is_Sound (R, S)
@@ -164,7 +164,7 @@ package body Gate.Link with SPARK_Mode is
 
    --  Type, number of the request (4), port (2), bytes (8), host with its length in front.
    procedure Handle_External (L : in out Link_State; R : Rule_Set; S : in out Gate_State; M : Bytes) with
-     Global => (Proof_In => (Is_Open, Opened_For)),
+     Global => (Proof_In => (Is_Open, Reached_For)),
      Pre    => Is_Sound (R, S) and then M'First = 1 and then M'Last >= 16 and then M'Last = 16 + Natural (M (16))
                and then L.Output.Count <= Out_Size - 256,
      Post   => Is_Sound (R, S) and then Only_MDE_Could_Do_More (S'Old, S) and then L.In_Count = L'Old.In_Count
@@ -198,7 +198,7 @@ package body Gate.Link with SPARK_Mode is
    procedure Handle_Rules_End
      (L : in out Link_State; R : in out Rule_Set; S : in out Gate_State; M : Bytes; Lost : out Boolean)
    with
-     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Opened_For),
+     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S) and then M'First = 1 and then M'Last in 1 .. Max_Message and then M (1) = Rules_End
                and then L.Output.Count <= Out_Size - 256,
      Post   => Is_Sound (R, S)

@@ -10,6 +10,7 @@ package body Gate.Net with SPARK_Mode => Off is
    type Files is array (Slot) of int;
    Remotes : Files := [others => No_File];
    Helpers : Files := [others => No_File];
+   Lookups : Files := [others => No_File];
    MDE     : int := No_File;
 
    Web_Listener, Model_Listener, Control_Listener : int := No_File;
@@ -27,6 +28,12 @@ package body Gate.Net with SPARK_Mode => Off is
      Import, Convention => C, External_Name => "gate_send";
    procedure C_Close (File, Abort_It : int) with Import, Convention => C, External_Name => "gate_close";
    function C_Clock return Integer_64 with Import, Convention => C, External_Name => "gate_clock";
+   function C_Random return Unsigned_16 with Import, Convention => C, External_Name => "gate_random";
+   procedure C_Find_DNS (File : char_array; Port : int) with
+     Import, Convention => C, External_Name => "gate_find_dns";
+   function C_Read_Hosts (File, Name : char_array; To : System.Address; Most : int) return int with
+     Import, Convention => C, External_Name => "gate_read_hosts";
+   function C_Open_DNS return int with Import, Convention => C, External_Name => "gate_open_dns";
    procedure C_Wait (Files, Flags : System.Address; Count, Milliseconds : int) with
      Import, Convention => C, External_Name => "gate_wait";
 
@@ -62,11 +69,12 @@ package body Gate.Net with SPARK_Mode => Off is
       X : Connection renames S.Connections (C);
    begin
       Shut (Remotes (C), Abort_It => True);
-      Remotes (C) := int'Max (No_File, C_Connect (X.To'Address, Unsigned_16 (X.Request.Port)));
+      Remotes (C) := int'Max (No_File, C_Connect (X.To'Address, Unsigned_16 (X.To_Port)));
       Started := Remotes (C) /= No_File;
    end Connect;
 
-   procedure Finish_Connect (C : Slot; Connected : out Boolean) is
+   procedure Finish_Connect (S : Gate_State; C : Slot; Connected : out Boolean) is
+      pragma Unreferenced (S);
    begin
       Connected := Remotes (C) /= No_File and then C_Connected (Remotes (C)) /= 0;
    end Finish_Connect;
@@ -88,6 +96,35 @@ package body Gate.Net with SPARK_Mode => Off is
    begin
       Shut (Remotes (C), Abort_It);
    end Close;
+
+   ------------------------------------------------------------------ the DNS server
+
+   procedure Ask_DNS (R : Rule_Set; S : Gate_State; C : Slot; Wanted : Address_Kind; Q : DNS_Question) is
+      pragma Unreferenced (R, S, Wanted);
+      Unused : int;   --  a question that got lost is asked again
+   begin
+      if Lookups (C) = No_File then
+         Lookups (C) := int'Max (No_File, C_Open_DNS);
+      end if;
+      if Lookups (C) /= No_File then
+         Unused := C_Send (Lookups (C), Q.Data'Address, int (Q.Length));
+      end if;
+   end Ask_DNS;
+
+   procedure Receive_DNS (C : Slot; Data : in out Bytes; Count : out Natural; Result : out Outcome) is
+   begin
+      Read (Lookups (C), Data, Count, Result);
+   end Receive_DNS;
+
+   procedure Close_DNS (C : Slot) is
+   begin
+      Shut (Lookups (C));
+   end Close_DNS;
+
+   procedure Get_Random (Value : out Unsigned_16) is
+   begin
+      Value := C_Random;
+   end Get_Random;
 
    ------------------------------------------------------------------ the clock
 
@@ -152,19 +189,32 @@ package body Gate.Net with SPARK_Mode => Off is
 
    ------------------------------------------------------------------ starting and waiting
 
-   procedure Start (Run : out Unsigned_64) is
-      Root : constant String :=
-        (if Ada.Command_Line.Argument_Count > 0 then Ada.Command_Line.Argument (1) else "/run/mde");
+   --  Tests give other places: the folder of the socket files, a file like /etc/resolv.conf, the DNS server's port and
+   --  a hosts file.
+   function Argument (Number : Positive; Otherwise : String) return String is
+     (if Ada.Command_Line.Argument_Count >= Number then Ada.Command_Line.Argument (Number) else Otherwise);
+
+   procedure Start (Run : out Unsigned_64; Computer : out Address_List) is
+      Root  : constant char_array := To_C (Argument (1, "/run/mde"));
+      Found : Address_Array := [others => [others => 0]];
+      Count : int;
    begin
       Run := C_Start;
-      Control_Listener := C_Listen (To_C (Root), To_C ("control"));
-      Web_Listener := C_Listen (To_C (Root), To_C ("web"));
-      Model_Listener := C_Listen (To_C (Root), To_C ("model"));
+      C_Find_DNS (To_C (Argument (2, "/etc/resolv.conf")), int'Value (Argument (3, "53")));
+      Computer := (others => <>);
+      Count := C_Read_Hosts
+        (To_C (Argument (4, "/etc/hosts")), To_C ("host.docker.internal"), Found'Address, Max_Addresses);
+      for I in 1 .. Natural (Count) loop
+         Add (Computer, Found (I));
+      end loop;
+      Control_Listener := C_Listen (Root, To_C ("control"));
+      Web_Listener := C_Listen (Root, To_C ("web"));
+      Model_Listener := C_Listen (Root, To_C ("model"));
    end Start;
 
    procedure Wait (Wanted : Readiness; At_Most : Time; Ready : out Readiness) is
       type File_List is array (int range <>) of int with Convention => C;
-      Most  : constant int := 4 + 2 * int (Slot'Last);
+      Most  : constant int := 4 + 3 * int (Slot'Last);
       Files : File_List (1 .. Most);
       Flags : File_List (1 .. Most);
       Count : int := 0;
@@ -200,6 +250,7 @@ package body Gate.Net with SPARK_Mode => Off is
       for C in Slot loop
          Add (Helpers (C), Wanted.Helper_Read (C), Wanted.Helper_Write (C));
          Add (Remotes (C), Wanted.Remote_Read (C), Wanted.Remote_Write (C));
+         Add (Lookups (C), Wanted.DNS_Read (C), False);
       end loop;
 
       C_Wait (Files'Address, Flags'Address, Count, int (Time'Min (At_Most, 60_000)));
@@ -213,6 +264,7 @@ package body Gate.Net with SPARK_Mode => Off is
                Ready.Helper_Read (C), Ready.Helper_Write (C));
          Take (Remotes (C), Wanted.Remote_Read (C), Wanted.Remote_Write (C),
                Ready.Remote_Read (C), Ready.Remote_Write (C));
+         Take (Lookups (C), Wanted.DNS_Read (C), False, Ready.DNS_Read (C), Unused);
       end loop;
    end Wait;
 

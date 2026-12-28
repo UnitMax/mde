@@ -6,7 +6,7 @@
 //   npm run gate            all of them
 //   npm run gate -- prove   only the named ones
 //
-// The proof is the slowest: about 5 minutes with 20 cores.
+// The proof is the slowest: about 8 minutes with 20 cores.
 //
 // Needs Docker on x86-64 Linux. The first run downloads about 1 GB of tools (sandbox/gate/Dockerfile).
 import { execFile } from 'node:child_process'
@@ -89,7 +89,9 @@ async function compare() {
     '-w', '/src', '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly', '-e', 'GATE_CHECK=/gate/gate_check', '-e', 'GATE_MAIN=/gate/gate_main',
     GO_IMAGE, 'go', 'test', '-count=1', '-run', '^Test(Spark|Both)', '-v', '.'])
   const questions = [...output.matchAll(/(\d+) questions/g)].reduce((sum, match) => sum + Number(match[1]), 0)
-  if (!ok || output.includes('--- SKIP') || !questions) return { ok: false, text: output }
+  if (!ok || output.includes('--- SKIP') || !questions) {
+    return { ok: false, text: output.split('\n').filter((line) => !/^=== |^ *--- PASS/.test(line)).join('\n') }
+  }
   const scenarios = output.match(/^    --- PASS: TestBoth\w+\/spark /gm)?.length ?? 0
   return { ok: true, text: `the same as the Go gate in ${questions.toLocaleString('en')} random questions and ${scenarios} scenarios with real connections` }
 }

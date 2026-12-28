@@ -33,23 +33,26 @@ package Gate.Core with SPARK_Mode is
       and then S.Now >= S.Heard_At
       and then (for all C in Slot =>
                   Is_Open (C) = Uses_Network (S.Connections (C).Phase)
-                  and then Opened_For (C) <= S.Last_ID
+                  and then Reached_For (C) <= S.Last_ID
                   and then (if Uses_Network (S.Connections (C).Phase) then
                               S.In_Force and then Is_Allowed (R, S.Connections (C)))
-                  and then (if S.Connections (C).Phase in Asking | Ready then
-                              Opened_For (C) /= S.Connections (C).ID and then S.Connections (C).ID <= S.Last_ID)))
-   with Ghost, Global => (Input => (Is_Open, Opened_For));
+                  and then (if S.Connections (C).Phase = Tunnelling then S.Connections (C).Via_Proxy)
+                  and then (if S.Connections (C).Phase = Relaying and then S.Connections (C).Via_Proxy then
+                              S.Connections (C).Is_Granted)
+                  and then (if S.Connections (C).Phase in Asking | Looking_Up | Ready | Connecting then
+                              Reached_For (C) /= S.Connections (C).ID and then S.Connections (C).ID <= S.Last_ID)))
+   with Ghost, Global => (Input => (Is_Open, Reached_For));
 
-   --  No connection to the outside, no open question.
+   --  No connection to the outside, no open question, no lookup.
    function Is_All_Closed (S : Gate_State) return Boolean is
-     (for all C in Slot => not Is_Open (C) and then S.Connections (C).Phase not in Asking | Ready)
+     (for all C in Slot => not Is_Open (C) and then S.Connections (C).Phase not in Asking | Looking_Up | Ready)
    with Ghost, Global => (Input => Is_Open);
 
    ------------------------------------------------------------------ what MDE says
 
    --  Every permission is taken away: Block, and also silence and new rules that take something away.
    procedure Revoke (R : Rule_Set; S : in out Gate_State) with
-     Global => (In_Out => (World, Is_Open), Proof_In => Opened_For),
+     Global => (In_Out => (World, Is_Open), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S)
                and then Only_MDE_Could_Do_More (S'Old, S)
@@ -58,7 +61,7 @@ package Gate.Core with SPARK_Mode is
                and then S.Now = S'Old.Now;
 
    procedure Apply_Rules (R : in out Rule_Set; S : in out Gate_State; New_Rules : Rule_Set) with
-     Global => (In_Out => (World, Is_Open), Output => Time_Is_Fresh, Proof_In => Opened_For),
+     Global => (In_Out => (World, Is_Open), Output => Time_Is_Fresh, Proof_In => Reached_For),
      Pre    => Is_Sound (R, S) and then Is_Valid (New_Rules),
      Post   => Is_Sound (R, S)
                and then Is_Valid (R)
@@ -71,11 +74,11 @@ package Gate.Core with SPARK_Mode is
 
    --  A sign of life renews the rules it names, unless their time is over.
    procedure Keep_Alive (R : Rule_Set; S : in out Gate_State; Revision : Unsigned_64) with
-     Global => (In_Out => World, Output => Time_Is_Fresh, Proof_In => (Is_Open, Opened_For)),
+     Global => (In_Out => World, Output => Time_Is_Fresh, Proof_In => (Is_Open, Reached_For)),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S)
                and then S.In_Force = S'Old.In_Force
-               and then (for all C in Slot => S.Connections (C) = S'Old.Connections (C))
+               and then (for all C in Slot => Is_Unchanged (S'Old.Connections (C), S.Connections (C)))
                and then (if S.Heard_At /= S'Old.Heard_At then
                            S'Old.In_Force and then Revision = R.Revision
                            and then S.Now - S'Old.Heard_At < Lease);
@@ -84,7 +87,7 @@ package Gate.Core with SPARK_Mode is
    procedure Take_Answer
      (R : Rule_Set; S : in out Gate_State; ID : Unsigned_64; Yes : Boolean; Taken : out Boolean)
    with
-     Global => (In_Out => (World, Is_Open, Opened_For, Time_Is_Fresh)),
+     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S)
                and then S.Heard_At = S'Old.Heard_At
@@ -106,7 +109,7 @@ package Gate.Core with SPARK_Mode is
    procedure Take_Reviewer_Request
      (R : Rule_Set; S : in out Gate_State; Host : Hostname; Port : Port_Number; Size : Unsigned_64; Why : out Reason)
    with
-     Global => (Proof_In => (Is_Open, Opened_For)),
+     Global => (Proof_In => (Is_Open, Reached_For)),
      Pre    => Is_Sound (R, S) and then Size <= 2 ** 26,
      Post   => Is_Sound (R, S)
                and then Only_MDE_Could_Do_More (S'Old, S)
@@ -119,9 +122,9 @@ package Gate.Core with SPARK_Mode is
 
    ------------------------------------------------------------------ what happens without MDE
 
-   --  Time passed: silence, questions nobody answered, connections that did not come about.
+   --  Time passed: silence, questions nobody answered, lookups and connections that did not come about.
    procedure Pass_Time (R : Rule_Set; S : in out Gate_State) with
-     Global => (In_Out => (World, Is_Open), Output => Time_Is_Fresh, Proof_In => Opened_For),
+     Global => (In_Out => (World, Is_Open), Output => Time_Is_Fresh, Proof_In => Reached_For),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S)
                and then Only_MDE_Could_Do_More (S'Old, S)
@@ -129,31 +132,37 @@ package Gate.Core with SPARK_Mode is
 
    --  A helper connected through the socket file of From.
    procedure Take_Helper (R : Rule_Set; S : in out Gate_State; B : in out Buffer_Array; From : Helper) with
-     Global => (In_Out => World, Proof_In => (Is_Open, Opened_For)),
+     Global => (In_Out => World, Proof_In => (Is_Open, Reached_For)),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S) and then Only_MDE_Could_Do_More (S'Old, S);
 
    --  A slot's helper has something to read, or left.
    procedure Hear_Helper (R : Rule_Set; S : in out Gate_State; B : in out Buffer_Array; C : Slot) with
-     Global => (In_Out => (World, Is_Open, Opened_For, Time_Is_Fresh)),
+     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Reached_For),
+     Pre    => Is_Sound (R, S),
+     Post   => Is_Sound (R, S) and then Only_MDE_Could_Do_More (S'Old, S);
+
+   --  The DNS server answered a slot's question.
+   procedure Hear_DNS (R : Rule_Set; S : in out Gate_State; C : Slot) with
+     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S) and then Only_MDE_Could_Do_More (S'Old, S);
 
    --  A slot's connection can take bytes, or its start is over.
    procedure Serve_Remote (R : Rule_Set; S : in out Gate_State; B : in out Buffer_Array; C : Slot) with
-     Global => (In_Out => (World, Is_Open, Time_Is_Fresh), Proof_In => Opened_For),
+     Global => (In_Out => (World, Is_Open, Reached_For, Time_Is_Fresh)),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S) and then Only_MDE_Could_Do_More (S'Old, S);
 
    --  A slot's connection has something to read, or ended.
    procedure Hear_Remote (R : Rule_Set; S : in out Gate_State; B : in out Buffer_Array; C : Slot) with
-     Global => (In_Out => (World, Is_Open), Proof_In => Opened_For),
+     Global => (In_Out => (World, Is_Open), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S) and then Only_MDE_Could_Do_More (S'Old, S);
 
    --  A slot's helper can take bytes.
    procedure Serve_Helper (R : Rule_Set; S : in out Gate_State; B : in out Buffer_Array; C : Slot) with
-     Global => (In_Out => (World, Is_Open), Proof_In => Opened_For),
+     Global => (In_Out => (World, Is_Open), Proof_In => Reached_For),
      Pre    => Is_Sound (R, S),
      Post   => Is_Sound (R, S) and then Only_MDE_Could_Do_More (S'Old, S);
 

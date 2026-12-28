@@ -118,10 +118,10 @@ without it (this also deletes binaries left from an earlier build, so none are p
 with Docker Engine and Linux OpenCode available. The live tests use a local model fixture.
 
 The sandbox's gate is being rewritten in SPARK, so that its rules are proved and not only tested. It is in
-`sandbox/gate`; sandboxes do not use it yet, and it cannot look up names. `npm run gate` proves it, compares it with
-the Go gate and checks that the proof notices mistakes made on purpose. It needs Docker on x86-64 Linux, downloads
-about 1 GB of tools the first time and takes about 5 minutes on 20 cores. The promises are in
-`sandbox/gate/src/gate-promises.ads`, and what is assumed about the network in `gate-net.ads`.
+`sandbox/gate`; sandboxes do not use it yet. `npm run gate` proves it, compares it with the Go gate and checks that the
+proof notices mistakes made on purpose. It needs Docker on x86-64 Linux, downloads about 1 GB of tools the first time
+and takes about 8 minutes on 20 cores. The promises are in `sandbox/gate/src/gate-promises.ads`, and what is assumed
+about the network in `gate-net.ads`.
 
 New sandboxes use the model list in Settings. When you join an existing sandbox, the picker shows its own
 configured models for providers still available through the broker. To replace that list for all its threads,

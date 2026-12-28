@@ -41,6 +41,91 @@ uint64_t gate_start(void) {
   return run;
 }
 
+uint16_t gate_random(void) {
+  uint16_t value;
+  if (getrandom(&value, sizeof value, 0) != sizeof value) fail("random number");
+  return value;
+}
+
+static struct sockaddr_storage dns_server;
+static socklen_t dns_server_size;
+
+// Remembers an address and port as the DNS server. Returns 0 for something that is not an address.
+static int set_dns_server(const char *address, int port) {
+  struct sockaddr_in *v4 = (struct sockaddr_in *)&dns_server;
+  struct sockaddr_in6 *v6 = (struct sockaddr_in6 *)&dns_server;
+  memset(&dns_server, 0, sizeof dns_server);
+  if (inet_pton(AF_INET, address, &v4->sin_addr) == 1) {
+    v4->sin_family = AF_INET;
+    v4->sin_port = htons((uint16_t)port);
+    dns_server_size = sizeof *v4;
+    return 1;
+  }
+  if (inet_pton(AF_INET6, address, &v6->sin6_addr) == 1) {
+    v6->sin6_family = AF_INET6;
+    v6->sin6_port = htons((uint16_t)port);
+    dns_server_size = sizeof *v6;
+    return 1;
+  }
+  return 0;
+}
+
+// Finds the DNS server: the first "nameserver" in the file, which Docker writes, or ends the program. Port is 53
+// except in tests.
+void gate_find_dns(const char *file, int port) {
+  char line[512], address[INET6_ADDRSTRLEN];
+  FILE *in = fopen(file, "re");
+  if (in == NULL) fail(file);
+  while (fgets(line, sizeof line, in) != NULL) {
+    if (sscanf(line, " nameserver %45s", address) == 1 && set_dns_server(address, port)) {
+      fclose(in);
+      return;
+    }
+  }
+  fclose(in);
+  errno = ENOENT;
+  fail("no DNS server");
+}
+
+// Copies the addresses that a hosts file gives a name, 16 bytes each and at most `most` of them, and returns how many.
+int gate_read_hosts(const char *file, const char *name, uint8_t *addresses, int most) {
+  char line[1024];
+  int count = 0;
+  FILE *in = fopen(file, "re");
+  if (in == NULL) return 0;
+  while (count < most && fgets(line, sizeof line, in) != NULL) {
+    uint8_t *to = addresses + 16 * count;
+    line[strcspn(line, "#\n")] = 0;
+    char *rest = NULL, *word = strtok_r(line, " \t", &rest);
+    if (word == NULL) continue;
+    memset(to, 0, 16);
+    if (inet_pton(AF_INET, word, to + 12) == 1) {
+      to[10] = to[11] = 0xff;
+    } else if (inet_pton(AF_INET6, word, to) != 1) {
+      continue;
+    }
+    while ((word = strtok_r(NULL, " \t", &rest)) != NULL) {
+      if (strcmp(word, name) == 0) {
+        count++;
+        break;
+      }
+    }
+  }
+  fclose(in);
+  return count;
+}
+
+// A socket that sends to the DNS server only, and only takes what comes from it.
+int gate_open_dns(void) {
+  int fd = socket(dns_server.ss_family, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+  if (fd < 0) return GATE_OVER;
+  if (connect(fd, (struct sockaddr *)&dns_server, dns_server_size) != 0) {
+    close(fd);
+    return GATE_OVER;
+  }
+  return fd;
+}
+
 // Listens on the socket file <root>/<name>/gate.sock, or ends the program.
 int gate_listen(const char *root, const char *name) {
   struct sockaddr_un address = {.sun_family = AF_UNIX};
