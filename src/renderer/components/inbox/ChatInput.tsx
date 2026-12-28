@@ -16,6 +16,7 @@ import { quoteLines } from '@/lib/chat-quote'
 import { cleanPromptText } from '@shared/prompt-text'
 import { terminalReferenceTokens } from '@shared/terminal-references'
 import { terminalIconElement } from '@/terminal/reference-drag'
+import { drawLiveWords, liveWords, liveWordsElement, spacedWords } from '@/voice/live-words'
 
 const externalChange = Annotation.define<boolean>()
 const continueList = insertNewlineContinueMarkupCommand({ nonTightLists: false })
@@ -144,8 +145,7 @@ const setDictation = StateEffect.define<DictationPreview | null>()
 
 /**
  * The words being dictated, drawn where they will be inserted: at the caret, after a space when the text before
- * needs one. Settled words only ever grow, so each update adds the new ones (which fade in) to what is drawn
- * instead of drawing it all again.
+ * needs one.
  */
 class DictationWidget extends WidgetType {
   constructor(readonly committed: string, readonly tentative: string, readonly lead: boolean) {
@@ -157,31 +157,13 @@ class DictationWidget extends WidgetType {
   }
 
   toDOM(): HTMLElement {
-    const element = document.createElement('span')
-    element.className = 'cm-dictation'
-    element.dataset.testid = 'chat-dictation'
-    element.append(document.createElement('span'), document.createElement('span'))
-    element.lastElementChild!.className = 'cm-dictation-tentative'
+    const element = liveWordsElement()
     this.updateDOM(element)
     return element
   }
 
   override updateDOM(element: HTMLElement): boolean {
-    const settled = element.firstElementChild as HTMLElement
-    const shown = settled.textContent ?? ''
-    const text = (this.lead && this.committed ? ' ' : '') + this.committed
-    if (text.startsWith(shown)) {
-      if (text.length > shown.length) {
-        const added = document.createElement('span')
-        added.className = 'cm-dictation-new'
-        added.textContent = text.slice(shown.length)
-        settled.append(added)
-      }
-    } else {
-      settled.textContent = text
-    }
-    const tentative = element.lastElementChild as HTMLElement
-    tentative.textContent = (this.lead && !this.committed && this.tentative ? ' ' : '') + this.tentative
+    drawLiveWords(element, this.committed, this.tentative, this.lead)
     return true
   }
 
@@ -194,7 +176,7 @@ function dictationMark(state: EditorState, preview: DictationPreview | null): De
   if (!preview || !(preview.committed + preview.tentative).trim()) return Decoration.none
   const at = state.selection.main.head
   const before = at > 0 ? state.doc.sliceString(at - 1, at) : ''
-  const widget = new DictationWidget(preview.committed.trimStart(), preview.committed.trim() ? preview.tentative : preview.tentative.trimStart(), !!before && !/\s/.test(before))
+  const widget = new DictationWidget(...liveWords(preview, before))
   return Decoration.set([Decoration.widget({ widget, side: 1 }).range(at)])
 }
 
@@ -210,8 +192,6 @@ const dictationField = StateField.define<{ preview: DictationPreview | null; mar
 })
 
 const inputTheme = EditorView.theme({
-  '.cm-dictation': { color: 'var(--color-fg-muted)' },
-  '.cm-dictation-tentative': { opacity: '0.55' },
   '&': { color: 'var(--color-fg)', fontSize: '14px', backgroundColor: 'transparent' },
   '&.cm-focused': { outline: 'none' },
   '.cm-scroller': { maxHeight: '240px', fontFamily: 'inherit', lineHeight: '1.625' },
@@ -576,7 +556,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       const doc = view.state.doc
       const before = at > 0 ? doc.sliceString(at - 1, at) : ''
       const after = doc.sliceString(at, at + 1)
-      const insert = `${before && !/\s/.test(before) ? ' ' : ''}${text}${/^\s/.test(after) ? '' : ' '}`
+      const insert = spacedWords(text, before, after)
       const limit = latest.current.maxLength
       if (limit !== undefined && doc.length + insert.length > limit) {
         latest.current.onTooLong?.()

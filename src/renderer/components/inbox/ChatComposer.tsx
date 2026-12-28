@@ -574,7 +574,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     if (mcpNotice && terminalReferenceTokens(text).length === 0) setMcpNotice(null)
   }, [mcpNotice, text])
   const blank = loaded && text === '' && quotes.length === 0 && draft.attachments.length === 0
-  const ghost = suggestion && blank && !disabled && !sending && !voice.active ? suggestion : null
+  const ghost = suggestion && blank && !disabled && !sending && !voice.inside ? suggestion : null
   const tint = options?.status === 'ready' ? agentTint(options.value.agents.find((item) => item.id === agent), agent) : undefined
   const takeSuggestion = (value: string): void => {
     resetHistory()
@@ -649,15 +649,17 @@ export const ChatComposer = forwardRef(function ChatComposer({
     if (answer !== null) focusNote(answer)
     else messageRef.current?.focus()
   }
-  const changeNote = (id: number, note: string): void => {
+  /** False when the message would get too long with it. */
+  const changeNote = (id: number, note: string): boolean => {
     const next = quotes.map((quote) => (quote.id === id ? { ...quote, note } : quote))
     if (joinPairs(pairsOf(next), text).length > MESSAGE_TEXT_LIMIT) {
       setError(TOO_LONG)
-      return
+      return false
     }
     resetHistory()
     setQuotes(next)
     persist(text, next)
+    return true
   }
   const moveQuote = (id: number, to: number): void => {
     const from = quotes.findIndex((quote) => quote.id === id)
@@ -925,7 +927,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     }
     if (allowBackgroundSend && isShortcut(event, 'send-background')) {
       event.preventDefault()
-      void (voice.active ? sendDictation(true) : send(true))
+      void (voice.inside ? sendDictation(true) : send(true))
       return
     }
     // Plain Enter chooses from the open list instead of sending half a message.
@@ -986,7 +988,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault()
-      if (voice.active) void sendDictation()
+      if (voice.inside) void sendDictation()
       else if (invocation) void runCommand(invocation)
       else void send()
     }
@@ -1048,7 +1050,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
     }
     if (allowBackgroundSend && isShortcut(event.nativeEvent, 'send-background')) {
       event.preventDefault()
-      void send(true)
+      void (voice.inside ? sendDictation(true) : send(true))
       return
     }
     // The browser adds a line on Shift+Enter by itself; any other key for it has to be told.
@@ -1060,7 +1062,8 @@ export const ChatComposer = forwardRef(function ChatComposer({
     if (event.key === 'Enter' && !event.shiftKey && !event.altKey) {
       if (event.ctrlKey || event.metaKey) return
       event.preventDefault()
-      if (invocation) void runCommand(invocation)
+      if (voice.inside) void sendDictation()
+      else if (invocation) void runCommand(invocation)
       else void send()
     }
   }
@@ -1216,7 +1219,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
         <ComposerSizeContext.Provider value={toolbarBox}>
           <div ref={toolbarRef} className="flex min-w-0 items-center gap-2 px-2 pb-2">
             <div className="flex min-w-0 flex-1 items-center gap-0.5">
-              {voice.active ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={`Dictate${dictateKey.hint}`} className={iconButton} disabled={disabled || sending || !loaded} onMouseDown={(event) => event.preventDefault()} onClick={voice.toggle}><Mic className="size-4" /></button>}
+              {voice.active ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={`Dictate${dictateKey.hint}`} className={iconButton} disabled={disabled || sending || !loaded || voice.inside} onMouseDown={(event) => event.preventDefault()} onClick={voice.toggle}><Mic className="size-4" /></button>}
               {draftKey && <button type="button" aria-label="Attach files" title="Attach files" disabled={disabled || sending || adding || !loaded} className={iconButton} onClick={() => inputRef.current?.click()}><Paperclip className="h-4 w-4" /></button>}
               {unavailable ? (
                 <span data-testid="chat-composer-unavailable" className="flex min-w-0 items-center gap-2 px-2 text-[12.5px] text-fg-muted">
@@ -1263,7 +1266,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
                 </button>
               )}
               <span className="w-1.5" aria-hidden="true" />
-              {running && onStop && !voice.active && !voice.sending && !text.trim() && draft.attachments.length === 0 && quotes.length === 0 ? (
+              {running && onStop && !voice.inside && !voice.sending && !text.trim() && draft.attachments.length === 0 && quotes.length === 0 ? (
                 <button
                   type="button"
                   aria-label="Stop"
@@ -1278,12 +1281,12 @@ export const ChatComposer = forwardRef(function ChatComposer({
                   running={running}
                   delivery={delivery}
                   onDeliveryChange={setDelivery}
-                  disabled={voice.active ? !canSendDictation : invocation ? !canRun || missingArgument || strayArgument : !canSend}
+                  disabled={voice.inside ? !canSendDictation : invocation ? !canRun || missingArgument || strayArgument : !canSend}
                   sending={sending || voice.sending}
                   backgroundShortcut={allowBackgroundSend ? backgroundKey.text || undefined : undefined}
                   scheduled={invocation ? undefined : scheduled}
                   command={invocation ? { name: invocation.command.name, icon: <SlashCommandIcon name={invocation.command.name} className="h-4 w-4" /> } : undefined}
-                  onSend={() => void (voice.active ? sendDictation() : invocation ? runCommand(invocation) : send())}
+                  onSend={() => void (voice.inside ? sendDictation() : invocation ? runCommand(invocation) : send())}
                   onMenuClosed={() => messageRef.current?.focus()}
                 />
               )}

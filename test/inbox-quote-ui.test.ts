@@ -8,6 +8,7 @@ import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { sendTextToNewThread, sendTextToThread } from '../src/renderer/lib/inbox-thread-input'
+import { cancel, preferences } from '../src/renderer/voice/dictation'
 import { messageInput, pressMessageKey, setMessageText } from './helpers/chat-input'
 
 const roots: Root[] = []
@@ -811,6 +812,107 @@ describe('the Q key', () => {
     const typed = await keyIn(notes(view)[0]!, 'q')
     expect(typed.defaultPrevented).toBe(false)
     expect(cards(view)).toEqual(['The token is checked twice.'])
+  })
+})
+
+describe('dictating the answer to a quote', () => {
+  let words = { committed: 'checked', tentative: ' in' }
+  const voice = {
+    start: vi.fn(async () => undefined),
+    level: vi.fn(async () => ({ level: 0.4, streams: true, ...words })),
+    stop: vi.fn(async () => ({ text: 'checked in two places', backend: 'Vulkan' })),
+    cancel: vi.fn(async () => undefined),
+  }
+  const mics = (view: HTMLElement): HTMLButtonElement[] => Array.from(view.querySelectorAll<HTMLButtonElement>('[data-testid="chat-quote-dictate"]'))
+  const live = (view: HTMLElement): HTMLElement | null => view.querySelector('[data-testid="chat-dictation"]')
+  const pair = (element: Element | null): Element | null => element?.closest('[data-testid="chat-quote-pair"]') ?? null
+  const press = (element: HTMLElement): Promise<void> => act(async () => element.click())
+  const mainMic = (view: HTMLElement): HTMLButtonElement => view.querySelector('button[aria-label="Dictate"]')!
+  /** Two quotes in the box, the caret in the answer to the second. */
+  const two = async (): Promise<HTMLElement> => {
+    draft = async (req) => ({ text: req.action === 'load' ? '> The token is checked twice.\n\nIt is\n\n> Fix the login' : req.text ?? '', revision: 1, attachments: [] })
+    const view = await render()
+    await vi.waitFor(() => expect(notes(view)).toHaveLength(2))
+    await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-model-picker"]')?.textContent).toContain('Flint Free'))
+    await act(async () => notes(view)[1]!.focus())
+    return view
+  }
+  beforeEach(() => {
+    vi.stubGlobal('api', { ...api, voice })
+    // happy-dom has none: types the text at the caret of the field, as a browser does.
+    Object.assign(document, { execCommand: (_command: string, _ui: boolean, text: string) => {
+      const field = document.activeElement as HTMLTextAreaElement
+      const at = field.selectionEnd
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, field.value.slice(0, at) + text + field.value.slice(at))
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      return true
+    } })
+    vi.clearAllMocks()
+    preferences.setState({ enabled: true })
+  })
+  afterEach(async () => {
+    await act(async () => cancel())
+    preferences.setState({ enabled: false })
+    Reflect.deleteProperty(document, 'execCommand')
+  })
+
+  it('shows the words in the answer whose microphone was pressed, and leaves them there', async () => {
+    const view = await two()
+    await press(mics(view)[0]!)
+    await vi.waitFor(() => expect(live(view)?.textContent).toBe(' checked in'))
+    expect(pair(live(view))).toBe(pair(notes(view)[0]!))
+    expect(pair(view.querySelector('[data-testid="voice-stop"]'))).toBe(pair(notes(view)[0]!))
+    // One at a time.
+    expect(mics(view).map((mic) => mic.disabled)).toEqual([true])
+    expect(mainMic(view).disabled).toBe(true)
+    await press(view.querySelector<HTMLElement>('[data-testid="voice-stop"]')!)
+    await vi.waitFor(() => expect(notes(view).map((note) => note.value)).toEqual(['It is checked in two places ', '']))
+    expect(live(view)).toBeNull()
+    expect(messageInput(view).state.doc.toString()).toBe('')
+  })
+
+  it('goes where the caret is from the message box’s microphone too', async () => {
+    const view = await two()
+    await press(mainMic(view))
+    await vi.waitFor(() => expect(pair(live(view))).toBe(pair(notes(view)[1]!)))
+    await act(async () => cancel())
+    await act(async () => messageInput(view).focus())
+    await press(mainMic(view))
+    await vi.waitFor(() => expect(live(view)).not.toBeNull())
+    expect(pair(live(view))).toBeNull()
+  })
+
+  it('sends the message with the words in one press of Enter, or of the send button', async () => {
+    const view = await two()
+    for (const send of [() => keyIn(notes(view)[0]!, 'Enter'), () => press(view.querySelector<HTMLElement>('[data-testid="chat-send"]')!)]) {
+      if (notes(view).length === 0) await quote(paragraph(view))
+      await press(mics(view)[0]!)
+      await vi.waitFor(() => expect(live(view)).not.toBeNull())
+      api.chat.send.mockClear()
+      await act(async () => { await send() })
+      await vi.waitFor(() => expect(api.chat.send).toHaveBeenCalledTimes(1))
+      expect((api.chat.send.mock.calls[0]![0] as { text: string }).text).toMatch(/^> The token is checked twice\.\n\n(It is )?checked in two places/)
+      await vi.waitFor(() => expect(notes(view)).toHaveLength(0))
+    }
+  })
+
+  it('keeps the card open while it is dictated into, wherever the caret goes', async () => {
+    const view = await two()
+    await press(mics(view)[0]!)
+    await vi.waitFor(() => expect(live(view)).not.toBeNull())
+    await act(async () => messageInput(view).focus())
+    await press(view.querySelector<HTMLElement>('[data-testid="chat-quotes-fold"]')!)
+    expect(notes(view)).toHaveLength(1)
+    expect(live(view)).not.toBeNull()
+    expect(voice.cancel).not.toHaveBeenCalled()
+  })
+
+  it('offers the way to a quote of a kept draft only when it is in the conversation', async () => {
+    draft = async (req) => ({ text: req.action === 'load' ? '> The token is checked twice.\n\n> Said in a side chat.' : req.text ?? '', revision: 1, attachments: [] })
+    const view = await render()
+    await vi.waitFor(() => expect(notes(view)).toHaveLength(2))
+    for (const note of notes(view)) await act(async () => note.focus())
+    expect(notes(view).map((note) => pair(note)!.querySelector('[data-testid="chat-quote-reveal"]') !== null)).toEqual([true, false])
   })
 })
 

@@ -1,8 +1,13 @@
-import { useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
-import { CornerDownRight, FoldVertical, GripVertical, UnfoldVertical } from 'lucide-react'
+import { useContext, useLayoutEffect, useRef, useState, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react'
+import { CornerDownRight, FoldVertical, GripVertical, Mic, UnfoldVertical } from 'lucide-react'
 import { ChatQuoteCard, QuoteNumber } from '@/components/inbox/ChatQuoteCard'
+import { QuoteRevealContext } from '@/components/inbox/ChatMessageView'
 import { cn } from '@/lib/utils'
 import { useShortcutLabel } from '@/store/shortcuts'
+import { state as dictation } from '@/voice/dictation'
+import { drawLiveWords, liveWords, liveWordsElement, spacedWords } from '@/voice/live-words'
+import { useDictation } from '@/voice/use-dictation'
+import { VoiceStopPill } from '@/voice/VoiceUi'
 
 /** Where a quote in the message box was taken from. */
 export interface QuoteSource {
@@ -31,7 +36,28 @@ export const QUOTE_FOLD_AFTER = 3
 /** The type a quote card is dragged as, to put it elsewhere in the list. */
 const DRAG_TYPE = 'application/x-mde-quote'
 
-/** An answer's field: as tall as what is written in it, up to a point. */
+/** The name a dictation into a quote's answer goes by. */
+const dictationId = (quote: DraftQuote): string => `quote:${quote.id}`
+
+const NOTE_TEXT = 'max-h-40 min-h-[22px] w-full min-w-0 overflow-y-auto text-[14px] leading-[1.6] text-fg'
+
+/**
+ * An answer with the words being dictated into it, in the field's place: a field can only hold plain text, and these
+ * are fainter while they may still change. The field lies over it, unseen, so typing and clicks still go there.
+ */
+function DictatedNote({ note, caret, preview }: { note: string; caret: number; preview: { committed: string; tentative: string } }): JSX.Element {
+  const place = useRef<HTMLSpanElement>(null)
+  const before = note.slice(0, caret)
+  useLayoutEffect(() => {
+    if (!place.current) return
+    const words = (place.current.firstElementChild as HTMLElement | null) ?? place.current.appendChild(liveWordsElement())
+    drawLiveWords(words, ...liveWords(preview, before))
+    words.lastElementChild!.scrollIntoView?.({ block: 'nearest' })
+  }, [preview, before])
+  return <div aria-hidden className={cn(NOTE_TEXT, 'whitespace-pre-wrap break-words')}>{before}<span ref={place} />{note.slice(caret)}</div>
+}
+
+/** An answer's field: as tall as what is written in it, up to a point, with a microphone of its own. */
 function NoteField({
   quote,
   index,
@@ -45,37 +71,86 @@ function NoteField({
   index: number
   disabled: boolean
   registerNote: (id: number, element: HTMLTextAreaElement | null) => void
-  onChange: (note: string) => void
+  onChange: (note: string) => boolean
   onKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>) => void
   onFocus: () => void
 }): JSX.Element {
   const field = useRef<HTMLTextAreaElement | null>(null)
+  const row = useRef<HTMLDivElement>(null)
+  const dictateKey = useShortcutLabel('dictate')
+  const busy = dictation((s) => s.target !== undefined)
+  // Whether the last change was taken: not when it would make the message too long.
+  const taken = useRef(true)
+  const voice = useDictation({
+    box: row,
+    id: dictationId(quote),
+    ready: !disabled,
+    insert: (words) => {
+      const element = field.current
+      if (!element) return false
+      const at = element.selectionEnd
+      const text = spacedWords(words, element.value.slice(0, at), element.value.slice(at))
+      element.focus()
+      element.setSelectionRange(at, at)
+      taken.current = true
+      // As if typed, so that it can be undone.
+      if (!document.execCommand?.('insertText', false, text)) {
+        element.setRangeText(text, at, at, 'end')
+        element.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      return taken.current
+    },
+    // Enter and the send button are the message box's, which sends what is dictated in here too.
+    onSend: () => undefined,
+  })
+  const preview = voice.preview && (voice.preview.committed + voice.preview.tentative).trim() ? voice.preview : null
   useLayoutEffect(() => {
     const element = field.current
     if (!element) return
     element.style.height = '0px'
     element.style.height = `${element.scrollHeight}px`
-  }, [quote.note])
+  }, [quote.note, voice.active])
   return (
-    <div className="flex items-start gap-2 pb-2 pl-2.5 pr-3">
+    <div ref={row} className="flex items-start gap-2 pb-2 pl-2.5 pr-1">
       <CornerDownRight aria-hidden className="mt-[5px] h-3.5 w-[18px] shrink-0 text-fg-subtle transition-colors group-focus-within/pair:text-accent" />
-      <textarea
-        ref={(element) => {
-          field.current = element
-          registerNote(quote.id, element)
-        }}
-        rows={1}
-        value={quote.note}
-        disabled={disabled}
-        aria-label={`Answer to quote ${index + 1}`}
-        placeholder="Answer this quote… (optional)"
-        data-testid="chat-quote-note"
-        spellCheck
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={onKeyDown}
-        onFocus={onFocus}
-        className="max-h-40 min-h-[22px] w-full min-w-0 flex-1 resize-none overflow-y-auto bg-transparent text-[14px] leading-[1.6] text-fg outline-none placeholder:text-fg-subtle disabled:opacity-60"
-      />
+      <div className="relative min-w-0 flex-1">
+        {preview && <DictatedNote note={quote.note} caret={field.current?.selectionEnd ?? quote.note.length} preview={preview} />}
+        <textarea
+          ref={(element) => {
+            field.current = element
+            registerNote(quote.id, element)
+          }}
+          rows={1}
+          value={quote.note}
+          disabled={disabled}
+          aria-label={`Answer to quote ${index + 1}`}
+          placeholder="Answer this quote… (optional)"
+          data-testid="chat-quote-note"
+          spellCheck
+          onChange={(event) => { taken.current = onChange(event.target.value) }}
+          onKeyDown={onKeyDown}
+          onFocus={onFocus}
+          className={cn(NOTE_TEXT, 'block resize-none bg-transparent outline-none placeholder:text-fg-subtle disabled:opacity-60', preview && 'absolute inset-0 opacity-0')}
+        />
+      </div>
+      {voice.active ? <VoiceStopPill small /> : voice.enabled && (
+        <button
+          type="button"
+          data-testid="chat-quote-dictate"
+          aria-label={`Dictate the answer to quote ${index + 1}`}
+          title={`Dictate this answer${dictateKey.hint}`}
+          disabled={disabled || busy}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => {
+            field.current?.focus()
+            voice.toggle()
+          }}
+          // As the card's arrow and handle: there while the card is pointed at or answered.
+          className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-fg-subtle opacity-0 transition-[color,background-color,opacity] hover:bg-hover hover:text-fg focus-visible:opacity-100 disabled:pointer-events-none group-focus-within/pair:opacity-100 group-hover/pair:opacity-100 group-focus-within/pair:disabled:opacity-35 group-hover/pair:disabled:opacity-35"
+        >
+          <Mic aria-hidden className="h-3.5 w-3.5" />
+        </button>
+      )}
     </div>
   )
 }
@@ -107,7 +182,7 @@ export function ChatQuotePairs({
   disabled: boolean
   regionRef: RefObject<HTMLDivElement>
   registerNote: (id: number, element: HTMLTextAreaElement | null) => void
-  onNoteChange: (id: number, note: string) => void
+  onNoteChange: (id: number, note: string) => boolean
   onNoteKeyDown: (event: ReactKeyboardEvent<HTMLTextAreaElement>, quote: DraftQuote) => void
   onFocusNote: (id: number) => void
   /** A folded quote was clicked: its answer is to take the focus. */
@@ -125,6 +200,17 @@ export function ChatQuotePairs({
   const [unfold, setUnfold] = useState<boolean | null>(null)
   const folding = unfold === null ? quotes.length > QUOTE_FOLD_AFTER : !unfold
   const answered = quotes.filter((quote) => quote.note.trim()).length
+  // Dictated into, a card stays open wherever the caret goes: folded, it would lose the recording.
+  const dictated = dictation((s) => s.target?.id)
+  // A quote of a kept draft has lost where it was taken from, which can be outside the conversation: the arrow is
+  // offered only when its text is found there, looked for when the card is reached.
+  const reveal = useContext(QuoteRevealContext)
+  const [lost, setLost] = useState<Record<number, boolean>>({})
+  const look = (quote: DraftQuote): void => {
+    if (!reveal || quote.source) return
+    const missing = !reveal.has(quote.text, '')
+    if (Boolean(lost[quote.id]) !== missing) setLost({ ...lost, [quote.id]: missing })
+  }
   // The card being dragged, and the place it would go.
   const [drag, setDrag] = useState<{ id: number; to: number } | null>(null)
   const [armed, setArmed] = useState<number | null>(null)
@@ -172,7 +258,8 @@ export function ChatQuotePairs({
         className="-mx-1 flex max-h-[min(24rem,45vh)] flex-col gap-1.5 overflow-y-auto px-1 pb-0.5"
       >
         {quotes.map((quote, index) => {
-          const open = !folding || quote.id === active
+          const dictating = dictated === dictationId(quote)
+          const open = !folding || quote.id === active || dictating
           const dropLine = drag && drag.id !== quote.id && (drag.to === index || drag.to === index + 1)
             ? (drag.to === index ? 'before' : 'after') : null
           return (
@@ -182,6 +269,8 @@ export function ChatQuotePairs({
               data-quote-id={quote.id}
               data-folded={open ? undefined : ''}
               draggable={armed === quote.id}
+              onPointerEnter={() => look(quote)}
+              onFocusCapture={() => look(quote)}
               onDragStart={(event) => {
                 event.dataTransfer.setData(DRAG_TYPE, String(quote.id))
                 event.dataTransfer.effectAllowed = 'move'
@@ -212,6 +301,7 @@ export function ChatQuotePairs({
                 'group/pair relative shrink-0 rounded-xl border transition-colors',
                 'border-line bg-[color-mix(in_oklab,var(--color-panel)_60%,var(--color-elevated))]',
                 'focus-within:border-[color-mix(in_oklab,var(--color-accent)_45%,var(--color-line-strong))] focus-within:bg-elevated',
+                dictating && 'border-[color-mix(in_oklab,var(--color-accent)_55%,transparent)] bg-elevated',
                 drag?.id === quote.id && 'opacity-50',
               )}
             >
@@ -225,7 +315,7 @@ export function ChatQuotePairs({
                     source={quote.source?.label}
                     disabled={disabled}
                     onRemove={() => onRemove(quote.id)}
-                    onReveal={onReveal && !quotedFromOutside(quote) ? () => onReveal(quote) : undefined}
+                    onReveal={onReveal && !quotedFromOutside(quote) && !lost[quote.id] ? () => onReveal(quote) : undefined}
                     actions={quotes.length > 1 ? (
                       <span
                         aria-hidden

@@ -2687,6 +2687,9 @@ html.mde-toast-window body {
     0 18px 36px -20px color-mix(in srgb, var(--color-shade) 80%, transparent);
 }
 
+.live-words { color: var(--color-fg-muted); }
+.live-words-tentative { opacity: 0.55; }
+
 .voice-glass {
   background: color-mix(in oklab, var(--color-elevated) 97%, transparent);
   backdrop-filter: blur(12px);
@@ -2699,7 +2702,7 @@ html.mde-toast-window body {
 @media (prefers-reduced-motion: no-preference) {
   .voice-dot { animation: voice-dot 1.4s ease-in-out infinite; }
   .voice-capsule-in { animation: voice-capsule-in 180ms ease-out; }
-  .cm-dictation-new { animation: voice-word-in 420ms ease-out; }
+  .live-words-new { animation: voice-word-in 420ms ease-out; }
 }
 
 @keyframes voice-dot { 50% { opacity: 0.35; } }

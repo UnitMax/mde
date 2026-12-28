@@ -20,6 +20,8 @@ export const preferences = create<Preferences>()(persist<Preferences>(() => ({
 
 interface Composer {
   element: HTMLElement
+  /** What the box writes to, for those who show it. */
+  id?: string
   insert(text: string): boolean
 }
 
@@ -30,6 +32,13 @@ export function registerComposer(target: Composer): () => void {
     composers.delete(target.element)
     if (state.getState().target === target) cancel()
   }
+}
+
+/** The box the element is in, or null: the innermost, as the answer to a quote is a box inside the message box. */
+export function boxAt(element: Element | null): HTMLElement | null {
+  let at = element as HTMLElement | null
+  while (at && !composers.has(at)) at = at.parentElement
+  return at
 }
 
 interface Status {
@@ -168,8 +177,7 @@ export function installVoiceKeys(): void {
       return
     }
     if (!enabled || !isShortcut(event, 'dictate')) return
-    let element = document.activeElement as HTMLElement | null
-    while (element && !composers.has(element)) element = element.parentElement
+    const element = boxAt(document.activeElement)
     if (!element) return
     event.preventDefault()
     event.stopImmediatePropagation()

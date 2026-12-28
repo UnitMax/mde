@@ -1,12 +1,14 @@
 import { useEffect, useState, type RefObject } from 'react'
-import { preferences, registerComposer, state, stop, toggle } from './dictation'
+import { boxAt, preferences, registerComposer, state, stop, toggle } from './dictation'
 
 export interface BoxDictation {
   /** Voice dictation is on in the settings. */
   enabled: boolean
   /** A dictation goes into this box, from opening the microphone until its words are there. */
   active: boolean
-  /** It can be stopped and sent now. */
+  /** One goes into this box or into one inside it (the answer to a quote). */
+  inside: boolean
+  /** That one can be stopped and sent now. */
   recording: boolean
   /** The box is waiting for the words, to send them. */
   sending: boolean
@@ -14,12 +16,13 @@ export interface BoxDictation {
   preview: { committed: string; tentative: string } | null
   /** The model does not: a waveform floats above the box instead. */
   waveform: boolean
+  /** Starts one where the caret is: in this box, or in one inside it. Stops the one that runs. */
   toggle: () => void
   /** Stops the recording, puts its words in the box, and then sends with `onSend`. Nothing heard, nothing sent. */
   send: (background?: boolean) => Promise<void>
 }
 
-/** Dictation into a message box: the Inbox's own and a side chat's. */
+/** Dictation into a message box: the Inbox's own, the answer to a quote in it, and a side chat's. */
 export function useDictation({ box, id, ready, insert, onSend }: {
   box: RefObject<HTMLElement>
   /** What the box writes to; a dictation does not follow it to another. */
@@ -35,7 +38,7 @@ export function useDictation({ box, id, ready, insert, onSend }: {
   useEffect(() => {
     const element = box.current
     if (!element || !enabled || !ready) return undefined
-    return registerComposer({ element, insert })
+    return registerComposer({ element, insert, ...(id !== undefined ? { id } : {}) })
     // `insert` is the one of the render that registered, so that it still knows the `id` it was for.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, ready, id])
@@ -44,7 +47,8 @@ export function useDictation({ box, id, ready, insert, onSend }: {
   const phase = state((s) => s.phase)
   const streams = state((s) => s.streams)
   const preview = state((s) => s.preview)
-  const active = !!target && target.element === box.current && (phase === 'opening' || phase === 'recording' || phase === 'transcribing')
+  const inside = !!target && !!box.current?.contains(target.element) && (phase === 'opening' || phase === 'recording' || phase === 'transcribing')
+  const active = inside && target.element === box.current
 
   // 'stopping' while the words are worked out; then the next render, which has them in the box, sends.
   const [pending, setPending] = useState<{ step: 'stopping' | 'ready'; background: boolean } | null>(null)
@@ -58,11 +62,15 @@ export function useDictation({ box, id, ready, insert, onSend }: {
   return {
     enabled,
     active,
-    recording: active && phase === 'recording' && !pending,
+    inside,
+    recording: inside && phase === 'recording' && !pending,
     sending: pending !== null,
     preview: active && streams === true ? preview : null,
-    waveform: active && streams === false && phase !== 'opening',
-    toggle: () => void toggle(box.current),
+    waveform: inside && streams === false && phase !== 'opening',
+    toggle: () => {
+      const caret = boxAt(document.activeElement)
+      void toggle(caret && box.current?.contains(caret) ? caret : box.current)
+    },
     send: async (background = false) => {
       setPending({ step: 'stopping', background })
       setPending(await stop() ? { step: 'ready', background } : null)

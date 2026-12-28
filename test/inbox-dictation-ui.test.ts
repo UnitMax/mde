@@ -68,7 +68,7 @@ it('shows a streaming model’s words in the box, where they will be inserted, a
   // New settled words are added to what is drawn, not redrawn with it.
   level = { ...level, committed: 'hello world', tentative: '' }
   await vi.waitFor(() => expect(find('chat-dictation')?.textContent).toBe(' hello world'))
-  expect(Array.from(find('chat-dictation')!.querySelectorAll('.cm-dictation-new')).map((word) => word.textContent)).toEqual([' hello', ' world'])
+  expect(Array.from(find('chat-dictation')!.querySelectorAll('.live-words-new')).map((word) => word.textContent)).toEqual([' hello', ' world'])
   await act(async () => (find('voice-stop') as HTMLButtonElement).click())
   await vi.waitFor(() => expect(draft.text).toBe('Check the hello world '))
   expect(find('chat-dictation')).toBeNull()

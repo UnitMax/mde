@@ -5,8 +5,8 @@ see the [README](../README.md).
 
 ## Local speech
 
-`src/renderer/voice` binds a recording to the message box it was started in: the Inbox composer or a side
-chat's box, which share `useDictation` (`voice/use-dictation.ts`). Unmounting
+`src/renderer/voice` binds a recording to the message box it was started in: the Inbox composer, the
+answer to a quote in it, or a side chat's box, which share `useDictation` (`voice/use-dictation.ts`). Unmounting
 the box invalidates pending results. During capture the main process owns a tray icon, with actions to reveal MDE or
 discard audio. The renderer normally stops just before five minutes. Independently, the main
 process discards unfinished capture at five minutes, on renderer loss, suspend or detected lock.
@@ -14,7 +14,7 @@ It sends `voice:interrupted` to clear the live preview when it interrupts a runn
 While it records into the Inbox message box, the microphone button becomes a stop
 button with the last few levels and the time (`VoiceStopPill` in `voice/VoiceUi.tsx`). A model that
 streams puts its words in the box as a CodeMirror widget at the caret, where the text will be
-inserted (`DictationWidget` in `ChatInput.tsx`). The widget is muted, the tentative end fainter, and
+inserted (`DictationWidget` in `ChatInput.tsx`, drawn by `voice/live-words.ts`). The widget is muted, the tentative end fainter, and
 new settled words are appended so they fade in. The box glows meanwhile (`data-dictating`). A model
 that does not stream gets a capsule centred above the box with a waveform of the last four seconds of
 peaks, the time and a discard button (`VoiceCapsule`). The send button (or Enter, Ctrl+Enter on the
@@ -1759,7 +1759,8 @@ known. A quote card is the number beside the quoted text, cut to two lines (with
 chevron to open all of a long quote (up to a height, then it scrolls), and, on hover or while its answer has
 the focus, a handle to drag it elsewhere in the list, an arrow that shows where it came from and an X to take
 it off. A quote from outside the conversation (the terminal, a side chat) has no arrow and no mark there
-(`quotedFromOutside`). A click on the text of a long quote opens or shuts it too, unless the click ends a selection. Shut, a
+(`quotedFromOutside`). A kept draft does not say where its quotes are from; the arrow of such a quote is offered
+only when its text is found in the conversation. A click on the text of a long quote opens or shuts it too, unless the click ends a selection. Shut, a
 long quote's lines run on (`white-space: normal`) so that the preview is full lines rather than ending at the
 first line break; the text itself is unchanged. Whether a quote is long is measured, since it depends on the
 width. With two quotes or more a line above them counts them ("3 quotes · 2 answered") and offers **Fold**
@@ -1767,6 +1768,12 @@ and **Clear all**; with more than three, or after **Fold**, the cards fold to on
 or "No answer"), except the one whose answer is being written, which folds too once the caret goes to the
 box; a click on a folded card opens it with the caret in its answer. The cards scroll inside a height
 when there are many, and the one being answered is brought into view.
+
+Each answer is dictated into with a microphone of its own at the end of its line, shown while the card is pointed at
+or answered. Dictation goes where the caret is: the shortcut and the message box's microphone also dictate into the
+answer the caret is in (`boxAt`). The words are drawn in the answer as they come (`DictatedNote`, over which the field
+lies unseen), a card stays open while it is dictated into, and Enter or the send button puts the words in and sends
+the message, as from the box. The waveform of a model without live words floats above the whole box.
 
 The answer lines are plain text fields that grow with what is written. **Tab** and **Shift+Tab** go to the
 next and the previous answer (Tab from the last goes on to the box), **Up** at the start and **Down** at the

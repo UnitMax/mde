@@ -1,14 +1,15 @@
 import { LoaderCircle, Square, TriangleAlert, X } from 'lucide-react'
 import { cancel, LEVEL_HISTORY, state, stop } from './dictation'
+import { cn } from '@/lib/utils'
 import { useShortcutLabel } from '@/store/shortcuts'
 
 const clock = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 
 /**
  * Takes the microphone's place in the message box while it records: the last few levels, the time, and a square
- * that stops it. While the words are worked out it waits with a spinner.
+ * that stops it. While the words are worked out it waits with a spinner. `small` is for a line of text.
  */
-export function VoiceStopPill(): JSX.Element {
+export function VoiceStopPill({ small = false }: { small?: boolean }): JSX.Element {
   const phase = state((s) => s.phase)
   const seconds = state((s) => s.seconds)
   const levels = state((s) => s.levels)
@@ -24,7 +25,7 @@ export function VoiceStopPill(): JSX.Element {
       disabled={busy}
       onMouseDown={(event) => event.preventDefault()}
       onClick={() => void stop()}
-      className="mr-1 flex h-7 shrink-0 items-center gap-2 rounded-full bg-accent/12 pl-2.5 pr-2 text-[12.5px] font-medium text-accent transition-colors hover:bg-accent/20 disabled:pointer-events-none"
+      className={cn('flex shrink-0 items-center gap-2 rounded-full bg-accent/12 pl-2.5 pr-2 font-medium text-accent transition-colors hover:bg-accent/20 disabled:pointer-events-none', small ? 'h-6 text-[12px]' : 'mr-1 h-7 text-[12.5px]')}
     >
       {busy ? <LoaderCircle aria-hidden className="h-3.5 w-3.5 motion-safe:animate-spin" /> : (
         <span aria-hidden className="flex h-3.5 items-center gap-[2px]">
