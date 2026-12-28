@@ -1,5 +1,3 @@
-with Gate.Hosts; use Gate.Hosts;
-
 --  Hints for the prover. A statement with nothing to say here follows from the contracts alone.
 package body Gate.Promises with SPARK_Mode is
 
@@ -9,6 +7,16 @@ package body Gate.Promises with SPARK_Mode is
    procedure Model_Hosts_Are_Reserved (R : Rule_Set; Q : Request; Said_Yes : Boolean) is null;
    procedure Model_Helper_Reaches_Only_Models (R : Rule_Set; Q : Request; Said_Yes : Boolean) is null;
    procedure Allowed_Hosts_Are_Allowed (R : Rule_Set; Q : Request) is null;
+
+   procedure Every_Use_Is_Permitted (R : Rule_Set; S : Gate_State; C : Slot; Count : Unsigned_64) is
+      pragma Annotate (GNATprove, Unhide_Info, "Expression_Function_Body", Allows);
+   begin
+      null;
+   end Every_Use_Is_Permitted;
+
+   procedure Silence_Means_Stop (R : Rule_Set; S : Gate_State; C : Slot; Count : Unsigned_64) is null;
+   procedure The_Upload_Limit_Is_Exact (R : Rule_Set; S : Gate_State; C : Slot; Count : Unsigned_64) is null;
+   procedure Nothing_Leaves_Unseen (R : Rule_Set; S : Gate_State; C : Slot) is null;
 
    --  Patterns that are the same match the same hosts.
    procedure Same_Matches (A, B : Pattern; Host : Hostname) with

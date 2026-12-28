@@ -111,8 +111,8 @@ procedure Gate_Check is
    Size : Stream_Element_Array (1 .. 2);
    Raw  : Stream_Element_Array (1 .. Max_Message);
 begin
-   Open (Input, In_File, "/dev/stdin");
-   Open (Output, Out_File, "/dev/stdout");
+   Ada.Streams.Stream_IO.Open (Input, In_File, "/dev/stdin");
+   Ada.Streams.Stream_IO.Open (Output, Out_File, "/dev/stdout");
    while Read_Exactly (2, Size) loop
       declare
          Length : constant Natural := Natural (Size (1)) * 256 + Natural (Size (2));

@@ -10,14 +10,14 @@ package body Gate.Hosts with SPARK_Mode is
    function Groups (A : Address) return Group_List is
      ([for I in 0 .. 7 => Shift_Left (Group (A (2 * I)), 8) or Group (A (2 * I + 1))]);
 
-   procedure Append (To : in out Hostname; C : Character) with
+   procedure Add (To : in out Hostname; C : Character) with
      Pre  => To.Length < Max_Host,
      Post => To.Length = To.Length'Old + 1
    is
    begin
       To.Length := To.Length + 1;
       To.Text (To.Length) := C;
-   end Append;
+   end Add;
 
    procedure Append_Decimal (To : in out Hostname; Value : Unsigned_8) with
      Pre  => To.Length <= Max_Host - 3,
@@ -26,12 +26,12 @@ package body Gate.Hosts with SPARK_Mode is
       V : constant Natural := Natural (Value);
    begin
       if V >= 100 then
-         Append (To, Digit (V / 100 + 1));
+         Add (To, Digit (V / 100 + 1));
       end if;
       if V >= 10 then
-         Append (To, Digit (V / 10 mod 10 + 1));
+         Add (To, Digit (V / 10 mod 10 + 1));
       end if;
-      Append (To, Digit (V mod 10 + 1));
+      Add (To, Digit (V mod 10 + 1));
    end Append_Decimal;
 
    procedure Append_Hex (To : in out Hostname; Value : Group) with
@@ -41,15 +41,15 @@ package body Gate.Hosts with SPARK_Mode is
       V : constant Natural := Natural (Value);
    begin
       if V >= 16#1000# then
-         Append (To, Digit (V / 16#1000# + 1));
+         Add (To, Digit (V / 16#1000# + 1));
       end if;
       if V >= 16#100# then
-         Append (To, Digit (V / 16#100# mod 16 + 1));
+         Add (To, Digit (V / 16#100# mod 16 + 1));
       end if;
       if V >= 16#10# then
-         Append (To, Digit (V / 16#10# mod 16 + 1));
+         Add (To, Digit (V / 16#10# mod 16 + 1));
       end if;
-      Append (To, Digit (V mod 16 + 1));
+      Add (To, Digit (V mod 16 + 1));
    end Append_Hex;
 
    function Image (A : Address) return Hostname is
@@ -58,7 +58,7 @@ package body Gate.Hosts with SPARK_Mode is
       if Is_IPv4 (A) then
          for I in 12 .. 15 loop
             if I > 12 then
-               Append (Result, '.');
+               Add (Result, '.');
             end if;
             Append_Decimal (Result, A (I));
             pragma Loop_Invariant (Result.Length in 2 * (I - 12) + 1 .. 4 * (I - 12) + 3);
@@ -91,12 +91,12 @@ package body Gate.Hosts with SPARK_Mode is
             pragma Loop_Invariant (if I > Run_Start then Result.Length >= 2 else Result.Length >= I);
             pragma Loop_Variant (Increases => I);
             if I = Run_Start then
-               Append (Result, ':');
-               Append (Result, ':');
+               Add (Result, ':');
+               Add (Result, ':');
                I := I + Run_Length;
             else
                if I > 0 and then I /= Run_Start + Run_Length then
-                  Append (Result, ':');
+                  Add (Result, ':');
                end if;
                Append_Hex (Result, G (I));
                I := I + 1;

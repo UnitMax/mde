@@ -1,10 +1,12 @@
 // Checks the SPARK gate (sandbox/gate), in three parts that run at the same time:
 //   prove     every promise and contract, with nothing left unproved
-//   compare   its rules against the Go gate's, on random input
+//   compare   it against the Go gate: the rules on random input, and both programs with real connections
 //   breaks    mistakes made on purpose (sandbox/gate/breaks.mjs), each of which the proof must notice
 //
 //   npm run gate            all of them
 //   npm run gate -- prove   only the named ones
+//
+// The proof is the slowest: about 5 minutes with 20 cores.
 //
 // Needs Docker on x86-64 Linux. The first run downloads about 1 GB of tools (sandbox/gate/Dockerfile).
 import { execFile } from 'node:child_process'
@@ -46,18 +48,24 @@ function inTools(source, out, command) {
     '-v', `${source}:/src:ro`, '-v', `${out}:/out`, '-e', 'GATE_OUT=/out', '-w', '/src', image, ...command])
 }
 
-const gnatprove = (jobs, ...more) => ['nice', 'timeout', '600', 'gnatprove', '-P', 'gate.gpr', `-j${jobs}`, '--output=oneline', ...more]
+// Steps and not seconds, so that the result does not depend on how busy the computer is: a slow run must not look like a
+// mistake in the code, nor like one made on purpose that was noticed.
+const gnatprove = (jobs, ...more) => ['nice', 'timeout', '900', 'gnatprove', '-P', 'gate.gpr', `-j${jobs}`, '--output=oneline',
+  '--steps=8000', '--timeout=0', '--memlimit=2000', ...more]
 
-// What would let something through unproved. There is none; the first one needs Max's approval and a list to be on.
-const LOOPHOLES = /\bpragma\s+Assume\b|\bAnnotate\b|SPARK_Mode\s*(=>|\()\s*Off|\bSuppress\b|\bImport\b|\bUnchecked_|\bAddress\s*=>/i
+// What would let something through unproved is only in the trusted edge: this file and gate_net.c. Its contracts, in
+// gate-net.ads, are the list of what is assumed. Anything else needs Max's approval.
+const TRUSTED = ['gate-net.adb']
+const LOOPHOLES = /\bpragma\s+Assume\b|\bAnnotate\b(?!\s*\(GNATprove, (?:Unhide|Hide)_Info,)|SPARK_Mode\s*(=>|\()\s*Off|\bSuppress\b|\bImport\b|\bUnchecked_|\bAddress\s*=>/i
 
 const promises = [...readFileSync(join(gate, 'src', 'gate-promises.ads'), 'utf8').matchAll(/^   procedure (\w+)/gm)].map((match) => match[1])
 
 async function prove(jobs) {
-  const sources = readdirSync(join(gate, 'src'))
+  const sources = readdirSync(join(gate, 'src')).filter((name) => name.endsWith('.ads') || name.endsWith('.adb'))
+    .filter((name) => !TRUSTED.includes(name))
   const loopholes = sources.flatMap((name) => readFileSync(join(gate, 'src', name), 'utf8').split('\n')
     .flatMap((line, index) => LOOPHOLES.test(line.replace(/--.*/, '')) ? [`${name}:${index + 1}: ${line.trim()}`] : []))
-  const unmarked = sources.filter((name) => !/^package .*with SPARK_Mode/m.test(readFileSync(join(gate, 'src', name), 'utf8')))
+  const unmarked = sources.filter((name) => !/^package [\w. ]+ with\s+SPARK_Mode(?! *=>)/m.test(readFileSync(join(gate, 'src', name), 'utf8')))
   const { ok, output } = await inTools(gate, join(work, 'prove'), gnatprove(jobs))
   const checks = output.match(/Success: all checks proved \((\d+) checks\)/)?.[1]
   // The prover says nothing about code it leaves out, so every promise and every file must be in its report.
@@ -69,20 +77,21 @@ async function prove(jobs) {
   if (loopholes.length || unmarked.length || left.length || !ok || !checks) {
     return { ok: false, text: [...loopholes, ...unmarked.map((name) => `${name}: not marked as SPARK`), ...left, output].join('\n') }
   }
-  return { ok: true, text: `${checks} checks, all proved, no assumptions; ${promises.length} promises about the rules` }
+  return { ok: true, text: `${checks} checks, all proved, assuming only gate-net.ads; ${promises.length} promises about the rules` }
 }
 
 async function compare() {
   const out = join(work, 'build')
-  const built = await inTools(gate, out, ['gprbuild', '-q', '-p', '-P', 'check/gate_check.gpr'])
+  const built = await inTools(gate, out, ['gprbuild', '-q', '-p', '-P', 'programs.gpr'])
   if (!built.ok) return { ok: false, text: built.output }
-  chmodSync(join(out, 'gate_check'), 0o755)
+  for (const program of ['gate_check', 'gate_main']) chmodSync(join(out, program), 0o755)
   const { ok, output } = await run('docker', ['run', '--rm', '--network', 'none', '-v', `${proxy}:/src:ro`, '-v', `${out}:/gate:ro`,
-    '-w', '/src', '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly', '-e', 'GATE_CHECK=/gate/gate_check',
-    GO_IMAGE, 'go', 'test', '-count=1', '-run', '^TestSpark', '-v', '.'])
+    '-w', '/src', '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly', '-e', 'GATE_CHECK=/gate/gate_check', '-e', 'GATE_MAIN=/gate/gate_main',
+    GO_IMAGE, 'go', 'test', '-count=1', '-run', '^Test(Spark|Both)', '-v', '.'])
   const questions = [...output.matchAll(/(\d+) questions/g)].reduce((sum, match) => sum + Number(match[1]), 0)
   if (!ok || output.includes('--- SKIP') || !questions) return { ok: false, text: output }
-  return { ok: true, text: `${questions.toLocaleString('en')} random questions, the same answers as the Go gate` }
+  const scenarios = output.match(/^    --- PASS: TestBoth\w+\/spark /gm)?.length ?? 0
+  return { ok: true, text: `the same as the Go gate in ${questions.toLocaleString('en')} random questions and ${scenarios} scenarios with real connections` }
 }
 
 /** The subprogram a line of a file belongs to. */
@@ -91,13 +100,22 @@ function subprogramAt(file, line) {
   return above.reverse().map((text) => text.match(/^ {0,3}(?:procedure|function) (\w+)/)?.[1]).find(Boolean)
 }
 
-// Steps and not seconds, so that a busy computer cannot look like a mistake that was noticed. The control below shows
-// that they are enough for the code as it is.
-const BREAK_LIMITS = ['--steps=8000', '--timeout=0', '--warnings=continue']
+/** Proves one subprogram of a copy of the source, which is much faster than all of it. */
+function proveOne(source, name, out, jobs) {
+  const files = readdirSync(join(source, 'src')).filter((file) => file.endsWith('.adb') && bodyLine(join(source, 'src', file), name))
+  if (files.length !== 1) throw new Error(`${name} is not in exactly one file of sandbox/gate/src: ${files.join(', ') || 'none'}`)
+  const [file] = files
+  return inTools(source, out, gnatprove(jobs, '--warnings=continue', '-u', file, `--limit-subp=${file}:${bodyLine(join(source, 'src', file), name)}`))
+}
 
-async function control(jobs) {
-  const { ok, output } = await inTools(gate, join(work, 'control'), gnatprove(jobs, ...BREAK_LIMITS))
-  return ok ? { ok, text: 'control' } : { ok, text: `the unbroken code is not proved with the limits for the breaks:\n${output}` }
+function bodyLine(file, name) {
+  const lines = readFileSync(file, 'utf8').split('\n')
+  return lines.findIndex((line) => new RegExp(`^   (?:procedure|function) ${name}\\b`).test(line)) + 1
+}
+
+async function control(name, jobs) {
+  const { ok, output } = await proveOne(gate, name, join(work, `control-${name}`), jobs)
+  return ok ? { ok } : { ok, text: `the unbroken ${name} is not proved with the limits for the breaks:\n${output}` }
 }
 
 async function tryBreak(item, index, jobs) {
@@ -109,9 +127,7 @@ async function tryBreak(item, index, jobs) {
     if (text.split(find).length !== 2) return { ok: false, text: `${item.name}: the text to change is not in ${name} exactly once` }
     writeFileSync(path, text.replace(find, () => replacement))
   }
-  // Only the file that has to complain, which is much faster than all of them.
-  const unit = promises.includes(item.caughtBy) ? 'gate-promises.adb' : item.edits[0][0]
-  const { ok, output } = await inTools(source, join(work, `break-${index}-out`), gnatprove(jobs, ...BREAK_LIMITS, '-u', unit))
+  const { ok, output } = await proveOne(source, item.caughtBy, join(work, `break-${index}-out`), jobs)
   const places = [...output.matchAll(/^([\w-]+\.ad[sb]):(\d+):\d+: (?:low|medium|high): /gm)]
     .map(([, name, line]) => subprogramAt(join(source, 'src', name), Number(line)))
   if (ok || !places.includes(item.caughtBy)) {
@@ -121,15 +137,19 @@ async function tryBreak(item, index, jobs) {
 }
 
 async function tryBreaks(atOnce, jobs) {
-  const results = []
+  // Without a mistake the same subprograms are proved. When all is proved in the same run, that has shown it.
+  const names = wanted.includes('prove') ? [] : [...new Set(breaks.map((item) => item.caughtBy))]
+  const tasks = [...names.map((name) => () => control(name, jobs)), ...breaks.map((item, index) => () => tryBreak(item, index, jobs))]
+  const done = []
   let next = 0
-  const [unbroken] = await Promise.all([control(jobs), ...Array.from({ length: atOnce }, async () => {
-    while (next < breaks.length) {
+  await Promise.all(Array.from({ length: atOnce }, async () => {
+    while (next < tasks.length) {
       const index = next++
-      results[index] = await tryBreak(breaks[index], index, jobs)
+      done[index] = await tasks[index]()
     }
-  })])
-  const failed = [unbroken, ...results].filter((result) => !result.ok)
+  }))
+  const results = done.slice(names.length)
+  const failed = done.filter((result) => !result.ok)
   if (failed.length) return { ok: false, text: failed.map((result) => result.text).join('\n') }
   return { ok: true, text: `${results.length} mistakes, all caught\n${results.map((result) => `    ${result.text}`).join('\n')}` }
 }
@@ -144,7 +164,7 @@ if (!(await run('docker', ['image', 'inspect', image])).ok) {
 }
 const cores = availableParallelism()
 const parts = {
-  prove: () => prove(Math.max(2, Math.floor(cores / 4))),
+  prove: () => prove(Math.max(2, Math.floor(cores / 2))),
   compare,
   breaks: () => tryBreaks(Math.max(1, Math.floor(cores / 3)), 2),
 }

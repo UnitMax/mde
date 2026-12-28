@@ -7,7 +7,7 @@ package Gate.Messages with SPARK_Mode, Pure is
    Max_Message : constant := 16_384;
 
    --  A message without its length.
-   subtype Position is Positive range 1 .. Max_Message + 1;
+   subtype Position is Positive range 1 .. 65_536;
    type Bytes is array (Position range <>) of Unsigned_8;
 
    --  Types, from MDE to the gate.
@@ -15,6 +15,24 @@ package Gate.Messages with SPARK_Mode, Pure is
    Rule_Item   : constant := 16#02#;
    Upstream    : constant := 16#03#;
    Rules_End   : constant := 16#04#;
+   Alive       : constant := 16#05#;
+   Block       : constant := 16#06#;
+   Answer      : constant := 16#07#;
+   External    : constant := 16#08#;
+   --  From a helper to the gate: one for each connection, first and only.
+   Open        : constant := 16#21#;
+   --  From the gate to MDE.
+   Hello           : constant := 16#41#;
+   State           : constant := 16#42#;
+   Rules_Rejected  : constant := 16#43#;
+   Event           : constant := 16#44#;
+   Question        : constant := 16#45#;
+   Question_Gone   : constant := 16#46#;
+   Answer_Result   : constant := 16#47#;
+   External_Result : constant := 16#48#;
+   --  From the gate to a helper, once. After Opened the socket carries only the connection's own bytes.
+   Opened      : constant := 16#61#;
+   Refused     : constant := 16#62#;
 
    function U16 (M : Bytes; At_Byte : Positive) return Natural is
      (Natural (M (At_Byte)) * 256 + Natural (M (At_Byte + 1)))
