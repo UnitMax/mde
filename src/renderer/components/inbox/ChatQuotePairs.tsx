@@ -22,6 +22,9 @@ export interface DraftQuote {
   source?: QuoteSource
 }
 
+/** Whether a quote is from outside the conversation (a side chat, the terminal), which then has no place to show for it. */
+export const quotedFromOutside = ({ source }: DraftQuote): boolean => source !== undefined && source.messageId === undefined
+
 /** More quotes than this and the ones not being answered fold to one line each. */
 export const QUOTE_FOLD_AFTER = 3
 
@@ -222,7 +225,7 @@ export function ChatQuotePairs({
                     source={quote.source?.label}
                     disabled={disabled}
                     onRemove={() => onRemove(quote.id)}
-                    onReveal={onReveal ? () => onReveal(quote) : undefined}
+                    onReveal={onReveal && !quotedFromOutside(quote) ? () => onReveal(quote) : undefined}
                     actions={quotes.length > 1 ? (
                       <span
                         aria-hidden

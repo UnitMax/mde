@@ -480,7 +480,10 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     stopFlash.current = flashQuoteSource(range)
   }, [jumpToPrompt, messages])
   const revealDraftQuote = useCallback((draft: DraftQuote) => revealQuote(draft.text, draft.source?.messageId ? { messageId: draft.source.messageId, occurrence: draft.source.occurrence } : {}), [revealQuote])
-  const revealSentQuote = useCallback((text: string, before: string) => revealQuote(text, { before }), [revealQuote])
+  const sentQuotes = useMemo(() => ({
+    show: (text: string, before: string) => revealQuote(text, { before }),
+    has: (text: string, before: string) => scrollRef.current !== null && findQuoteRange(quoteSearchElements(scrollRef.current, { before }), text, true) !== null,
+  }), [revealQuote])
   // Messages were added above: the one that was topmost stays where it was, or the view stays at the end it was
   // following. Then, while what is drawn does not fill the pane twice over (a compact conversation folds many
   // messages into one line), more is drawn, so that there is always something above to scroll to.
@@ -745,7 +748,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     <CallRequestsContext.Provider value={callRequests}>
     <ReviewAnswersContext.Provider value={requests?.answeredCalls}>
     <SubagentOpenContext.Provider value={openSubagent}>
-    <QuoteRevealContext.Provider value={revealSentQuote}>
+    <QuoteRevealContext.Provider value={sentQuotes}>
     <div
       ref={rootRef}
       className="@container flex min-h-0 flex-1 flex-col"

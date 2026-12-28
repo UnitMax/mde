@@ -165,26 +165,37 @@ describe('a side chat', () => {
     await act(async () => { byId('side-chat-blank')!.querySelector('button')!.click() })
     await answered(1)
     expect(askSideChat.mock.calls[0]![0].question).toBe('What has changed so far?')
-    await click('side-chat-close')
+    await click('inbox-sidebar-tab-side')
     expect(panel()).toBeNull()
     await submit(messageInput(container), '/btw ')
     expect(questions()).toEqual(['What has changed so far?'])
   })
 
-  it('puts the sidebar back as it was when it is closed', async () => {
+  it('hides the sidebar when it is closed, whatever that showed before', async () => {
+    useWorkspace.setState({ fileTreeCollapsed: false })
+    useInboxChanges.setState({ tab: 'todo' })
+    await render()
+    act(() => useSideChats.getState().start('ses_one', { question: 'why?' }))
+    await answered(1)
+    await click('inbox-thread-side-chats')
+    expect([collapsed(), panel()]).toEqual([true, null])
+    await click('inbox-sidebar-tab-side')
+    expect(questions()).toEqual(['why?'])
+    await pressMessageKey(sideBox(), 'Escape')
+    expect([collapsed(), panel()]).toEqual([true, null])
+  })
+
+  it('names the side chats in a row of their own, once there is one', async () => {
     await render()
     act(() => useSideChats.getState().start('ses_one'))
-    expect(collapsed()).toBe(false)
-    act(hideSideChats)
-    expect(collapsed()).toBe(true)
-    act(() => {
-      useWorkspace.setState({ fileTreeCollapsed: false })
-      useInboxChanges.getState().setTab('todo')
-      useSideChats.getState().show('ses_one')
-    })
-    expect(useInboxChanges.getState().tab).toBe('side')
-    act(hideSideChats)
-    expect([collapsed(), useInboxChanges.getState().tab]).toEqual([false, 'todo'])
+    for (const id of ['side-chat-title', 'side-chat-new', 'side-chat-more']) expect(byId(id)).toBeNull()
+    await submit(sideBox(), 'why?')
+    await answered(1)
+    for (const id of ['side-chat-title', 'side-chat-new', 'side-chat-more']) expect(byId(id)).not.toBeNull()
+    await click('side-chat-new')
+    // A new one can be left for the first again.
+    expect(byId('side-chat-title')!.textContent).toBe('New side chat')
+    expect(byId('side-chat-new')).toBeNull()
   })
 
   it('closes with Escape, which closes the list of files first', async () => {
@@ -263,6 +274,8 @@ describe('a side chat', () => {
     const card = byId('chat-composer')!.querySelector<HTMLElement>('[data-testid="chat-quote"]')!
     expect(card.textContent).toContain('the hashes were made without trimming.')
     expect(card.textContent).toContain('Side chat')
+    // It is nowhere in the conversation, so there is no way there to offer.
+    expect(card.querySelector('[data-testid="chat-quote-reveal"]')).toBeNull()
     expect(send).not.toHaveBeenCalled()
     await click('side-chat-copy')
     expect(writeText).toHaveBeenCalledWith('**Because** the hashes were made without trimming.')

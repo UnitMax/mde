@@ -79,28 +79,19 @@ export function sideChatsShown(): boolean {
   return useInboxChanges.getState().tab === 'side' && !useWorkspace.getState().fileTreeCollapsed && !panelSqueezedOut(useInboxRoom.getState())
 }
 
-/** What the sidebar showed before the side chats took its place, to go back to. */
-let before: { tab: ReturnType<typeof useInboxChanges.getState>['tab']; collapsed: boolean } | null = null
-
 /** Brings the side chats into the right-hand sidebar, also in a window that has little room for it. */
 function showSidebar(): void {
   if (sideChatsShown()) return
   const workspace = useWorkspace.getState()
   const room = useInboxRoom.getState()
-  const { tab } = useInboxChanges.getState()
-  before = { tab: tab === 'side' ? 'files' : tab, collapsed: workspace.fileTreeCollapsed || panelSqueezedOut(room) }
   useInboxChanges.getState().setTab('side')
   if (panelSqueezedOut(room)) room.force()
   if (workspace.fileTreeCollapsed) workspace.toggleFileTree()
 }
 
-/** Puts the side chats away: the sidebar goes back to what it showed before them, or is hidden again. */
+/** Puts the side chats away: the sidebar is hidden, as with a click on its icon in the activity bar. */
 export function hideSideChats(): void {
-  if (!sideChatsShown()) return
-  const back = before ?? { tab: 'files' as const, collapsed: true }
-  before = null
-  if (back.collapsed) useWorkspace.getState().toggleFileTree()
-  useInboxChanges.getState().setTab(back.tab)
+  if (sideChatsShown()) useWorkspace.getState().toggleFileTree()
 }
 
 export const useSideChats = create<Store>((set, get) => {

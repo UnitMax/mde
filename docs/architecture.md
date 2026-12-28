@@ -1751,11 +1751,12 @@ to add…"). Quoting puts the caret on the new quote's answer line, so selecting
 motion; **Q** with text selected in the conversation quotes it as the button does (not while typing, and only
 for a selection in this conversation). An answer may stay empty: the quote is then sent as a plain quote.
 Each quote has a number and a colour by its place (`QUOTE_COLORS` in `lib/chat-quote-marks.ts`, five, then
-again), and the card says where it came from ("Reply · 14:32", "Your message", "Terminal") when that is
+again), and the card says where it came from ("Reply · 14:32", "Your message", "Terminal", "Side chat") when that is
 known. A quote card is the number beside the quoted text, cut to two lines (with an ellipsis), with a
 chevron to open all of a long quote (up to a height, then it scrolls), and, on hover or while its answer has
 the focus, a handle to drag it elsewhere in the list, an arrow that shows where it came from and an X to take
-it off. A click on the text of a long quote opens or shuts it too, unless the click ends a selection. Shut, a
+it off. A quote from outside the conversation (the terminal, a side chat) has no arrow and no mark there
+(`quotedFromOutside`). A click on the text of a long quote opens or shuts it too, unless the click ends a selection. Shut, a
 long quote's lines run on (`white-space: normal`) so that the preview is full lines rather than ending at the
 first line break; the text itself is unchanged. Whether a quote is long is measured, since it depends on the
 width. With two quotes or more a line above them counts them ("3 quotes · 2 answered") and offers **Fold**
@@ -2255,10 +2256,11 @@ OpenCode, and an empty answer says that OpenCode gave none.
 
 *Where it shows.* A thread has a **Side chats** view in the right-hand sidebar (`InboxSideChat`, tab `side`). Opening
 one (`/btw`, the activity bar, the count in the thread's header, a mark in the conversation) brings the sidebar up;
-closing it (the X, or Escape in it) puts the sidebar back as it was, hidden or on its former view (`showSidebar` and
-`hideSideChats` in `store/side-chats.ts`). `/btw` with a question always starts a new side chat and gives its box the
-keyboard (`movesFocus` on the command), so the next line typed is a follow-up; alone it opens the last one. The title
-is a menu of the thread's side chats, each named after its first question (`sideChatTitle`). An answer can be copied, or
+its icon there, the count, or Escape in it hides the sidebar again (`showSidebar` and `hideSideChats` in
+`store/side-chats.ts`). `/btw` with a question always starts a new side chat and gives its box the keyboard
+(`movesFocus` on the command), so the next line typed is a follow-up; alone it opens the last one. Once there is a side
+chat, a row below the view's title names the one shown (the window's buttons leave the title row little width). It is a
+menu of the thread's side chats, each named after its first question (`sideChatTitle`). An answer can be copied, or
 added to the message box as a quote (**Add to message**, over `sendTextToThread`). When the thread went on between two
 questions, a dashed line says by how many steps (`movedOn`, from the newest message at each question). An answer that
 comes while its side chat is not on screen colours the count on the activity bar. A failure says why, with a Retry.

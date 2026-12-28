@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import type { DraftQuote } from '@/components/inbox/ChatQuotePairs'
+import { quotedFromOutside, type DraftQuote } from '@/components/inbox/ChatQuotePairs'
 import { findQuoteRange, paintQuoteSources, quoteColor, quoteSearchElements } from '@/lib/chat-quote-marks'
 
 interface Pin {
@@ -49,7 +49,7 @@ export function ChatQuoteMarks({
       frame = 0
       if (search) {
         search = false
-        ranges.current = quotes.map((quote) => findQuoteRange(
+        ranges.current = quotes.map((quote) => quotedFromOutside(quote) ? null : findQuoteRange(
           quoteSearchElements(transcript, quote.source?.messageId ? { messageId: quote.source.messageId } : {}),
           quote.text,
           !quote.source?.messageId,

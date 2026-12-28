@@ -767,6 +767,8 @@ describe('answering each quote', () => {
     sendTextToThread('ses_one', 'from the terminal')
     await vi.waitFor(() => expect(cards(view)).toHaveLength(2))
     expect(Array.from(view.querySelectorAll('[data-testid="chat-quotes"] [data-testid="chat-quote-source"]'), (label) => label.textContent).at(-1)).toBe('Terminal')
+    // Only the one from the conversation can be shown there.
+    expect(Array.from(view.querySelectorAll('[data-testid="chat-quotes"] [data-testid="chat-quote"]'), (card) => card.querySelector('[data-testid="chat-quote-reveal"]') !== null)).toEqual([true, false])
   })
 
   it('marks where each quote came from in the conversation, in its colour', async () => {
@@ -826,6 +828,14 @@ describe('a sent message with answered quotes', () => {
     expect(pairs[1]!.querySelector('[data-testid="chat-sent-note"]')).toBeNull()
     expect(bubble.querySelector('[data-testid="chat-sent-body"]')!.textContent).toBe('Thanks')
     expect(bubble.textContent).not.toContain('---')
+  })
+
+  it('offers no way to a quote that is not in the conversation', async () => {
+    page = { messages: [...conversation, { ...sent, text: '> The token is checked twice.\n\nWhy?\n\n> Said in a side chat.\n\nDo that.' } as ChatMessage], older: null, running: false }
+    const view = await render()
+    const pairs = Array.from(view.querySelectorAll('[data-chat-message="msg_6"] [data-testid="chat-sent-pair"]'))
+    await act(async () => { for (const pair of pairs) pair.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })) })
+    expect(pairs.map((pair) => pair.querySelector('[data-testid="chat-quote-reveal"]') !== null)).toEqual([true, false])
   })
 
   it('jumps to where a quote was taken from, before the message, and flashes it', async () => {

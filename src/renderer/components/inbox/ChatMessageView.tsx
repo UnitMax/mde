@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useMemo, useState } from 'react'
+import { createContext, memo, useContext, useMemo, useState, type ReactNode } from 'react'
 import { BookOpen, ChevronRight, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
 import type { ChatFileMention, ChatMessage, ChatModel } from '@shared/types'
 import { ActivityGroup, NoteRow, ThoughtRow } from '@/components/inbox/ChatActivity'
@@ -47,9 +47,25 @@ function MentionedText({ text, mentions }: { text: string; mentions: readonly Ch
 
 /**
  * Scrolls the conversation to where a quote of a sent message was taken from: the last place before that message
- * where its text is drawn. Given by the conversation; without it a quote offers no way there.
+ * where its text is drawn (`has` tells whether there is one). Given by the conversation; without it a quote offers no
+ * way there.
  */
-export const QuoteRevealContext = createContext<((text: string, before: string) => void) | null>(null)
+export const QuoteRevealContext = createContext<{ show: (text: string, before: string) => void; has: (text: string, before: string) => boolean } | null>(null)
+
+/**
+ * A quote of a sent message, with the answer to it (`children`). The message does not say where it was taken from, which can be a side chat or the
+ * terminal, so it is looked for when the pointer reaches the card, and the arrow to it is left out when it is not there.
+ */
+function SentPair({ text, index, messageId, children }: { text: string; index: number; messageId?: string; children: ReactNode }): JSX.Element {
+  const reveal = useContext(QuoteRevealContext)
+  const [missing, setMissing] = useState(false)
+  return (
+    <div data-testid="chat-sent-pair" className="mb-2.5 last:mb-0" onPointerEnter={() => { if (reveal && messageId) setMissing(!reveal.has(text, messageId)) }}>
+      <ChatQuoteCard text={text} index={index} onReveal={reveal && messageId && !missing ? () => reveal.show(text, messageId) : undefined} />
+      {children}
+    </div>
+  )
+}
 
 /**
  * A message that starts with quotes, as the message box wrote it: each quote, numbered, with the answer written to
@@ -61,23 +77,17 @@ function QuotePairsText({ pairs, body, messageId, mentions }: {
   messageId?: string
   mentions: readonly ChatFileMention[]
 }): JSX.Element {
-  const reveal = useContext(QuoteRevealContext)
   return (
     <div data-chat-searchable data-testid="chat-quote-pairs-sent">
       {pairs.map((pair, index) => (
-        <div key={index} data-testid="chat-sent-pair" className="mb-2.5 last:mb-0">
-          <ChatQuoteCard
-            text={pair.quote}
-            index={index}
-            onReveal={reveal && messageId ? () => reveal(pair.quote, messageId) : undefined}
-          />
+        <SentPair key={index} text={pair.quote} index={index} messageId={messageId}>
           {pair.note && (
             <div className="flex gap-2 pl-2 pt-0.5" data-testid="chat-sent-note">
               <CornerDownRight aria-hidden className="mt-[6px] h-3.5 w-4 shrink-0 text-fg-subtle" />
               <span className="block min-w-0"><MentionedText text={pair.note} mentions={mentions} /></span>
             </div>
           )}
-        </div>
+        </SentPair>
       ))}
       {body && (
         <div data-testid="chat-sent-body" className="mt-2.5 border-t border-[color-mix(in_oklab,var(--color-fg)_10%,transparent)] pt-2">

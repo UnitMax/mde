@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowUp, Check, ChevronDown, Copy, CornerUpLeft, Ellipsis, FileText, GitFork, LoaderCircle, Plus, RefreshCw, Square, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowUp, Check, ChevronDown, Copy, CornerUpLeft, Ellipsis, FileText, GitFork, LoaderCircle, Plus, RefreshCw, Square, Trash2 } from 'lucide-react'
 import type { ChatSideTurn, InboxThread } from '@shared/types'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
@@ -12,7 +12,7 @@ import { useFileMentions } from '@/components/inbox/use-file-mentions'
 import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { SIDEBAR_TITLE_ROW } from '@/components/ui/sidebar-title'
+import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
 import { applyFile, enterFolder } from '@/lib/file-mentions'
 import { requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
 import { sendTextToThread } from '@/lib/inbox-thread-input'
@@ -43,8 +43,8 @@ const keepFocus = (event: { preventDefault: () => void }): void => event.prevent
 
 /**
  * The side chats of a thread (`/btw`), beside its conversation: questions about it that are no part of it, each side
- * chat with a box of its own to go on in. The title chooses among them. The answers come from the conversation as it
- * stands at each question, while the agent works on.
+ * chat with a box of its own to go on in. The name at the top chooses among them. The answers come from the
+ * conversation as it stands at each question, while the agent works on.
  */
 export function InboxSideChat({ thread }: { thread: InboxThread }): JSX.Element {
   const state = useSideChats((store) => store.threads[thread.id])
@@ -104,69 +104,71 @@ export function InboxSideChat({ thread }: { thread: InboxThread }): JSX.Element 
         close()
       }}
     >
-      <div className={cn(SIDEBAR_TITLE_ROW, 'pl-2')}>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" data-testid="side-chat-title" title="All side chats of this thread" className="flex h-7 min-w-0 items-center gap-2 rounded-md px-1.5 text-[13px] font-semibold text-fg transition-colors hover:bg-hover data-[state=open]:bg-hover">
-              <SlashCommandIcon name="btw" className="h-4 w-4 shrink-0 text-accent" />
-              <span className="min-w-0 truncate">{chat?.title ?? 'New side chat'}</span>
-              <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-fg-subtle" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto">
-            {[...chats].reverse().map((item) => (
-              <DropdownMenuItem key={item.id} data-testid="side-chat-option" onSelect={() => useSideChats.getState().show(thread.id, item.id)}>
-                <SlashCommandIcon name="btw" className={cn(unseen?.includes(item.id) && 'text-accent')} />
-                <span className={cn('min-w-0 flex-1 truncate', item.id === open && 'font-semibold')}>{item.title}</span>
-                {item.ask?.error === null
-                  ? <LoaderCircle aria-label="Answering" className="animate-spin text-accent motion-reduce:animate-none" />
-                  : <span className="shrink-0 text-[11.5px] tabular-nums text-fg-subtle">{item.turns.length === 1 ? '1 question' : `${item.turns.length} questions`}</span>}
-              </DropdownMenuItem>
-            ))}
-            {chats.length > 0 && <DropdownMenuSeparator />}
-            <DropdownMenuItem disabled={readOnly} onSelect={() => useSideChats.getState().start(thread.id)}>
-              <Plus aria-hidden />
-              New side chat
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-        <span className="flex-1" />
-        {!readOnly && (
-          <button type="button" data-testid="side-chat-new" aria-label="New side chat" title="New side chat" disabled={!chat} onClick={() => useSideChats.getState().start(thread.id)} className={cn(ICON_BUTTON, 'disabled:opacity-35')}>
+      <div className={SIDEBAR_TITLE_ROW}>
+        <h2 className={SIDEBAR_TITLE_TEXT}>Side chats</h2>
+        {!readOnly && chat && (
+          <button type="button" data-testid="side-chat-new" aria-label="New side chat" title="New side chat" onClick={() => useSideChats.getState().start(thread.id)} className={ICON_BUTTON}>
             <Plus aria-hidden className="h-4 w-4" />
           </button>
         )}
-        {chat && (
+      </div>
+      {/* Below the row above, which the window's own buttons leave little of: here the name has the whole width. */}
+      {chats.length > 0 && (
+        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line pl-2.5 pr-1.5">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" data-testid="side-chat-more" aria-label="More" title="More" className={ICON_BUTTON}>
-                <Ellipsis aria-hidden className="h-4 w-4" />
+              <button type="button" data-testid="side-chat-title" title="All side chats of this thread" className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-semibold text-fg transition-colors hover:bg-hover data-[state=open]:bg-hover">
+                <span className="min-w-0 truncate">{chat?.title ?? 'New side chat'}</span>
+                <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-fg-subtle" />
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-64">
-              <DropdownMenuItem tall data-testid="side-chat-fork" disabled={readOnly || forking || chat.turns.length === 0} onSelect={() => void continueAsThread(chat.id)}>
-                <GitFork aria-hidden className="mt-0.5" />
-                <span className="min-w-0 flex-1">
-                  <span className="block">Continue as thread</span>
-                  <span className="block text-[11px] leading-snug text-fg-muted">A fork that knows this side chat and can use tools</span>
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuItem data-testid="side-chat-copy-all" disabled={chat.turns.length === 0} onSelect={() => copy(sideChatMarkdown(chat))}>
-                <FileText aria-hidden />
-                Copy side chat as Markdown
-              </DropdownMenuItem>
+            <DropdownMenuContent align="start" className="max-h-80 w-72 overflow-y-auto">
+              {[...chats].reverse().map((item) => (
+                <DropdownMenuItem key={item.id} data-testid="side-chat-option" onSelect={() => useSideChats.getState().show(thread.id, item.id)}>
+                  <SlashCommandIcon name="btw" className={cn(unseen?.includes(item.id) && 'text-accent')} />
+                  <span className={cn('min-w-0 flex-1 truncate', item.id === open && 'font-semibold')}>{item.title}</span>
+                  {item.ask?.error === null
+                    ? <LoaderCircle aria-label="Answering" className="animate-spin text-accent motion-reduce:animate-none" />
+                    : <span className="shrink-0 text-[11.5px] tabular-nums text-fg-subtle">{item.turns.length === 1 ? '1 question' : `${item.turns.length} questions`}</span>}
+                </DropdownMenuItem>
+              ))}
               <DropdownMenuSeparator />
-              <DropdownMenuItem destructive data-testid="side-chat-delete" onSelect={() => setDeleting(chat)}>
-                <Trash2 aria-hidden />
-                Delete side chat…
+              <DropdownMenuItem disabled={readOnly} onSelect={() => useSideChats.getState().start(thread.id)}>
+                <Plus aria-hidden />
+                New side chat
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        )}
-        <button type="button" data-testid="side-chat-close" aria-label="Close side chats" title="Close (Esc)" onClick={close} className={ICON_BUTTON}>
-          <X aria-hidden className="h-4 w-4" />
-        </button>
-      </div>
+          <span className="flex-1" />
+          {chat && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button type="button" data-testid="side-chat-more" aria-label="More" title="More" className={ICON_BUTTON}>
+                  <Ellipsis aria-hidden className="h-4 w-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                <DropdownMenuItem tall data-testid="side-chat-fork" disabled={readOnly || forking || chat.turns.length === 0} onSelect={() => void continueAsThread(chat.id)}>
+                  <GitFork aria-hidden className="mt-0.5" />
+                  <span className="min-w-0 flex-1">
+                    <span className="block">Continue as thread</span>
+                    <span className="block text-[11px] leading-snug text-fg-muted">A fork that knows this side chat and can use tools</span>
+                  </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem data-testid="side-chat-copy-all" disabled={chat.turns.length === 0} onSelect={() => copy(sideChatMarkdown(chat))}>
+                  <FileText aria-hidden />
+                  Copy side chat as Markdown
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem destructive data-testid="side-chat-delete" onSelect={() => setDeleting(chat)}>
+                  <Trash2 aria-hidden />
+                  Delete side chat…
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
+        </div>
+      )}
 
       <div role="tabpanel" id="inbox-side-panel" aria-labelledby="inbox-side-tab" className="flex min-h-0 flex-1 flex-col">
         <ChatFileSourceContext.Provider value={files}>
