@@ -78,7 +78,7 @@ function harness() {
       writeFile: async () => { throw new Error('Unexpected file write') },
       copyIn: async () => { throw new Error('Unexpected file copy') },
     },
-    proxyBinary: () => null, opencodeBinary: async () => '', emit: () => undefined,
+    programs: () => null, opencodeBinary: async () => '', emit: () => undefined,
     git: () => async (args) => git.handler?.(args) ?? ({ code: 0, stdout: 'b'.repeat(40) + ' ' + docker.findLast((item) => item.includes('mde-export'))?.at(-1), stderr: '' }),
     links: {
       gate(_host, argv, handlers) {

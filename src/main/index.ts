@@ -508,17 +508,17 @@ if (bridgeLaunch) {
       decrypt: (data: Buffer) => safeStorage.decryptString(data),
     }
     const sandboxSettings = new SandboxSettingsStore(db, keyCipher)
-    // The proxy binaries are built with MDE (scripts/build-sandbox-proxy.mjs) and shipped as resources.
+    // The gate and its helpers are built with MDE (scripts/build-sandbox-proxy.mjs) and shipped as resources.
     const proxyRoot = app.isPackaged ? join(process.resourcesPath, 'sandbox-proxy') : join(app.getAppPath(), 'resources', 'sandbox-proxy')
     const sandboxManager = sandboxes = new SandboxManager({
       db,
       host: defaultSandboxHost,
       settings: sandboxSettings,
       git: (host, directory) => createGitMutationRunner({ ...targetSession(host), path: directory }, directory),
-      proxyBinary: (arch) => {
+      programs: (arch) => {
         if (arch !== 'amd64' && arch !== 'arm64') return null
-        const file = join(proxyRoot, arch, 'mde-sandbox-proxy')
-        return existsSync(file) ? file : null
+        const programs = { gate: join(proxyRoot, arch, 'mde-sandbox-gate'), helper: join(proxyRoot, arch, 'mde-sandbox-proxy') }
+        return existsSync(programs.gate) && existsSync(programs.helper) ? programs : null
       },
       opencodeBinary: (host) => resolveOpenCodeBinary(host, inboxChat?.executable() ?? 'opencode'),
       emit: (state) => {

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -28,6 +29,7 @@ type runningGate struct {
 	web, model Open
 	dns        *fakeDNS
 	spark      bool
+	pid        int
 }
 
 func eachGate(t *testing.T, test func(t *testing.T, g *runningGate)) {
@@ -88,6 +90,7 @@ func startSparkGate(t *testing.T) *runningGate {
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
+	g.pid = command.Process.Pid
 	ended := make(chan error, 1)
 	go func() { ended <- command.Wait() }()
 	t.Cleanup(func() {
@@ -848,6 +851,10 @@ func TestBothSurviveNoise(t *testing.T) {
 		count := 0
 		for end := time.Now().Add(4 * time.Second); time.Now().Before(end); count++ {
 			conn, err := net.Dial("unix", g.root+pick(m, []string{"/web/gate.sock", "/model/gate.sock"}))
+			if errors.Is(err, syscall.EAGAIN) { // more are waiting than Linux keeps
+				time.Sleep(time.Millisecond)
+				continue
+			}
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -872,4 +879,51 @@ func TestBothSurviveNoise(t *testing.T) {
 		pingPong(t, conn, "fine")
 		conn.Close()
 	})
+}
+
+// Nothing permitted needs the upstream proxy's password, so it does not stay in the gate's memory.
+func TestBothForgetThePassword(t *testing.T) {
+	eachGate(t, func(t *testing.T, g *runningGate) {
+		if !g.spark {
+			return // Go's garbage collector decides when
+		}
+		const password = "Basic c2VjcmV0LXBhc3N3b3Jk"
+		m := g.link(t)
+		rules := &Rules{Revision: 1, Allow: []Rule{{Host: "pkg.example"}}, Upstream: &Upstream{Endpoint{"127.0.0.1", 1}, password}}
+		m.rules(rules)
+		g.refused(t, g.web, OpenRequest{Host: "pkg.example", Port: 443}, reasonConnect)
+		if countInMemory(t, g.pid, password) == 0 {
+			t.Fatal("this test does not see the gate's memory")
+		}
+		m.send("state 0", message(msgBlock))
+		m.send("state 0", message(msgAlive).u64(1)) // the gate has gone round once more
+		if count := countInMemory(t, g.pid, password); count != 0 {
+			t.Fatalf("the password is in the gate's memory %d times", count)
+		}
+	})
+}
+
+func countInMemory(t *testing.T, pid int, text string) int {
+	t.Helper()
+	maps, err := os.ReadFile(fmt.Sprintf("/proc/%d/maps", pid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory, err := os.Open(fmt.Sprintf("/proc/%d/mem", pid))
+	if err != nil {
+		t.Skip("not allowed to read another process's memory here")
+	}
+	defer memory.Close()
+	count := 0
+	for _, line := range strings.Split(string(maps), "\n") {
+		var from, to int64
+		var access string
+		if n, _ := fmt.Sscanf(line, "%x-%x %s", &from, &to, &access); n != 3 || !strings.HasPrefix(access, "rw") {
+			continue
+		}
+		raw := make([]byte, to-from)
+		n, _ := memory.ReadAt(raw, from)
+		count += bytes.Count(raw[:n], []byte(text))
+	}
+	return count
 }

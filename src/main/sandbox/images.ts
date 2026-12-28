@@ -18,13 +18,17 @@ const EMPTY_MODEL_CATALOG = '/usr/local/share/mde/models.json'
 /** The folders for the gate's socket files. Docker gives a new volume their owner. */
 export const SOCKET_FOLDERS = ['web', 'model', 'control'] as const
 
+/** The programs in the image of the gate and the helpers, and where they are in it. */
+export const GATE_PROGRAM = '/mde-sandbox-gate'
+export const HELPER_PROGRAM = '/mde-sandbox-proxy'
+
 export const PROXY_DOCKERFILE = [
-  '# MDE sandbox gate and helpers: one static binary, nothing else.',
+  '# MDE sandbox gate and helpers: two static binaries, nothing else.',
   'FROM scratch',
-  'COPY mde-sandbox-proxy /mde-sandbox-proxy',
+  'COPY mde-sandbox-gate mde-sandbox-proxy /',
   'COPY --chown=65534:65534 run/ /run/mde/',
   'USER 65534:65534',
-  'ENTRYPOINT ["/mde-sandbox-proxy"]',
+  `ENTRYPOINT ["${HELPER_PROGRAM}"]`,
   '',
 ].join('\n')
 
@@ -200,8 +204,8 @@ export function agentImageTag(name: string, dockerfile: string, opencodeHash: st
   return `mde-sandbox-${name}:${shortHash(TEMPLATE_VERSION, dockerfile, START_SCRIPT, opencodeHash, ...certificates)}`
 }
 
-export function proxyImageTag(binaryHash: string): string {
-  return `mde-sandbox-proxy:${shortHash(TEMPLATE_VERSION, PROXY_DOCKERFILE, binaryHash)}`
+export function proxyImageTag(...binaryHashes: string[]): string {
+  return `mde-sandbox-proxy:${shortHash(TEMPLATE_VERSION, PROXY_DOCKERFILE, ...binaryHashes)}`
 }
 
 /** Build arguments for the image build's own network access; Docker keeps them out of the image. */

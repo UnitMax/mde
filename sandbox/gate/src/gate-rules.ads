@@ -59,6 +59,11 @@ package Gate.Rules with SPARK_Mode, Pure is
       Credentials        : String (1 .. Max_Credentials) := [others => ' '];
    end record;
 
+   --  Overwrites the proxy's password.
+   procedure Forget_Credentials (P : in out Upstream_Proxy) with
+     Post => P.Used = P'Old.Used and then P.Server = P'Old.Server and then P.Credentials_Length = 0
+             and then (for all C of P.Credentials => C = ' ');
+
    type Rule_Set is record
       Revision     : Unsigned_64 := 0;
       Allow        : Rule_List;

@@ -36,7 +36,7 @@ async function setup(platform: NodeJS.Platform = 'linux') {
   const result = (stdout = '', code = 0) => ({ stdout, code, stderr: '' })
   function open() {
     const manager = new SandboxManager({
-      db, settings, proxyBinary: () => binary, opencodeBinary: async () => 'opencode', emit: () => undefined,
+      db, settings, programs: () => ({ gate: binary, helper: binary }), opencodeBinary: async () => 'opencode', emit: () => undefined,
       platform,
       git: () => async (args) => {
         gitCalls += 1
@@ -176,7 +176,8 @@ it('gives only the gate a network, and each helper only its own socket folder', 
     expect(values(names[part], '--cap-drop')).toEqual(['ALL'])
     expect(values(names[part], '--security-opt')).toEqual(['no-new-privileges'])
     expect(made(names[part])).not.toContain('-p')
-    if (part !== 'agent') expect(made(names[part]).slice(-2)).toEqual([image, part])
+    if (part === 'gate') expect(made(names[part]).slice(-3)).toEqual(['--entrypoint', '/mde-sandbox-gate', image])
+    else if (part !== 'agent') expect(made(names[part]).slice(-2)).toEqual([image, part])
   }
   expect((['gate', 'web', 'model', 'agent'] as const).map((part) => values(names[part], '--network'))).toEqual([[names.egress], ['none'], [`container:${parts.web}`], [`container:${parts.web}`]])
   expect(values(names.web, '-v')).toEqual([`${names.gateWeb}:/run/mde/web:ro,nocopy`])

@@ -57,7 +57,7 @@ describe('the sandbox shell command', () => {
       host: { run: async () => { throw new Error('no Docker call expected') } } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },
-      proxyBinary: () => null,
+      programs: () => null,
       opencodeBinary: async () => '',
       emit: () => undefined,
     })

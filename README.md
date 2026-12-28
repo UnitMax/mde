@@ -109,16 +109,17 @@ Restart MDE and OpenCode afterward.
 
 ### Sandboxes (optional)
 
-Sandbox threads run only in WSL on Windows for now (not on macOS). They need Docker Engine in the WSL distro with
-your user in the `docker` group, and a Linux OpenCode there. Building MDE builds the sandbox proxy with Go, or with the official
-Go image through Docker when Go is not installed (`npm run sandbox-proxy`); set `MDE_SKIP_SANDBOX_PROXY=1` to build
-without it (this also deletes binaries left from an earlier build, so none are packaged). CI checks the proxy and the live sandbox in separate Linux jobs. To repeat them locally, run
-`go vet ./...` and `go test -race -count=1 ./...` in `sandbox/proxy`. From the repository root, run
-`npm run sandbox-proxy` and then `MDE_SANDBOX_LIVE=1 npx --no-install vitest run test/sandbox-live.test.ts`
-with Docker Engine and Linux OpenCode available. The live tests use a local model fixture.
+Sandbox threads run only in WSL on Windows for now (not on macOS). They need Docker Engine in the WSL distro
+with your user in the `docker` group, and a Linux OpenCode there. Building MDE builds the sandbox's gate and
+helpers (`npm run sandbox-proxy`), which needs Docker on the building computer; set `MDE_SKIP_SANDBOX_PROXY=1`
+to build without them (this also deletes binaries left from an earlier build, so none are packaged). CI checks
+the proxy and the live sandbox in separate Linux jobs. To repeat them locally, run `go vet ./...` and `go test
+-race -count=1 ./...` in `sandbox/proxy`. From the repository root, run `npm run sandbox-proxy` and then
+`MDE_SANDBOX_LIVE=1 npx --no-install vitest run test/sandbox-live.test.ts` with Docker Engine and Linux
+OpenCode available. The live tests use a local model fixture.
 
-The sandbox's gate is being rewritten in SPARK, so that its rules are proved and not only tested. It is in
-`sandbox/gate`; sandboxes do not use it yet. `npm run gate` proves it, compares it with the Go gate and checks that the
+The sandbox's gate, the only part with a network, is written in SPARK (`sandbox/gate`), so that its rules are proved
+and not only tested. `npm run gate` repeats the proof, compares the gate with an older one in Go and checks that the
 proof notices mistakes made on purpose. It needs Docker on x86-64 Linux, downloads about 1 GB of tools the first time
 and takes about 8 minutes on 20 cores. The promises are in `sandbox/gate/src/gate-promises.ads`, and what is assumed
 about the network in `gate-net.ads`.

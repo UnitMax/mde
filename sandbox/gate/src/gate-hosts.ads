@@ -30,10 +30,10 @@ package Gate.Hosts with SPARK_Mode, Pure is
       and then Host.Text (Host.Length) in Letter_Or_Digit
       and then (for all I in 2 .. Host.Length - 1 =>
                   (case Host.Text (I) is
-                     when Letter_Or_Digit | '-' => True,
-                     when '.'                   =>
+                     when 'a' .. 'z' | '0' .. '9' | '_' | '-' => True,
+                     when '.'                                 =>
                        Host.Text (I - 1) in Letter_Or_Digit and then Host.Text (I + 1) in Letter_Or_Digit,
-                     when others                => False))
+                     when others                              => False))
       and then (for all I in 1 .. Host.Length - 63 => (for some J in I .. I + 63 => Host.Text (J) = '.')));
 
    --  How an address is written. This is the only spelling the gate takes.

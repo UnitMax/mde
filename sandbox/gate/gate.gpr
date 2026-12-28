@@ -1,15 +1,13 @@
---  The gate. It names no main program on purpose: with one, the prover would leave out the files that the program
---  does not use, and those are the promises.
+--  The gate, for the prover. It names no main program on purpose: with one, the prover would leave out the files that
+--  the program does not use, and those are the promises.
 project Gate is
-   for Languages use ("Ada", "C");
    for Source_Dirs use ("src");
    for Object_Dir use external ("GATE_OUT", "obj") & "/gate";
    for Create_Missing_Dirs use "True";
 
+   --  compile.sh compiles the programs.
    package Compiler is
-      for Default_Switches ("Ada") use ("-gnat2022", "-gnatwa", "-gnatwe", "-gnatyx", "-O2", "-fstack-check");
-      for Default_Switches ("C") use
-        ("-O2", "-std=c17", "-D_GNU_SOURCE", "-Wall", "-Wextra", "-Werror", "-fstack-protector-strong");
+      for Default_Switches ("Ada") use ("-gnat2022");
    end Compiler;
 
    package Prove is

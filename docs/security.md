@@ -642,7 +642,7 @@ cannot start a pile of agents.
 
 ### Sandbox boundary
 
-Sandbox threads (`src/main/sandbox/`, `sandbox/proxy/`) are meant to keep a project's code from leaving the computer
+Sandbox threads (`src/main/sandbox/`, `sandbox/gate/`, `sandbox/proxy/`) are meant to keep a project's code from leaving the computer
 through the agent, while it still reaches the model it needs. The boundary is this computer, not the container:
 MDE itself reads the sandbox's changes, files, Git history and terminal output to show them, and Bring back copies
 one branch into the project, but none of that leaves the computer. Version 1 supports sandboxes only in WSL on
@@ -664,25 +664,28 @@ container isolation itself is Docker's. What MDE adds:
   it reads the project or builds anything. The endpoint is saved with the sandbox, and every later command, including
   terminals, exports and deletion, names it with `docker --host`, so a context switch cannot redirect them. A saved
   endpoint is checked again at each use.
-- **Container identity and isolation.** MDE builds the gate's image from its bundled binary and a scratch Dockerfile
+- **Container identity and isolation.** MDE builds the gate's image from its bundled binaries and a scratch Dockerfile
   and makes the containers with the full image ID from that build and pulling disabled. Before every start and every
   new link to the gate it compares the containers' IDs and image with its record. It also checks what makes them safe:
   each container's network, dropped capabilities, no published ports or devices, and that each sees only its own
   volumes (`isolationProblem`). On a mismatch nothing starts and no rule or key is sent. Bring back works without them.
   This assumes a trusted local Docker daemon, MDE installation, build toolchain and sandbox records.
-  Review the Go version in CI and the fallback builder digest in `scripts/build-sandbox-proxy.mjs`
-  separately from npm advisories. Local builds use Go on PATH when available.
-- **The gate decides.** Only the gate's container has a network (Go standard library, `FROM scratch`, uid 65534,
-  read-only, no capabilities), and it listens on none of its addresses. The helpers and the control link reach it through
+  Review the Go version in CI and the fallback builder digest in `scripts/build-sandbox-proxy.mjs`, and the compiler
+  in `sandbox/gate/compiler.Dockerfile`, separately from npm advisories. Local builds use Go on PATH when available.
+- **The gate decides.** Only the gate's container has a network (SPARK, `FROM scratch`, uid 65534, read-only, no
+  capabilities), and it listens on none of its addresses. That it keeps the rules in this list is proved for every
+  input, except for the few functions that make the system calls (see **The proof** in `docs/architecture.md`). Linux,
+  Docker, the compiler, the DNS server and MDE itself are trusted. The helpers and the control link reach it through
   one socket file each, in volumes the agent's container does not have. Deny rules win, also for model endpoints, then
   allow rules, and anything else is held until the person answers or the time runs out (then refused). A name is
   looked up only once the connection is allowed, since the lookup already sends it out. The gate refuses loopback,
   private, link-local, CGNAT, multicast and other special ranges unless the rule says `private`, IPv6 forms that carry
-  such an IPv4 address (NAT64, 6to4) included. It refuses a name with any such answer, and dials exactly the address it
-  checked. HTTPS is tunnelled, not decrypted, so a rule is a host and port. With an upstream proxy the gate
-  writes the tunnel request itself, for `http://` as well, so a faulty helper cannot name another host; that proxy
-  then looks the name up, and its answer is not checked. An optional upload limit counts everything sent, headers, TLS
-  and proxy setup included, and nothing is sent beyond it. Restarting the gate resets the total.
+  such an IPv4 address (NAT64, 6to4) included. It refuses a name with any such answer, and dials exactly the address
+  it checked. It asks the DNS server for exactly the allowed name; a short name is not completed with a search domain.
+  HTTPS is tunnelled, not decrypted, so a rule is a host and port. With an upstream proxy the gate writes the tunnel
+  request itself, for `http://` as well, so a faulty helper cannot name another host; that proxy then looks the name
+  up, and its answer is not checked. An optional upload limit counts everything sent, headers, TLS and proxy setup
+  included, and nothing is sent beyond it. Restarting the gate resets the total.
 - **Network warnings.** Both allow-list editors and the approval cards remind users that any allowed
   destination can receive sandbox data. They highlight known upload services and flag broad wildcard
   rules separately. The list is advisory. Unlisted hosts can also receive data, and the warnings do

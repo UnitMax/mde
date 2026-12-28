@@ -257,16 +257,39 @@ function themeNoticeLines() {
   return lines
 }
 
-/** The sandbox proxy (`sandbox/proxy`) is a Go program built with the standard library only; its binary carries the Go runtime. */
+/** The sandbox's helpers (`sandbox/proxy`) are a Go program built with the standard library only; its binary carries the Go runtime. */
 function goNoticeLines() {
   const text = readFileSync(join(themeLicenseDirectory, 'go-LICENSE'), 'utf8').replace(/\r\n/g, '\n').trimEnd()
   return [
     '## Go',
     '',
-    'The sandbox proxy shipped with MDE (`sandbox-proxy/<arch>/mde-sandbox-proxy`, built from `sandbox/proxy`) is written in Go and uses only its standard library, which is compiled into the binary. Source: https://go.dev/',
+    'The helpers of a sandbox’s gate shipped with MDE (`sandbox-proxy/<arch>/mde-sandbox-proxy`, built from `sandbox/proxy`) are written in Go and use only its standard library, which is compiled into the binary. Source: https://go.dev/',
     '',
     '~~~text',
     text,
+    '~~~',
+  ]
+}
+
+/** The gate (`sandbox/gate`) is linked with the Ada run-time library and the C library. */
+function gateNoticeLines() {
+  const text = (file) => readFileSync(join(themeLicenseDirectory, file), 'utf8').replace(/\r\n/g, '\n').trimEnd()
+  return [
+    '## GNAT run-time library and GNU C library',
+    '',
+    'The sandbox gate shipped with MDE (`sandbox-proxy/<arch>/mde-sandbox-gate`, built from `sandbox/gate`) contains parts of two libraries, as Debian 13 builds them:',
+    '',
+    '- the GNAT run-time library of GCC 14 (https://gcc.gnu.org/), under the GNU General Public License version 3 with the GCC Runtime Library Exception below, which permits this use;',
+    '- the GNU C Library (https://www.gnu.org/software/libc/), under the GNU Lesser General Public License version 2.1 below.',
+    '',
+    'Their source is at https://sources.debian.org/src/gcc-14/ and https://sources.debian.org/src/glibc/. The source of the gate is in MDE’s repository. To link it with another version of these libraries, change `sandbox/gate/compiler.Dockerfile` and run `npm run sandbox-proxy`.',
+    '',
+    '~~~text',
+    text('gcc-runtime-exception'),
+    '~~~',
+    '',
+    '~~~text',
+    text('LGPL-2.1'),
     '~~~',
   ]
 }
@@ -299,6 +322,8 @@ export function renderThirdPartyNotices() {
     ...themeNoticeLines(),
     '',
     ...goNoticeLines(),
+    '',
+    ...gateNoticeLines(),
     '',
     '## Locked package inventory',
     '',

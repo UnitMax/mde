@@ -69,7 +69,10 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       host: defaultSandboxHost,
       settings,
       git: (host, directory) => createGitMutationRunner({ ...targetSession(host), path: directory }, directory),
-      proxyBinary: (arch) => join(__dirname, '..', 'resources', 'sandbox-proxy', arch, 'mde-sandbox-proxy'),
+      programs: (arch) => {
+        const folder = join(__dirname, '..', 'resources', 'sandbox-proxy', arch)
+        return { gate: join(folder, 'mde-sandbox-gate'), helper: join(folder, 'mde-sandbox-proxy') }
+      },
       opencodeBinary: (host) => resolveOpenCodeBinary(host, 'opencode'),
       emit: () => undefined,
     })
@@ -186,6 +189,68 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect((await inside(names.agent, ['sh', '-c', 'env; cat /etc/mde/config/opencode.json'])).stdout).not.toContain('real-key')
     expect(execFileSync('docker', ['inspect', names.gate, names.web, names.model, names.agent], { encoding: 'utf8' })).not.toContain('real-key')
   }, 60_000)
+
+  // The agent knows an address on this computer and tries to get there through the parts it may talk to.
+  it('leaves no way round the rules through the helpers', async () => {
+    const names = sandboxNames(sandboxId)
+    expect(execFileSync('docker', ['inspect', '--format', '{{.Path}} {{.Args}}', names.gate], { encoding: 'utf8' }).trim()).toBe('/mde-sandbox-gate []')
+    const hits: string[] = []
+    const secret = createServer((request, response) => { hits.push(`${request.headers.host} ${request.url}`); response.end('secret') })
+    await new Promise<void>((resolve) => secret.listen(18100, HOST_BRIDGE, resolve))
+    const [a, b, c, d] = HOST_BRIDGE.split('.').map(Number) as [number, number, number, number]
+    const number = ((a << 24) | (b << 16) | (c << 8) | d) >>> 0
+    const hex = (value: number) => value.toString(16).padStart(2, '0')
+    // One raw request to a helper, as it is; curl would tidy it up first.
+    const raw = (port: number, text: string) => promisify(execFile)('docker', ['exec', '-e', `REQUEST=${text}`, names.agent, 'perl', '-MIO::Socket::INET', '-e',
+      `my $s = IO::Socket::INET->new(PeerAddr => "127.0.0.1:${port}", Timeout => 3) or exit; print $s $ENV{REQUEST}; $s->shutdown(1); alarm 9; print while <$s>;`], { encoding: 'utf8' })
+      .then(({ stdout }) => stdout, (error: { stdout?: string }) => error.stdout ?? '')
+    try {
+      // The address is allowed, but not as a local one: that needs a rule of its own.
+      await manager.setRules(sandboxId, [{ host: HOST_BRIDGE, port: 0 }, { host: 'allowed.example', port: 0 }, { host: '*.allowed.example', port: 0 }])
+      const spellings = [
+        HOST_BRIDGE, String(number), `0x${number.toString(16)}`, `${a}.${b}.${c * 256 + d}`, `0${a.toString(8)}.${b}.${c}.${d}`, `${a}.${b}.${c}.${d}.`,
+        `[::ffff:${HOST_BRIDGE}]`, `[::ffff:${hex(a)}${hex(b)}:${hex(c)}${hex(d)}]`, `[::${hex(a)}${hex(b)}:${hex(c)}${hex(d)}]`,
+        `[64:ff9b::${hex(a)}${hex(b)}:${hex(c)}${hex(d)}]`, `[2002:${hex(a)}${hex(b)}:${hex(c)}${hex(d)}::1]`,
+        'localhost', '127.0.0.1', '0.0.0.0', '[::1]', '[::]', '169.254.169.254', 'HOST.docker.internal.', 'gateway.docker.internal',
+      ]
+      const target = `${HOST_BRIDGE}:18100`
+      const answers = await Promise.all([
+        ...spellings.flatMap((host) => [
+          curl(['--globoff', '--proxytunnel', `http://${host}:18100/tunnel`]),
+          curl(['--globoff', '-H', 'Host: allowed.example', `http://${host}:18100/plain`]),
+        ]),
+        curl([`http://allowed.example@${target}/user`]),
+        curl(['-H', `Host: ${target}`, 'http://allowed.example:18100/header']),
+        curl(['--resolve', `allowed.example:18100:${HOST_BRIDGE}`, 'http://allowed.example:18100/resolve']),
+        curl(['--connect-to', `allowed.example:18100:${target}`, '--proxytunnel', 'http://allowed.example:18100/connect-to']),
+        raw(3128, `CONNECT allowed.example:443@${target} HTTP/1.1\r\nHost: allowed.example\r\n\r\n`),
+        raw(3128, `CONNECT ${target}\tallowed.example:443 HTTP/1.1\r\nHost: allowed.example:443\r\n\r\n`),
+        raw(3128, `CONNECT allowed.example:443 HTTP/1.1\r\nHost: ${target}\r\n\r\nCONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+        raw(3128, `GET /relative HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+        raw(3128, `GET http://allowed.example/ HTTP/1.1\r\nHost: ${target}\r\nContent-Length: 0\r\n\r\nGET http://${target}/second HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+        raw(18032, `GET http://${target}/model HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+        raw(18032, `CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+        raw(18032, `GET /models/@${target}/model HTTP/1.1\r\nHost: ${target}\r\n\r\n`),
+      ])
+      expect(answers.filter((answer) => /secret|^200/.test(answer))).toEqual([])
+      expect(hits).toEqual([])
+
+      // The helpers' ports and processes are out of reach.
+      const agent = (script: string) => promisify(execFile)('docker', ['exec', names.agent, 'perl', '-MIO::Socket::INET', '-e', script], { encoding: 'utf8' })
+      for (const port of [3128, 18032]) {
+        expect((await agent(`print IO::Socket::INET->new(LocalAddr => "127.0.0.1:${port}", Listen => 1, ReuseAddr => 1, ReusePort => 1) ? "taken" : "refused"`)).stdout).toBe('refused')
+      }
+      expect((await promisify(execFile)('docker', ['exec', names.agent, 'sh', '-c', 'cat /proc/[0-9]*/cmdline | tr "\\0" " "'], { encoding: 'utf8' })).stdout).not.toContain('mde-sandbox-')
+
+      // With a rule that says so the same service is reached, so the attempts above were real ones.
+      await manager.setRules(sandboxId, [{ host: HOST_BRIDGE, port: 18100, private: true }])
+      expect(await curl([`http://${target}/allowed`])).toMatch(/^200$/)
+      expect(hits).toEqual([`${target} /allowed`])
+    } finally {
+      await manager.setRules(sandboxId, [])
+      await new Promise((resolve) => secret.close(resolve))
+    }
+  }, 120_000)
 
   it('stops the model with a deny rule, and lets it go on without', async () => {
     const settings = await manager.settingsView()

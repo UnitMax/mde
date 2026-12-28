@@ -70,12 +70,50 @@ jobs:
           # Fails now, before any build, when this version was already published or its tag is on another commit.
           node scripts/draft-release.mjs check "v$(node -p "require('./package.json').version")" "$GITHUB_SHA"
 
-  macos:
+  # The programs of a sandbox run on Linux and need Docker to build, which the other two runners do not have for it.
+  sandbox:
     needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out the commit to release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.14'
+          cache: false
+
+      - name: Build the gate and its helpers
+        run: npm run sandbox-proxy
+
+      - name: Upload them for the builds
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sandbox-programs
+          path: resources/sandbox-proxy
+          if-no-files-found: error
+          retention-days: 3
+
+  macos:
+    needs: [prepare, sandbox]
     outputs:
       version: ${{ steps.release.outputs.version }}
     runs-on: macos-15
     timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # for the sandbox programs
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -92,12 +130,6 @@ jobs:
           node-version: '24.21.0'
           architecture: arm64
           package-manager-cache: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.25.14'
-          cache: false
 
       - name: Validate version and runner
         id: release
@@ -139,6 +171,13 @@ jobs:
           path: ${{ runner.temp }}/voice-helper
           key: voice-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('native/voice/**', 'scripts/build-voice.cjs', '.github/workflows/build-release.yml') }}
 
+      - name: Fetch the sandbox programs built from this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name sandbox-programs --dir resources/sandbox-proxy
+          echo MDE_SANDBOX_PROXY_PREBUILT=1 >> "$GITHUB_ENV"
+
       - name: Build and audit the DMG
         env:
           MDE_VOICE_PREBUILT: ${{ steps.voice.outputs.cache-hit == 'true' && format('{0}/voice-helper', runner.temp) || '' }}
@@ -179,11 +218,14 @@ jobs:
           compression-level: 0
 
   windows:
-    needs: prepare
+    needs: [prepare, sandbox]
     runs-on: windows-2025
     timeout-minutes: 30
     outputs:
       version: ${{ steps.release.outputs.version }}
+    permissions:
+      contents: read
+      actions: read # for the sandbox programs
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       CSC_IDENTITY_AUTO_DISCOVERY: 'false'
@@ -200,12 +242,6 @@ jobs:
           node-version: '24.21.0'
           architecture: x64
           package-manager-cache: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version: '1.25.14'
-          cache: false
 
       - name: Validate version and runner
         id: release
@@ -258,6 +294,13 @@ jobs:
           if ($process.ExitCode -ne 0) { throw 'Vulkan SDK installation failed' }
           "VULKAN_SDK=$([Environment]::GetEnvironmentVariable('VULKAN_SDK', 'Machine'))" >> $env:GITHUB_ENV
 
+      - name: Fetch the sandbox programs built from this commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name sandbox-programs --dir resources/sandbox-proxy
+          echo MDE_SANDBOX_PROXY_PREBUILT=1 >> "$GITHUB_ENV"
+
       - name: Build and audit the ZIP without publishing
         env:
           MDE_VOICE_PREBUILT: ${{ steps.voice.outputs.cache-hit == 'true' && format('{0}/voice-helper', runner.temp) || '' }}
@@ -281,7 +324,9 @@ jobs:
           $required = @(
             'mde.exe', 'resources/app.asar', 'resources/LICENSE', 'resources/THIRD_PARTY_NOTICES.md',
             'resources/voice/cpu/voice.exe', 'resources/voice/gpu/voice.exe',
+            'resources/sandbox-proxy/amd64/mde-sandbox-gate',
             'resources/sandbox-proxy/amd64/mde-sandbox-proxy',
+            'resources/sandbox-proxy/arm64/mde-sandbox-gate',
             'resources/sandbox-proxy/arm64/mde-sandbox-proxy',
             'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty.node',
             'resources/app.asar.unpacked/node_modules/node-pty/prebuilds/win32-x64/conpty/conpty.dll',

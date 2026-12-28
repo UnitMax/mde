@@ -33,6 +33,7 @@ extraResources:
     to: THIRD_PARTY_NOTICES.md
   - from: resources/sandbox-proxy
     to: sandbox-proxy
+    filter: ['**/mde-sandbox-*']
 win:
   icon: build/icon.ico
   # node-pty contains native files, so electron-builder would otherwise unpack

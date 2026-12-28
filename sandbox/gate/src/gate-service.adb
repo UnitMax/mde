@@ -88,6 +88,9 @@ package body Gate.Service with SPARK_Mode, Refined_State => (Memory => (Current_
          --  Time and MDE come first, so that silence and Block count before anything else is sent.
          Pass_Time (Current_Rules, State);
          Hear (MDE, Current_Rules, State, Ready.Link_Read);
+         if not State.In_Force and then Current_Rules.Upstream.Credentials_Length > 0 then
+            Forget_Credentials (Current_Rules.Upstream);   --  nothing is permitted, so nothing needs it
+         end if;
 
          for C in Slot loop
             pragma Loop_Invariant (Is_Sound (Current_Rules, State));

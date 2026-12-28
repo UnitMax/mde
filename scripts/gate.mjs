@@ -10,11 +10,11 @@
 //
 // Needs Docker on x86-64 Linux. The first run downloads about 1 GB of tools (sandbox/gate/Dockerfile).
 import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { compileGate, gateImage } from './sandbox-gate-compiler.mjs'
 import { breaks } from '../sandbox/gate/breaks.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -38,9 +38,7 @@ const run = (command, args) => new Promise((resolve) => {
     resolve({ ok: !error, output: stdout + stderr }))
 })
 
-const tag = createHash('sha256')
-  .update(readFileSync(join(gate, 'Dockerfile'))).update(readFileSync(join(gate, 'tools.sha256'))).digest('hex').slice(0, 16)
-const image = `mde-gate-tools:${tag}`
+const image = await gateImage('mde-gate-tools', 'Dockerfile', 'tools.sha256')
 
 function inTools(source, out, command) {
   mkdirSync(out, { recursive: true })
@@ -82,9 +80,12 @@ async function prove(jobs) {
 
 async function compare() {
   const out = join(work, 'build')
-  const built = await inTools(gate, out, ['gprbuild', '-q', '-p', '-P', 'programs.gpr'])
-  if (!built.ok) return { ok: false, text: built.output }
-  for (const program of ['gate_check', 'gate_main']) chmodSync(join(out, program), 0o755)
+  // The same compiler and switches as for the gate MDE ships.
+  try {
+    await compileGate(out, ['gate_check', 'gate_main'].map((main) => ({ arch: 'amd64', main, name: main })))
+  } catch (error) {
+    return { ok: false, text: error.message }
+  }
   const { ok, output } = await run('docker', ['run', '--rm', '--network', 'none', '-v', `${proxy}:/src:ro`, '-v', `${out}:/gate:ro`,
     '-w', '/src', '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly', '-e', 'GATE_CHECK=/gate/gate_check', '-e', 'GATE_MAIN=/gate/gate_main',
     GO_IMAGE, 'go', 'test', '-count=1', '-run', '^Test(Spark|Both)', '-v', '.'])
@@ -156,14 +157,6 @@ async function tryBreaks(atOnce, jobs) {
   return { ok: true, text: `${results.length} mistakes, all caught\n${results.map((result) => `    ${result.text}`).join('\n')}` }
 }
 
-if (!(await run('docker', ['image', 'inspect', image])).ok) {
-  console.log('Building the tools image (about 1 GB, only once)…')
-  const { ok, output } = await run('docker', ['build', '-q', '-t', image, gate])
-  if (!ok) {
-    console.error(output)
-    process.exit(1)
-  }
-}
 const cores = availableParallelism()
 const parts = {
   prove: () => prove(Math.max(2, Math.floor(cores / 2))),

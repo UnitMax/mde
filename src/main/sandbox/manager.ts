@@ -39,6 +39,8 @@ import type { SandboxHost } from './host'
 import {
   AGENT_UID,
   PROXY_ALIAS,
+  GATE_PROGRAM,
+  HELPER_PROGRAM,
   PROXY_DOCKERFILE,
   PROXY_PORT,
   SOCKET_FOLDERS,
@@ -118,8 +120,8 @@ export interface SandboxManagerDependencies {
   settings: SandboxSettingsStore
   /** A Git runner in a host directory: hardened, may change the repository (bundle, unbundle, update-ref). */
   git(host: HostTarget, directory: string): GitCommandRunner
-  /** The proxy binary for a Docker architecture (`amd64`, `arm64`), or null when MDE was built without it. */
-  proxyBinary(arch: string): string | null
+  /** The gate and its helpers for a Docker architecture (`amd64`, `arm64`), or null when MDE was built without them. */
+  programs(arch: string): { gate: string; helper: string } | null
   /** The OpenCode binary to put into images: its path on the host, resolved from the configured executable. */
   opencodeBinary(host: HostTarget): Promise<string>
   /** Tells the renderer that a sandbox's state changed. */
@@ -462,7 +464,7 @@ export class SandboxManager {
     if (problem) return { available: false, configured, reason: problem }
     try {
       const arch = await this.dockerArch(host)
-      if (!this.dependencies.proxyBinary(arch)) return { available: false, configured, reason: `This MDE build has no sandbox proxy for ${arch}.` }
+      if (!this.dependencies.programs(arch)) return { available: false, configured, reason: `This MDE build has no sandbox proxy for ${arch}.` }
       return { available: true, configured }
     } catch (error) {
       return { available: false, configured, reason: error instanceof Error ? error.message : String(error) }
@@ -500,14 +502,15 @@ export class SandboxManager {
 
   private async ensureProxyImage(on: { host: HostTarget; docker?: string | undefined }, arch: string): Promise<string> {
     const { host } = on
-    const binary = this.dependencies.proxyBinary(arch)
-    if (!binary) throw new Error(`This MDE build has no sandbox proxy for ${arch}.`)
-    const tag = proxyImageTag(shortHash(await fs.readFile(binary)))
+    const programs = this.dependencies.programs(arch)
+    if (!programs) throw new Error(`This MDE build has no sandbox proxy for ${arch}.`)
+    const tag = proxyImageTag(shortHash(await fs.readFile(programs.gate)), shortHash(await fs.readFile(programs.helper)))
     // A matching tag alone proves nothing. Build from the bundled binary even on
     // cache hits and use only the immutable ID returned by this build.
     const context = await this.dependencies.host.tempDir(host)
     try {
-      await this.dependencies.host.copyIn(host, binary, `${context}/mde-sandbox-proxy`, 0o755)
+      await this.dependencies.host.copyIn(host, programs.gate, `${context}${GATE_PROGRAM}`, 0o755)
+      await this.dependencies.host.copyIn(host, programs.helper, `${context}${HELPER_PROGRAM}`, 0o755)
       const made = await this.dependencies.host.run(host, ['mkdir', '-p', '--', ...SOCKET_FOLDERS.map((name) => `${context}/run/${name}`)])
       if (made.code !== 0) throw new Error('Could not prepare the sandbox proxy image.')
       await this.dependencies.host.writeFile(host, `${context}/Dockerfile`, PROXY_DOCKERFILE)
@@ -689,7 +692,7 @@ export class SandboxManager {
     const gate = await create([
       '--name', names.gate, '--network', names.egress, '--add-host', 'host.docker.internal:host-gateway', ...small,
       '-v', `${names.gateWeb}:/run/mde/web`, '-v', `${names.gateModel}:/run/mde/model`, '-v', `${names.gateControl}:/run/mde/control`,
-      record.proxyImage, 'gate',
+      '--entrypoint', GATE_PROGRAM, record.proxyImage,
     ], 'Could not create the sandbox’s gate.')
     // The web helper brings the network the agent and the model helper join: a loopback device and nothing else. Its
     // host and DNS files are theirs as well. Docker would copy the host's DNS settings, which name the host's networks.
@@ -933,7 +936,7 @@ export class SandboxManager {
       live.configured = undefined
       // In this order: the helpers' network first, and both helpers before the agent, which could take their ports.
       await this.dockerOk(record, ['start', gate, web, model], 'Could not start the sandbox’s gate.')
-      const chat = live.chat = live.chat?.open ? live.chat : this.links.chat(record.host, await this.dockerArgv(record, ['exec', '-i', web, '/mde-sandbox-proxy', 'chat']))
+      const chat = live.chat = live.chat?.open ? live.chat : this.links.chat(record.host, await this.dockerArgv(record, ['exec', '-i', web, HELPER_PROGRAM, 'chat']))
       await Promise.all([
         this.queuePolicy(() => this.applyPolicy(record)).then(() => {
           if (!live.revision) throw new Error(live.policyWarning ?? 'The sandbox’s gate did not confirm the network rules.')
@@ -1149,7 +1152,7 @@ export class SandboxManager {
       if (live.configured !== hash) {
         live.configured = undefined
         // Through standard input: a key among a command's arguments could be read by other programs.
-        await this.links.send(record.host, await this.dockerArgv(record, ['exec', '-i', record.parts!.model, '/mde-sandbox-proxy', 'configure']), config)
+        await this.links.send(record.host, await this.dockerArgv(record, ['exec', '-i', record.parts!.model, HELPER_PROGRAM, 'configure']), config)
         live.configured = hash
       }
       if (live.gate !== gate) throw new Error('The link to the sandbox’s gate ended.')

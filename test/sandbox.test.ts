@@ -465,7 +465,7 @@ describe('sandbox overview', () => {
       } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },
-      proxyBinary: () => null,
+      programs: () => null,
       opencodeBinary: async () => '',
       emit: () => undefined,
     })
@@ -504,7 +504,7 @@ describe('deleting a sandbox', () => {
       host: { run: localDocker(async (_host: unknown, argv: string[]) => { calls.push(argv); return { stdout: '', stderr: '', ...run(argv) } }) } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },
-      proxyBinary: () => null,
+      programs: () => null,
       opencodeBinary: async () => '',
       emit: () => undefined,
     })
@@ -567,7 +567,7 @@ describe('stopping a sandbox', () => {
       host: { run: localDocker(async (_host: unknown, argv: string[]) => { calls.push(argv[1]!); return { stdout: '', stderr: '', ...run(argv) } }) } as never,
       settings: {} as never,
       git: () => { throw new Error('no git') },
-      proxyBinary: () => null,
+      programs: () => null,
       opencodeBinary: async () => '',
       emit: () => undefined,
       stopped: (id) => stopped.push(id),

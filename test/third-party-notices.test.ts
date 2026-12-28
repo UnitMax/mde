@@ -97,7 +97,7 @@ describe('third-party notice package selection', () => {
       }
       await cp(resolve('scripts/license-overrides/voice'), join(directory, 'scripts/license-overrides/voice'), { recursive: true })
       // And the Go license, for the sandbox proxy binary.
-      await copyFile(resolve('scripts/license-overrides/go-LICENSE'), join(directory, 'scripts', 'license-overrides', 'go-LICENSE'))
+      for (const file of ['go-LICENSE', 'gcc-runtime-exception', 'LGPL-2.1']) await copyFile(resolve('scripts/license-overrides', file), join(directory, 'scripts', 'license-overrides', file))
       await writeFile(join(directory, 'package-lock.json'), JSON.stringify({ packages: { '': {} } }))
       await run(process.execPath, [script])
       const notices = join(directory, 'THIRD_PARTY_NOTICES.md')

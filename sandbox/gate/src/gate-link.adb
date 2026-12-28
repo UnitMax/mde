@@ -222,6 +222,7 @@ package body Gate.Link with SPARK_Mode is
          Put_Text (L.Output, "the gate does not take these rules");
          End_Message (L.Output, At_Byte);
       end if;
+      Forget_Credentials (L.Rules.Rules.Upstream);   --  the draft is done with
    end Handle_Rules_End;
 
    procedure Handle (L : in out Link_State; R : in out Rule_Set; S : in out Gate_State; M : Bytes; Lost : out Boolean)
@@ -272,8 +273,10 @@ package body Gate.Link with SPARK_Mode is
    is
    begin
       L.In_Count := 0;
+      L.In_Data := [others => 0];
       L.Output.Count := 0;
       L.Rules.Started := False;
+      Forget_Credentials (L.Rules.Rules.Upstream);
       L.Next := 1;
       L.Asked := [others => 0];
       L.Has_More := False;
@@ -334,6 +337,7 @@ package body Gate.Link with SPARK_Mode is
             Rest   : constant Natural := L.In_Count - Length - 2;
          begin
             L.In_Data (1 .. Rest) := L.In_Data (Length + 3 .. L.In_Count);
+            L.In_Data (Rest + 1 .. L.In_Count) := [others => 0];   --  it may have been the proxy's password
             L.In_Count := Rest;
             Handle (L, R, S, M, Lost);
          end;

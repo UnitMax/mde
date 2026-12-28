@@ -67,9 +67,8 @@ checked its contents. Drive roots, home directories, the source checkout, and pa
 symlinks or junctions are refused. The staging `dist` is emptied before each run, so it only ever holds the
 artifacts of the build you just made. The first build runs `npm ci`; later builds reuse the
 Windows `node_modules` directory until the dependency or native build inputs change.
-Before syncing, it builds the sandbox egress proxy (a Linux binary) in WSL with Go or Docker,
-because Windows usually has neither; the Windows build then uses those binaries and fails if
-they are missing or older than `sandbox/proxy`. Set `MDE_SKIP_SANDBOX_PROXY=1` to build without
+Before syncing, it builds the sandbox's gate and helpers (Linux binaries) in WSL, which needs Docker there;
+the Windows build then uses those binaries and fails if they are missing or made from another source. Set `MDE_SKIP_SANDBOX_PROXY=1` to build without
 sandboxes.
 
 ## Prepare the release
@@ -140,7 +139,8 @@ The staging `dist` is still emptied first, including any ZIP from an earlier run
 
 Repeat builds keep Windows TypeScript's incremental data in staging. When WSL uses
 Docker, Go reuses its compiler cache under `node_modules/.cache/sandbox-proxy-go`
-in the checkout. The proxy still builds for both architectures on every run.
+in the checkout. The gate's compiler is a Docker image that is built once. Both programs still build for
+both architectures on every run.
 
 Windows `--dir` builds reuse CPU and GPU voice helpers separately. Each cached
 executable is checked against its stored digest and the current native sources,

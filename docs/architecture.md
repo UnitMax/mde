@@ -1079,8 +1079,8 @@ plain `:hover` rule, so the pointer sets a `data-scrollbar-shown` attribute on e
 A thread can run in a **Sandbox** instead of the folder or a worktree (the third choice of the new-thread page's
 place picker, for Git projects on a host where Docker answers). The sandbox is a Docker container with a copy of one
 branch and its own OpenCode. It has no network; another container, the **gate**, is its only way out. Code:
-`src/main/sandbox/` (manager, images, settings, host runner, the pipes into a sandbox), `sandbox/proxy/` (the gate and
-its helpers, Go), `src/shared/sandbox.ts`, and in the
+`src/main/sandbox/` (manager, images, settings, host runner, the pipes into a sandbox), `sandbox/gate/` (the gate,
+SPARK), `sandbox/proxy/` (its helpers, Go), `src/shared/sandbox.ts`, and in the
 renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and its waiting connections as cards
 beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from **Sandboxes** at the foot of the Inbox's
 thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
@@ -1142,8 +1142,8 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   bridge, Open in VS Code / File Explorer, Fetch, worktrees and threads started by agents (`hostTarget()` throws
   for such a target).
 - **Making one** (`SandboxManager.create`). The gate and the helpers share one image: `FROM scratch` plus the
-  binary MDE ships (`resources/sandbox-proxy/<arch>`, built by `scripts/build-sandbox-proxy.mjs`), whose first argument
-  names the part. The manager runs the build even if a matching tag exists, creates the containers by the returned image
+  two binaries MDE ships (`resources/sandbox-proxy/<arch>`, built by `scripts/build-sandbox-proxy.mjs`):
+  `mde-sandbox-gate`, and `mde-sandbox-proxy`, whose first argument names the helper. The manager runs the build even if a matching tag exists, creates the containers by the returned image
   ID and saves all IDs in the sandbox's record (`parts`). The stack image starts from the configured base image, adds Git and a few
   tools, the extra certificates and package mirrors, a uid-1000 user, the start script, and the host's own Linux
   OpenCode binary (found through the login shell, like service discovery). Every base image must be Debian or
@@ -1202,7 +1202,15 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   whether to ask first) and gets "opened" or a reason. After that the socket carries the connection's bytes. The gate
   knows who asks by the socket file, which is mounted only into that helper's container. The messages are short and
   binary (`sandbox/proxy/wire.go`, `src/main/sandbox/gate-wire.ts`; `testdata/wire.json` holds both to the same bytes),
-  because this gate is to be replaced by one with a formal proof.
+  so that the gate has little to read.
+- **The proof.** The gate (`sandbox/gate/src/`) is written in SPARK, a part of Ada whose tools prove statements about
+  the code for every input. `gate-rules.ads` says what the rules mean and `gate-state.ads` when the network may be used.
+  `gate-promises.ads` has the promises: nothing without permission, deny wins, local addresses stay closed, and so on.
+  All network calls are in `gate-net.adb` and `gate_net.c`. They are not proved; `gate-net.ads` says what is assumed
+  about them, and what the rest of the gate has to prove before each call. `gate-service.adb` is the one loop: it waits,
+  looks at the clock, handles MDE's messages and then the connections, one thing at a time. It has no threads, takes no
+  memory while it runs and has room for 272 connections. `npm run gate` repeats the proof, compares the gate with an
+  older one in Go (still in `sandbox/proxy`, only for that) and breaks the code on purpose in ways the proof has to notice.
 - **Pipes instead of ports.** Nothing of a sandbox listens on this computer. `SandboxHost.open` keeps a Docker command
   running (through `wsl.exe` on Windows) and uses its input and output. `GateLink` speaks the gate's messages over
   the control link, whose container is made with the others and runs only while MDE is connected. `ChatPipe` is a
