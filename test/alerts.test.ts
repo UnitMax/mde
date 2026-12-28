@@ -250,6 +250,39 @@ describe('createAlerts taskbar', () => {
     expect(send).toHaveBeenCalledExactlyOnceWith({ indicator: null })
   })
 
+  it.each(['brief', 'until-focus'] as const)('stops a flash (%s) once what it asked for was answered without the window, as from a toast', (flash) => {
+    const { alerts, send, context } = setup({ flash })
+    const asks = thread({ status: 'attention', attentionReason: 'permission' })
+    context.threads = [asks]
+    alerts.threadChanged(thread(), asks)
+    alerts.refresh()
+    send.mockClear()
+    context.threads = [thread()]
+    alerts.threadChanged(asks, thread())
+    alerts.refresh()
+    expect(send).toHaveBeenCalledExactlyOnceWith({ indicator: null, flash: 'none' })
+    // The same thread being done is news again.
+    context.threads = [finished]
+    alerts.threadChanged(thread(), finished)
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ indicator: { tone: 'done', count: 1 } }))
+    expect(send.mock.lastCall![0].flash).not.toBe('none')
+  })
+
+  it('goes on flashing while another thread it asked for still waits, and stops when that is read', () => {
+    const { alerts, send, context } = setup()
+    const asks = thread({ id: 'b', status: 'attention', attentionReason: 'question' })
+    context.threads = [finished, asks]
+    alerts.threadChanged(thread(), finished)
+    alerts.threadChanged(thread({ id: 'b' }), asks)
+    send.mockClear()
+    context.threads = [finished, thread({ id: 'b' })]
+    alerts.refresh()
+    expect(send).toHaveBeenCalledExactlyOnceWith({ indicator: { tone: 'done', count: 1 } })
+    context.threads = [{ ...finished, readAt: 300 }, thread({ id: 'b' })]
+    alerts.refresh()
+    expect(send).toHaveBeenLastCalledWith({ indicator: null, flash: 'none' })
+  })
+
   it('stops a flash that was turned off in the settings', () => {
     const { alerts, send, context, settings } = setup({ flash: 'until-focus' })
     context.threads = [finished]

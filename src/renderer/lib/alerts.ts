@@ -72,6 +72,8 @@ export function createAlerts(dependencies: AlertDependencies): Alerts {
   // The taskbar starts with nothing on it.
   let lastIndicator = 'null'
   let flashing = false
+  // The threads the button flashes for, as they were when they asked.
+  const flashingFor = new Map<string, InboxThread>()
 
   const send = (request: TaskbarAttentionRequest): void => {
     // A colour that is unchanged is not sent again. A flash is an event, so a new one always is, and a stop is
@@ -84,6 +86,12 @@ export function createAlerts(dependencies: AlertDependencies): Alerts {
     if (starting) flashing = true
     if (request.flash === 'none') flashing = false
     dependencies.send({ indicator: request.indicator, ...(starting || stopping ? { flash: request.flash } : {}) })
+  }
+
+  /** Whether a thread the button flashes for was dealt with without the window: answered from its toast, say, or read. */
+  const settled = (asked: InboxThread): boolean => {
+    const now = dependencies.threads().find((thread) => thread.id === asked.id)
+    return !now || !inboxThreadListed(now) || now.status !== asked.status || (now.status !== 'attention' && now.readAt > asked.readAt)
   }
 
   // Always shown while there is something to show, focused or not: a badge that vanishes when the window is
@@ -110,12 +118,15 @@ export function createAlerts(dependencies: AlertDependencies): Alerts {
       }
 
       const flash = focused ? 'none' : flashMode(settings)
+      if (flash !== 'none') flashingFor.set(next.id, next)
       send({ indicator: indicator(settings), ...(flash !== 'none' ? { flash } : {}) })
     },
     refresh() {
       const settings = dependencies.settings()
-      // The window being used ends any flashing; so does turning it off.
-      const stop = dependencies.focused() || settings.flash === 'off'
+      for (const [id, asked] of flashingFor) if (settled(asked)) flashingFor.delete(id)
+      // The window being used ends any flashing; so does turning it off, and the last thread it was for being dealt with.
+      const stop = dependencies.focused() || settings.flash === 'off' || flashingFor.size === 0
+      if (stop) flashingFor.clear()
       send({ indicator: indicator(settings), ...(stop ? { flash: 'none' as const } : {}) })
     }
   }

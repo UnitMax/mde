@@ -3256,7 +3256,9 @@ request holds an optional flash (`brief` or `continuous`) and an indicator: the 
 unparked threads (Failed and Done while unread, Needs input until answered) and how many threads are in it.
 It is always shown while there is something to show, whether or not MDE is the focused window (a badge that
 vanished on focus would be confusing, for example with the window on a second screen); it goes as the threads
-are read or answered. Only the flash is for when MDE is not in use, and the focus ends it.
+are read or answered. Only the flash is for when MDE is not in use. The focus ends it,
+and so does every thread it was started for being dealt with otherwise, such as a permission allowed from its toast
+(`flashingFor` in `lib/alerts.ts`).
 
 - **Flash:** `BrowserWindow.flashFrame(true)`, which makes Windows flash the button a few times (Chromium asks
   `FlashWindowEx` for four; Windows is expected to leave the button highlighted afterwards, which has not been
