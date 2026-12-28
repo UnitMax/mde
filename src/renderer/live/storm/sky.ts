@@ -1,7 +1,7 @@
-import { CLOUD_Y, HORIZON, type Light } from './weather'
+import { CLOUD_Y, HORIZON, MAX_HELPERS, type Light } from './weather'
 
 export const MAX_CLOUDS = 8
-export const MAX_LIGHTS = 8
+export const MAX_LIGHTS = 12
 export const MAX_RINGS = 8
 
 export interface SkyFrame {
@@ -10,6 +10,8 @@ export interface SkyFrame {
   rain: number
   /** Each cloud's place across the sky and its mass. */
   clouds: ReadonlyArray<{ x: number; mass: number }>
+  /** The small clouds of the subagents. */
+  puffs: ReadonlyArray<{ x: number; y: number; mass: number }>
   lights: readonly Light[]
   /** Rings on the water where it was hit: place, depth, age in seconds and strength. */
   rings: ReadonlyArray<{ x: number; depth: number; age: number; strength: number }>
@@ -24,7 +26,7 @@ const FRAGMENT = `precision highp float;
 uniform vec2 size;uniform float time,cover,rain;
 uniform sampler2D noise,glow,mirror;
 uniform vec4 lights[${MAX_LIGHTS}];uniform vec3 colors[${MAX_LIGHTS}];
-uniform vec2 clouds[${MAX_CLOUDS}];uniform vec4 rings[${MAX_RINGS}];
+uniform vec2 clouds[${MAX_CLOUDS}];uniform vec4 rings[${MAX_RINGS}];uniform vec3 puffs[${MAX_HELPERS}];
 const float H=${(1 - HORIZON).toFixed(3)};const float CY=${(1 - CLOUD_Y).toFixed(3)};
 
 float hash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -40,7 +42,12 @@ float density(vec2 u,float asp){
   float m=0.;
   for(int i=0;i<${MAX_CLOUDS};i++){if(clouds[i].y<.01)continue;vec2 q=(u-vec2(clouds[i].x,CY))*vec2(asp*1.7,4.3);m+=min(clouds[i].y,1.)*exp(-dot(q,q)*.95/max(clouds[i].y,1.));}
   float top=smoothstep(.70,1.02,u.y)*.55*cover;
-  return smoothstep(.42,.98,f*.92*mix(.62,1.,max(cover,min(m,1.)))+min(m,1.)*.50+top*.55-.14)*smoothstep(.46,.66,u.y+f*.12);
+  float s=0.;
+  for(int i=0;i<${MAX_HELPERS};i++){if(puffs[i].z<.01)continue;vec2 q=(u-puffs[i].xy)*vec2(asp*7.2,17.);q.y*=q.y<0.?1.45:1.;s+=puffs[i].z*exp(-dot(q,q));}
+  float small=0.;
+  // Fine billows, or so small a cloud would be a smooth disc.
+  if(s>.04){float b=cloudy(p*vec2(11.,17.)+w*2.+vec2(-time*.05,time*.02));small=smoothstep(.30,.86,min(s,1.)*.78+(b-.48)*1.5)*smoothstep(.04,.30,s)*.9;}
+  return max(small,smoothstep(.42,.98,f*.92*mix(.62,1.,max(cover,min(m,1.)))+min(m,1.)*.50+top*.55-.14)*smoothstep(.46,.66,u.y+f*.12));
 }
 
 // "seen" is 1 for the sky itself and 0 for what the water shows of it, where the moon is a path of glitter instead.
@@ -140,7 +147,7 @@ export class Sky {
     const corner = gl.getAttribLocation(program, 'p')
     gl.enableVertexAttribArray(corner)
     gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0)
-    for (const name of ['size', 'time', 'cover', 'rain', 'lights', 'colors', 'clouds', 'rings']) this.places[name] = gl.getUniformLocation(program, name)
+    for (const name of ['size', 'time', 'cover', 'rain', 'lights', 'colors', 'clouds', 'rings', 'puffs']) this.places[name] = gl.getUniformLocation(program, name)
     ;['noise', 'glow', 'mirror'].forEach((name, unit) => {
       gl.uniform1i(gl.getUniformLocation(program, name), unit)
       gl.activeTexture(gl.TEXTURE0 + unit)
@@ -177,6 +184,7 @@ export class Sky {
     gl.uniform1f(places.cover!, frame.cover)
     gl.uniform1f(places.rain!, frame.rain)
     gl.uniform2fv(places.clouds!, fill(MAX_CLOUDS, 2, frame.clouds.map(({ x, mass }) => [x, mass])))
+    gl.uniform3fv(places.puffs!, fill(MAX_HELPERS, 3, frame.puffs.map(({ x, y, mass }) => [x, 1 - y, mass])))
     gl.uniform4fv(places.lights!, fill(MAX_LIGHTS, 4, frame.lights.map(({ x, y, strength, falloff }) => [x, 1 - y, strength, falloff])))
     gl.uniform3fv(places.colors!, fill(MAX_LIGHTS, 3, frame.lights.map(({ color }) => color.map((channel) => channel / 255))))
     gl.uniform4fv(places.rings!, fill(MAX_RINGS, 4, frame.rings.map(({ x, depth, age, strength }) => [x, depth, age, strength])))

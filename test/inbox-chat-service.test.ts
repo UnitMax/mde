@@ -2175,7 +2175,7 @@ describe('Inbox chat service', () => {
     service.watchLive(true)
     called('call_2')
     await vi.waitFor(() => expect(sendLive).toHaveBeenCalledTimes(1))
-    expect(sendLive).toHaveBeenCalledWith({ type: 'started', threadId: 'ses_new', callId: 'call_2', kind: 'run', label: 'npm test', subagent: false })
+    expect(sendLive).toHaveBeenCalledWith({ type: 'started', threadId: 'ses_new', callId: 'call_2', kind: 'run', label: 'npm test', agentId: null })
     service.stop()
   })
 

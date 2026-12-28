@@ -1,6 +1,6 @@
 import type { LiveActivity } from '@shared/live'
 import type { InboxThread } from '@shared/types'
-import type { LiveActor, LiveActorState, LiveCall, LiveEvent } from './scene'
+import type { LiveActor, LiveActorState, LiveAgent, LiveCall, LiveEvent } from './scene'
 
 const STATES: Record<InboxThread['status'], LiveActorState> = {
   working: 'working', attention: 'waiting', error: 'failed', completed: 'done', idle: 'done',
@@ -12,6 +12,7 @@ const threadTitle = (thread: InboxThread): string => thread.customTitle?.trim() 
 
 interface Member extends LiveActor {
   calls: LiveCall[]
+  agents: LiveAgent[]
   /** When it finished or failed, counted in changes, so the longest finished leaves first. */
   ended: number
 }
@@ -34,7 +35,7 @@ export class LiveCast {
       const member = this.members.get(thread.id)
       if (!member) {
         if (state !== 'working' && state !== 'waiting') continue
-        this.members.set(thread.id, { id: thread.id, title: threadTitle(thread), state, calls: [], ended: 0 })
+        this.members.set(thread.id, { id: thread.id, title: threadTitle(thread), state, calls: [], agents: [], ended: 0 })
       } else {
         member.title = threadTitle(thread)
         if (member.state !== state) {
@@ -43,6 +44,7 @@ export class LiveCast {
           if (state === 'done' || state === 'failed') {
             member.ended = ++this.changes
             for (const call of member.calls.splice(0)) events.push({ type: 'call-ended', actorId: member.id, call, ok: true })
+            for (const agent of member.agents.splice(0)) events.push({ type: 'agent-ended', actorId: member.id, agent, ok: true })
           }
           events.push({ type: 'state', actorId: member.id, from, to: state })
         }
@@ -56,11 +58,23 @@ export class LiveCast {
   activity(activity: LiveActivity): LiveEvent[] {
     const member = this.members.get(activity.threadId)
     if (!member) return []
+    if (activity.type === 'agent-started') {
+      if (RANK[member.state] > RANK.working || member.agents.some((agent) => agent.id === activity.agentId)) return []
+      const agent: LiveAgent = { id: activity.agentId, name: activity.name, by: activity.by }
+      member.agents.push(agent)
+      return [{ type: 'agent', actorId: member.id, agent }]
+    }
+    if (activity.type === 'agent-ended') {
+      const place = member.agents.findIndex((agent) => agent.id === activity.agentId)
+      if (place < 0) return []
+      const [agent] = member.agents.splice(place, 1)
+      return [{ type: 'agent-ended', actorId: member.id, agent: agent!, ok: activity.ok }]
+    }
     const index = member.calls.findIndex((call) => call.id === activity.callId)
     if (activity.type === 'started') {
       // A call told late, of a thread that has already stopped, would never end.
       if (index >= 0 || RANK[member.state] > RANK.working) return []
-      const call: LiveCall = { id: activity.callId, kind: activity.kind, label: activity.label, subagent: activity.subagent }
+      const call: LiveCall = { id: activity.callId, kind: activity.kind, label: activity.label, agentId: activity.agentId }
       member.calls.push(call)
       return [{ type: 'call', actorId: member.id, call }]
     }
@@ -74,7 +88,7 @@ export class LiveCast {
     const all = [...this.members.values()]
     const chosen = new Set([...all].sort((a, b) => RANK[a.state] - RANK[b.state] || b.ended - a.ended).slice(0, capacity))
     return {
-      actors: all.filter((member) => chosen.has(member)).map(({ id, title, state, calls }) => ({ id, title, state, calls: [...calls] })),
+      actors: all.filter((member) => chosen.has(member)).map(({ id, title, state, calls, agents }) => ({ id, title, state, calls: [...calls], agents: [...agents] })),
       unseen: all.filter((member) => !chosen.has(member) && RANK[member.state] <= RANK.working).length,
     }
   }

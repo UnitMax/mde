@@ -163,6 +163,11 @@ function LiveStageView({ scene, scenes }: { scene: LiveScene; scenes: readonly L
                     {actor.state === 'done' ? 'Done' : (thread && inboxStatusChip(thread)?.label) ?? 'Working'}
                     {actor.state === 'working' && thread?.workingSince !== undefined && <span className="hidden @min-[7.5rem]:inline"> · <ElapsedTime since={thread.workingSince} /></span>}
                   </span>
+                  {actor.agents.length > 0 && (
+                    <span className="block truncate text-[12px] leading-snug text-(--live-muted)">
+                      {actor.agents.length} {actor.agents.length === 1 ? 'subagent' : 'subagents'}
+                    </span>
+                  )}
                 </button>
               </li>
             )

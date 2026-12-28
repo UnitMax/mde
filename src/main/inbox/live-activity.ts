@@ -8,13 +8,25 @@ interface OpenCall {
   target: string
   threadId: string
   callId: string
-  /** It started a subagent that works in the background, so how that ends is how the call ends. */
-  handedOver?: true
+}
+
+interface RunningAgent {
+  target: string
+  threadId: string
+  agentId: string
+  /** The call that started it; null when that was before the view was opened. */
+  call: string | null
+}
+
+/** The thread a session belongs to, and the session's own title when it is a subagent's. */
+export interface LiveOwner {
+  threadId: string
+  title: string | null
 }
 
 export interface LiveActivityDependencies {
   /** The recorded thread a session belongs to, itself or the one its subagent runs under; null for none. */
-  threadOf(target: OpenCodeTarget, sessionId: string): Promise<string | null>
+  threadOf(target: OpenCodeTarget, sessionId: string): Promise<LiveOwner | null>
   send(activity: LiveActivity): void
 }
 
@@ -29,8 +41,9 @@ const KINDS: Record<string, LiveCallKind> = {
   write: 'edit', edit: 'edit', multiedit: 'edit', patch: 'edit', apply_patch: 'edit',
   shell: 'run', bash: 'run', execute: 'run',
   webfetch: 'web', fetch: 'web', websearch: 'web', codesearch: 'web',
-  subagent: 'agent', task: 'agent',
 }
+const AGENT_TOOLS = new Set(['subagent', 'task'])
+const SESSION_ID = /^ses_[A-Za-z0-9_-]{1,200}$/
 /** Calls that are no work on anything: a question is seen by the thread waiting, a to-do list by nobody. */
 const SILENT = new Set(['question', 'todowrite', 'todoread', 'todo'])
 
@@ -67,8 +80,7 @@ export function describeCall(tool: string | undefined, input: Record<string, unk
   else if (kind === 'web') {
     const url = text(input, 'url')
     label = text(input, 'query') ?? (url && URL.canParse(url) ? new URL(url).host.replace(/^www\./, '') : null)
-  } else if (kind === 'agent') label = text(input, 'description')
-  else label = file ? baseName(file) : text(input, 'name', 'description')
+  } else label = file ? baseName(file) : text(input, 'name', 'description')
   return { kind, label: clean(label ?? '') || clean((tool ?? 'tool').replace(/[_\-.]+/g, ' ')) || 'tool' }
 }
 
@@ -77,8 +89,12 @@ export class LiveActivityFeed {
   private active = false
   /** The names of calls whose input is still being written, which the event that starts them leaves out. */
   private readonly names = new Map<string, string>()
-  /** The calls told of and not ended, with the session whose stop ends them: the one that made them, or the subagent they started. */
+  /** The calls told of and not ended. */
   private readonly open = new Map<string, OpenCall>()
+  /** What each call that starts a subagent asks of it, until the subagent's session is known. */
+  private readonly asked = new Map<string, string>()
+  /** The subagents told of and not ended, by their session. */
+  private readonly agents = new Map<string, RunningAgent>()
 
   constructor(private readonly dependencies: LiveActivityDependencies) {}
 
@@ -86,6 +102,8 @@ export class LiveActivityFeed {
     this.active = active
     this.names.clear()
     this.open.clear()
+    this.asked.clear()
+    this.agents.clear()
   }
 
   apply(event: ServiceEvent, target: OpenCodeTarget): void {
@@ -96,37 +114,66 @@ export class LiveActivityFeed {
     const session = `${targetKey}\n${sessionId}`
     if (EXECUTION_ENDS.has(event.type)) {
       // Nothing runs on after its session has stopped, whether or not OpenCode said how the call ended.
-      const failed = event.type === 'session.execution.failed'
-      void this.owner(target, sessionId).then(() => this.end((call) => call.session === session, (call) => !(failed && call.handedOver)))
+      void this.owner(target, sessionId).then(() => {
+        this.endCalls((call) => call.session === session, true)
+        this.endAgent(session, event.type === 'session.execution.succeeded')
+      })
       return
     }
     const { id: callId, name, input } = event.data
     if (typeof callId !== 'string' || !CALL_ID.test(callId)) return
     const key = `${session}\n${callId}`
+    const metadata = event.data.metadata !== null && typeof event.data.metadata === 'object' ? event.data.metadata as Record<string, unknown> : {}
     if (event.type === 'session.tool.input.started') {
       if (typeof name === 'string' && name.length <= 200 && this.names.size < CALLS_LIMIT) this.names.set(key, name)
     } else if (event.type === 'session.tool.called') {
       const tool = this.names.get(key)
       this.names.delete(key)
       if (tool && SILENT.has(tool.toLowerCase())) return
-      const call = describeCall(tool, input !== null && typeof input === 'object' ? input as Record<string, unknown> : {})
-      void this.owner(target, sessionId).then((threadId) => {
-        if (!this.active || !threadId || this.open.has(key) || this.open.size >= CALLS_LIMIT) return
+      const fields = input !== null && typeof input === 'object' ? input as Record<string, unknown> : {}
+      if (tool && AGENT_TOOLS.has(tool.toLowerCase())) {
+        // Told of once its session is known, which is a moment later.
+        if (this.asked.size < CALLS_LIMIT) this.asked.set(key, clean(text(fields, 'description') ?? '') || 'Subagent')
+        return
+      }
+      const call = describeCall(tool, fields)
+      void this.owner(target, sessionId).then((owner) => {
+        if (!this.active || !owner || this.open.has(key) || this.open.size >= CALLS_LIMIT) return
+        const { threadId } = owner
+        const agentId = threadId === sessionId ? null : sessionId
+        // A subagent that was at work before the view was opened is known by the title OpenCode gave its session.
+        if (agentId) this.startAgent(session, { target: targetKey, threadId, agentId, call: null }, clean(owner.title ?? '') || 'Subagent', null)
         this.open.set(key, { session, target: targetKey, threadId, callId })
-        this.dependencies.send({ type: 'started', threadId, callId, ...call, subagent: threadId !== sessionId })
+        this.dependencies.send({ type: 'started', threadId, callId, ...call, agentId })
+      })
+    } else if (event.type === 'session.tool.progress') {
+      const agentId = metadata.sessionID
+      const asked = this.asked.get(key)
+      if (asked === undefined || typeof agentId !== 'string' || !SESSION_ID.test(agentId)) return
+      this.asked.delete(key)
+      void this.owner(target, sessionId).then((owner) => {
+        if (!this.active || !owner) return
+        this.startAgent(`${targetKey}\n${agentId}`, { target: targetKey, threadId: owner.threadId, agentId, call: key }, asked, owner.threadId === sessionId ? null : sessionId)
       })
     } else if (event.type === 'session.tool.success' || event.type === 'session.tool.failed') {
       this.names.delete(key)
-      const metadata = event.data.metadata !== null && typeof event.data.metadata === 'object' ? event.data.metadata as Record<string, unknown> : {}
+      const asked = this.asked.get(key)
+      this.asked.delete(key)
       const succeeded = event.type === 'session.tool.success'
       const ok = succeeded && (typeof metadata.exit !== 'number' || metadata.exit === 0)
-      const child = succeeded && metadata.status === 'running' && typeof metadata.sessionID === 'string' ? `${targetKey}\n${metadata.sessionID}` : null
       // After the same wait as its start, so a call never ends before it began.
-      void this.owner(target, sessionId).then(() => {
-        const call = this.open.get(key)
-        // OpenCode answers the call at once when the subagent works in the background, and goes on with the turn.
-        if (child && call) Object.assign(call, { session: child, handedOver: true })
-        else this.end((_call, other) => other === key, () => ok)
+      void this.owner(target, sessionId).then((owner) => {
+        if (!this.active || !owner) return
+        const { threadId } = owner
+        if (asked !== undefined && !ok) {
+          // The subagent never came to be: what is left to show is a call that failed.
+          this.dependencies.send({ type: 'started', threadId, callId, kind: 'other', label: asked, agentId: threadId === sessionId ? null : sessionId })
+          this.dependencies.send({ type: 'ended', threadId, callId, ok })
+        }
+        this.endCalls((_call, other) => other === key, ok)
+        // OpenCode answers the call at once when the subagent works in the background; it ends with its session then.
+        if (succeeded && metadata.status === 'running') return
+        for (const [child, agent] of this.agents) if (agent.call === key) this.endAgent(child, ok)
       })
     }
   }
@@ -135,18 +182,34 @@ export class LiveActivityFeed {
   reconnected(target: OpenCodeTarget): void {
     const targetKey = serviceTargetKey(target)
     this.names.clear()
-    this.end((call) => call.target === targetKey, () => true)
+    this.asked.clear()
+    this.endCalls((call) => call.target === targetKey, true)
+    for (const [session, agent] of this.agents) if (agent.target === targetKey) this.endAgent(session, true)
   }
 
-  private owner(target: OpenCodeTarget, sessionId: string): Promise<string | null> {
+  private owner(target: OpenCodeTarget, sessionId: string): Promise<LiveOwner | null> {
     return this.dependencies.threadOf(target, sessionId).catch(() => null)
   }
 
-  private end(which: (call: OpenCall, key: string) => boolean, ok: (call: OpenCall) => boolean): void {
-    for (const [key, call] of [...this.open]) {
+  private startAgent(session: string, agent: RunningAgent, name: string, by: string | null): void {
+    if (this.agents.has(session) || this.agents.size >= CALLS_LIMIT) return
+    this.agents.set(session, agent)
+    this.dependencies.send({ type: 'agent-started', threadId: agent.threadId, agentId: agent.agentId, name, by })
+  }
+
+  private endAgent(session: string, ok: boolean): void {
+    const agent = this.agents.get(session)
+    if (!agent) return
+    this.endCalls((call) => call.session === session, true)
+    this.agents.delete(session)
+    this.dependencies.send({ type: 'agent-ended', threadId: agent.threadId, agentId: agent.agentId, ok })
+  }
+
+  private endCalls(which: (call: OpenCall, key: string) => boolean, ok: boolean): void {
+    for (const [key, call] of this.open) {
       if (!which(call, key)) continue
       this.open.delete(key)
-      this.dependencies.send({ type: 'ended', threadId: call.threadId, callId: call.callId, ok: ok(call) })
+      this.dependencies.send({ type: 'ended', threadId: call.threadId, callId: call.callId, ok })
     }
   }
 }

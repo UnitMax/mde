@@ -2508,6 +2508,12 @@
   line-height: 1.4;
 }
 
+.live-caption[data-name] {
+  max-width: 10rem;
+  font-family: inherit;
+  font-weight: 500;
+}
+
 .live-caption[data-tone='waiting'] {
   color: var(--live-waiting);
 }

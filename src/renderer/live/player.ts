@@ -197,6 +197,7 @@ export class LivePlayer {
       }
       if (element.textContent !== caption.text) element.textContent = caption.text
       element.dataset.tone = caption.tone
+      if (caption.name) element.dataset.name = ''
       element.style.opacity = caption.opacity.toFixed(2)
       element.style.transform = `translate(${caption.x.toFixed(1)}px, ${caption.y.toFixed(1)}px) translateX(-50%)`
     }

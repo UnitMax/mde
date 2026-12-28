@@ -13,8 +13,17 @@ export interface LiveCall {
   id: string
   kind: LiveCallKind
   label: string
-  /** Made by a subagent of the thread. */
-  subagent: boolean
+  /** The subagent that made it; null for the thread's own agent. */
+  agentId: string | null
+}
+
+/** A subagent at work for a thread. */
+export interface LiveAgent {
+  id: string
+  /** What it was asked, in a few words. */
+  name: string
+  /** The subagent that started it; null when the thread's own agent did. */
+  by: string | null
 }
 
 /** A thread on stage. */
@@ -22,13 +31,18 @@ export interface LiveActor {
   id: string
   title: string
   state: LiveActorState
-  /** The calls that are running. */
+  /** The calls that are running, those of its subagents among them. */
   calls: readonly LiveCall[]
+  /** The subagents at work, in the order they started. */
+  agents: readonly LiveAgent[]
 }
 
 export type LiveEvent =
   | { type: 'call'; actorId: string; call: LiveCall }
   | { type: 'call-ended'; actorId: string; call: LiveCall; ok: boolean }
+  /** A subagent began, or came back with its answer. */
+  | { type: 'agent'; actorId: string; agent: LiveAgent }
+  | { type: 'agent-ended'; actorId: string; agent: LiveAgent; ok: boolean }
   /** An actor changed its state while on stage: it needs the person, was answered, finished or failed. */
   | { type: 'state'; actorId: string; from: LiveActorState; to: LiveActorState }
 
@@ -44,6 +58,8 @@ export interface LiveCaption extends LivePoint {
   text: string
   opacity: number
   tone: 'plain' | 'waiting' | 'failed'
+  /** The name of someone, such as a subagent, rather than of something they do. */
+  name?: boolean
 }
 
 /** Where the words go after a frame. The player draws them as page text, so they are sharp and look alike in every scene. */

@@ -20,7 +20,7 @@ const thread = (id: string, status: InboxThread['status'], extra: Partial<InboxT
   id, title: `Thread ${id}`, status, directory: '/home/me/app', target: { kind: 'wsl', distro: 'Ubuntu' }, branch: null,
   createdAt: 1, lastActivityAt: 1, readAt: 1, archived: false, folderId: 'fld_1', ...extra,
 })
-const started = (threadId: string, callId = 'c1'): LiveActivity => ({ type: 'started', threadId, callId, kind: 'run', label: 'npm test', subagent: false })
+const started = (threadId: string, callId = 'c1'): LiveActivity => ({ type: 'started', threadId, callId, kind: 'run', label: 'npm test', agentId: null })
 
 describe('the cast', () => {
   it('has the threads that work or wait, and keeps those that finish while it is watched', () => {
@@ -35,6 +35,13 @@ describe('the cast', () => {
       { type: 'state', actorId: 'c', from: 'waiting', to: 'working' },
     ])
     expect(cast.onStage(8).actors[0]).toMatchObject({ id: 'a', state: 'done', calls: [] })
+    // Its subagents go with it as well.
+    const other = new LiveCast()
+    other.threads([thread('a', 'working')])
+    expect(other.activity({ type: 'agent-started', threadId: 'a', agentId: 'ses_x', name: 'Look', by: null })).toEqual([{ type: 'agent', actorId: 'a', agent: { id: 'ses_x', name: 'Look', by: null } }])
+    expect(other.onStage(8).actors[0]!.agents).toHaveLength(1)
+    expect(other.threads([thread('a', 'completed')])).toMatchObject([{ type: 'agent-ended', ok: true }, { type: 'state', to: 'done' }])
+    expect(other.onStage(8).actors[0]!.agents).toEqual([])
     // A call told late is not begun again, and a removed thread is gone.
     expect(cast.activity(started('a', 'c2'))).toEqual([])
     cast.threads([thread('c', 'working')])
@@ -126,6 +133,8 @@ describe('the live view', () => {
     expect(q('live-caption')?.textContent).toBe('npm test')
     expect(q('live-thread-b')?.textContent).toBe('Thread bNeeds permission')
     expect(q('live-thread-b')?.parentElement?.style.transform).toBe('translate(100.0px, 50.0px) translateX(-50%)')
+    await act(async () => tell({ type: 'agent-started', threadId: 'a', agentId: 'ses_x', name: 'Look', by: null }))
+    expect(q('live-thread-a')?.textContent).toContain('1 subagent')
     await act(async () => tell({ type: 'ended', threadId: 'a', callId: 'c1', ok: true }))
     await frames()
     expect(q('live-caption')).toBeNull()

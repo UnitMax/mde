@@ -373,7 +373,7 @@ export class InboxChatService {
   constructor(private readonly dependencies: InboxChatDependencies) {
     this.reviews = dependencies.reviews ?? new ReviewHistory(null)
     this.live = new LiveActivityFeed({
-      threadOf: async (target, sessionId) => (await this.sessionOwner(target, sessionId))?.threadId ?? null,
+      threadOf: (target, sessionId) => this.sessionOwner(target, sessionId),
       send: (activity) => dependencies.sendLive?.(activity),
     })
     this.gate = new ReviewGate({

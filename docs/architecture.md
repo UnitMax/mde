@@ -885,7 +885,9 @@ waiting threads come first, then working, failed and done ones, and a line says 
   of threads that are not open, and sends `live:activity`: a call began (its kind and a label of at most 60 characters, such
   as a file's name or the command) or ended, well or not. A command that exits with anything but 0 has failed. It only
   listens between `live:watch` with `active: true` and `false`, keeps nothing, and leaves out questions and to-do lists.
-  A subagent in the background counts as running until its own session stops, though OpenCode answers the call at once.
+  Each call says which subagent made it, and a subagent is told of by itself: it begins when the progress of the call that
+  starts it names its session, and ends with that call or, in the background, where OpenCode answers the call at once,
+  with its session. One that was at work before the view opened appears with its first call, named by its session's title.
   Calls already running when the view opens are not known.
 - `live/cast.ts` turns the Inbox's threads and that activity into actors and events.
 - `live/scene.ts` is the contract. A scene gets an element, the cast and the events, and draws. For each frame it says where
@@ -903,10 +905,15 @@ gives its context back in `dispose` (`WEBGL_lose_context`), because the terminal
 past a limit.
 
 **The storm** (`live/storm/`). Every thread is a cloud over a night sea, and every tool call a bolt from it: a spark for
-reading a file, a crack for a command, violet for edits and subagents. The place it hits glows, with the call's label, for
+reading a file, a crack for a command, violet for edits. The place it hits glows, with the call's label, for
 as long as the call runs (at least 2.4 seconds), and rings run out over the water. A failed call is hit again in red. A
 thread that needs the person has an amber bolt that hangs half way until it is answered. A finished thread's cloud clears
-into a star, a failed one smoulders red. The rain follows how many calls there were in the last 12 seconds, and with nothing
+into a star, a failed one smoulders red. 
+A subagent is a small cloud with its name in it, under the thread's (`Weather.helpers`), and its calls strike from there. A
+thin line of light ties it to the cloud of whoever started it, the thread or another subagent, beside which it hangs. An arc
+runs down the line as it begins and back up when it is done, in red when it failed. Threads with subagents get more of the
+sky; what does not fit (at most 12 in all) is only counted under the thread's title, and its calls come from the thread's
+cloud. The rain follows how many calls there were in the last 12 seconds, and with nothing
 at work the night is clear. `weather.ts` is all of that without drawing, and tested; it lets two bolts a second light the
 sky and dims the others. `sky.ts` is one shader for the sky, clouds, moon, sea and rain, drawn at no more than 1.3 million
 pixels; `paint.ts` draws the bolts with a 2D canvas, sharp on top, and soft into two small pictures the shader uses as light

@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import type { LiveActor, LiveCall } from '../src/renderer/live/scene'
+import type { LiveActor, LiveAgent, LiveCall } from '../src/renderer/live/scene'
 import { makeBolt } from '../src/renderer/live/storm/bolt'
-import { cloudPlace, flash, FLASHES_PER_SECOND, HORIZON, RED, waterY, Weather } from '../src/renderer/live/storm/weather'
+import { flash, FLASHES_PER_SECOND, HORIZON, MAX_HELPERS, RED, shareSky, waterY, Weather } from '../src/renderer/live/storm/weather'
 
 /** The same numbers every time. */
 function dice(seed = 7): () => number {
   let state = seed
   return () => (state = (state * 16807) % 2147483647) / 2147483647
 }
-const actor = (id: string, state: LiveActor['state'] = 'working', calls: LiveCall[] = []): LiveActor => ({ id, title: id, state, calls })
-const call = (id: string, kind: LiveCall['kind'] = 'run'): LiveCall => ({ id, kind, label: `npm ${id}`, subagent: false })
+const actor = (id: string, state: LiveActor['state'] = 'working', agents: LiveAgent[] = []): LiveActor => ({ id, title: id, state, calls: [], agents })
+const agent = (id: string, by: string | null = null): LiveAgent => ({ id, name: `Ask ${id}`, by })
+const call = (id: string, kind: LiveCall['kind'] = 'run'): LiveCall => ({ id, kind, label: `npm ${id}`, agentId: null })
 
 function storm(actors: LiveActor[], calm = false) {
   const weather = new Weather(dice(), calm)
@@ -110,9 +111,47 @@ describe('the storm', () => {
 
   it('spreads any number of clouds over the sky', () => {
     for (let count = 1; count <= 8; count += 1) {
-      const places = Array.from({ length: count }, (_, index) => cloudPlace(index, count))
+      const places = shareSky(Array.from({ length: count }, () => 0)).map(({ x }) => x)
       expect(places[0]! + places.at(-1)!).toBeCloseTo(1)
       expect(places[0]).toBeGreaterThan(0.05)
     }
+    // One with subagents gets more of it.
+    const [few, many] = shareSky([0, 3])
+    expect(many!.width).toBeGreaterThan(few!.width * 2)
+  })
+
+  it('gives each subagent a small cloud, whose calls strike from it, until it is back with its answer', () => {
+    const agents = [agent('x'), agent('y'), agent('z', 'x')]
+    const { weather, pass } = storm([actor('a', 'working', agents), actor('b')])
+    weather.event({ type: 'agent', actorId: 'a', agent: agents[0]! })
+    expect(weather.arcs).toHaveLength(1)
+    pass(6)
+    expect(weather.captions().map(({ text, name }) => [text, name])).toEqual([['Ask x', true], ['Ask z', true], ['Ask y', true]])
+    const [x, z, y] = [...weather.helpers.values()]
+    // Each hangs from who started it, and beside it.
+    expect([...weather.helpers.values()].sort((a, b) => a.x - b.x).map((helper) => helper.agent.id)).toEqual(['x', 'z', 'y'])
+    expect(weather.tie(x!).from.x).toBeCloseTo(weather.clouds.get('a')!.x * 1280)
+    expect(weather.tie(z!).from.x).toBeCloseTo(x!.x * 1280)
+    weather.event({ type: 'call', actorId: 'a', call: { ...call('test'), agentId: 'y' } })
+    expect(weather.strikes[0]!.origin.x).toBeGreaterThan(y!.x - 0.03)
+    expect(weather.strikes[0]!.origin.x).toBeLessThan(y!.x + 0.03)
+    expect(weather.strikes[0]!.origin.y).toBeGreaterThan(y!.y)
+
+    weather.cast([actor('a', 'working', [agents[1]!, agents[2]!]), actor('b')])
+    weather.event({ type: 'agent-ended', actorId: 'a', agent: agents[0]!, ok: false })
+    expect(weather.arcs.at(-1)).toMatchObject({ color: RED })
+    pass(8)
+    expect([...weather.helpers.values()].map((helper) => helper.agent.id)).toEqual(['z', 'y'])
+    // Who started it is gone, so it hangs from the thread.
+    expect(weather.tie([...weather.helpers.values()][0]!).from.x).toBeCloseTo(weather.clouds.get('a')!.x * 1280)
+  })
+
+  it('has as many small clouds as fit, and lets the calls of the others come from the thread', () => {
+    const agents = Array.from({ length: 30 }, (_, index) => agent(`s${index}`))
+    const { weather } = storm([actor('a', 'working', agents), actor('b', 'working', agents)])
+    expect(weather.helpers.size).toBeLessThanOrEqual(MAX_HELPERS)
+    expect(weather.helpers.size).toBeGreaterThan(4)
+    weather.event({ type: 'call', actorId: 'a', call: { ...call('test'), agentId: 's29' } })
+    expect(weather.strikes[0]!.origin.x).toBeCloseTo(weather.clouds.get('a')!.x, 1)
   })
 })

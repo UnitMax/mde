@@ -12,7 +12,7 @@ const NAME_TOP = 60
 
 /**
  * The storm. Every thread is a cloud and every tool call a bolt from it, whose place on the water glows as long as the
- * call runs. A thread that needs the person has a bolt that hangs unfinished; a finished one clears into a star.
+ * call runs. A subagent is a small cloud of its own, tied to the one it came from. A thread that needs the person has a bolt that hangs unfinished; a finished one clears into a star.
  */
 export function createStorm({ host, calm, fail }: LiveStage, random: () => number = Math.random): LivePerformance {
   const layer = (): HTMLCanvasElement => {
@@ -85,6 +85,7 @@ export function createStorm({ host, calm, fail }: LiveStage, random: () => numbe
         rain: calm ? 0 : weather.rain,
         // Those that are on their way out make room first.
         clouds: clouds.sort((a, b) => b.mass - a.mass).slice(0, MAX_CLOUDS),
+        puffs: [...weather.helpers.values()].sort((a, b) => b.mass - a.mass),
         lights: weather.lights(MAX_LIGHTS),
         rings: calm ? [] : weather.landings
           .map(({ x, depth, start, power }) => ({ x, depth, age: time - start, strength: power }))
