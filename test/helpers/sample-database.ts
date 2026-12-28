@@ -71,7 +71,8 @@ export async function fillSample(db: Database): Promise<void> {
 
   new StoredList<SandboxRecord>(db, 'sandbox').save([{
     id: 'sbx000000000001', host: wsl, stack: 'base', folderId: 'fld_app', repository: '/home/me/app', prefix: '', base: 'main', seedCommit: 'a'.repeat(40),
-    branch: 'mde/sandbox-1', createdAt: 1, agentImage: 'agent', proxyImage: 'proxy', allow: [], password: 'made-up', token: 'made-up',
+    branch: 'mde/sandbox-1', createdAt: 1, agentImage: 'agent', proxyImage: 'proxy', allow: [], password: 'made-up',
+    parts: { gate: 'gate', web: 'web', model: 'model', link: 'link', agent: 'agent' },
   }])
   const directories = new TerminalDirectoryStore()
   directories.configure(db)

@@ -649,44 +649,49 @@ one branch into the project, but none of that leaves the computer. Version 1 sup
 Windows; on macOS MDE refuses to create one, and on native Linux the Inbox is off. It uses plain Docker (runc); the
 container isolation itself is Docker's. What MDE adds:
 
-- **No route out.** The agent container is only on an `--internal` network created with
-  `com.docker.network.bridge.inhibit_ipv4=true`, so it has no gateway and no address of the host's to reach;
-  Docker's DNS answers nothing outside the network, and `--dns-search .` keeps the host's search domains out. It runs
-  as uid 1000 with all capabilities dropped, `no-new-privileges`, and pid, memory and CPU limits. Its root is not
-  read-only, so toolchains can write their caches where the image allows (a uid-1000 user still cannot change files
-  owned by root). It is not a boundary against data leaving: that is the network's job.
-  No host folder is mounted: the code goes in as a Git bundle of one branch.
+- **No network.** The agent's container shares the network of the web helper, which has `--network none`: only
+  loopback, no route, no DNS server and nothing of the host's settings. The model helper is the only other part in it.
+  The agent runs as uid 1000 with all capabilities dropped, `no-new-privileges`, and pid, memory and CPU limits. Its root
+  is not read-only, so toolchains can write their caches where the image allows (a uid-1000 user still cannot change
+  files owned by root). It is not a boundary against data leaving: that is the network's job. No host folder is
+  mounted: the code goes in as a Git bundle of one branch.
+- **System call filter.** Some sockets need no network of their own; VSOCK reaches the host of WSL's virtual machine.
+  Docker's seccomp filter blocks them, so a sandbox does not start when Docker runs without it. The live test tries
+  raw, packet, Bluetooth and VSOCK sockets from inside.
 - **Docker on this computer only.** The `docker` command follows `DOCKER_HOST` and the current context, which can
   name another machine. Before a sandbox is made, MDE reads the endpoint afresh (`docker context inspect`) and accepts
   only a Unix socket, a Windows named pipe or TCP to a loopback address (`dockerEndpointProblem`). This happens before
   it reads the project or builds anything. The endpoint is saved with the sandbox, and every later command, including
   terminals, exports and deletion, names it with `docker --host`, so a context switch cannot redirect them. A saved
   endpoint is checked again at each use.
-- **Proxy identity.** New sandboxes build the proxy from MDE’s bundled binary and scratch Dockerfile.
-  Docker can reuse build layers. MDE creates the proxy with the full image ID from that build and pulling
-  disabled. It saves the container ID as well. Before startup it compares both IDs with Docker’s inspection
-  of the named container. Before control requests it also checks the running state and loopback port.
-  A mismatch prevents sending the policy, including its credentials. A substituted container is never
-  adopted automatically. Bring back works independently of the proxy.
+- **Container identity and isolation.** MDE builds the gate's image from its bundled binary and a scratch Dockerfile
+  and makes the containers with the full image ID from that build and pulling disabled. Before every start and every
+  new link to the gate it compares the containers' IDs and image with its record. It also checks what makes them safe:
+  each container's network, dropped capabilities, no published ports or devices, and that each sees only its own
+  volumes (`isolationProblem`). On a mismatch nothing starts and no rule or key is sent. Bring back works without them.
   This assumes a trusted local Docker daemon, MDE installation, build toolchain and sandbox records.
-  The check cannot protect against someone controlling Docker or replacing a listener after inspection.
   Review the Go version in CI and the fallback builder digest in `scripts/build-sandbox-proxy.mjs`
   separately from npm advisories. Local builds use Go on PATH when available.
-- **The proxy decides.** Everything leaves through the proxy container (Go standard library, `FROM scratch`,
-  uid 65534, read-only, no capabilities). Its policy: deny rules win, then allow rules, and anything else is held
-  until the person answers or the time runs out (then refused). It resolves names itself, refuses loopback,
-  private, link-local, CGNAT, multicast and other special ranges unless the rule says `private`, refuses a name
-  with any such answer, and dials exactly the address it checked. HTTPS is tunnelled, not decrypted, so a rule is a
-  host and port. An optional upload limit blocks further writes once the proxy reaches the limit.
-  It includes model traffic, headers, TLS and upstream proxy setup. The host-side reviewer charges its
-  request body before each attempt. Restarting the proxy resets the total.
+- **The gate decides.** Only the gate's container has a network (Go standard library, `FROM scratch`, uid 65534,
+  read-only, no capabilities), and it listens on none of its addresses. The helpers and the control link reach it through
+  one socket file each, in volumes the agent's container does not have. Deny rules win, also for model endpoints, then
+  allow rules, and anything else is held until the person answers or the time runs out (then refused). A name is
+  looked up only once the connection is allowed, since the lookup already sends it out. The gate refuses loopback,
+  private, link-local, CGNAT, multicast and other special ranges unless the rule says `private`, IPv6 forms that carry
+  such an IPv4 address (NAT64, 6to4) included. It refuses a name with any such answer, and dials exactly the address it
+  checked. HTTPS is tunnelled, not decrypted, so a rule is a host and port. With an upstream proxy the gate
+  writes the tunnel request itself, for `http://` as well, so a faulty helper cannot name another host; that proxy
+  then looks the name up, and its answer is not checked. An optional upload limit counts everything sent, headers, TLS
+  and proxy setup included, and nothing is sent beyond it. Restarting the gate resets the total.
 - **Network warnings.** Both allow-list editors and the approval cards remind users that any allowed
   destination can receive sandbox data. They highlight known upload services and flag broad wildcard
   rules separately. The list is advisory. Unlisted hosts can also receive data, and the warnings do
-  not change how the proxy enforces rules.
+  not change how the gate enforces rules.
 - **Keys stay out.** Endpoint keys and the upstream proxy password are stored encrypted with `safeStorage` in MDE's database
-  and never returned over IPC. Only the proxy gets them, in the policy, and holds them in memory only:
-  they are gone when the proxy stops, is blocked or its 30-second lease runs out. The agent holds a placeholder,
+  and never returned over IPC. The model keys go only to the model helper, the proxy password only to the gate, both
+  through pipes and kept in memory only. The gate drops the password when it is blocked or MDE is silent for 30 seconds.
+  The model helper keeps the keys until it stops, but cannot send them while the gate permits nothing. The helper's
+  socket for them is in its own container's memory. The agent holds a placeholder,
   and the broker drops `Authorization`, `Api-Key`, `X-Api-Key`, `Proxy-Authorization` and cookies before adding the
   real key. The broker only reaches the configured base URLs, and it adds the key on its own only to inference
   calls (chat and text completions, responses, embeddings, model lists). Any other call, such as files, batches,
@@ -698,22 +703,19 @@ container isolation itself is Docker's. What MDE adds:
   in the sandbox menu or by accepting a red warning card. MDE cannot tell who started a connection. Main retains a saved key only for the same
   provider ID and normalized base URL, including its path. It retains a proxy password only for the same
   proxy origin and case-sensitive user name. A change clears the old credential unless the user supplies a
-  replacement. Main checks these destinations and identities again when building the proxy policy.
-  The broker authenticates to the configured upstream proxy on plain HTTP requests and HTTPS tunnel setup.
-  Bypassed requests carry no proxy credentials. For plain HTTP the upstream sees the model key and request
-  contents and is responsible for consuming the proxy authorization header before forwarding the request.
+  replacement. Main checks these destinations and identities again when building the rules.
+  The upstream proxy sees only tunnels. Inside one, a model endpoint with an `http://` address still gets the key and the
+  request unencrypted.
 - **Draft destinations.** The renderer blocks sending while the selected sandbox is unresolved. The main
   process validates the draft target over IPC and rejects thread creation when the requested project or
   sandbox differs from a saved sandbox choice. An unreadable sandbox selection requires a new choice.
-- **Network rule changes.** MDE checks that the proxy acknowledges the requested revision. The proxy rejects
-  updates based on a superseded revision. If delivery fails, MDE requests an immediate network block, warns
-  about unconfirmed enforcement and retries. When the control port is unreachable, the previous rules may
-  remain active until the proxy's 30-second lease expires. Expiry removes the active policy, closes outbound
-  sockets and refuses pending approvals. Earlier proxies without leases must be stopped through Docker.
-  If both Docker and an older proxy are unreachable, MDE cannot confirm isolation until contact returns.
-- **The proxy's own ports.** The control API and OpenCode forward are published on 127.0.0.1 and bound in the
-  container to its egress address only, so the agent cannot reach them. The control API needs a random 32-byte
-  token; OpenCode needs its random password. Both are in the sandbox's record in MDE's database, as plain text.
+- **Network rule changes.** MDE waits for the gate to confirm each new set of rules. If that fails, MDE requests an
+  immediate block, warns about unconfirmed enforcement and retries. When the link is gone, the previous rules may
+  remain active until the gate has heard nothing for 30 seconds. It then drops the rules, closes all connections and
+  refuses open questions. Rules the gate cannot read end the old ones as well.
+- **No open ports.** Nothing of a sandbox listens on this computer or on the gate's network. MDE uses pipes of Docker
+  commands. The control link's container has no network, and only it can reach the gate's control socket. OpenCode still
+  needs its random password, which is in the sandbox's record in MDE's database, as plain text; the agent knows it.
 - **Generated files.** URLs, image names and mirrors in the settings are refused when they contain whitespace,
   quotes, `$`, backticks or backslashes before they go into a Dockerfile or `settings.xml`; the build proxy is passed
   as a build argument and not kept in the image. Image recipes never add Dockerfile text of their own. Package names,
@@ -792,10 +794,10 @@ judges it (`src/main/inbox/tool-reviewer.ts`, `review-gate.ts`):
   row says, never what an agent may do. Lasting approvals remain OpenCode's own "Always allow". The record identifies
   the call by ID. The reason (up to 300 characters) can quote a command, file content or user message.
 - **Sandbox threads stay inside their sandbox's boundary.** MDE sends review requests from the host, past the
-  sandbox's proxy, and the action's text (a command, a patch) comes from the agent. So for a sandbox thread the
+  sandbox's gate, and the action's text (a command, a patch) comes from the agent. So for a sandbox thread the
   reviewer must be on the host of one of the sandbox's model endpoints, which already sees what the sandbox sends.
   Main refuses "Auto (reviewed)" otherwise when a thread is created or its mode changes. Before every request it
-  asks the sandbox's proxy (`POST /external`), which allows it only to one of its provider hosts and within the upload
+  asks the sandbox's gate, which allows it only to one of the sandbox's model hosts and within the upload
   limit, counts the bytes and logs the call as `reviewer`. A refusal, including a sandbox whose policy was
   revoked, leaves the request to the person with the reason. This check at send time also covers forks and a
   reviewer setting changed after a thread began.
@@ -1090,10 +1092,10 @@ succeed; it never moves an existing tag or touches a published release. Build ar
 expire after three days; publication of the draft remains manual. The CI workflow runs the
 tests on Linux and Windows, the license and typecheck gates, and this audit on every push
 and pull request, with read-only permissions. Two separate hosted Linux jobs check the
-sandbox. One runs Go vet and the proxy tests with race detection. The other builds the
-proxy and runs live Docker tests with a checksum-verified OpenCode binary and a local
-model fixture. The tests exercise DNS, direct IPv4 and IPv6 access, the host bridge and
-separation between sandboxes. Packaged Windows/WSL checks remain separate.
+sandbox. One runs Go vet and the gate's and helpers' tests with race detection. The other builds
+them and runs live Docker tests with a checksum-verified OpenCode binary and a local
+model fixture. The tests try to get out of the agent's container (DNS, direct IPv4 and IPv6,
+the host bridge, sockets that need no network, another sandbox's gate). Packaged Windows/WSL checks remain separate.
 
 Runtime and packaging platform validation are separate gates; npm audit does not
 inventory all native CVEs. Audit results describe the lockfile at the time of the

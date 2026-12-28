@@ -385,7 +385,7 @@ function SandboxDetail({ summary, askSeconds, onChanged, onRemoved }: {
                 />
               ) : <p className="px-3.5 py-3 text-[12px] text-fg-subtle">Reading…</p>}
             </div>
-            <p className="mt-1.5 text-[11.5px] leading-snug text-fg-subtle">Kept by the sandbox’s proxy since it last started, also while MDE is closed.</p>
+            <p className="mt-1.5 text-[11.5px] leading-snug text-fg-subtle">Kept by the sandbox’s gate since it last started.</p>
           </section>
         </div>
 

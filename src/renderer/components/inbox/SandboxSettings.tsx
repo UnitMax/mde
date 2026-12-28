@@ -18,6 +18,7 @@ import {
   sandboxRecipeProblem,
   sandboxImageProblem,
   sandboxProxyUrlProblem,
+  sandboxRefusedEndpoints,
   sandboxUrlProblem,
   sandboxNumberProblem,
   sandboxNumberValid,
@@ -325,6 +326,7 @@ export function SandboxSettingsPanel(): JSX.Element {
       losesKey: (endpoint.hadKey || previous?.hasKey) && !keepsKey && !endpoint.removeKey && !endpoint.key.trim(),
     }
   })
+  const refusedEndpoints = sandboxRefusedEndpoints(parseSandboxRules(form.deny).rules, form.endpoints)
   const proxy = saved?.upstream
   const keepsPassword = proxy?.hasPassword && proxy.username === form.upstreamUser.trim() &&
     !sandboxProxyUrlProblem(form.upstreamUrl) && proxy.url === new URL(form.upstreamUrl.trim()).origin
@@ -414,8 +416,13 @@ export function SandboxSettingsPanel(): JSX.Element {
         </Field>
         <SandboxNetworkWarning hosts={parseSandboxRules(form.allow).rules.map((rule) => rule.host)} />
         <Field label="Refused without asking">
-          <textarea value={form.deny} onChange={(event) => patch({ deny: event.target.value })} rows={2} className={textarea} placeholder="models.dev" spellCheck={false} />
+          <textarea value={form.deny} onChange={(event) => patch({ deny: event.target.value })} rows={2} className={textarea} placeholder="models.dev" spellCheck={false} data-testid="sandbox-deny" />
         </Field>
+        {refusedEndpoints.length > 0 && (
+          <p role="status" data-testid="sandbox-deny-models" className="break-words text-[11px] font-medium text-warn">
+            This also refuses your model endpoint{refusedEndpoints.length > 1 && 's'} {refusedEndpoints.map((endpoint) => endpoint.name.trim() || endpoint.id).join(', ')}. No sandbox can use {refusedEndpoints.length > 1 ? 'them' : 'it'} then.
+          </p>
+        )}
         <Field label="Time to answer (seconds)" hint="How long a connection waits for you; 0 refuses at once without asking.">
           <Input value={form.askSeconds} onChange={(event) => patch({ askSeconds: event.target.value })} className="mt-1 w-28" inputMode="numeric" />
         </Field>
@@ -425,7 +432,7 @@ export function SandboxSettingsPanel(): JSX.Element {
       </Group>
 
       <Group title="Upstream proxy" keywords="proxy upstream cntlm corporate password certificate ca pem bypass" description="When this network reaches the internet only through a proxy (CNTLM or another proxy), the sandbox proxy goes through it.">
-        <Field label="Proxy URL" hint="http://host:port. A proxy on this computer is host.docker.internal.">
+        <Field label="Proxy URL" hint="http://host:port. A proxy on this computer is host.docker.internal. It has to allow tunnels (CONNECT), also to port 80 for http:// pages.">
           <Input value={form.upstreamUrl} onChange={(event) => patch({ upstreamUrl: event.target.value, upstreamPassword: '' })} placeholder="http://host.docker.internal:3128" className="mt-1" spellCheck={false} />
         </Field>
         <div className="grid grid-cols-2 gap-2">

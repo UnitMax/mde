@@ -2,13 +2,11 @@ import { createHash } from 'node:crypto'
 import { SANDBOX_PROXY_HOST, SANDBOX_PROXY_PORT, sandboxRecipeId, type SandboxImageSettings, type SandboxModelProvider, type SandboxRecipeEnv, type SandboxRecipeFile, type SandboxSettings, type SandboxStack } from '@shared/sandbox'
 import { parseCertificates } from './settings'
 
-/** The proxy's name on every sandbox network, so images can refer to it without knowing the sandbox. */
+/** The helpers' name in every sandbox, so images can refer to them without knowing the sandbox. */
 export const PROXY_ALIAS = SANDBOX_PROXY_HOST
 export const PROXY_PORT = SANDBOX_PROXY_PORT
-export const BROKER_PORT = 8081
-export const AGENT_OPENCODE_PORT = 4096
-export const CONTROL_PORT = 9001
-export const OPENCODE_FORWARD_PORT = 9000
+/** The model helper's port, on the sandbox's own loopback like the web helper's (sandbox/proxy/helper.go). */
+export const MODEL_PORT = 18032
 /** The agent's user. Images whose base already has a user with this ID (node) keep it. */
 export const AGENT_UID = 1000
 
@@ -17,10 +15,14 @@ const TEMPLATE_VERSION = '2'
 /** Where the image keeps the empty model catalogue OpenCode reads instead of its built-in one. */
 const EMPTY_MODEL_CATALOG = '/usr/local/share/mde/models.json'
 
+/** The folders for the gate's socket files. Docker gives a new volume their owner. */
+export const SOCKET_FOLDERS = ['web', 'model', 'control'] as const
+
 export const PROXY_DOCKERFILE = [
-  '# MDE sandbox egress proxy: one static binary, nothing else.',
+  '# MDE sandbox gate and helpers: one static binary, nothing else.',
   'FROM scratch',
   'COPY mde-sandbox-proxy /mde-sandbox-proxy',
+  'COPY --chown=65534:65534 run/ /run/mde/',
   'USER 65534:65534',
   'ENTRYPOINT ["/mde-sandbox-proxy"]',
   '',
@@ -229,7 +231,7 @@ export function sandboxModelProviders(text: string): SandboxModelProvider[] {
 
 /**
  * The OpenCode configuration inside a sandbox. Only the person's inference endpoints exist, each pointing at the
- * proxy's broker with a placeholder key (the broker adds the real one). OpenCode's own hosted provider is refused,
+ * model helper with a placeholder key (the helper adds the real one). OpenCode's own hosted provider is refused,
  * and nothing else (no MCP servers, no plugins) comes along from the host's configuration.
  */
 export function sandboxOpenCodeConfig(endpoints: SandboxModelProvider[]): string {
@@ -245,7 +247,7 @@ export function sandboxOpenCodeConfig(endpoints: SandboxModelProvider[]): string
     providers[endpoint.id] = {
       name: endpoint.name,
       package: '@opencode/ai/providers/openai-compatible',
-      settings: { baseURL: `http://${PROXY_ALIAS}:${BROKER_PORT}/${endpoint.id}`, apiKey: 'mde-sandbox-placeholder' },
+      settings: { baseURL: `http://${PROXY_ALIAS}:${MODEL_PORT}/${endpoint.id}`, apiKey: 'mde-sandbox-placeholder' },
       models,
     }
   }

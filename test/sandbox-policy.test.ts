@@ -2,17 +2,20 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { SANDBOX_DEFAULT_SETTINGS, type SandboxRule } from '@shared/sandbox'
+import { SANDBOX_DEFAULT_SETTINGS } from '@shared/sandbox'
+import { SANDBOX_ORIGIN } from '../src/main/sandbox/chat-pipe'
+import type { GateLinkHandlers, GateQuestion } from '../src/main/sandbox/gate-link'
+import type { GateRules } from '../src/main/sandbox/gate-wire'
 import { SandboxManager, sandboxNames } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 import type { SandboxHost } from '../src/main/sandbox/host'
 import { localDocker } from './helpers/local-docker'
+import { inspectedSandbox, sandboxParts } from './helpers/sandbox-containers'
 import { fillList, listed, memoryDatabase } from './helpers/database'
 
 const first = 'sbx000000000001'
 const second = 'sbx000000000002'
 const image = 'sha256:' + 'a'.repeat(64)
-const proxyId = (id: string) => (id === first ? 'b' : 'c').repeat(64)
 const rule = { host: 'pkg.example', port: 443 }
 const cleanups: (() => void)[] = []
 
@@ -26,14 +29,14 @@ function harness() {
   const dir = mkdtempSync(join(tmpdir(), 'mde-policy-'))
   const db = memoryDatabase()
   fillList(db, 'sandbox', [first, second].map((id) => ({
-    id, folderId: 'project', host: { kind: 'native' }, stack: 'base', agentImage: 'mde-sandbox-base:test', proxyImage: image, proxyContainer: proxyId(id), token: 'token', password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
+    id, folderId: 'project', host: { kind: 'native' }, stack: 'base', agentImage: 'mde-sandbox-base:test', proxyImage: image, parts: sandboxParts(id), password: 'password', branch: 'main', allow: [], seedCommit: 'a'.repeat(40),
   })))
   const settings = new SandboxSettingsStore(db, {
     available: () => false, encrypt: () => { throw new Error() }, decrypt: () => { throw new Error() },
   })
   const docker: string[][] = []
   const running = new Set([first])
-  const mode = { docker: true, fail: '', renew: true, usage: '' }
+  const mode = { docker: true, fail: '', renew: true, usage: '', seccomp: true }
   const run: SandboxHost['run'] = localDocker(async (_host, args) => {
     docker.push(args)
     const result = (stdout: string) => ({ code: 0, stdout, stderr: '' })
@@ -43,26 +46,27 @@ function harness() {
     if (['rm', 'network', 'volume'].includes(args[1]!)) return result('')
     if (args[1] === 'system' && args[2] === 'df') return result(mode.usage)
     if (args[1] === 'stop') return result('')
-    if (args[1] === 'ps') return result(Array.from(running, (id) => sandboxNames(id).proxy + '\trunning').join('\n'))
-    if (args[1] === 'port') return result(args[2] === proxyId(first) ? '127.0.0.1:8001' : '127.0.0.1:8002')
-    if (args[1] === 'kill') return result('')
-    if (args[1] === 'inspect' && args.includes('--type')) {
-      const id = args.at(-1) === sandboxNames(first).proxy ? first : second
-      const port = id === first ? '8001' : '8002'
-      const binding = args.at(-2)?.includes('.NetworkSettings') ? ' true 127.0.0.1:' + (mode.fail === 'port' ? '8999' : port) : ''
-      return result([mode.fail === 'container' ? 'd'.repeat(64) : proxyId(id), mode.fail === 'image' ? 'sha256:' + 'e'.repeat(64) : image].join(' ') + binding)
-    }
-    if (args[1] === 'inspect') return result('true ' + first + ' ')
+    if (args[1] === 'info') return result(JSON.stringify(mode.seccomp ? ['name=seccomp,profile=builtin', 'name=cgroupns'] : ['name=cgroupns']))
+    if (args[1] === 'ps' && args.includes('-aq')) return result('')
+    if (args[1] === 'ps') return result(Array.from(running, (id) => sandboxNames(id).gate + '\trunning').join('\n'))
+    if (args[1] === 'inspect' && args.includes('--type')) return result(inspectedSandbox(/^mde-(.*)-agent$/.exec(args.at(-1)!)![1]!, image, running.has(first), (containers) => {
+      if (mode.fail === 'container') containers.gate.id = 'd'.repeat(64)
+      if (mode.fail === 'image') containers.web.image = 'sha256:' + 'e'.repeat(64)
+      if (mode.fail === 'network') containers.agent.host.NetworkMode = 'bridge'
+    }))
+    if (args[1] === 'inspect') return result(args.slice(4).map(() => running.has(first)).join('\n'))
     if (args[1] === 'create' && args.includes('mde-export')) return result('helper')
     if (args[1] === 'start' && args[2] === '-a') return result('b'.repeat(40))
     if (args[1] === 'start' || args[1] === 'cp') return result('')
     if (args[1] === 'exec') return result('b'.repeat(40))
     throw new Error('Unexpected Docker operation')
   })
+  /** What reached each gate, in order, as `<sandbox>:<what>`. */
   const requests: string[] = []
-  const polls: { query: URLSearchParams; reply: (response: Response) => void }[] = []
-  const revisions = new Map<string, string>()
-  const policies: { allow: SandboxRule[]; deny: SandboxRule[]; directModelAccess?: boolean }[] = []
+  const gates = new Map<string, { handlers: GateLinkHandlers; end: () => void }>()
+  const rulesSent: GateRules[] = []
+  const inForce = new Map<string, bigint>()
+  const configs: string[] = []
   const decisions: { id: string; allow: boolean }[] = []
   const externals: unknown[] = []
   // A test may answer Git itself; unanswered calls get the unbundled export commit.
@@ -70,52 +74,69 @@ function harness() {
   const manager = new SandboxManager({
     db, settings,
     host: {
-      run, tempDir: async () => dir, removeTempDir: async () => undefined,
+      run, open: () => { throw new Error('Unexpected pipe') }, tempDir: async () => dir, removeTempDir: async () => undefined,
       writeFile: async () => { throw new Error('Unexpected file write') },
       copyIn: async () => { throw new Error('Unexpected file copy') },
     },
     proxyBinary: () => null, opencodeBinary: async () => '', emit: () => undefined,
     git: () => async (args) => git.handler?.(args) ?? ({ code: 0, stdout: 'b'.repeat(40) + ' ' + docker.findLast((item) => item.includes('mde-export'))?.at(-1), stderr: '' }),
-    fetch: async (url, init) => {
-      const { port, pathname, searchParams } = new URL(String(url))
-      if (pathname === '/api/session/active') return Response.json({})
-      // Allow a delayed response even after cancellation to exercise the watcher guard.
-      if (pathname === '/events') return new Promise<Response>((reply) => polls.push({ query: searchParams, reply }))
-      requests.push(port + pathname)
-      const current = revisions.get(port) ?? 'start'
-      const body = JSON.parse(String(init?.body ?? '{}'))
-      if (pathname === '/health' && mode.fail === 'offline') throw new Error('offline')
-      if (pathname === '/health') return Response.json(mode.fail === 'legacy' ? { ok: true } : { ok: true, revision: current })
-      if (pathname === '/policy') {
-        policies.push(body.policy)
-        if (body.previous !== current) return new Response(null, { status: 409 })
-        if (port === '8001' && mode.fail === 'timeout') throw new Error('timeout')
-        if (port === '8001' && mode.fail === 'reject') return new Response(null, { status: 400 })
-        revisions.set(port, body.revision)
-        return Response.json({ ok: true, revision: port === '8001' && mode.fail === 'wrong' ? 'wrong' : body.revision })
-      }
-      if (pathname === '/block') {
-        revisions.delete(port)
-        return Response.json({ blocked: true })
-      }
-      if (pathname === '/external') {
-        externals.push(body)
-        return Response.json(body.host === 'llm.example' ? { ok: true, reason: '' } : { ok: false, reason: 'not a model endpoint of this sandbox' })
-      }
-      if (pathname === '/decide') {
-        decisions.push(body)
-        return Response.json({ pending: mode.fail !== 'expired' })
-      }
-      if (pathname === '/renew') return Response.json({ ok: mode.renew && current === body.revision, revision: current })
-      throw new Error('Unexpected proxy request')
+    links: {
+      gate(_host, argv, handlers) {
+        const id = [first, second].find((item) => sandboxParts(item).link === argv.at(-1))!
+        const at = id === first ? '1' : '2'
+        let open = mode.fail !== 'offline'
+        const reach = (what: string) => {
+          if (!open) throw new Error('not connected')
+          requests.push(`${at}:${what}`)
+        }
+        const end = () => {
+          if (!open) return
+          open = false
+          gates.delete(id)
+          handlers.closed()
+        }
+        gates.set(id, { handlers, end })
+        requests.push(`${at}:open`)
+        return {
+          ready: open ? Promise.resolve() : Promise.reject(new Error('offline')),
+          async setRules(rules) {
+            reach('rules')
+            rulesSent.push(rules)
+            if (at === '1' && ['timeout', 'reject'].includes(mode.fail)) throw new Error(mode.fail)
+            const revision = BigInt(rulesSent.length)
+            inForce.set(at, revision)
+            return revision
+          },
+          async alive(revision) { reach('alive'); return mode.renew && inForce.get(at) === revision },
+          async block() { reach('block'); inForce.delete(at) },
+          async answer(answered, allow) { reach('answer'); decisions.push({ id: answered, allow }); return mode.fail !== 'expired' },
+          async external(host, port, bytes) {
+            externals.push({ host, port, bytes })
+            return host === 'llm.example' ? null : 'not a model endpoint of this sandbox'
+          },
+          close: end,
+        }
+      },
+      chat() {
+        let open = true
+        return { fetch: async () => Response.json({}), helpersReady: async () => true, get open() { return open }, close: () => { open = false } }
+      },
+      async send(_host, _argv, input) {
+        if (mode.fail === 'config') throw new Error('no helper')
+        configs.push(input)
+      },
     },
   })
   cleanups.push(() => {
     manager.dispose()
     rmSync(dir, { recursive: true, force: true })
   })
-  return { manager, settings, docker, running, mode, requests, revisions, policies, polls, decisions, db, externals, git }
+  return { manager, settings, docker, running, mode, requests, inForce, rulesSent, gates, configs, decisions, db, externals, git }
 }
+
+const asked = (id: string, extra: Partial<GateQuestion> = {}): GateQuestion =>
+  ({ type: 'question', id, left: 60_000, via: 'connect', model: false, host: 'pkg.example', port: 443, provider: '', method: '', path: '', ...extra })
+const line = (seq: number) => ({ seq, kind: 'ask' as const, id: `c${seq}`, host: 'pkg.example', port: 443 })
 
 /** A project repository for Bring back: its branches, which ones worktrees have open, and the branch moves asked for. */
 function project(harnessGit: ReturnType<typeof harness>['git'], docker: string[][]) {
@@ -196,77 +217,46 @@ it('leaves an existing branch alone on the first Bring back, since MDE cannot te
   expect(repo.moves).toEqual([])
 })
 
-it('discards obsolete polls and scopes questions, uploads and sequence numbers to one proxy run', async () => {
-  const { manager, polls } = harness()
-  function poll(index: number) {
-    const request = polls[index]
-    if (!request) throw new Error(`Missing event poll ${index}`)
-    return request
-  }
-  const ask = { kind: 'ask', host: 'pkg.example', port: 443, expiresAt: Date.now() + 60_000 }
-  const old = { runId: 'old', uploaded: 500, events: [{ ...ask, id: 'a', seq: 6 }], pending: [{ ...ask, id: 'a', seq: 6 }] }
+it('scopes the log, the upload count and questions to one run of the gate', async () => {
+  const { manager, gates } = harness()
   await manager.start(first)
-  poll(0).reply(Response.json(old))
-  await vi.advanceTimersByTimeAsync(0)
-  expect(poll(1).query.get('after')).toBe('6')
-  expect(poll(1).query.get('runId')).toBe('old')
-  expect(await manager.state(first)).toMatchObject({ uploaded: 500, questions: [{ id: 'a' }] })
+  const gate = () => gates.get(first)!.handlers
+  gate().hello('old')
+  gate().event(line(6), 1000, 500)
+  gate().question(asked('a'))
+  expect(await manager.state(first)).toMatchObject({ uploaded: 500, questions: [{ id: 'a' }], events: [{ seq: 6, time: Date.now() - 1000 }] })
 
   await manager.stop(first)
+  expect(gates.size).toBe(0)
   await manager.start(first)
-  expect(poll(2).query.get('after')).toBe('0')
-  expect(await manager.state(first)).toMatchObject({ uploaded: 0, questions: [], events: [] })
-  poll(2).reply(Response.json({ ...old, runId: 'second' }))
-  await vi.advanceTimersByTimeAsync(0)
-  // The process also restarts under an existing watcher.
-  poll(3).reply(Response.json({ runId: 'third', pending: [{ ...ask, id: 'b', seq: 1 }], events: [{ ...ask, id: 'b', seq: 1 }] }))
-  await vi.advanceTimersByTimeAsync(0)
-  poll(1).reply(Response.json(old))
-  await vi.advanceTimersByTimeAsync(0)
-  expect(polls).toHaveLength(5)
-  expect(poll(4).query.get('after')).toBe('1')
-  expect(poll(4).query.get('runId')).toBe('third')
-  expect(await manager.state(first)).toMatchObject({ uploaded: 0, questions: [{ id: 'b' }], events: [{ seq: 1 }] })
-})
-
-it('replays history without reopening prompts and expires a live request at its original deadline while offline', async () => {
-  const { manager, polls, decisions } = harness()
-  const expiresAt = Date.now() + 60_000
-  const ask = { kind: 'ask', ...rule, expiresAt }
-  await vi.advanceTimersByTimeAsync(50_000)
-  await manager.start(first)
-  polls[0]!.reply(Response.json({
-    runId: 'run',
-    events: [{ ...ask, id: 'answered', seq: 3 }],
-    pending: [{ ...ask, id: 'waiting' }, { ...ask, id: 'expired', expiresAt: Date.now() }],
-  }))
-  await vi.advanceTimersByTimeAsync(0)
-  expect(await manager.state(first)).toMatchObject({
-    events: [{ id: 'answered' }],
-    questions: [{ id: 'waiting', expiresAt }],
-  })
-  await vi.advanceTimersByTimeAsync(9_999)
-  expect((await manager.state(first)).questions).toHaveLength(1)
-  await vi.advanceTimersByTimeAsync(1)
+  // The same run repeats its log on a new link: nothing is there twice.
+  gate().hello('old')
+  gate().event(line(6), 2000, 500)
+  gate().event(line(7), 0, 600)
+  expect((await manager.state(first)).events.map((event) => event.seq)).toEqual([6, 7])
   expect((await manager.state(first)).questions).toEqual([])
-  await expect(manager.decide(first, 'waiting', 'sandbox')).rejects.toThrow(/no longer waiting/)
-  expect(decisions).toEqual([])
+  gate().hello('new')
+  expect(await manager.state(first)).toMatchObject({ uploaded: 0, events: [] })
+  gate().event(line(1), 0, 5)
+  expect(await manager.state(first)).toMatchObject({ uploaded: 5, events: [{ seq: 1 }] })
 })
 
-it('removes withdrawn prompts without log events and never saves a rule if the proxy rejects a late answer', async () => {
-  const { manager, polls, mode } = harness()
+it('shows only what the gate still asks, and saves no rule for an answer that came too late', async () => {
+  const { manager, gates, mode, decisions } = harness()
   await manager.start(first)
-  const ask = { kind: 'ask', ...rule, expiresAt: Date.now() + 60_000 }
-  polls[0]!.reply(Response.json({ pending: [{ ...ask, id: 'a' }, { ...ask, id: 'b' }] }))
-  await vi.advanceTimersByTimeAsync(0)
-  expect((await manager.state(first)).questions).toHaveLength(2)
-  polls[1]!.reply(Response.json({ pending: [{ ...ask, id: 'b' }] }))
-  await vi.advanceTimersByTimeAsync(0)
-  expect((await manager.state(first)).questions.map((q) => q.id)).toEqual(['b'])
-  mode.fail = 'expired'
+  const { handlers } = gates.get(first)!
+  handlers.question(asked('a'))
+  handlers.question(asked('b', { left: 10_000 }))
+  expect((await manager.state(first)).questions).toMatchObject([{ id: 'a' }, { id: 'b', expiresAt: Date.now() + 10_000 }])
+  handlers.questionGone('a')
+  expect((await manager.state(first)).questions.map((question) => question.id)).toEqual(['b'])
+  await vi.advanceTimersByTimeAsync(10_000)
   await expect(manager.decide(first, 'b', 'sandbox')).rejects.toThrow(/no longer waiting/)
-  polls[2]!.reply(Response.json({ pending: [{ ...ask, id: 'b' }] }))
-  await vi.advanceTimersByTimeAsync(0)
+  expect(decisions).toEqual([])
+  handlers.questionGone('b')
+  handlers.question(asked('c'))
+  mode.fail = 'expired'
+  await expect(manager.decide(first, 'c', 'sandbox')).rejects.toThrow(/no longer waiting/)
   expect(await manager.state(first)).toMatchObject({ questions: [], allow: [] })
 })
 
@@ -275,7 +265,7 @@ it('serializes exports, thread registration, stop and deletion per sandbox', asy
   let release!: () => void
   const gate = new Promise<void>((resolve) => { release = resolve })
   const attached = manager.withThread(first, async () => {
-    expect((await manager.endpoint(first)).url).toContain('8001')
+    expect((await manager.endpoint(first)).url).toBe(SANDBOX_ORIGIN)
     await gate
   })
   const exports = [manager.exportChanges(first), manager.exportChanges(first)]
@@ -284,14 +274,15 @@ it('serializes exports, thread registration, stop and deletion per sandbox', asy
   const remove = manager.remove(first)
   const lateJoin = expect(manager.join(first, 'project')).rejects.toThrow(/no longer exists/)
   await manager.stop(second)
-  expect(docker.filter((args) => args[1] === 'stop')).toHaveLength(1)
+  expect(docker.filter((args) => args[1] === 'stop' && args.at(-1) !== sandboxParts(first).link)).toHaveLength(1)
   expect(docker.some((args) => args.includes('mde-export'))).toBe(false)
   release()
   await Promise.all([attached, ...exports, join, stop, remove, lateJoin])
   const scripts = docker.filter((args) => args.includes('mde-export'))
   expect(scripts).toHaveLength(2)
   expect(scripts[0]?.at(-2)).not.toBe(scripts[1]?.at(-2))
-  expect(docker.filter((args) => args.includes('mde-export') || ['cp', 'stop', 'rm'].includes(args[1]!))
+  expect(docker.filter((args) => args.at(-1) !== sandboxParts(first).link)
+    .filter((args) => args.includes('mde-export') || ['cp', 'stop', 'rm'].includes(args[1]!))
     .map((args) => args[1])).toEqual(['stop', 'create', 'cp', 'rm', 'create', 'cp', 'rm', 'stop', 'rm'])
 })
 
@@ -304,76 +295,96 @@ it('releases the checkout after a failed thread and refuses new sessions after d
   expect(work).not.toHaveBeenCalled()
 })
 
-it('reconciles an unwatched proxy, serializes local and global saves and never starts a stopped sandbox', async () => {
-  const { manager, requests, docker, policies } = harness()
+it('reconciles a gate nobody watches, serializes local and global saves and never starts a stopped sandbox', async () => {
+  const { manager, requests, docker, rulesSent } = harness()
   await manager.refreshPolicies()
-  expect(requests).toEqual(['8001/health', '8001/policy'])
+  expect(requests).toEqual(['1:open', '1:rules'])
   await Promise.all([
     manager.setRules(first, [rule]),
     manager.saveSettings({ ...SANDBOX_DEFAULT_SETTINGS, deny: [rule] }),
     manager.setRules(second, [rule]),
   ])
-  expect(policies.map(({ allow, deny }) => [allow, deny])).toEqual([[[], []], [[rule], []], [[rule], [rule]]])
+  expect(rulesSent.map(({ allow, deny }) => [allow, deny])).toEqual([[[], []], [[rule], []], [[rule], [rule]]])
   expect(docker.some((args) => args[1] === 'start')).toBe(false)
-  expect(requests.some((request) => request.startsWith('8002'))).toBe(false)
+  expect(requests.some((request) => request.startsWith('2:'))).toBe(false)
   await vi.advanceTimersByTimeAsync(10_000)
-  expect(requests.at(-1)).toBe('8001/renew')
+  expect(requests.at(-1)).toBe('1:alive')
   manager.dispose()
   const before = requests.length
   await vi.advanceTimersByTimeAsync(30_000)
   expect(requests).toHaveLength(before)
 })
 
-it.each(['wrong', 'timeout', 'reject'])('blocks on %s, reports partial delivery and retries only the failed sandbox', async (failure) => {
-  const { manager, running, mode, requests, revisions, settings } = harness()
-  running.add(second)
+it.each(['timeout', 'reject', 'config'])('blocks on %s, reports partial delivery and retries only the failed sandbox', async (failure) => {
+  const { manager, running, mode, requests, inForce, settings } = harness()
+  if (failure !== 'config') running.add(second)
   mode.fail = failure
   const result = await manager.saveSettings({ ...SANDBOX_DEFAULT_SETTINGS, deny: [rule] })
   expect((await settings.get()).deny).toEqual([rule])
   expect(result.policyWarnings).toEqual({ [first]: expect.stringMatching(/paused/) })
   expect((await manager.state(first)).policyWarning).toMatch(/Retrying/)
-  expect(requests).toContain('8001/block')
-  expect(revisions.has('8001')).toBe(false)
-  expect(revisions.has('8002')).toBe(true)
+  expect(requests).toContain('1:block')
+  expect(inForce.has('1')).toBe(false)
+  if (failure !== 'config') expect(inForce.has('2')).toBe(true)
   mode.fail = ''
   await vi.advanceTimersByTimeAsync(5000)
   expect((await manager.settingsView()).policyWarnings).toEqual({})
-  expect(requests.filter((request) => request === '8002/policy')).toHaveLength(1)
-  expect(revisions.has('8001')).toBe(true)
+  expect(requests.filter((request) => request === '2:rules').length).toBeLessThan(2)
+  expect(inForce.has('1')).toBe(true)
+})
+
+it('hands the model helper its keys once, and again only when they change', async () => {
+  const { manager, configs } = harness()
+  await manager.start(first)
+  await manager.setRules(first, [rule])
+  expect(configs).toHaveLength(1)
+  expect(JSON.parse(configs[0]!)).toMatchObject({ providers: [] })
+  await manager.saveSettings({ ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'models', name: 'Models', baseUrl: 'https://llm.example/v1', models: [{ id: 'm' }] }] })
+  expect(configs.map((config) => JSON.parse(config).providers)).toEqual([[], [{ id: 'models', baseURL: 'https://llm.example/v1' }]])
+  await manager.stop(first)
+  await manager.start(first)
+  expect(configs).toHaveLength(3)
 })
 
 it('recovers after Docker returns, then repairs a failed renewal using the latest sandbox rules', async () => {
-  const { manager, mode, policies } = harness()
+  const { manager, mode, rulesSent } = harness()
   mode.docker = false
+  mode.fail = 'offline'
   await manager.setRules(first, [rule])
   expect((await manager.state(first)).policyWarning).toMatch(/unconfirmed/)
   mode.docker = true
+  mode.fail = ''
   await vi.advanceTimersByTimeAsync(5000)
-  expect(policies.at(-1)?.allow).toEqual([rule])
+  expect(rulesSent.at(-1)?.allow).toEqual([rule])
   mode.renew = false
   await vi.advanceTimersByTimeAsync(10_000)
   expect((await manager.state(first)).policyWarning).toMatch(/paused/)
   await manager.setRules(first, [])
   await vi.advanceTimersByTimeAsync(5000)
   expect((await manager.state(first)).policyWarning).toBeUndefined()
-  expect(policies.map((policy) => policy.allow)).toEqual([[rule], []])
+  expect(rulesSent.map((rules) => rules.allow)).toEqual([[rule], []])
 })
 
-it.each(['legacy', 'offline'])('stops an old proxy (%s) and still permits offline export', async (failure) => {
-  const { manager, mode, docker, requests } = harness()
-  mode.fail = failure
-  await manager.refreshPolicies()
-  expect(requests).toEqual(['8001/health'])
-  expect(docker).toContainEqual(['docker', 'kill', proxyId(first)])
-  expect((await manager.state(first)).policyWarning).toMatch(/old proxy/)
-  await expect(manager.exportChanges(first)).resolves.toMatchObject({ commit: 'b'.repeat(40) })
-  const names = sandboxNames(first)
-  expect(docker.filter((args) => args[1] === 'start')).toEqual([['docker', 'start', '-a', 'helper']])
-  expect(docker.find((args) => args.includes('mde-export'))).toEqual(expect.arrayContaining([
-    '--network', 'none', '--pull', 'never', '--cap-drop', 'ALL', '--user', '1000:1000', '--entrypoint', '/bin/sh',
-    `type=volume,source=${names.work},target=/workspace,volume-nocopy`,
-  ]))
-  expect(requests).toEqual(['8001/health'])
+it('connects again when only the link was lost, and calls the sandbox stopped when its gate is', async () => {
+  const { manager, gates, running, requests } = harness()
+  await manager.start(first)
+  gates.get(first)!.handlers.question(asked('a'))
+  requests.length = 0
+  gates.get(first)!.end()
+  await vi.advanceTimersByTimeAsync(0)
+  expect(await manager.state(first)).toMatchObject({ status: 'running', questions: [], policyWarning: expect.stringMatching(/link/) })
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(requests).toEqual(['1:open', '1:rules'])
+  expect((await manager.state(first)).policyWarning).toBeUndefined()
+
+  running.delete(first)
+  gates.get(first)!.end()
+  await vi.advanceTimersByTimeAsync(0)
+  expect((await manager.state(first)).status).toBe('stopped')
+  requests.length = 0
+  await vi.advanceTimersByTimeAsync(30_000)
+  expect(requests).toEqual([])
+  await expect(manager.endpoint(first)).rejects.toThrow(/stopped/)
 })
 
 it('checks the combined proxy limit before persisting either side of a rule change', async () => {
@@ -388,13 +399,10 @@ it('checks the combined proxy limit before persisting either side of a rule chan
 })
 
 it('answers a model-host question only with Deny or by turning direct model access on, which it saves and sends', async () => {
-  const { manager, polls, policies, decisions, db } = harness()
+  const { manager, gates, rulesSent, decisions, db, requests } = harness()
   await manager.start(first)
-  polls[0]!.reply(Response.json({ runId: 'run', pending: [
-    { kind: 'ask', expiresAt: Date.now() + 60_000, id: 'c0000000000000001', seq: 1, host: 'api.model.example', port: 443, model: true },
-    { kind: 'ask', expiresAt: Date.now() + 60_000, id: 'c0000000000000002', seq: 2, host: 'pkg.example', port: 443 },
-  ] }))
-  await vi.advanceTimersByTimeAsync(0)
+  gates.get(first)!.handlers.question(asked('c0000000000000001', { host: 'api.model.example', model: true }))
+  gates.get(first)!.handlers.question(asked('c0000000000000002'))
   const state = await manager.state(first)
   expect(state.directModel).toBe(false)
   expect(state.questions).toEqual([
@@ -408,30 +416,30 @@ it('answers a model-host question only with Deny or by turning direct model acce
   await expect(manager.decide(first, 'c0000000000000002', 'model')).rejects.toThrow(/does not fit/)
   expect(decisions).toEqual([])
 
+  requests.length = 0
   await manager.decide(first, 'c0000000000000001', 'model')
+  // The switch first: the gate opens a model host for a yes only once it is on.
+  expect(requests).toEqual(['1:rules', '1:answer'])
   expect(decisions).toEqual([{ id: 'c0000000000000001', allow: true }])
-  expect(policies.at(-1)?.directModelAccess).toBe(true)
-  expect(policies.at(-1)?.allow).toEqual([])
+  expect(rulesSent.at(-1)?.direct).toBe(true)
+  expect(rulesSent.at(-1)?.allow).toEqual([])
   expect((await manager.state(first)).directModel).toBe(true)
   expect(listed(db, 'sandbox').find((item) => item.id === first)!.directModel).toBe(true)
 
   await manager.setDirectModel(first, false)
-  expect(policies.at(-1)).not.toHaveProperty('directModelAccess')
+  expect(rulesSent.at(-1)?.direct).toBe(false)
   expect((await manager.state(first)).directModel).toBe(false)
   expect(listed(db, 'sandbox').find((item) => item.id === first)).not.toHaveProperty('directModel')
   // Setting what is already set sends nothing.
-  const sent = policies.length
+  const sent = rulesSent.length
   await manager.setDirectModel(first, false)
-  expect(policies).toHaveLength(sent)
+  expect(rulesSent).toHaveLength(sent)
 })
 
 it('carries a broker API call into its question and answers it only once or with Deny', async () => {
-  const { manager, polls, decisions } = harness()
+  const { manager, gates, decisions } = harness()
   await manager.start(first)
-  polls[0]!.reply(Response.json({ runId: 'run', pending: [
-    { kind: 'ask', expiresAt: Date.now() + 60_000, id: 'c0000000000000003', seq: 1, host: 'llm.example', port: 443, via: 'broker', provider: 'models', method: 'POST', path: '/keys' },
-  ] }))
-  await vi.advanceTimersByTimeAsync(0)
+  gates.get(first)!.handlers.question(asked('c0000000000000003', { host: 'llm.example', via: 'broker', provider: 'models', method: 'POST', path: '/keys' }))
   const [call] = (await manager.state(first)).questions
   expect(call?.api).toEqual({ provider: 'models', method: 'POST', path: '/keys' })
   for (const decision of ['sandbox', 'always', 'deny-always', 'model'] as const) {
@@ -443,15 +451,12 @@ it('carries a broker API call into its question and answers it only once or with
 })
 
 it('keeps unusual and incomplete broker requests on the API card without granting host rules', async () => {
-  const { manager, polls, decisions } = harness()
+  const { manager, gates, decisions } = harness()
   await manager.start(first)
-  const ask = { kind: 'ask', expiresAt: Date.now() + 60_000, host: 'llm.example', port: 443, via: 'broker' }
-  polls[0]!.reply(Response.json({ runId: 'run', pending: [
-    { ...ask, id: 'a', seq: 1, provider: 'models', method: 'VERSION-CONTROL', path: '/files' },
-    { ...ask, id: 'b', seq: 2, method: 'post; rm', path: '/' + 'x'.repeat(211) },
-    { ...ask, id: 'c', seq: 3, model: true, method: 'post' },
-  ] }))
-  await vi.advanceTimersByTimeAsync(0)
+  const { question } = gates.get(first)!.handlers
+  question(asked('a', { via: 'broker', provider: 'models', method: 'VERSION-CONTROL', path: '/files' }))
+  question(asked('b', { via: 'broker', method: 'post; rm', path: '/' + 'x'.repeat(211) }))
+  question(asked('c', { via: 'broker', model: true, method: 'post' }))
   const questions = (await manager.state(first)).questions
   expect(questions.map((question) => question.api)).toEqual([
     { provider: 'models', method: 'VERSION-CONTROL', path: '/files' },
@@ -477,8 +482,8 @@ it('asks the proxy before a review request leaves for a sandbox thread and refus
   await manager.sendReviewer(first, 'https://llm.example/v1/chat/completions', 512)
   await expect(manager.sendReviewer(first, 'http://cloud.example:8080/v1/chat/completions', 5)).rejects.toThrow(/not a model endpoint/)
   expect(externals).toEqual([
-    { via: 'reviewer', host: 'llm.example', port: 443, sent: 512 },
-    { via: 'reviewer', host: 'cloud.example', port: 8080, sent: 5 },
+    { host: 'llm.example', port: 443, bytes: 512 },
+    { host: 'cloud.example', port: 8080, bytes: 5 },
   ])
   // The reviewer has to be on one of the settings' model endpoints.
   expect(await manager.reviewerProblem('https://llm.example/v1')).toMatch(/model endpoints/)
@@ -495,11 +500,13 @@ it('measures only the selected sandbox volumes and writable layers with a read-o
     `volume ${names.home} 24.5MB`,
     `volume ${names.seed} 3.2kB`,
     `container ${names.agent} 400B (virtual 9GB)`,
-    `container ${names.proxy} 0B`,
+    `container ${names.gate} 0B`,
+    `container ${names.web} 1B (virtual 7MB)`,
+    `container ${names.model} 2B (virtual 7MB)`,
     `container ${names.work} 3GB`,
     `volume ${sandboxNames(second).work} 900GB`,
   ].join('\r\n')
-  expect(await manager.diskUsage(first)).toEqual({ workspace: 1_250_000_000, home: 24_500_000, settings: 3200, containers: 400 })
+  expect(await manager.diskUsage(first)).toEqual({ workspace: 1_250_000_000, home: 24_500_000, settings: 3200, containers: 403 })
   mode.usage = `volume ${names.home} 0B\nvolume ${names.work} N/A`
   expect(await manager.diskUsage(first)).toEqual({ workspace: null, home: 0, settings: null, containers: null })
   expect(docker.map((args) => args.slice(1, 3))).toEqual([['system', 'df'], ['system', 'df']])
@@ -512,30 +519,25 @@ it('refuses a missing checkout before Docker can create a replacement volume', a
   expect(docker.map((args) => args.slice(1, 3))).toEqual([['volume', 'ls']])
 })
 
-it.each(['container', 'image', 'port'])('withholds the token and policy from a mismatched proxy %s on reconnect', async (failure) => {
+it.each(['container', 'image', 'network'])('starts nothing when the %s is not what MDE made', async (failure) => {
   const { manager, mode, requests, docker } = harness()
-  await manager.settingsView()
   mode.fail = failure
-  await manager.refreshPolicies()
+  await expect(manager.start(first)).rejects.toThrow(/not the ones MDE made/)
+  expect(docker.some((args) => args[1] === 'start')).toBe(false)
   expect(requests).toEqual([])
-  expect(docker.some((args) => args[1] === 'kill')).toBe(false)
-  expect((await manager.state(first)).policyWarning).toMatch(/identity/)
-  mode.fail = ''
-  await vi.advanceTimersByTimeAsync(5000)
-  expect(requests).toEqual(['8001/health', '8001/policy'])
 })
 
-it('refuses to start a replaced proxy and rechecks the ID before renewing an active lease', async () => {
-  const { manager, mode, requests, docker } = harness()
-  await manager.settingsView()
-  mode.fail = 'image'
-  await expect(manager.start(first)).rejects.toThrow(/identity/)
+it('starts nothing while Docker does not filter system calls', async () => {
+  const { manager, mode, docker } = harness()
+  mode.seccomp = false
+  await expect(manager.start(first)).rejects.toThrow(/seccomp/)
   expect(docker.some((args) => args[1] === 'start')).toBe(false)
-  mode.fail = ''
+})
+
+it('starts the gate and the helpers, confirms the rules, and only then starts the agent', async () => {
+  const { manager, docker, requests } = harness()
   await manager.start(first)
-  requests.length = 0
-  mode.fail = 'container'
-  await vi.advanceTimersByTimeAsync(10_000)
-  expect(requests).toEqual([])
-  expect((await manager.state(first)).policyWarning).toMatch(/identity/)
+  const { gate, web, model, agent } = sandboxParts(first)
+  expect(docker.filter((args) => args[1] === 'start')).toEqual([['docker', 'start', gate, web, model], ['docker', 'start', agent]])
+  expect(requests).toEqual(['1:open', '1:rules'])
 })

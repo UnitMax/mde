@@ -12,6 +12,7 @@ import {
   sandboxFilePathProblem,
   sandboxProxyUrlProblem,
   sandboxRecipeProblem,
+  sandboxRefusedEndpoints,
   sandboxReviewerProblem,
   sandboxRuleWarning,
   sandboxStackLabel,
@@ -21,10 +22,12 @@ import {
 } from '@shared/sandbox'
 import { agentDockerfile, agentImageTag, buildArguments, sandboxImageSpec, sandboxOpenCodeConfig } from '../src/main/sandbox/images'
 import { SANDBOX_RECIPE_PRESETS } from '../src/renderer/components/inbox/sandbox-recipe-presets'
-import { dockerEndpointProblem, sandboxNames, sandboxPolicy } from '../src/main/sandbox/manager'
+import { filtersSystemCalls, isolationProblem, parseInspected } from '../src/main/sandbox/isolation'
+import { dockerEndpointProblem, sandboxGateRules, sandboxModelConfig, sandboxNames } from '../src/main/sandbox/manager'
 import { SandboxSettingsStore } from '../src/main/sandbox/settings'
 import { localDocker } from './helpers/local-docker'
 import { fillList, listed, memoryDatabase } from './helpers/database'
+import { inspectedSandbox, sandboxParts } from './helpers/sandbox-containers'
 
 function store(available = true) {
   const db = memoryDatabase()
@@ -216,7 +219,7 @@ describe('SandboxSettingsStore', () => {
 describe('sandbox images and configuration', () => {
   it('points OpenCode only at the broker, with a placeholder key, and refuses OpenCode’s own provider', () => {
     const config = JSON.parse(sandboxOpenCodeConfig([{ id: 'models', name: 'Local models', models: [{ id: 'coder' }] }]))
-    expect(config.providers.models.settings).toEqual({ baseURL: 'http://mde-proxy:8081/models', apiKey: 'mde-sandbox-placeholder' })
+    expect(config.providers.models.settings).toEqual({ baseURL: 'http://mde-proxy:18032/models', apiKey: 'mde-sandbox-placeholder' })
     expect(config.policies).toEqual([{ action: 'provider.use', resource: 'opencode', effect: 'deny' }])
     expect(config.model).toBe('models/coder')
     expect(config.mcp).toBeUndefined()
@@ -251,27 +254,35 @@ describe('sandbox images and configuration', () => {
     expect(plain).not.toContain('mde-apt-ca')
   })
 
-  it('builds the proxy policy from the settings, the sandbox and the secrets', () => {
+  it('builds the gate’s rules and the model helper’s keys from the settings, the sandbox and the secrets', () => {
     const record = { allow: [{ host: 'pypi.org', port: 443 }] }
-    const settings = { ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'models', name: 'x', baseUrl: 'https://llm.example.net/v1', hasKey: true, models: [{ id: 'm' }] }], deny: [{ host: 'models.dev', port: 0 }], uploadLimitMb: 5, upstream: { url: 'http://proxy.example:3128', username: 'me', hasPassword: true, bypass: ['*.example.net'] } }
-    const policy = sandboxPolicy(record, settings, {
-      endpoints: [{ id: 'models', baseUrl: 'https://llm.example.net/v1', key: 'k' }],
-      upstream: { url: 'http://proxy.example:3128', username: 'me', password: 'pw' },
+    const endpoint = { name: 'x', hasKey: true, models: [{ id: 'm' }] }
+    const settings = {
+      ...SANDBOX_DEFAULT_SETTINGS, deny: [{ host: 'models.dev', port: 0 }], uploadLimitMb: 5,
+      endpoints: [{ ...endpoint, id: 'models', baseUrl: 'https://llm.example.net/v1' }, { ...endpoint, id: 'same-host', baseUrl: 'https://llm.example.net/v2' }, { ...endpoint, id: 'local', baseUrl: 'http://10.0.0.5:8000' }],
+      upstream: { url: 'http://proxy.example:3128', username: 'me', hasPassword: true, bypass: ['*.example.net'] },
+    }
+    const secrets = { endpoints: [{ id: 'models', baseUrl: 'https://llm.example.net/v1', key: 'secret-key' }], upstream: { url: 'http://proxy.example:3128', username: 'me', password: 'pw' } }
+    const rules = sandboxGateRules(record, settings, secrets)
+    expect(rules).toEqual({
+      allow: [{ host: 'pypi.org', port: 443 }], deny: [{ host: 'models.dev', port: 0 }],
+      models: [{ host: 'llm.example.net', port: 443 }, { host: '10.0.0.5', port: 8000 }],
+      upstream: { host: 'proxy.example', port: 3128, auth: `Basic ${Buffer.from('me:pw').toString('base64')}` }, bypass: ['*.example.net'],
+      askSeconds: settings.askSeconds, uploadLimit: 5 * 1024 * 1024,
+      // Model hosts stay reserved for the model helper unless the sandbox turned direct access on.
+      direct: false,
     })
-    expect(policy.allow).toEqual([{ host: 'pypi.org', port: 443 }])
-    expect(policy.deny).toEqual([{ host: 'models.dev', port: 0 }])
-    expect(policy.providers).toEqual([{ id: 'models', baseURL: 'https://llm.example.net/v1', apiKey: 'k' }])
-    expect(policy.upstream).toEqual({ url: 'http://proxy.example:3128', username: 'me', password: 'pw', bypass: ['*.example.net'] })
-    expect(policy.uploadLimit).toBe(5 * 1024 * 1024)
-    expect(policy.ca).toContain('BEGIN CERTIFICATE')
-    // Model hosts stay reserved for the broker unless the sandbox turned direct access on.
-    expect(policy).not.toHaveProperty('directModelAccess')
-    expect(sandboxPolicy({ ...record, directModel: true }, settings, { endpoints: [] }).directModelAccess).toBe(true)
+    // The gate never learns a model key.
+    expect(JSON.stringify(rules)).not.toContain('secret-key')
+    expect(sandboxGateRules({ ...record, directModel: true }, settings, { endpoints: [] }).direct).toBe(true)
+    const config = sandboxModelConfig(settings, secrets)
+    expect(config.providers[0]).toEqual({ id: 'models', baseURL: 'https://llm.example.net/v1', apiKey: 'secret-key' })
+    expect(config.providers[1]).not.toHaveProperty('apiKey')
+    expect(config.ca).toContain('BEGIN CERTIFICATE')
   })
 
-  it('never pairs a policy with credentials read for a different destination or account', async () => {
+  it('never pairs a destination or account with credentials read for a different one', async () => {
     const { store: settings } = store()
-    const record = { allow: [] }
     const upstream = { url: 'http://proxy.example:3128', username: 'user', password: 'pw', bypass: [] }
     await settings.save(update({ upstream }))
     const stale = await settings.secrets()
@@ -280,10 +291,45 @@ describe('sandbox images and configuration', () => {
         endpoints: [{ ...update().endpoints[0]!, baseUrl: 'https://other.example/v1', key: 'replacement' }],
         upstream: { ...upstream, ...change, password: 'replacement-pw' },
       }))
-      const policy = sandboxPolicy(record, current, stale)
-      expect(policy.providers[0]).not.toHaveProperty('apiKey')
-      expect(policy.upstream?.password).toBe('')
+      expect(sandboxModelConfig(current, stale).providers[0]).not.toHaveProperty('apiKey')
+      const { username } = { ...upstream, ...change }
+      expect(sandboxGateRules({ allow: [] }, current, stale).upstream?.auth).toBe(`Basic ${Buffer.from(`${username}:`).toString('base64')}`)
     }
+  })
+
+  it('refuses containers that are not cut off as MDE made them', () => {
+    const id = 'sbx000000000001'
+    const record = { proxyImage: 'sha256:' + 'b'.repeat(64), parts: sandboxParts(id) }
+    const names = sandboxNames(id)
+    type Edit = Parameters<typeof inspectedSandbox>[3]
+    const check = (edit?: Edit) => isolationProblem(record, names, parseInspected(inspectedSandbox(id, record.proxyImage, true, edit))!)
+    expect(check()).toBeNull()
+    // A recipe's image may bring volumes of its own.
+    expect(check((all) => { all.agent.mounts.push({ Type: 'volume', Name: 'e'.repeat(64), RW: true }) })).toBeNull()
+    const cases: Array<[string, NonNullable<Edit>]> = [
+      ['agent', (all) => { all.agent.host.NetworkMode = 'bridge' }],
+      ['agent', (all) => { all.agent.host.NetworkMode = `container:${all.gate.id}` }],
+      ['agent', (all) => { all.agent.host.Privileged = true }],
+      ['agent', (all) => { all.agent.host.CapAdd = ['NET_RAW'] }],
+      ['agent', (all) => { all.agent.host.CapDrop = null }],
+      ['agent', (all) => { all.agent.host.SecurityOpt = ['no-new-privileges', 'seccomp=unconfined'] }],
+      ['agent', (all) => { all.agent.host.SecurityOpt = [] }],
+      ['agent', (all) => { all.agent.host.PidMode = 'host' }],
+      ['agent', (all) => { all.agent.mounts.push({ Type: 'volume', Name: names.gateWeb, RW: true }) }],
+      ['agent', (all) => { all.agent.mounts.push({ Type: 'bind', RW: false }) }],
+      ['web', (all) => { all.web.host.NetworkMode = names.egress }],
+      ['web', (all) => { all.web.mounts[0]!.Name = names.gateModel }],
+      ['web', (all) => { all.web.mounts[0]!.RW = true }],
+      ['model', (all) => { all.model.mounts.push({ Type: 'volume', Name: names.gateControl, RW: false }) }],
+      ['gate', (all) => { all.gate.host.NetworkMode = 'host' }],
+      ['gate', (all) => { all.gate.host.PortBindings = { '9001/tcp': [] } }],
+    ]
+    for (const [part, edit] of cases) expect(check(edit), String(edit)).toEqual({ part, kind: 'isolation' })
+    expect(check((all) => { all.model.id = 'x' })).toEqual({ part: 'model', kind: 'identity' })
+    expect(isolationProblem(record, names, new Map())).toEqual({ part: 'gate', kind: 'missing' })
+    expect(parseInspected('Error')).toBeNull()
+    expect(['["name=seccomp,profile=builtin"]', '["name=apparmor","name=seccomp,profile=default"]'].map(filtersSystemCalls)).toEqual([true, true])
+    expect(['["name=seccomp,profile=unconfined"]', '["name=apparmor"]', 'null', ''].map(filtersSystemCalls)).toEqual([false, false, false, false])
   })
 
   it('builds a recipe: its image, packages, variables and files on top of MDE’s layer', () => {
@@ -396,16 +442,17 @@ describe('sandbox settings text', () => {
 describe('sandbox overview', () => {
   const record = (id: string, distro: string) => ({
     id, host: { kind: 'wsl', distro }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
-    seedCommit: 'a'.repeat(40), branch: `mde/sandbox-${id.slice(-8)}`, createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw', token: 't',
+    seedCommit: 'a'.repeat(40), branch: `mde/sandbox-${id.slice(-8)}`, createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw',
   })
 
   it('lists every sandbox with what Docker says about its containers, asking each host once', async () => {
     const db = memoryDatabase()
     const { SandboxManager } = await import('../src/main/sandbox/manager')
-    fillList(db, 'sandbox', [record('sbx000000000001', 'Ubuntu'), record('sbx000000000002', 'Ubuntu'), record('sbx000000000003', 'Ubuntu'), record('sbx000000000004', 'Debian')])
+    fillList(db, 'sandbox', [{ ...record('sbx000000000001', 'Ubuntu'), parts: sandboxParts('sbx000000000001') }, record('sbx000000000002', 'Ubuntu'), record('sbx000000000003', 'Ubuntu'), record('sbx000000000004', 'Debian')])
     const calls: string[] = []
     const ps = [
-      'mde-sbx000000000001-agent\trunning', 'mde-sbx000000000001-proxy\trunning',
+      // One with a gate, and one from before it, with its proxy.
+      ...['agent', 'gate', 'web', 'model'].map((part) => `mde-sbx000000000001-${part}\trunning`),
       'mde-sbx000000000002-agent\texited', 'mde-sbx000000000002-proxy\trunning',
     ].join('\n')
     const manager = new SandboxManager({
@@ -449,7 +496,7 @@ describe('deleting a sandbox', () => {
     const { SandboxManager } = await import('../src/main/sandbox/manager')
     fillList(db, 'sandbox', [{
       id: 'sbx000000000001', host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
-      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw', token: 't',
+      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'p', allow: [], password: 'pw',
     }])
     const calls: string[][] = []
     const sandboxes = new SandboxManager({
@@ -498,10 +545,10 @@ describe('deleting a sandbox', () => {
 
     const gone = await manager((argv) => argv[1] === 'version' ? { stdout: 'amd64', code: 0 }
       : argv[1] === 'rm' ? { stderr: 'Error response from daemon: No such container: mde-sbx000000000001-agent', code: 1 }
-      : argv[1] === 'network' ? { stderr: 'Error response from daemon: network mde-sbx000000000001-internal not found', code: 1 } : { code: 0 })
+      : argv[1] === 'network' ? { stderr: 'Error response from daemon: network mde-sbx000000000001-internal not found\nexit status 1', code: 1 } : { code: 0 })
     await gone.sandboxes.remove('sbx000000000001')
     expect(await gone.sandboxes.exists('sbx000000000001')).toBe(false)
-    expect(gone.calls.map((argv) => argv[1])).toEqual(['version', 'rm', 'network', 'volume'])
+    expect(gone.calls.map((argv) => argv[1])).toEqual(['version', 'ps', 'rm', 'network', 'volume'])
   })
 })
 
@@ -511,7 +558,7 @@ describe('stopping a sandbox', () => {
     const { SandboxManager } = await import('../src/main/sandbox/manager')
     fillList(db, 'sandbox', [{
       id: 'sbx000000000001', host: { kind: 'wsl', distro: 'Ubuntu' }, stack: 'base', folderId: 'fld_1', repository: '/home/me/app', prefix: '', base: 'main',
-      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'sha256:' + 'b'.repeat(64), proxyContainer: 'c'.repeat(64), allow: [], password: 'pw', token: 't',
+      seedCommit: 'a'.repeat(40), branch: 'mde/sandbox-00000001', createdAt: 1, agentImage: 'a', proxyImage: 'sha256:' + 'b'.repeat(64), parts: sandboxParts('sbx000000000001'), allow: [], password: 'pw',
     }])
     const calls: string[] = []
     const stopped: string[] = []
@@ -530,7 +577,7 @@ describe('stopping a sandbox', () => {
 
   it('is not started again by a reconnect after Stop', async () => {
     const { SandboxStoppedError } = await import('../src/main/sandbox/stopped')
-    const { sandboxes, calls, stopped } = await manager((argv) => argv[1] === 'inspect' ? { stdout: 'false\nfalse\n', code: 0 } : { code: 0 })
+    const { sandboxes, calls, stopped } = await manager((argv) => argv[1] === 'inspect' ? { stdout: 'false\n'.repeat(4), code: 0 } : { code: 0 })
     await sandboxes.stop('sbx000000000001')
     expect(stopped).toEqual(['sbx000000000001'])
     // Service discovery, as an event stream or a page load asks it, attaches but never starts.
@@ -546,9 +593,10 @@ describe('stopping a sandbox', () => {
 
   it('starts on Start', async () => {
     const { sandboxes, calls } = await manager((argv) => argv[1] === 'version' ? { stdout: 'amd64', code: 0 }
-      : argv[1] === 'inspect' ? { stdout: 'c'.repeat(64) + ' sha256:' + 'b'.repeat(64), code: 0 } : { stderr: 'boom', code: 1 })
-    await expect(sandboxes.start('sbx000000000001')).rejects.toThrow(/Could not start the sandbox proxy/)
-    expect(calls).toEqual(['version', 'inspect', 'start'])
+      : argv[1] === 'info' ? { stdout: '["name=seccomp,profile=builtin"]', code: 0 }
+      : argv[1] === 'inspect' ? { stdout: inspectedSandbox('sbx000000000001', 'sha256:' + 'b'.repeat(64), false), code: 0 } : { stderr: 'boom', code: 1 })
+    await expect(sandboxes.start('sbx000000000001')).rejects.toThrow(/Could not start the sandbox’s gate/)
+    expect(calls).toEqual(['version', 'inspect', 'info', 'start'])
   })
 
   it('reports a Stop that Docker refused, and counts containers already gone as stopped', async () => {
@@ -573,6 +621,19 @@ describe('sandbox tool reviewer', () => {
     expect(sandboxReviewerProblem('https://llm.example.net/v1', [])).toMatch(/model endpoints/)
     // Without a reviewer nothing is sent.
     expect(sandboxReviewerProblem('', [])).toBeNull()
+  })
+})
+
+describe('refused hosts that cover a model endpoint', () => {
+  it('finds the endpoints a refusal would stop, by host, wildcard and port', () => {
+    const endpoints = [{ id: 'a', baseUrl: 'https://LLM.example.net/v1' }, { id: 'b', baseUrl: 'http://10.0.0.5:8000/v1' }, { id: 'c', baseUrl: 'not yet a url' }]
+    const refused = (host: string, port = 0) => sandboxRefusedEndpoints([{ host, port }], endpoints).map((endpoint) => endpoint.id)
+    expect(refused('llm.example.net')).toEqual(['a'])
+    expect(refused('*.example.net', 443)).toEqual(['a'])
+    expect(refused('*.llm.example.net')).toEqual([])
+    expect(refused('llm.example.net', 80)).toEqual([])
+    expect(refused('10.0.0.5', 8000)).toEqual(['b'])
+    expect(sandboxRefusedEndpoints([], endpoints)).toEqual([])
   })
 })
 

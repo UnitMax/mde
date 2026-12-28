@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net"
 	"net/netip"
-	"strconv"
 	"time"
 )
 
@@ -30,6 +29,16 @@ var restricted = mustPrefixes(
 	"64:ff9b:1::/48", // local-use NAT64
 )
 
+// IPv6 addresses that carry an IPv4 address a translator sends the traffic on to, and where in them it is.
+var carriers = []struct {
+	prefix netip.Prefix
+	offset int
+}{
+	{netip.MustParsePrefix("64:ff9b::/96"), 12}, // NAT64
+	{netip.MustParsePrefix("::/96"), 12},        // IPv4-compatible, long deprecated
+	{netip.MustParsePrefix("2002::/16"), 2},     // 6to4
+}
+
 func mustPrefixes(values ...string) []netip.Prefix {
 	prefixes := make([]netip.Prefix, 0, len(values))
 	for _, value := range values {
@@ -46,11 +55,16 @@ func IsRestricted(address netip.Addr) bool {
 			return true
 		}
 	}
+	if address.Is6() {
+		raw := address.As16()
+		for _, carrier := range carriers {
+			if carrier.prefix.Contains(address) {
+				return IsRestricted(netip.AddrFrom4([4]byte(raw[carrier.offset : carrier.offset+4])))
+			}
+		}
+	}
 	return false
 }
-
-// ErrRestricted is returned when a name resolves to an address the rule may not reach.
-var ErrRestricted = errors.New("the destination resolves to a local or private address")
 
 // Resolver looks up a host's addresses; tests replace it.
 type Resolver func(ctx context.Context, host string) ([]netip.Addr, error)
@@ -62,9 +76,9 @@ func systemResolver(ctx context.Context, host string) ([]netip.Addr, error) {
 // Dialer connects to a checked address; tests replace it.
 type Dialer func(ctx context.Context, network, address string) (net.Conn, error)
 
-// safeDial resolves host itself, refuses restricted addresses unless allowPrivate is set,
-// and connects to exactly an address it checked, so a second lookup cannot swap it.
-func safeDial(ctx context.Context, resolve Resolver, dial Dialer, host string, port int, allowPrivate bool) (net.Conn, error) {
+// lookup finds the addresses of a host the rules permit, and refuses all of them when one is local and local
+// addresses were not permitted, so a mixed answer cannot be used for rebinding.
+func lookup(ctx context.Context, resolve Resolver, host string, allowPrivate bool) ([]netip.Addr, *Refused) {
 	var addresses []netip.Addr
 	if literal, err := netip.ParseAddr(host); err == nil {
 		addresses = []netip.Addr{literal}
@@ -72,29 +86,29 @@ func safeDial(ctx context.Context, resolve Resolver, dial Dialer, host string, p
 		lookupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		found, err := resolve(lookupCtx, host)
-		if err != nil {
-			return nil, err
+		if err != nil || len(found) == 0 {
+			return nil, &Refused{Reason: reasonLookup}
 		}
 		addresses = found
 	}
-	if len(addresses) == 0 {
-		return nil, errors.New("the destination has no address")
-	}
 	if !allowPrivate {
 		for _, address := range addresses {
-			// One restricted answer refuses the name, so a mixed answer cannot be used for rebinding.
 			if IsRestricted(address) {
-				return nil, ErrRestricted
+				return nil, &Refused{Reason: reasonLocalAddress}
 			}
 		}
 	}
-	var last error
+	return addresses, nil
+}
+
+// connectTo connects to the first of the checked addresses that answers, so no second lookup can swap one.
+func connectTo(ctx context.Context, dial Dialer, addresses []netip.Addr, port uint16) (net.Conn, error) {
+	err := errors.New("no address")
 	for _, address := range addresses {
-		conn, err := dial(ctx, "tcp", net.JoinHostPort(address.Unmap().String(), strconv.Itoa(port)))
-		if err == nil {
+		var conn net.Conn
+		if conn, err = dial(ctx, "tcp", netip.AddrPortFrom(address.Unmap(), port).String()); err == nil {
 			return conn, nil
 		}
-		last = err
 	}
-	return nil, last
+	return nil, err
 }

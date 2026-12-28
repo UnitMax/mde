@@ -115,6 +115,20 @@ it('warns before clearing saved credentials and accepts replacements for the fin
   expect(saved?.upstream).toMatchObject({ url: 'http://other.example:3128', password: 'new-password' })
 })
 
+it('warns while a refused host also covers a model endpoint', async () => {
+  vi.mocked(window.api.sandbox.settings).mockResolvedValueOnce({
+    ...settings,
+    endpoints: [{ id: 'models', name: 'Our models', baseUrl: 'https://llm.example.net/v1', models: [{ id: 'coder' }], hasKey: false }],
+  })
+  await act(async () => root.render(createElement(SandboxSettingsPanel)))
+  const warning = () => document.querySelector('[data-testid="sandbox-deny-models"]')?.textContent
+  expect(warning()).toBeUndefined()
+  await type(field('sandbox-deny'), '*.example.net')
+  expect(warning()).toContain('also refuses your model endpoint Our models. No sandbox can use it then.')
+  await type(field('sandbox-deny'), 'other.example.net')
+  expect(warning()).toBeUndefined()
+})
+
 it('refuses CPU and memory values that saving would refuse, before sending them', async () => {
   await act(async () => root.render(createElement(SandboxSettingsPanel)))
   await type(input('CPUs'), '1.5')

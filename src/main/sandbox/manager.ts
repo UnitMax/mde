@@ -6,6 +6,7 @@ import {
   SANDBOX_LIMITS,
   isSandboxId,
   isSandboxStack,
+  normalizeSandboxHost,
   normalizeSandboxPattern,
   sandboxReviewerProblem,
   sandboxRuleProblem,
@@ -31,15 +32,16 @@ import type { CommandFolder } from '../files/tree'
 import { SandboxStoppedError } from './stopped'
 import type { Database } from '../store/database'
 import { StoredList } from '../store/stored-list'
+import { ChatPipe, SANDBOX_ORIGIN, type ChatConnection } from './chat-pipe'
+import { GateLink, dockerProblem, type GateConnection, type GateLinkHandlers, type GateQuestion } from './gate-link'
+import type { GateRules } from './gate-wire'
 import type { SandboxHost } from './host'
 import {
-  AGENT_OPENCODE_PORT,
   AGENT_UID,
-  CONTROL_PORT,
-  OPENCODE_FORWARD_PORT,
   PROXY_ALIAS,
   PROXY_DOCKERFILE,
   PROXY_PORT,
+  SOCKET_FOLDERS,
   START_SCRIPT,
   agentDockerfile,
   agentImageTag,
@@ -51,6 +53,7 @@ import {
   sandboxOpenCodeConfig,
   shortHash,
 } from './images'
+import { ISOLATION_FORMAT, filtersSystemCalls, isolationProblem, parseInspected, type InspectedContainer } from './isolation'
 import type { SandboxSecrets, SandboxSettingsStore } from './settings'
 
 /** A sandbox as MDE keeps it: what it was made from and how to reach it. */
@@ -72,7 +75,8 @@ export interface SandboxRecord {
   agentImage: string
   /** Full IDs from Docker build and create. Names and tags can be reassigned. */
   proxyImage: string
-  proxyContainer?: string
+  /** Absent for a sandbox made before the agent lost its network. It can only be brought back and deleted. */
+  parts?: { gate: string; web: string; model: string; link: string; agent: string }
   /** Allowed for this sandbox only. */
   allow: SandboxRule[]
   /** The local Docker daemon it was made on (`unix://…`, `npipe://…` or loopback `tcp://`); every command names it. */
@@ -87,14 +91,15 @@ export interface SandboxRecord {
    * (P1.7). Absent until the first Bring back, which then goes to `branch`.
    */
   exported?: SandboxExported
-  /** OpenCode's server password and the proxy's control token; both reach only the loopback-published ports. */
+  /** OpenCode's server password. */
   password: string
-  token: string
 }
 
 export interface SandboxEndpoint {
   url: string
   password: string
+  /** The only way to the URL, which is no address: through a pipe into the sandbox. */
+  fetch: typeof fetch
 }
 
 /** Whether a stored value is a sandbox's record. */
@@ -102,7 +107,7 @@ export function isSandboxRecord(value: unknown): value is SandboxRecord {
   const item = value as SandboxRecord | null
   return Boolean(item) && typeof item === 'object' && isSandboxId(item!.id) && isSandboxStack(item!.stack) &&
     Boolean(item!.host) && (item!.host.kind === 'native' || (item!.host.kind === 'wsl' && typeof item!.host.distro === 'string')) &&
-    typeof item!.password === 'string' && typeof item!.token === 'string' && typeof item!.branch === 'string' &&
+    typeof item!.password === 'string' && typeof item!.branch === 'string' &&
     Array.isArray(item!.allow) && (item!.docker === undefined || typeof item!.docker === 'string') &&
     (item!.exported === undefined || (typeof item!.exported?.branch === 'string' && typeof item!.exported?.commit === 'string'))
 }
@@ -123,10 +128,36 @@ export interface SandboxManagerDependencies {
   stopped?(id: string): void
   /** The sandbox's OpenCode answers again: threads open in it reconnect. */
   running?(id: string): void
-  fetch?: typeof fetch
+  links?: SandboxLinks
   now?: () => number
   /** The platform MDE runs on; `process.platform` unless a test says otherwise. */
   platform?: NodeJS.Platform
+}
+
+/** The pipes into a sandbox, each a Docker command that stays open; tests replace them. */
+export interface SandboxLinks {
+  gate(host: HostTarget, argv: string[], handlers: GateLinkHandlers): GateConnection
+  chat(host: HostTarget, argv: string[]): ChatConnection
+  /** Runs a command that reads `input` and ends. */
+  send(host: HostTarget, argv: string[], input: string): Promise<void>
+}
+
+const SEND_TIMEOUT_MS = 15_000
+
+function dockerLinks(on: SandboxHost): SandboxLinks {
+  return {
+    gate: (host, argv, handlers) => new GateLink(on.open(host, argv), handlers),
+    chat: (host, argv) => new ChatPipe(on.open(host, argv)),
+    async send(host, argv, input) {
+      const pipe = on.open(host, argv)
+      const timer = setTimeout(() => pipe.close(), SEND_TIMEOUT_MS)
+      pipe.stream.resume()
+      pipe.stream.end(input)
+      const { code, stderr } = await pipe.exited
+      clearTimeout(timer)
+      if (code !== 0) throw new Error(dockerMessage(stderr, 'Could not hand the model settings to the sandbox.'))
+    },
+  }
 }
 
 /**
@@ -184,15 +215,29 @@ export function sandboxNames(id: string) {
   const prefix = `mde-${id}`
   return {
     agent: `${prefix}-agent`,
-    proxy: `${prefix}-proxy`,
+    gate: `${prefix}-gate`,
+    web: `${prefix}-web`,
+    model: `${prefix}-model`,
+    link: `${prefix}-link`,
     seeder: `${prefix}-seed`,
     exporter: `${prefix}-export`,
-    internal: `${prefix}-internal`,
     egress: `${prefix}-egress`,
     work: `${prefix}-work`,
     home: `${prefix}-home`,
     seed: `${prefix}-etc`,
+    gateWeb: `${prefix}-gate-web`,
+    gateModel: `${prefix}-gate-model`,
+    gateControl: `${prefix}-gate-control`,
+    // Only sandboxes without `parts` have these, and only deleting one needs them.
+    proxy: `${prefix}-proxy`,
+    internal: `${prefix}-internal`,
   }
+}
+
+/** The containers that run while a sandbox does. Its control link runs only while MDE is connected. */
+function containerNames(record: SandboxRecord): string[] {
+  const names = sandboxNames(record.id)
+  return record.parts ? [names.agent, names.gate, names.web, names.model] : [names.agent, names.proxy]
 }
 
 // Docker reports rounded decimal sizes. Only the writable part precedes "(virtual …)".
@@ -224,11 +269,17 @@ export function dockerEndpointProblem(endpoint: string): string | null {
 }
 
 function dockerMessage(stderr: string, fallback: string): string {
-  const line = stderr.split('\n').map((item) => item.trim()).filter(Boolean).at(-1)
+  const line = dockerProblem(stderr)
   return line ? `${fallback} ${line.replace(/^(?:Error(?: response from daemon)?:\s*)/i, '').slice(0, 400)}` : fallback
 }
 
-/** The certificates the proxy trusts: Node's own list, the system's when Node can read it, and the person's. */
+/** The host and port of a model endpoint's or the reviewer's URL, as the gate knows them. */
+function sandboxEndpointOf(value: string): { host: string; port: number } {
+  const url = new URL(value)
+  return { host: normalizeSandboxHost(url.hostname) ?? '', port: Number(url.port) || (url.protocol === 'http:' ? 80 : 443) }
+}
+
+/** The certificates the model helper trusts: Node's own list, the system's when Node can read it, and the person's. */
 function trustedCertificates(extra: string): string {
   const system = (() => {
     try {
@@ -241,62 +292,75 @@ function trustedCertificates(extra: string): string {
   return [...tls.rootCertificates, ...system, extra].join('\n')
 }
 
-/** The policy the proxy enforces, built from the settings and the sandbox's own rules. */
-export function sandboxPolicy(record: Pick<SandboxRecord, 'allow' | 'directModel'>, settings: SandboxSettings, secrets: SandboxSecrets) {
+/** The rules the gate enforces, from the settings and the sandbox's own. No model key is among them. */
+export function sandboxGateRules(record: Pick<SandboxRecord, 'allow' | 'directModel'>, settings: SandboxSettings, secrets: SandboxSecrets): GateRules {
+  const upstream = settings.upstream ? new URL(settings.upstream.url) : null
   // Settings and secrets are read separately. Never pair credentials from one read with a different destination.
-  const providers = settings.endpoints.map((endpoint) => {
-    const key = endpoint.hasKey && secrets.endpoints.find((item) => item.id === endpoint.id && item.baseUrl === endpoint.baseUrl)?.key
-    return { id: endpoint.id, baseURL: endpoint.baseUrl, ...(key ? { apiKey: key } : {}) }
-  })
   const password = settings.upstream?.hasPassword && secrets.upstream?.url === settings.upstream.url &&
     secrets.upstream.username === settings.upstream.username ? secrets.upstream.password : ''
+  const models = settings.endpoints.map((endpoint) => sandboxEndpointOf(endpoint.baseUrl))
   return {
     allow: [...settings.allow, ...record.allow].map(({ host, port, private: privateAccess }) => ({ host, port, ...(privateAccess ? { private: true } : {}) })),
     deny: settings.deny.map(({ host, port }) => ({ host, port })),
-    providers,
-    ...(settings.upstream ? {
+    models: models.filter((item, index) => models.findIndex((other) => other.host === item.host && other.port === item.port) === index),
+    ...(upstream ? {
       upstream: {
-        url: settings.upstream.url,
-        ...(settings.upstream.username ? { username: settings.upstream.username, password } : {}),
-        bypass: settings.upstream.bypass,
+        host: normalizeSandboxHost(upstream.hostname) ?? '',
+        port: Number(upstream.port) || 80,
+        auth: settings.upstream!.username ? `Basic ${Buffer.from(`${settings.upstream!.username}:${password}`).toString('base64')}` : '',
       },
     } : {}),
-    ca: trustedCertificates(settings.ca),
+    bypass: settings.upstream?.bypass ?? [],
     askSeconds: settings.askSeconds,
-    ...(settings.uploadLimitMb > 0 ? { uploadLimit: settings.uploadLimitMb * 1024 * 1024 } : {}),
-    ...(record.directModel === true ? { directModelAccess: true } : {}),
+    uploadLimit: settings.uploadLimitMb * 1024 * 1024,
+    direct: record.directModel === true,
+  }
+}
+
+/** What the model helper needs: the endpoints with their keys, and the certificates it trusts. */
+export function sandboxModelConfig(settings: SandboxSettings, secrets: SandboxSecrets) {
+  return {
+    providers: settings.endpoints.map((endpoint) => {
+      const key = endpoint.hasKey && secrets.endpoints.find((item) => item.id === endpoint.id && item.baseUrl === endpoint.baseUrl)?.key
+      return { id: endpoint.id, baseURL: endpoint.baseUrl, ...(key ? { apiKey: key } : {}) }
+    }),
+    ca: trustedCertificates(settings.ca),
   }
 }
 
 const IMAGE_ID = /^sha256:[a-f0-9]{64}$/
 const CONTAINER_ID = /^[a-f0-9]{64}$/
 
-class ProxyIdentityError extends Error {
+class SandboxIdentityError extends Error {
   constructor() {
-    super('Sandbox proxy identity could not be verified. Network access is unconfirmed. Bring back your changes and create a new sandbox if the problem persists.')
+    super('The sandbox’s containers are not the ones MDE made, so it was not started. Bring back your changes and create a new sandbox if the problem persists.')
   }
 }
 
 interface Live {
   status: SandboxState['status']
-  revision?: string
-  legacyStopped?: boolean
+  /** The rules in force, once the gate and the model helper have confirmed them. */
+  revision?: bigint
   policyWarning?: string
   policyTimer?: NodeJS.Timeout
   error?: string
-  control?: string
-  opencode?: string
+  gate?: GateConnection
+  chat?: ChatConnection
+  /** What the model helper was last given, as a hash; absent when it has to be given again. */
+  configured?: string
+  /** One run of the gate, which numbers its events from one. */
+  run?: string
+  seq: number
   events: SandboxNetworkEvent[]
   questions: Map<string, SandboxQuestion>
   uploaded: number
-  loop?: AbortController
   attaching?: SandboxEndpoint
 }
 
 /**
- * Makes, starts, watches and removes sandboxes. Every sandbox is an agent container on an internal Docker network
- * (no route out, no address of the host's) and a proxy container that is the only way out; see
- * docs/architecture.md, "Sandboxes".
+ * Makes, starts, watches and removes sandboxes. A sandbox's agent shares an empty network with two helpers, one for web
+ * requests and one for the model. They reach the outside only through socket files of the gate, a container of its own
+ * that checks every connection; see docs/architecture.md, "Sandboxes".
  */
 export class SandboxManager {
   private records?: SandboxRecord[]
@@ -307,14 +371,14 @@ export class SandboxManager {
   private stoppingForQuit = false
   private readonly live = new Map<string, Live>()
   private readonly endpoints = new Map<string, { at: number; endpoint: Promise<string> }>()
-  private readonly fetch: typeof fetch
+  private readonly links: SandboxLinks
   private readonly now: () => number
   private emitTimer: NodeJS.Timeout | null = null
   private readonly dirty = new Set<string>()
 
   constructor(private readonly dependencies: SandboxManagerDependencies) {
     this.stored = new StoredList(dependencies.db, 'sandbox')
-    this.fetch = dependencies.fetch ?? globalThis.fetch.bind(globalThis)
+    this.links = dependencies.links ?? dockerLinks(dependencies.host)
     this.now = dependencies.now ?? Date.now
   }
 
@@ -362,10 +426,14 @@ export class SandboxManager {
    */
   private async docker(on: DockerTarget, args: string[], timeoutMs = DOCKER_TIMEOUT_MS, maxBuffer?: number) {
     const host = 'host' in on ? on.host : on
-    const endpoint = ('host' in on ? on.docker : undefined) ?? await this.endpointFor(host)
+    return this.dependencies.host.run(host, await this.dockerArgv(on, args), { timeoutMs, maxBuffer: Math.max(maxBuffer ?? 0, 16 * 1024 * 1024) })
+  }
+
+  private async dockerArgv(on: DockerTarget, args: string[]): Promise<string[]> {
+    const endpoint = ('host' in on ? on.docker : undefined) ?? await this.endpointFor('host' in on ? on.host : on)
     const problem = dockerEndpointProblem(endpoint)
     if (problem) throw new Error(problem)
-    return this.dependencies.host.run(host, ['docker', '--host', endpoint, ...args], { timeoutMs, maxBuffer: Math.max(maxBuffer ?? 0, 16 * 1024 * 1024) })
+    return ['docker', '--host', endpoint, ...args]
   }
 
   private async dockerOk(on: DockerTarget, args: string[], failure: string, timeoutMs?: number): Promise<string> {
@@ -440,9 +508,16 @@ export class SandboxManager {
     const context = await this.dependencies.host.tempDir(host)
     try {
       await this.dependencies.host.copyIn(host, binary, `${context}/mde-sandbox-proxy`, 0o755)
+      const made = await this.dependencies.host.run(host, ['mkdir', '-p', '--', ...SOCKET_FOLDERS.map((name) => `${context}/run/${name}`)])
+      if (made.code !== 0) throw new Error('Could not prepare the sandbox proxy image.')
       await this.dependencies.host.writeFile(host, `${context}/Dockerfile`, PROXY_DOCKERFILE)
-      const image = (await this.dockerOk(on, ['build', '-q', '-t', tag, '--label', 'mde.sandbox.image=proxy', context], 'Could not build the sandbox proxy image.', BUILD_TIMEOUT_MS)).trim()
-      if (!IMAGE_ID.test(image)) throw new ProxyIdentityError()
+      const image = (await this.dockerOk(on, [
+        'build', '-q',
+        // Docker's record of the build would give every build a new ID, and the ID before it would be gone.
+        '--provenance=false',
+        '-t', tag, '--label', 'mde.sandbox.image=proxy', context,
+      ], 'Could not build the sandbox proxy image.', BUILD_TIMEOUT_MS)).trim()
+      if (!IMAGE_ID.test(image)) throw new SandboxIdentityError()
       return image
     } finally {
       await this.dependencies.host.removeTempDir(host, context).catch(() => undefined)
@@ -533,7 +608,6 @@ export class SandboxManager {
       allow: [],
       docker,
       password: randomBytes(24).toString('base64url'),
-      token: randomBytes(32).toString('base64url'),
     }
     const identity = await this.gitIdentity(git)
     return this.serialize(id, async () => {
@@ -578,10 +652,6 @@ export class SandboxManager {
       if (bundled.code !== 0) throw new Error('Could not pack the branch for the sandbox.')
       await this.dependencies.host.writeFile(host, `${context}/opencode.json`, sandboxOpenCodeConfig(settings.endpoints))
 
-      await this.dockerOk(record, ['network', 'create', '--internal', '-o', 'com.docker.network.bridge.inhibit_ipv4=true', ...label, names.internal], 'Could not create the sandbox network.')
-      await this.dockerOk(record, ['network', 'create', ...label, names.egress], 'Could not create the sandbox’s outside network.')
-      const subnet = (await this.dockerOk(record, ['network', 'inspect', '--format', '{{(index .IPAM.Config 0).Subnet}}', names.internal], 'Could not read the sandbox network.')).trim()
-      if (!/^[0-9.]+\/\d{1,2}$/.test(subnet)) throw new Error('Docker gave the sandbox network no IPv4 subnet.')
       for (const volume of [names.work, names.home, names.seed]) {
         await this.dockerOk(record, ['volume', 'create', ...label, volume], 'Could not create a sandbox volume.')
       }
@@ -593,62 +663,93 @@ export class SandboxManager {
       await this.dockerOk(record, ['cp', `${context}/opencode.json`, `${names.seeder}:/etc/mde/config/opencode.json`], 'Could not copy the sandbox models.')
       await this.docker(record, ['rm', '-f', names.seeder])
 
-      const proxyContainer = (await this.dockerOk(record, [
-        'create', '--pull', 'never', '--name', names.proxy, ...label, '--label', 'mde.sandbox.policy=lease-v1',
-        '--network', names.egress,
-        '-p', `127.0.0.1::${OPENCODE_FORWARD_PORT}`, '-p', `127.0.0.1::${CONTROL_PORT}`,
-        '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
-        '--pids-limit', '256', '--memory', '256m', '--restart', 'no',
-        // Only the proxy may reach a proxy running on the host itself, when the settings name one.
-        '--add-host', 'host.docker.internal:host-gateway',
-        '-e', `MDE_PROXY_TOKEN=${record.token}`,
-        '-e', `MDE_INTERNAL_SUBNET=${subnet}`,
-        '-e', `MDE_AGENT_ADDRESS=${names.agent}:${AGENT_OPENCODE_PORT}`,
-        record.proxyImage,
-      ], 'Could not create the sandbox proxy.')).trim()
-      if (!CONTAINER_ID.test(proxyContainer)) throw new ProxyIdentityError()
-      await this.queuePolicy(async () => {
-        const records = await this.load()
-        await this.persist(records, records.map((item) => item === record ? { ...record, proxyContainer } : item))
-        record.proxyContainer = proxyContainer
-      })
-      await this.dockerOk(record, ['network', 'connect', '--alias', PROXY_ALIAS, names.internal, proxyContainer], 'Could not connect the sandbox proxy.')
-
-      const proxy = `http://${PROXY_ALIAS}:${PROXY_PORT}`
-      const noProxy = `${PROXY_ALIAS},localhost,127.0.0.1`
-      const env: string[] = [
-        `HTTP_PROXY=${proxy}`, `HTTPS_PROXY=${proxy}`, `http_proxy=${proxy}`, `https_proxy=${proxy}`,
-        `NO_PROXY=${noProxy}`, `no_proxy=${noProxy}`,
-        `OPENCODE_SERVER_PASSWORD=${record.password}`,
-        'OPENCODE_CONFIG_DIR=/etc/mde/config',
-        'OPENCODE_DISABLE_MODELS_FETCH=1', 'OPENCODE_DISABLE_AUTOUPDATE=1', 'OPENCODE_DISABLE_FREE_MODELS=1',
-        `MDE_SEED_REF=${seedRef}`, `MDE_SANDBOX_BRANCH=${record.branch}`,
-        ...(identity.name ? [`GIT_AUTHOR_NAME=${identity.name}`, `GIT_COMMITTER_NAME=${identity.name}`] : []),
-        ...(identity.email ? [`GIT_AUTHOR_EMAIL=${identity.email}`, `GIT_COMMITTER_EMAIL=${identity.email}`] : []),
-        ...(record.stack === 'java' ? [`JAVA_TOOL_OPTIONS=-Dhttp.proxyHost=${PROXY_ALIAS} -Dhttp.proxyPort=${PROXY_PORT} -Dhttps.proxyHost=${PROXY_ALIAS} -Dhttps.proxyPort=${PROXY_PORT} -Dhttp.nonProxyHosts=localhost`] : []),
-      ]
-      await this.dockerOk(record, [
-        'create', '--name', names.agent, ...label,
-        '--network', names.internal,
-        '--hostname', 'sandbox',
-        // Docker copies the host's search domains otherwise, which name the host's networks.
-        '--dns-search', '.',
-        // The image's own files stay writable where the image left them so (a toolchain's cache, such as Go's /go):
-        // the agent is not root and has no capabilities, so the system's files stay out of its reach either way.
-        // /tmp may run programs (Docker's default is noexec), as `go run` and `go test` build theirs there; the
-        // checkout and the home folder could run them anyway.
-        '--tmpfs', '/tmp:rw,exec,nosuid,nodev,size=2g',
-        '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
-        '--pids-limit', '4096', '--memory', `${settings.memoryMb}m`, '--cpus', String(settings.cpus),
-        '--user', `${AGENT_UID}:${AGENT_UID}`,
-        '--restart', 'no',
-        '-v', `${names.work}:/workspace`, '-v', `${names.home}:/home/agent`, '-v', `${names.seed}:/etc/mde:ro`,
-        ...env.flatMap((entry) => ['-e', entry]),
-        record.agentImage,
-      ], 'Could not create the sandbox container.')
+      await this.createContainers(record, seedRef, settings, identity)
     } finally {
       await this.dependencies.host.removeTempDir(host, context).catch(() => undefined)
     }
+  }
+
+  /** Makes the gate, its network and socket folders, the helpers and the agent, and records their IDs. */
+  private async createContainers(record: SandboxRecord, seedRef: string, settings: SandboxSettings, identity: { name?: string; email?: string }): Promise<void> {
+    const names = sandboxNames(record.id)
+    const label = ['--label', `mde.sandbox=${record.id}`]
+    const create = async (args: string[], failure: string): Promise<string> => {
+      const id = (await this.dockerOk(record, ['create', '--pull', 'never', ...label, '--restart', 'no', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', ...args], failure)).trim()
+      if (!CONTAINER_ID.test(id)) throw new SandboxIdentityError()
+      return id
+    }
+    const small = ['--read-only', '--pids-limit', '256', '--memory', '256m']
+
+    await this.dockerOk(record, ['network', 'create', ...label, names.egress], 'Could not create the network of the sandbox’s gate.')
+    for (const volume of [names.gateWeb, names.gateModel, names.gateControl]) {
+      await this.dockerOk(record, ['volume', 'create', ...label, volume], 'Could not create a sandbox volume.')
+    }
+    // The gate first: Docker takes the owner of the socket folders from its image. It is the only part with a network,
+    // and only it may reach a proxy running on the host itself, when the settings name one.
+    const gate = await create([
+      '--name', names.gate, '--network', names.egress, '--add-host', 'host.docker.internal:host-gateway', ...small,
+      '-v', `${names.gateWeb}:/run/mde/web`, '-v', `${names.gateModel}:/run/mde/model`, '-v', `${names.gateControl}:/run/mde/control`,
+      record.proxyImage, 'gate',
+    ], 'Could not create the sandbox’s gate.')
+    // The web helper brings the network the agent and the model helper join: a loopback device and nothing else. Its
+    // host and DNS files are theirs as well. Docker would copy the host's DNS settings, which name the host's networks.
+    const web = await create([
+      '--name', names.web, '--network', 'none', '--hostname', 'sandbox', '--dns', '127.0.0.1', '--dns-search', '.',
+      '--add-host', `${PROXY_ALIAS}:127.0.0.1`, '--add-host', 'sandbox:127.0.0.1', ...small,
+      '-v', `${names.gateWeb}:/run/mde/web:ro,nocopy`,
+      record.proxyImage, 'web',
+    ], 'Could not create the sandbox’s web helper.')
+    const model = await create([
+      '--name', names.model, '--network', `container:${web}`, ...small,
+      '--tmpfs', '/private:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=65534,gid=65534',
+      '-v', `${names.gateModel}:/run/mde/model:ro,nocopy`,
+      record.proxyImage, 'model',
+    ], 'Could not create the sandbox’s model helper.')
+
+    // MDE's side of the gate, started for as long as MDE is connected. Made here and not when it is needed, since a
+    // later build can take the image's ID away. Docker would log what passes, the names of the hosts included.
+    const link = await create([
+      '--name', names.link, '-i', '--network', 'none', '--log-driver', 'none', ...small,
+      '-v', `${names.gateControl}:/run/mde/control:ro,nocopy`,
+      record.proxyImage, 'link',
+    ], 'Could not create the link to the sandbox’s gate.')
+
+    const proxy = `http://${PROXY_ALIAS}:${PROXY_PORT}`
+    const noProxy = `${PROXY_ALIAS},localhost,127.0.0.1`
+    const env: string[] = [
+      `HTTP_PROXY=${proxy}`, `HTTPS_PROXY=${proxy}`, `http_proxy=${proxy}`, `https_proxy=${proxy}`,
+      `NO_PROXY=${noProxy}`, `no_proxy=${noProxy}`,
+      `OPENCODE_SERVER_PASSWORD=${record.password}`,
+      'OPENCODE_CONFIG_DIR=/etc/mde/config',
+      'OPENCODE_DISABLE_MODELS_FETCH=1', 'OPENCODE_DISABLE_AUTOUPDATE=1', 'OPENCODE_DISABLE_FREE_MODELS=1',
+      `MDE_SEED_REF=${seedRef}`, `MDE_SANDBOX_BRANCH=${record.branch}`,
+      ...(identity.name ? [`GIT_AUTHOR_NAME=${identity.name}`, `GIT_COMMITTER_NAME=${identity.name}`] : []),
+      ...(identity.email ? [`GIT_AUTHOR_EMAIL=${identity.email}`, `GIT_COMMITTER_EMAIL=${identity.email}`] : []),
+      ...(record.stack === 'java' ? [`JAVA_TOOL_OPTIONS=-Dhttp.proxyHost=${PROXY_ALIAS} -Dhttp.proxyPort=${PROXY_PORT} -Dhttps.proxyHost=${PROXY_ALIAS} -Dhttps.proxyPort=${PROXY_PORT} -Dhttp.nonProxyHosts=localhost`] : []),
+    ]
+    const agent = await create([
+      '--name', names.agent, '--network', `container:${web}`,
+      // The image's own files stay writable where the image left them so (a toolchain's cache, such as Go's /go):
+      // the agent is not root and has no capabilities, so the system's files stay out of its reach either way.
+      // /tmp may run programs (Docker's default is noexec), as `go run` and `go test` build theirs there; the
+      // checkout and the home folder could run them anyway.
+      '--tmpfs', '/tmp:rw,exec,nosuid,nodev,size=2g',
+      '--pids-limit', '4096', '--memory', `${settings.memoryMb}m`, '--cpus', String(settings.cpus),
+      '--user', `${AGENT_UID}:${AGENT_UID}`,
+      '-v', `${names.work}:/workspace`, '-v', `${names.home}:/home/agent`, '-v', `${names.seed}:/etc/mde:ro`,
+      ...env.flatMap((entry) => ['-e', entry]),
+      record.agentImage,
+    ], 'Could not create the sandbox container.')
+    await this.change(record, { parts: { gate, web, model, link, agent } })
+  }
+
+  /** Changes a record in place, once the change is saved. Whatever holds the record sees it. */
+  private change(record: SandboxRecord, patch: Partial<SandboxRecord>): Promise<void> {
+    return this.queuePolicy(async () => {
+      const records = await this.load()
+      this.persist(records, records.map((item) => item === record ? { ...record, ...patch } : item))
+      Object.assign(record, patch)
+    })
   }
 
   /** Read daemon metadata only. No helper container, agent start or file access is needed. */
@@ -666,13 +767,12 @@ export class SandboxManager {
       const match = /^(volume|container) (\S+) (.+)$/.exec(line)
       if (match) sizes.set(match[1] + ':' + match[2], dockerBytes(match[3]!))
     }
-    const agent = sizes.get('container:' + names.agent)
-    const proxy = sizes.get('container:' + names.proxy)
+    const containers = containerNames(record).map((name) => sizes.get('container:' + name))
     return {
       workspace: sizes.get('volume:' + names.work) ?? null,
       home: sizes.get('volume:' + names.home) ?? null,
       settings: sizes.get('volume:' + names.seed) ?? null,
-      containers: agent != null && proxy != null ? agent + proxy : null,
+      containers: containers.every((size) => size != null) ? containers.reduce<number>((sum, size) => sum + size!, 0) : null,
     }
   }
 
@@ -694,7 +794,10 @@ export class SandboxManager {
     })
   }
 
-  /** Replace the config atomically through the seed volume. Never restart the proxy or reset its upload budget. */
+  /**
+   * Gives the sandbox the settings' current models by replacing OpenCode's configuration atomically through the seed
+   * volume. The gate keeps running, so its upload budget is not reset.
+   */
   updateModels(id: string, restart: boolean): Promise<void> {
     return this.serialize(id, async () => {
       const record = await this.record(id)
@@ -708,7 +811,7 @@ export class SandboxManager {
       try {
         await host.writeFile(record.host, `${dir}/opencode.json`, sandboxOpenCodeConfig(endpoints))
         await this.dockerOk(record, [
-          'create', '--name', names.seeder, '--network', 'none', '--user', `${AGENT_UID}:${AGENT_UID}`, '--read-only',
+          'create', '--name', names.seeder, '--label', `mde.sandbox=${id}`, '--network', 'none', '--user', `${AGENT_UID}:${AGENT_UID}`, '--read-only',
           '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pull', 'never',
           '--entrypoint', '/bin/mv', '-v', `${names.seed}:/seed`, record.agentImage,
           '/seed/config/models.tmp', '/seed/config/opencode.json',
@@ -735,7 +838,7 @@ export class SandboxManager {
   private liveOf(id: string): Live {
     let live = this.live.get(id)
     if (!live) {
-      live = { status: 'stopped', events: [], questions: new Map(), uploaded: 0 }
+      live = { status: 'stopped', seq: 0, events: [], questions: new Map(), uploaded: 0 }
       this.live.set(id, live)
     }
     return live
@@ -759,22 +862,21 @@ export class SandboxManager {
   private async connect(id: string, start: boolean): Promise<SandboxEndpoint> {
     const record = await this.record(id)
     const live = this.liveOf(id)
-    if (live.legacyStopped) throw new Error(live.policyWarning)
-    if (live.status === 'running' && live.revision && live.opencode) {
-      const url = live.opencode
-      await this.verifiedProxy(record, url, OPENCODE_FORWARD_PORT)
-      if (!live.revision || live.opencode !== url) throw new ProxyIdentityError()
-      return { url, password: record.password }
-    }
+    if (live.status === 'running' && live.revision && live.chat?.open) return this.endpointOf(record, live.chat)
     if (!start && !await this.containersRunning(record)) throw new SandboxStoppedError()
     return this.launch(record)
   }
 
-  /** Whether Docker runs both of the sandbox's containers. Anything else, Docker not answering included, is no. */
+  private endpointOf(record: SandboxRecord, chat: ChatConnection): SandboxEndpoint {
+    return { url: SANDBOX_ORIGIN, password: record.password, fetch: chat.fetch }
+  }
+
+  /** Whether Docker runs all of the sandbox's containers. Anything else, Docker not answering included, is no. */
   private async containersRunning(record: SandboxRecord): Promise<boolean> {
-    const names = sandboxNames(record.id)
-    const result = await this.docker(record, ['inspect', '--format', '{{.State.Running}}', names.proxy, names.agent], 10_000).catch(() => null)
-    return result?.code === 0 && result.stdout.trim().split(/\s+/).join(' ') === 'true true'
+    if (!record.parts) return false
+    const names = containerNames(record)
+    const result = await this.docker(record, ['inspect', '--format', '{{.State.Running}}', ...names], 10_000).catch(() => null)
+    return result?.code === 0 && result.stdout.trim().split(/\s+/).join(' ') === names.map(() => 'true').join(' ')
   }
 
   /** Keep the checkout alive from session creation through registration in the Inbox. */
@@ -791,59 +893,67 @@ export class SandboxManager {
     })
   }
 
-  /** Verify both IDs by name. When sending a token, also bind the cached address
-   * to the running container so a recycled loopback port cannot receive it. */
-  private async verifiedProxy(record: SandboxRecord, address?: string, port = CONTROL_PORT): Promise<string> {
-    const id = record.proxyContainer
-    if (typeof id !== 'string' || !CONTAINER_ID.test(id) || typeof record.proxyImage !== 'string' || !IMAGE_ID.test(record.proxyImage)) throw new ProxyIdentityError()
-    const binding = address ? ` {{.State.Running}} {{range index .NetworkSettings.Ports "${port}/tcp"}}{{.HostIp}}:{{.HostPort}}{{end}}` : ''
-    const result = await this.docker(record, [
-      'inspect', '--type', 'container', '--format', '{{.Id}} {{.Image}}' + binding, sandboxNames(record.id).proxy,
-    ], 5000).catch(() => null)
-    const expected = `${id} ${record.proxyImage}` + (address ? ` true ${new URL(address).host}` : '')
-    if (result?.code !== 0 || result.stdout.trim() !== expected) throw new ProxyIdentityError()
-    return id
+  /** The sandbox's containers as Docker has them, checked to be the ones MDE made and to be cut off as they should. */
+  private async inspected(record: SandboxRecord): Promise<Record<'gate' | 'web' | 'model' | 'agent', InspectedContainer>> {
+    const names = sandboxNames(record.id)
+    const result = await this.docker(record, ['inspect', '--type', 'container', '--format', ISOLATION_FORMAT, names.gate, names.web, names.model, names.link, names.agent], 10_000)
+    const containers = parseInspected(result.stdout)
+    if (!containers || (result.code !== 0 && !/no such container/i.test(result.stderr))) throw new Error(dockerMessage(result.stderr, 'Could not check the sandbox’s containers.'))
+    const problem = isolationProblem(record, names, containers)
+    if (problem?.kind === 'missing') throw new Error('A container of the sandbox is missing. Bring back your changes and create a new sandbox.')
+    if (problem) throw new SandboxIdentityError()
+    return { gate: containers.get(names.gate)!, web: containers.get(names.web)!, model: containers.get(names.model)!, agent: containers.get(names.agent)! }
   }
 
-  private async port(on: DockerTarget, container: string, port: number): Promise<string> {
-    const shown = (await this.dockerOk(on, ['port', container, `${port}/tcp`], 'The sandbox proxy has no published port.', 10_000)).split('\n').map((line) => line.trim())
-    const local = shown.find((line) => /^127\.0\.0\.1:\d+$/.test(line))
-    if (!local) throw new Error('The sandbox proxy is not published on this computer only.')
-    return `http://${local}`
+  /** Docker must filter system calls: without that a container can reach the computer's virtual machine host. */
+  private async checkSystemCallFilter(record: SandboxRecord): Promise<void> {
+    const result = await this.docker(record, ['info', '--format', '{{json .SecurityOptions}}'], 20_000)
+    if (result.code !== 0) throw new Error(dockerMessage(result.stderr, 'Could not check Docker’s security settings.'))
+    if (!filtersSystemCalls(result.stdout)) throw new Error('Docker runs without its system call filter (seccomp), which sandboxes need. Turn it on in Docker, then try again.')
   }
 
   private async launch(record: SandboxRecord): Promise<SandboxEndpoint> {
     if (this.stoppingForQuit || this.disposed) throw new Error('MDE is quitting.')
     const { id } = record
     const live = this.liveOf(id)
-    const names = sandboxNames(id)
-    live.loop?.abort()
     live.status = 'starting'
     live.error = undefined
     this.changed(id)
     try {
+      if (!record.parts) throw new Error('This sandbox was made by an earlier version of MDE and cannot be started. Bring back its changes, then delete it.')
+      const names = sandboxNames(id)
       await this.dockerArch(record)
-      const proxy = await this.verifiedProxy(record)
-      await this.dockerOk(record, ['start', proxy], 'Could not start the sandbox proxy.')
-      live.control = await this.port(record, proxy, CONTROL_PORT)
-      await this.waitFor(() => this.control(record, live, 'GET', '/health').then(() => true), 'The sandbox proxy did not start.')
-      await this.queuePolicy(() => this.applyPolicy(record))
-      if (!live.revision) throw new Error(live.policyWarning ?? 'The sandbox proxy did not confirm the network rules.')
-      this.watch(record)
-      await this.dockerOk(record, ['start', names.agent], 'Could not start the sandbox.')
-      const url = await this.port(record, proxy, OPENCODE_FORWARD_PORT)
+      const [found] = await Promise.all([this.inspected(record), this.checkSystemCallFilter(record)])
+      const { gate, web, model, agent } = record.parts
+      // A web helper that starts again brings a new network; whatever runs in the old one has to come along.
+      if (!found.web.running && (found.agent.running || found.model.running)) {
+        await this.dockerOk(record, ['stop', '-t', '5', names.agent, names.model], 'Could not restart the sandbox.')
+        found.agent.running = false
+      }
+      live.configured = undefined
+      // In this order: the helpers' network first, and both helpers before the agent, which could take their ports.
+      await this.dockerOk(record, ['start', gate, web, model], 'Could not start the sandbox’s gate.')
+      const chat = live.chat = live.chat?.open ? live.chat : this.links.chat(record.host, await this.dockerArgv(record, ['exec', '-i', web, '/mde-sandbox-proxy', 'chat']))
+      await Promise.all([
+        this.queuePolicy(() => this.applyPolicy(record)).then(() => {
+          if (!live.revision) throw new Error(live.policyWarning ?? 'The sandbox’s gate did not confirm the network rules.')
+        }),
+        this.waitFor(() => chat.helpersReady(), 'The sandbox’s helpers did not start.', () => chat.open),
+      ])
+      await this.dockerOk(record, ['start', agent], 'Could not start the sandbox.')
       const authorization = `Basic ${Buffer.from(`opencode:${record.password}`).toString('base64')}`
       await this.waitFor(async () => {
-        await this.verifiedProxy(record, url, OPENCODE_FORWARD_PORT)
-        const response = await this.fetch(`${url}/api/session/active`, { redirect: 'error', headers: { authorization }, signal: AbortSignal.timeout(3000) })
+        const response = await chat.fetch(`${SANDBOX_ORIGIN}/api/session/active`, { redirect: 'error', headers: { authorization }, signal: AbortSignal.timeout(3000) })
+        await response.body?.cancel()
         return response.ok
-      }, 'OpenCode did not start in the sandbox.', 90_000)
-      live.opencode = url
+      }, 'OpenCode did not start in the sandbox.', () => chat.open, 90_000)
       live.status = 'running'
       this.changed(id)
       this.dependencies.running?.(id)
-      return { url, password: record.password }
+      return this.endpointOf(record, chat)
     } catch (error) {
+      live.chat?.close()
+      live.chat = undefined
       live.status = 'failed'
       live.error = error instanceof Error ? error.message : String(error)
       this.changed(id)
@@ -851,34 +961,91 @@ export class SandboxManager {
     }
   }
 
-  private async waitFor(check: () => Promise<boolean>, failure: string, timeoutMs = 30_000): Promise<void> {
+  private async waitFor(check: () => Promise<boolean>, failure: string, possible: () => boolean, timeoutMs = 30_000): Promise<void> {
     const until = this.now() + timeoutMs
     for (;;) {
-      try {
-        if (await check()) return
-      } catch (error) {
-        if (error instanceof ProxyIdentityError) throw error
-      }
-      if (this.now() > until) throw new Error(failure)
-      await new Promise((resolve) => setTimeout(resolve, 400))
+      if (await check().catch(() => false)) return
+      if (!possible() || this.now() > until) throw new Error(failure)
+      await new Promise((resolve) => setTimeout(resolve, 200))
     }
   }
 
-  private async control(record: SandboxRecord, live: Live, method: string, path: string, body?: unknown, timeoutMs = 10_000, signal?: AbortSignal): Promise<unknown> {
-    if (!live.control) throw new Error('The sandbox proxy is not running.')
-    const address = live.control
-    await this.verifiedProxy(record, address)
-    if (this.disposed || live.control !== address) throw new ProxyIdentityError()
-    const response = await this.fetch(`${address}${path}`, {
-      method,
-      headers: { authorization: `Bearer ${record.token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      redirect: 'error',
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
+  // ---------------------------------------------------------------- gate
+
+  /** Opens the link to a running gate: starts the control link's container, which joins a pipe to the gate's socket. */
+  private async openGate(record: SandboxRecord, live: Live): Promise<GateConnection> {
+    if (live.gate) return live.gate
+    if (!record.parts) throw new SandboxIdentityError()
+    await this.inspected(record)
+    const { link } = record.parts
+    // One that an MDE which is gone left running would be joined in the middle of its messages.
+    await this.dockerOk(record, ['stop', '-t', '0', link], 'Could not reset the link to the sandbox’s gate.', 10_000)
+    const argv = await this.dockerArgv(record, ['start', '-a', '-i', link])
+    const mine = () => live.gate === gate
+    const gate: GateConnection = this.links.gate(record.host, argv, {
+      hello: (run) => {
+        if (run === live.run) return
+        live.run = run
+        live.seq = 0
+        live.events = []
+        live.uploaded = 0
+        this.changed(record.id)
+      },
+      event: (event, age, uploaded) => {
+        live.uploaded = uploaded
+        // A new link repeats the gate's whole log.
+        if (event.seq <= live.seq) return
+        live.seq = event.seq
+        live.events.push({ ...event, time: this.now() - age })
+        if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS)
+        this.changed(record.id)
+      },
+      question: (question) => {
+        live.questions.set(question.id, this.question(record.id, question))
+        this.changed(record.id)
+      },
+      questionGone: (id) => {
+        if (live.questions.delete(id)) this.changed(record.id)
+      },
+      closed: () => {
+        if (!mine()) return
+        live.gate = undefined
+        this.gateLost(record, live)
+      },
     })
-    const text = await response.text()
-    if (!response.ok) throw new Error(`The sandbox proxy refused: ${text.trim().slice(0, 300) || response.status}`)
-    return text ? JSON.parse(text) as unknown : null
+    live.gate = gate
+    try {
+      await gate.ready
+    } catch (error) {
+      if (mine()) live.gate = undefined
+      gate.close()
+      throw error
+    }
+    return gate
+  }
+
+  /** The link ended without MDE closing it: the gate stopped, or only the link did and is made again. */
+  private gateLost(record: SandboxRecord, live: Live): void {
+    live.questions.clear()
+    this.cancelPolicy(live)
+    this.changed(record.id)
+    if (this.disposed) return
+    void this.queuePolicy(async () => {
+      if (this.disposed || live.gate || this.live.get(record.id) !== live) return
+      const states = await this.containerStates(record)
+      if (states && states.get(sandboxNames(record.id).gate) !== 'running') {
+        if (live.status !== 'running') return
+        live.status = 'stopped'
+        live.chat?.close()
+        live.chat = undefined
+        this.policyStatus(record, live)
+        this.changed(record.id)
+        return
+      }
+      // The gate stops everything by itself once it has heard nothing for 30 seconds.
+      this.policyStatus(record, live, 'The link to the sandbox’s gate was lost. Connecting again.')
+      this.schedulePolicy(record, live)
+    }).catch(() => undefined)
   }
 
   // Keep writes and their delivery ordered. Renewals run independently so a slow host cannot
@@ -936,214 +1103,81 @@ export class SandboxManager {
     timer.unref()
   }
 
-  private async renewPolicy(record: SandboxRecord, live: Live, revision: string): Promise<void> {
-    try {
-      const ack = await this.control(record, live, 'POST', '/renew', { revision }, 4_000) as { ok?: boolean; revision?: string }
-      if (ack?.ok !== true || ack.revision !== revision) throw new Error('Unconfirmed revision')
-    } catch (error) {
-      await this.queuePolicy(async () => {
-        if (live.revision !== revision) return
-        this.cancelPolicy(live)
-        if (error instanceof ProxyIdentityError) return this.rejectProxy(record, live, error)
-        await this.blockPolicy(record, live)
-        this.schedulePolicy(record, live)
-      })
-      return
-    }
-    if (live.revision === revision) this.schedulePolicy(record, live)
+  private async renewPolicy(record: SandboxRecord, live: Live, revision: bigint): Promise<void> {
+    const held = await live.gate?.alive(revision).catch(() => false)
+    if (live.revision !== revision) return
+    if (held) return this.schedulePolicy(record, live)
+    await this.queuePolicy(async () => {
+      if (live.revision !== revision) return
+      this.cancelPolicy(live)
+      await this.blockPolicy(record, live)
+      this.schedulePolicy(record, live)
+    })
   }
 
   private async applyPolicies(records: SandboxRecord[]): Promise<void> {
     const discovery = new Map<string, Promise<Map<string, string> | null>>()
     await Promise.all(records.map(async (record) => {
+      if (!record.parts) return
       const live = this.liveOf(record.id)
-      if (live.control && !live.policyWarning) return this.applyPolicy(record)
+      if (live.gate && !live.policyWarning) return this.applyPolicy(record)
       this.cancelPolicy(live)
       const key = `${hostKey(record.host)}\n${record.docker ?? ''}`
       if (!discovery.has(key)) discovery.set(key, this.containerStates(record))
       const states = await discovery.get(key)!
-      const name = sandboxNames(record.id).proxy
-      const status = states?.get(name)
-      if (states && (!status || ['exited', 'dead', 'created'].includes(status))) {
-        live.control = undefined
-        if (!live.legacyStopped) this.policyStatus(record, live)
+      const status = states?.get(sandboxNames(record.id).gate)
+      if (states && status !== 'running') {
+        this.policyStatus(record, live)
         return
       }
-      await this.applyPolicy(record, status === 'running')
+      await this.applyPolicy(record)
     }))
   }
 
-  private async applyPolicy(record: SandboxRecord, discover = false): Promise<void> {
+  /** Puts the saved rules in force at the gate, then gives the model helper its endpoints and keys. */
+  private async applyPolicy(record: SandboxRecord): Promise<void> {
     const live = this.liveOf(record.id)
     this.cancelPolicy(live)
     if (this.disposed) return
-    const revision = randomBytes(16).toString('hex')
-    let supportsLease: boolean | undefined
     try {
-      if (discover) {
-        live.control = undefined
-        const proxy = await this.verifiedProxy(record)
-        live.control = await this.port(record, proxy, CONTROL_PORT)
-      }
-      const health = await this.control(record, live, 'GET', '/health', undefined, 4_000) as { ok?: boolean; revision?: string }
-      if (health?.ok !== true) throw new Error('Proxy health check failed')
-      supportsLease = typeof health.revision === 'string' && health.revision.length > 0
-      if (!supportsLease) throw new Error('No policy revision')
+      const gate = await this.openGate(record, live)
       const [settings, secrets] = await Promise.all([this.dependencies.settings.get(), this.dependencies.settings.secrets()])
       if (this.disposed || this.live.get(record.id) !== live) return
-      const policy = sandboxPolicy(record, settings, secrets)
-      const ack = await this.control(record, live, 'PUT', '/policy', { previous: health.revision, revision, policy }, 5_000) as { ok?: boolean; revision?: string }
-      if (ack?.ok !== true || ack.revision !== revision) throw new Error('Unconfirmed revision')
+      const revision = await gate.setRules(sandboxGateRules(record, settings, secrets))
+      const config = JSON.stringify(sandboxModelConfig(settings, secrets))
+      const hash = shortHash(config)
+      if (live.configured !== hash) {
+        live.configured = undefined
+        // Through standard input: a key among a command's arguments could be read by other programs.
+        await this.links.send(record.host, await this.dockerArgv(record, ['exec', '-i', record.parts!.model, '/mde-sandbox-proxy', 'configure']), config)
+        live.configured = hash
+      }
+      if (live.gate !== gate) throw new Error('The link to the sandbox’s gate ended.')
       live.revision = revision
-      live.legacyStopped = false
       this.policyStatus(record, live)
     } catch (error) {
-      if (error instanceof ProxyIdentityError) return this.rejectProxy(record, live, error)
-      // A lost response is ambiguous. Explicitly block first, then rely on the proxy's independent
-      // lease if even the control port is unreachable. Pre-lease proxies have to be stopped.
-      if (supportsLease === undefined && record.proxyContainer && CONTAINER_ID.test(record.proxyContainer)) {
-        // The control port itself may be down. Only stop a running, positively identified
-        // MDE proxy that predates leases. Never infer that from a Docker timeout.
-        const format = '{{.State.Running}} {{index .Config.Labels "mde.sandbox"}} {{index .Config.Labels "mde.sandbox.policy"}}'
-        const info = await this.docker(record, ['inspect', '--format', format, record.proxyContainer], 5000).catch(() => null)
-        if (info?.code === 0 && info.stdout.trim() === `true ${record.id}`) supportsLease = false
-      }
-      if (supportsLease === false && record.proxyContainer) {
-        const stopped = await this.docker(record, ['kill', record.proxyContainer], 10_000).catch(() => null)
-        if (stopped?.code === 0) {
-          live.legacyStopped = true
-          live.loop?.abort()
-          live.questions.clear()
-          live.control = undefined
-          live.opencode = undefined
-          this.policyStatus(record, live, 'The old proxy was stopped because it cannot confirm network rules. Bring back your changes and create a new sandbox.')
-          return
-        }
-      }
-      await this.blockPolicy(record, live)
+      await this.blockPolicy(record, live, error instanceof Error ? error.message : '')
     }
     this.schedulePolicy(record, live)
   }
 
-  private rejectProxy(record: SandboxRecord, live: Live, error: ProxyIdentityError): void {
-    live.loop?.abort()
-    live.questions.clear()
-    live.control = undefined
-    live.opencode = undefined
-    if (live.status === 'running') live.status = 'failed'
-    this.policyStatus(record, live, error.message)
-    this.schedulePolicy(record, live)
+  private async blockPolicy(record: SandboxRecord, live: Live, reason = ''): Promise<void> {
+    const blocked = await live.gate?.block().then(() => true, () => false) ?? false
+    this.policyStatus(record, live, `${blocked
+      ? 'Network access paused. The sandbox did not confirm the saved rules. Retrying.'
+      : 'Network rules unconfirmed. The previous rules may still be active for up to 30 seconds. Retrying.'}${reason ? ` (${reason})` : ''}`)
   }
 
-  private async blockPolicy(record: SandboxRecord, live: Live): Promise<void> {
-    const result = await this.control(record, live, 'POST', '/block', undefined, 3_000).catch(() => null) as { blocked?: boolean } | null
-    this.policyStatus(record, live, result?.blocked === true
-      ? 'Network access paused. The proxy did not confirm the saved rules. Retrying.'
-      : 'Network rules unconfirmed. The previous rules may still be active. Retrying.')
-  }
-
-  /** Reads the proxy's network log as it grows, until the sandbox stops or MDE quits. */
-  private watch(record: SandboxRecord): void {
-    const live = this.liveOf(record.id)
-    // The log is replayable history. Only the separate pending list can create cards.
-    let seq = 0
-    let runId = ''
-    const reset = () => {
-      seq = 0
-      live.events = []
-      live.questions.clear()
-      live.uploaded = 0
-      this.changed(record.id)
-    }
-    reset()
-    const loop = new AbortController()
-    live.loop = loop
-    let expiry: ReturnType<typeof setTimeout> | undefined
-    loop.signal.addEventListener('abort', () => clearTimeout(expiry), { once: true })
-    const expire = () => {
-      clearTimeout(expiry)
-      const now = this.now()
-      let next = Infinity
-      for (const [id, question] of live.questions) {
-        if (question.expiresAt <= now) {
-          live.questions.delete(id)
-          this.changed(record.id)
-        } else {
-          next = Math.min(next, question.expiresAt)
-        }
-      }
-      if (Number.isFinite(next)) expiry = setTimeout(expire, next - now)
-    }
-    void (async () => {
-      let failures = 0
-      while (!loop.signal.aborted) {
-        try {
-          const previous = new Set(live.questions.keys())
-          const path = `/events?after=${seq}&wait=25&runId=${encodeURIComponent(runId)}`
-          const answer = await this.control(record, live, 'GET', path, undefined, 35_000, loop.signal) as {
-            runId?: string
-            events?: SandboxNetworkEvent[]
-            pending?: (SandboxNetworkEvent & { expiresAt: number })[]
-            uploaded?: number
-          }
-          if (loop.signal.aborted) return
-          failures = 0
-          if (answer.runId && answer.runId !== runId) {
-            if (runId) reset()
-            runId = answer.runId
-          }
-          const events = Array.isArray(answer?.events) ? answer.events : []
-          const previousUpload = live.uploaded
-          if (typeof answer?.uploaded === 'number') live.uploaded = answer.uploaded
-          for (const event of events) {
-            if (!event || typeof event.seq !== 'number' || typeof event.kind !== 'string') continue
-            seq = Math.max(seq, event.seq)
-            live.events.push(event)
-          }
-          if (live.events.length > MAX_EVENTS) live.events.splice(0, live.events.length - MAX_EVENTS)
-          const questions = new Map<string, SandboxQuestion>()
-          for (const event of Array.isArray(answer.pending) ? answer.pending : []) {
-            // A decision may have completed while this poll was in flight.
-            if (!event || (previous.has(event.id) && !live.questions.has(event.id))) continue
-            const question = this.pendingQuestion(record.id, event)
-            if (question) questions.set(question.id, question)
-          }
-          const changed = questions.size !== live.questions.size || [...questions.keys()].some((id) => !live.questions.has(id))
-          live.questions = questions
-          expire()
-          if (changed || events.length || live.uploaded !== previousUpload) this.changed(record.id)
-        } catch {
-          if (loop.signal.aborted) return
-          failures += 1
-          // A proxy that stopped answering has stopped. Requests attach again only if Docker says it runs.
-          if (failures >= 5) {
-            live.status = 'stopped'
-            live.control = undefined
-            live.opencode = undefined
-            live.questions.clear()
-            this.changed(record.id)
-            return
-          }
-          await new Promise((resolve) => setTimeout(resolve, 1000 * failures))
-        }
-      }
-    })()
-  }
-
-  private pendingQuestion(id: string, event: SandboxNetworkEvent & { expiresAt: number }): SandboxQuestion | undefined {
-    if (event.kind !== 'ask' || !event.host || !event.port || !Number.isSafeInteger(event.expiresAt) || event.expiresAt <= this.now()) return
-    // The broker determines the kind of approval. Missing display details must never offer a host rule.
-    const question: SandboxQuestion = {
-      sandboxId: id, id: event.id, host: event.host, port: event.port,
-      expiresAt: event.expiresAt,
-    }
-    if (event.via === 'broker') {
-      const { provider, method, path } = event
+  private question(sandboxId: string, asked: GateQuestion): SandboxQuestion {
+    // The gate determines the kind of approval. Missing display details must never offer a host rule.
+    const question: SandboxQuestion = { sandboxId, id: asked.id, host: asked.host, port: asked.port, expiresAt: this.now() + asked.left }
+    if (asked.via === 'broker') {
+      const { provider, method, path } = asked
       question.api = {}
-      if (typeof provider === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(provider)) question.api.provider = provider
-      if (typeof method === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(method)) question.api.method = method
-      if (typeof path === 'string' && path.startsWith('/') && path.length <= 210 && !/[\u0000-\u001f\u007f]/.test(path)) question.api.path = path
-    } else if (event.model === true) {
+      if (/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(provider)) question.api.provider = provider
+      if (/^[A-Za-z0-9_-]{1,64}$/.test(method)) question.api.method = method
+      if (path.startsWith('/') && path.length <= 210 && !/[\u0000-\u001f\u007f]/.test(path)) question.api.path = path
+    } else if (asked.model) {
       question.model = true
     }
     return question
@@ -1158,7 +1192,7 @@ export class SandboxManager {
     const record = await this.record(sandboxId)
     const live = this.liveOf(sandboxId)
     const question = live.questions.get(id)
-    if (!question || question.expiresAt <= this.now() || !live.revision) throw new Error('That connection is no longer waiting.')
+    if (!question || question.expiresAt <= this.now() || !live.revision || !live.gate) throw new Error('That connection is no longer waiting.')
     // A model host has its own answers: rules would not open it, so only the switch can.
     if (question.model ? decision !== 'model' && decision !== 'deny' : decision === 'model') {
       throw new Error('That answer does not fit this connection.')
@@ -1167,12 +1201,13 @@ export class SandboxManager {
     if (question.api && decision !== 'once' && decision !== 'deny') throw new Error('That answer does not fit this connection.')
     const rule: SandboxRule = { host: question.host, port: question.port }
     const allow = decision === 'once' || decision === 'sandbox' || decision === 'always' || decision === 'model'
+    // The gate opens a model host for a yes only once direct access is on, which leaves waiting questions alone.
+    if (decision === 'model') await this.saveDirectModel(record, true)
     // A card can still be visible after a policy change cancelled the question. Never persist that grant.
-    const answer = await this.control(record, live, 'POST', '/decide', { id, allow }) as { pending?: boolean }
+    const waiting = await live.gate?.answer(id, allow)
     live.questions.delete(id)
     this.changed(sandboxId)
-    if (answer?.pending !== true) throw new Error('That connection is no longer waiting.')
-    if (decision === 'model') await this.saveDirectModel(record, true)
+    if (!waiting) throw new Error('That connection is no longer waiting.')
     if (decision === 'sandbox' && !record.allow.some((item) => item.host === rule.host && item.port === rule.port)) {
       await this.saveRules(record, [...record.allow, rule])
     }
@@ -1189,16 +1224,16 @@ export class SandboxManager {
   }
 
   /**
-   * Asks the sandbox's proxy before MDE sends a review request for one of its threads: the proxy allows it only to one
-   * of its model endpoints and within the upload limit, counts it, and logs it. Throws with the reason otherwise.
+   * Asks the sandbox's gate before MDE sends a review request for one of its threads: the gate allows it only to one
+   * of the sandbox's model hosts and within the upload limit, counts it, and logs it. Throws with the reason otherwise.
    */
   async sendReviewer(sandboxId: string, url: string, bytes: number): Promise<void> {
-    const record = await this.record(sandboxId)
-    const live = this.liveOf(sandboxId)
-    const target = new URL(url)
-    const port = Number(target.port) || (target.protocol === 'http:' ? 80 : 443)
-    const answer = await this.control(record, live, 'POST', '/external', { via: 'reviewer', host: target.hostname, port, sent: bytes }) as { ok?: boolean; reason?: string }
-    if (answer?.ok !== true) throw new Error(answer?.reason ? `The sandbox refused it: ${answer.reason}.` : 'The sandbox refused it.')
+    await this.record(sandboxId)
+    const { gate } = this.liveOf(sandboxId)
+    if (!gate) throw new Error('The sandbox is not running.')
+    const { host, port } = sandboxEndpointOf(url)
+    const reason = await gate.external(host, port, bytes)
+    if (reason) throw new Error(`The sandbox refused it: ${reason}.`)
   }
 
   /** Adds or removes a rule of this sandbox only, from its Network tab. */
@@ -1208,7 +1243,7 @@ export class SandboxManager {
 
   /**
    * Turns direct connections to model hosts on or off for this sandbox. On applies at once without cutting anything;
-   * off is a restriction, so the proxy closes every open connection, the agent's model stream included.
+   * off is a restriction, so the gate closes every open connection, the agent's model stream included.
    */
   setDirectModel(sandboxId: string, on: boolean): Promise<void> {
     return this.queuePolicy(async () => this.saveDirectModel(await this.record(sandboxId), on))
@@ -1286,19 +1321,18 @@ export class SandboxManager {
       states.set(key, await this.containerStates(on))
     }))
     return records.map((record) => {
-      const names = sandboxNames(record.id)
       const found = states.get(daemonKey(record))
-      return { record, known: !!found, agent: found?.get(names.agent), proxy: found?.get(names.proxy) }
+      return { record, known: !!found, states: containerNames(record).map((name) => found?.get(name)) }
     })
   }
 
   async quitCandidates() {
     const running: string[] = []
     const unknown: string[] = []
-    for (const { record, known, agent, proxy } of await this.containerSnapshot()) {
-      // Even if its partner is missing, a single live container needs to be stopped.
+    for (const { record, known, states } of await this.containerSnapshot()) {
+      // Even if the others are missing, a single live container needs to be stopped.
       if (this.live.get(record.id)?.status === 'starting' ||
-          [agent, proxy].some((state) => state === 'running' || state === 'restarting' || state === 'paused')) {
+          states.some((state) => state === 'running' || state === 'restarting' || state === 'paused')) {
         running.push(record.id)
       } else if (!known) {
         unknown.push(record.id)
@@ -1321,12 +1355,12 @@ export class SandboxManager {
   }
 
   async list(): Promise<Omit<SandboxSummary, 'threadIds'>[]> {
-    return (await this.containerSnapshot()).map(({ record, known, agent, proxy }) => {
+    return (await this.containerSnapshot()).map(({ record, known, states }) => {
       const live = this.liveOf(record.id)
       const containers: SandboxSummary['containers'] = !known ? 'unknown'
-        : !agent || !proxy ? 'missing'
-        : agent === 'running' && proxy === 'running' ? 'running'
-        : agent === 'running' || proxy === 'running' ? 'partly'
+        : states.some((state) => !state) ? 'missing'
+        : states.every((state) => state === 'running') ? 'running'
+        : states.some((state) => state === 'running') ? 'partly'
         : 'stopped'
       return {
         sandboxId: record.id,
@@ -1502,11 +1536,7 @@ export class SandboxManager {
         return { status: 'conflict', reason: 'changed', branch: target.branch, suggestion: freeBranch(record.branch, branches) }
       }
       const last = { branch: target.branch, commit }
-      await this.queuePolicy(async () => {
-        const records = await this.load()
-        await this.persist(records, records.map((item) => item === record ? { ...record, exported: last } : item))
-        record.exported = last
-      })
+      await this.change(record, { exported: last })
       return { status: 'done', branch: target.branch, commit }
     } finally {
       if (helper) await this.docker(record, ['rm', '-f', '-v', helper]).catch(() => undefined)
@@ -1536,8 +1566,7 @@ export class SandboxManager {
   private async stopContainers(sandboxId: string): Promise<void> {
     const record = await this.record(sandboxId)
     const live = this.liveOf(sandboxId)
-    const names = sandboxNames(sandboxId)
-    const result = await this.docker(record, ['stop', '-t', '5', names.agent, names.proxy])
+    const result = await this.docker(record, ['stop', '-t', '5', ...containerNames(record)])
     // A container that is already gone counts as stopped. Anything else leaves the sandbox as it was, and says so.
     const lines = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
     const gone = lines.length > 0 && lines.every((line) => /no such container/i.test(line))
@@ -1546,16 +1575,25 @@ export class SandboxManager {
       this.changed(sandboxId)
       throw new Error(live.error)
     }
-    live.loop?.abort()
     live.error = undefined
-    this.cancelPolicy(live)
-    if (!live.legacyStopped) live.policyWarning = undefined
+    live.policyWarning = undefined
     live.status = 'stopped'
-    live.control = undefined
-    live.opencode = undefined
-    live.questions.clear()
+    this.disconnect(live)
     this.changed(sandboxId)
     this.dependencies.stopped?.(sandboxId)
+  }
+
+  /** Closes the pipes into a sandbox. Without a link its gate permits nothing after 30 seconds. */
+  private disconnect(live: Live): void {
+    const { gate, chat } = live
+    // Forgotten first, so that closing does not look like losing them.
+    live.gate = undefined
+    live.chat = undefined
+    live.configured = undefined
+    gate?.close()
+    chat?.close()
+    this.cancelPolicy(live)
+    live.questions.clear()
   }
 
   /**
@@ -1571,8 +1609,7 @@ export class SandboxManager {
     await this.destroy(record)
     await this.queuePolicy(async () => {
       const live = this.live.get(sandboxId)
-      live?.loop?.abort()
-      if (live) this.cancelPolicy(live)
+      if (live) this.disconnect(live)
       this.live.delete(sandboxId)
       await this.persist((await this.load()).filter((item) => item.id !== sandboxId))
     })
@@ -1585,26 +1622,35 @@ export class SandboxManager {
     } catch (error) {
       throw new Error(`The sandbox was not deleted. ${error instanceof Error ? error.message : String(error)}`)
     }
-    // What is already gone counts as removed (a sandbox whose containers went missing can still be deleted).
-    const removed = async (args: string[], what: string): Promise<void> => {
-      const result = await this.docker(record, args)
-      if (result.code === 0) return
-      const lines = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
-      const problems = lines.filter((line) => !/no such (container|network|volume)|(?:network|volume) mde-[^ ]+ not found/i.test(line))
-      if (!lines.length || problems.length) throw new Error(dockerMessage(problems.join('\n'), `The sandbox was not fully deleted: Docker did not remove its ${what}.`))
-    }
-    await removed(['rm', '-f', '-v', names.agent, names.proxy, names.seeder, names.exporter], 'containers')
-    await removed(['network', 'rm', names.internal, names.egress], 'networks')
-    await removed(['volume', 'rm', '-f', names.work, names.home, names.seed], 'volumes')
+    const live = this.live.get(record.id)
+    if (live) this.disconnect(live)
+    // By label first: it finds what a failed attempt left as well.
+    const labelled = await this.docker(record, ['ps', '-aq', '--no-trunc', '--filter', `label=mde.sandbox=${record.id}`])
+    const others = labelled.code === 0 ? labelled.stdout.split(/\s+/).filter((id) => CONTAINER_ID.test(id)) : []
+    if (others.length) await this.dockerRemove(record, ['rm', '-f', '-v', ...others], 'containers')
+    await this.dockerRemove(record, ['rm', '-f', '-v', names.agent, names.link, names.model, names.web, names.gate, names.proxy, names.seeder, names.exporter], 'containers')
+    await this.dockerRemove(record, ['network', 'rm', names.internal, names.egress], 'networks')
+    await this.dockerRemove(record, ['volume', 'rm', '-f', names.work, names.home, names.seed, names.gateWeb, names.gateModel, names.gateControl], 'volumes')
   }
 
-  /** Stops watching every sandbox; the containers keep running for the next start of MDE. */
+  /** What is already gone counts as removed (a sandbox whose containers went missing can still be deleted). */
+  private async dockerRemove(record: SandboxRecord, args: string[], what: string): Promise<void> {
+    const result = await this.docker(record, args)
+    if (result.code === 0) return
+    const lines = result.stderr.split('\n').map((line) => line.trim()).filter(Boolean)
+    const gone = /no such (container|network|volume)|(?:network|volume) mde-[^ ]+ not found|removal of container \S+ is already in progress/i
+    // `docker network rm` adds its exit status as a line of its own.
+    const problems = lines.filter((line) => !gone.test(line) && !/^exit status \d+$/.test(line))
+    if (!lines.some((line) => gone.test(line)) || problems.length) throw new Error(dockerMessage(problems.join('\n'), `The sandbox was not fully deleted: Docker did not remove its ${what}.`))
+  }
+
+  /**
+   * Stops watching every sandbox. The containers keep running for the next start of MDE, but their gates close the
+   * network after 30 seconds without it.
+   */
   dispose(): void {
     this.disposed = true
-    for (const live of this.live.values()) {
-      live.loop?.abort()
-      this.cancelPolicy(live)
-    }
+    for (const live of this.live.values()) this.disconnect(live)
     if (this.emitTimer) clearTimeout(this.emitTimer)
   }
 }

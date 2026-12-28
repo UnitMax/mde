@@ -19,7 +19,7 @@ export interface SandboxConnection {
   received?: number
 }
 
-/** The proxy writes an "allow" when a connection opens and an "end" when it closes; they share an ID. */
+/** The gate writes an "allow" when a connection opens and an "end" when it closes; they share an ID. */
 export function sandboxConnections(events: readonly SandboxNetworkEvent[]): SandboxConnection[] {
   const rows: SandboxConnection[] = []
   const byId = new Map<string, SandboxConnection>()
@@ -31,9 +31,11 @@ export function sandboxConnections(events: readonly SandboxNetworkEvent[]): Sand
         row.open = false
         if (event.sent !== undefined) row.sent = event.sent
         if (event.received !== undefined) row.received = event.received
+        // Allowed, but it could not be made or was cut.
+        if (event.reason) row.reason = event.reason
         continue
       }
-      // Its opening fell out of the proxy's kept log: the end alone still says where it went and how much.
+      // Its opening fell out of the gate's kept log: the end alone still says where it went and how much.
     }
     const row: SandboxConnection = {
       id: event.id,
@@ -57,8 +59,8 @@ export function sandboxConnections(events: readonly SandboxNetworkEvent[]): Sand
 
 /**
  * Whether a rule of the person's would have let this connection through. Not for a host a rule denies, a model host
- * (only the broker or the sandbox's switch opens it), an API call, or a failed connection: the proxy gives this
- * reason only for a destination nobody allowed (sandbox/proxy/forward.go).
+ * (only the broker or the sandbox's switch opens it), an API call, or a failed connection: the gate gives this
+ * reason only for a destination nobody allowed (sandbox/proxy/policy.go).
  */
 export function sandboxConnectionAllowable(row: SandboxConnection): boolean {
   return row.kind === 'refused' && row.reason === 'not allowed' && !!row.host && !row.provider && !row.call

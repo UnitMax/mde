@@ -1078,8 +1078,9 @@ plain `:hover` rule, so the pointer sets a `data-scrollbar-shown` attribute on e
 
 A thread can run in a **Sandbox** instead of the folder or a worktree (the third choice of the new-thread page's
 place picker, for Git projects on a host where Docker answers). The sandbox is a Docker container with a copy of one
-branch and its own OpenCode; a second container, the sandbox proxy, is its only way out. Code: `src/main/sandbox/`
-(manager, images, settings, host runner), `sandbox/proxy/` (the proxy, Go), `src/shared/sandbox.ts`, and in the
+branch and its own OpenCode. It has no network; another container, the **gate**, is its only way out. Code:
+`src/main/sandbox/` (manager, images, settings, host runner, the pipes into a sandbox), `sandbox/proxy/` (the gate and
+its helpers, Go), `src/shared/sandbox.ts`, and in the
 renderer `SandboxChip.tsx` (the Sandbox chip in a sandbox thread's toolbar, and its waiting connections as cards
 beside OpenCode's permission requests), `SandboxOverview.tsx` (every sandbox in one dialog, from **Sandboxes** at the foot of the Inbox's
 thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxes).
@@ -1128,7 +1129,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   rules. The middle column has what goes on (questions, branch, threads, network log), the right one its limits and
   facts (`SandboxHosts.tsx`, `SandboxDisk.tsx`, models, details); in a narrow window the right one goes below.
   **Allow…** on a refused connection only puts the host in the Allowed hosts field, where the person confirms it. It
-  is offered when a rule would help (`sandboxConnectionAllowable`: the proxy's reason is `not allowed`). Its IPC names a sandbox by ID; the thread chip names it through a thread
+  is offered when a rule would help (`sandboxConnectionAllowable`: the gate's reason is `not allowed`). Its IPC names a sandbox by ID; the thread chip names it through a thread
   (`SandboxRef`, exactly one of the two). The foot of the Inbox's thread list always offers **Sandboxes**, even with no threads.
   The overview lists sandbox records independently of the Inbox, so a sandbox with zero threads can still be
   managed, exported or joined from its project.
@@ -1140,11 +1141,10 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   **Terminal in a sandbox** below). What needs the project on the host refuses or hides itself: the MDE MCP
   bridge, Open in VS Code / File Explorer, Fetch, worktrees and threads started by agents (`hostTarget()` throws
   for such a target).
-- **Making one** (`SandboxManager.create`). The proxy image uses `FROM scratch` plus the binary MDE ships
-  (`resources/sandbox-proxy/<arch>`, built by `scripts/build-sandbox-proxy.mjs`). The manager runs the
-  build even if a matching tag exists, creates the container by the returned image ID and saves both IDs
-  in the sandbox's record. Startup and policy delivery verify the saved IDs. A record without verified IDs
-  remains available for offline export and deletion. The stack image starts from the configured base image, adds Git and a few
+- **Making one** (`SandboxManager.create`). The gate and the helpers share one image: `FROM scratch` plus the
+  binary MDE ships (`resources/sandbox-proxy/<arch>`, built by `scripts/build-sandbox-proxy.mjs`), whose first argument
+  names the part. The manager runs the build even if a matching tag exists, creates the containers by the returned image
+  ID and saves all IDs in the sandbox's record (`parts`). The stack image starts from the configured base image, adds Git and a few
   tools, the extra certificates and package mirrors, a uid-1000 user, the start script, and the host's own Linux
   OpenCode binary (found through the login shell, like service discovery). Every base image must be Debian or
   Ubuntu (the build stops with that message when it has no `apt-get`); a JDK in it also gets the extra certificates
@@ -1153,8 +1153,8 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   Settings take the certificates as multi-line PEM text (line breaks pass IPC validation, other control characters
   do not); main saves them with Unix line endings and reads each one with `X509Certificate`, naming the one it
   cannot read. Then `git bundle create` of the chosen
-  branch, two networks (`--internal` with `inhibit_ipv4`, and an egress bridge for the proxy), three volumes
-  (workspace, home, read-only settings with the bundle and `opencode.json`), and the two containers. The thread's
+  branch, three volumes (workspace, home, read-only settings with the bundle and `opencode.json`), and the containers
+  below with the gate's network and three volumes for its socket files. The thread's
   directory is `/workspace` plus the project's folder inside the repository.
 - **Image recipes.** Besides the built-in stacks (`base`, `python`, `node`, `rust`, `java`), Settings → Sandboxes
   keeps the person's own recipes (`SandboxRecipe`, at most 20), chosen as stack `custom:<id>`. A recipe is data, not
@@ -1173,27 +1173,64 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   room (Go's `/go`, Rust's `/usr/local/cargo`), so no recipe needs to know each tool's cache folder. It runs as uid
   1000 with every capability dropped and `no-new-privileges`, so files owned by root stay out of reach. What it
   writes there lives as long as the container. `/tmp` is a 2 GB tmpfs that may run programs, as `go run` and
-  `go test` need. The proxy's container stays read-only.
-- **Starting** (`endpoint()`): the proxy starts first, gets the policy over its control port, then the agent. The
-  proxy publishes two ports on 127.0.0.1 only: its control API and a TCP forward to OpenCode in the agent
-  container. OpenCode runs `serve` with a random password (Basic auth), its config from `OPENCODE_CONFIG_DIR`, and
-  the models, free models and auto-update turned off.
-- **Network policy delivery.** The manager serializes global edits, sandbox rules and permanent approvals.
-  Before saving, it checks the combined allow list against the proxy's 500-rule limit. At startup and after
-  edits it discovers unwatched proxies with Docker, including those without threads. Discovery never starts a
-  container. The authenticated health response identifies the current revision. A policy update names that
-  revision and a fresh random revision. The proxy compares and installs under one lock, then confirms the
-  new revision. The settings file holds the desired rules. Delivery status and revision IDs stay in memory.
-  On failure, MDE requests a block, reports each affected sandbox and retries the latest rules after five
-  seconds. MDE stops incompatible older proxies and can export their work using the agent alone.
-- **Revocation.** The manager renews each acknowledged revision every 10 seconds. After 30 seconds without
-  renewal, the proxy falls back to default denial. A block, expiry or potentially restrictive policy change
-  closes all outbound sockets, including model streams, HTTP requests, upstream connections and CONNECT
-  tunnels. It also refuses pending questions and prevents earlier connection attempts from using a late
-  dial result. Pure additions to the allow list preserve ongoing work when private access is unaffected.
-  The local control port and OpenCode forward remain available for recovery.
-- **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the proxy's broker
-  (`http://mde-proxy:8081/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
+  `go test` need. The gate's and the helpers' containers are read-only.
+- **The parts.** Only the arrows out of the gate reach a network:
+
+  ```mermaid
+  flowchart LR
+    MDE["MDE"]
+    subgraph BOX["One empty network (only 127.0.0.1)"]
+      AGENT["agent<br/>OpenCode"]
+      WEB["web helper<br/>mde-proxy:3128"]
+      MODEL["model helper<br/>mde-proxy:18032"]
+    end
+    LINK["control link<br/>no network"]
+    GATE["gate"]
+    OUT["DNS, allowed hosts,<br/>model endpoints"]
+    AGENT --> WEB & MODEL
+    WEB & MODEL -->|"own socket file each"| GATE
+    MDE <-->|"docker exec: chat"| WEB
+    MDE -->|"docker exec: keys"| MODEL
+    MDE <-->|"docker start -ai: rules,<br/>questions, log"| LINK
+    LINK <--> GATE
+    GATE ==> OUT
+  ```
+
+  The web helper's container has `--network none`; the model helper and the agent join its network
+  (`--network container:<id>`), along with its hosts and DNS files. `mde-proxy` is `127.0.0.1` there. A helper opens one
+  connection to its socket file per outgoing connection, sends one message (host, port, and for the model helper
+  whether to ask first) and gets "opened" or a reason. After that the socket carries the connection's bytes. The gate
+  knows who asks by the socket file, which is mounted only into that helper's container. The messages are short and
+  binary (`sandbox/proxy/wire.go`, `src/main/sandbox/gate-wire.ts`; `testdata/wire.json` holds both to the same bytes),
+  because this gate is to be replaced by one with a formal proof.
+- **Pipes instead of ports.** Nothing of a sandbox listens on this computer. `SandboxHost.open` keeps a Docker command
+  running (through `wsl.exe` on Windows) and uses its input and output. `GateLink` speaks the gate's messages over
+  the control link, whose container is made with the others and runs only while MDE is connected. `ChatPipe` is a
+  `fetch` over HTTP/2 through `docker exec` into the web helper's container, where `mde-sandbox-proxy chat` passes requests
+  to OpenCode. `OpenCodeServiceEndpoint.fetch` carries it to the service client. A cut response is an error, never a
+  shorter answer. The model helper's endpoints and keys go in through the standard input of `docker exec`.
+- **Starting** (`endpoint()`): the manager checks the containers (`isolation.ts`) and that Docker filters system calls.
+  It starts the gate and both helpers, puts the rules in force and hands over the keys. `/.mde/ready` on the chat pipe
+  then confirms that the network has no device but loopback and that both helpers hold their ports, and only then the
+  agent starts. If the web helper stopped alone, its network is gone, so the agent restarts with it. OpenCode runs
+  `serve` with a random password (Basic auth), its config from `OPENCODE_CONFIG_DIR`, and the models, free models and
+  auto-update turned off.
+- **Sandboxes from before the gate** have no `parts` in their record. They cannot be started and get no rules, so an old
+  proxy still running closes its network after 30 seconds. Bring back and deletion work.
+- **Rule delivery.** The manager serializes global edits, sandbox rules and permanent approvals. Before saving, it
+  checks the combined allow list against the gate's 500-rule limit. At startup and after edits it finds running gates
+  with Docker, including those without threads, and never starts a container for it. The complete rules go to the gate
+  as one update with a random revision, which the gate confirms; the pipe keeps updates and answers in order. Then
+  the model helper gets its endpoints and keys, if they changed since it last did. The settings hold the desired rules.
+  Delivery status and revisions stay in memory. On failure, MDE requests a block, shows the reason at each affected
+  sandbox and retries the latest rules after five seconds.
+- **Revocation.** The manager gives a sign of life for the revision every 10 seconds. After 30 seconds without one, a
+  block, or a change that takes any permission away, the gate closes every connection hard (unsent data is dropped),
+  refuses the open questions and lets no earlier attempt use a late connection. It also checks this before each
+  write. Pure additions to the allow list leave connections alone when private access is unaffected. The chat pipe
+  stays open for recovery.
+- **Models.** The sandbox's OpenCode has one provider per configured endpoint, pointing at the model helper
+  (the broker, `http://mde-proxy:18032/<id>`) with a placeholder key; the broker swaps in the real key. OpenCode's own provider is
   denied by policy. The image points `OPENCODE_MODELS_PATH` at an empty model catalogue: OpenCode merges a
   configured provider into its built-in catalogue when the ID matches (an endpoint called `openrouter` would offer
   every OpenRouter model), so the empty one leaves only the models from the settings. New sandboxes use the current
@@ -1208,14 +1245,14 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   Docker initializes the volume from the image’s config directory, owned by the helper UID. Setup copies
   the bundle and settings as individual files so the host directory owner cannot replace that ownership.
   A running agent restarts with a warning about interrupted work. Its threads reload their model choices.
-  A stopped agent stays stopped. The proxy keeps its upload count. Network rules and credentials continue to
+  A stopped agent stays stopped. The gate keeps its upload count. Network rules and credentials continue to
   update separately when Settings are saved.
-- **Upload accounting.** The broker and forwarder share one limit per proxy process. Both count bytes
+- **Upload accounting.** One limit covers everything a gate sends while it runs. It counts the bytes
   written to outbound TCP sockets, including HTTP headers, TLS records and upstream proxy negotiation.
   Incoming bytes, TCP/IP headers and retransmissions do not count. Each model call uses its own connections
   so its log includes the setup cost and no other call's traffic. Concurrent writes reserve capacity before
-  sending and return any unused bytes. The host-side tool reviewer reserves its full JSON body before each
-  attempt. A proxy restart clears the total. Zero disables the limit while keeping the counter active.
+  sending and return any unused bytes. The host-side tool reviewer's full JSON body is approved and counted in one
+  step before each attempt. A gate restart clears the total. Zero disables the limit while keeping the counter active.
 - **The broker passes inference only.** Without asking, it forwards `POST` to `chat/completions`, `completions`,
   `responses` and `embeddings`, and `GET` to `models` and `models/<id>`: everything an OpenAI-compatible client
   sends for model work. The live test checks that a real OpenCode turn (prompt and title) sends nothing else. Any
@@ -1229,28 +1266,29 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   such calls by method and path.
 - **Model hosts belong to the broker.** The host of a configured endpoint (on any port) is reached only through the
   broker, which always sends the person's key. A direct connection could carry another key and send the code to a
-  different account, so the proxy ignores allow rules for that host while the sandbox's **Direct model access**
-  switch (`directModel` on the record, `directModelAccess` in the policy) is off. Deny rules still win. Such a
+  different account, so the gate ignores allow rules for that host while the sandbox's **Direct model access**
+  switch (`directModel` on the record, `direct` in the rules) is off. Such a
   connection is held as a model-host question (`model: true` on the event and the question): a red card that only
-  `deny` or `model` answers, where `model` allows it and turns the switch on. When `askSeconds` is 0 it is refused
+  `deny` or `model` answers, where `model` turns the switch on and then allows it (the gate opens a model
+  host for a yes only while the switch is on). When `askSeconds` is 0 it is refused
   as "model host: only through the broker". With the switch on, ordinary rules and questions decide. The switch is
   in the sandbox menu and the overview, and the chip shows "Direct model" while it is on. Turning it on only
-  adds permission, so the proxy keeps open connections; turning it off is a restriction and closes them all,
-  the agent's model stream included. The reservation follows the policy, so editing an endpoint moves it.
+  adds permission, so the gate keeps open connections; turning it off is a restriction and closes them all,
+  the agent's model stream included. The reservation follows the rules, so editing an endpoint moves it.
+- **Refused hosts stop the model too.** A deny rule wins over everything, for both helpers. Settings warns while a
+  refused host covers a model endpoint (`sandboxRefusedEndpoints`).
 - **Sandbox storage.** Record changes and policy delivery share a queue, and a change counts only once it is saved. A
   record that cannot be understood stops the sandboxes from being listed instead of being passed over, since the
   containers are found by these records.
-- **Network questions.** The manager long-polls the proxy's events and passes them to the renderer
-  (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a card with the time left,
-  and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`, `model` for a model host, `once` or `deny` for an API call) is sent to the proxy. The proxy keeps the last
-  2000 events in memory. A new watcher reads that log from the beginning. Each response also lists the
-  requests still waiting, with the original expiry time set by the proxy. The manager builds cards from
-  that list and removes them at the deadline even if the next poll is delayed. Replaying a log entry
-  cannot reopen a prompt. The proxy checks the deadline and client connection again when deciding, and
-  the manager saves a rule only if the proxy accepted the answer. Each poll sends the proxy run ID
-  alongside the last sequence number. If the proxy restarts, it returns the new run's log from the beginning
-  and the manager clears the previous log, upload count and pending questions before processing it.
-  The manager ignores late replies from cancelled watchers. The renderer joins a connection's `allow` and `end` (same ID) into one row
+- **Network questions.** The gate sends its log and questions over the control link as they come, and the manager
+  passes them to the renderer (`sandbox:changed`). A connection nothing allows is held as an `ask`; the thread shows a
+  card with the time left, and the answer (`once`, `sandbox`, `always`, `deny`, `deny-always`, `model` for a model host,
+  `once` or `deny` for an API call) goes to the gate. The gate looks up no name before a connection is allowed, and
+  writes the connection to its log before it sends anything for it. An allowed connection that could not be made ends
+  with a reason. The gate keeps the last 2,048 events in memory and repeats them, with the questions still open, on
+  every new link; the sequence number and the gate's run ID tell what is new. While MDE is more than 1,024 events
+  behind, nothing new is opened. The gate checks the deadline and that the client still waits when an answer comes, and
+  the manager saves a rule only if the gate took the answer. Times travel as ages, since WSL's clock can differ. The renderer joins a connection's `allow` and `end` (same ID) into one row
   (`lib/sandbox-network.ts`): the chip's menu sums them per host, refused hosts first; the overview lists them. "Allow in this sandbox" is kept
   in the sandbox's record, "always" and "always deny" in the settings; both push the policy again.
 - **Changes and Git graph.** A sandbox thread's checkout is in its container, so its Changes view, diffs and Git
@@ -3086,7 +3124,7 @@ OpenRouter model, which answered in 1 to 4 seconds. OpenCode's own `generate` ro
 In a sandbox thread the reviewer must be on the host of one of the sandbox's model endpoints (`sandboxReviewerProblem`
 in `@shared/sandbox`). `create` and `setPermissionMode` refuse "Auto (reviewed)" otherwise, and the picker greys it
 out with the reason (`useSandboxReviewerProblem`). Before each request, the gate's `sendCheck` checks the host again
-and asks the sandbox's proxy (`SandboxManager.sendReviewer` → `POST /external`). The proxy allows only its provider
+and asks the sandbox's gate (`SandboxManager.sendReviewer`). The gate allows only the sandbox's model
 hosts within the upload limit, counts the bytes, and logs `allow`/`end` (or `block`) events with `via: reviewer`,
 which the network log marks as "tool reviewer" and the sandbox menu sums in a row of their own, apart from the
 model requests to the same host. A refusal makes the review unavailable with that reason.

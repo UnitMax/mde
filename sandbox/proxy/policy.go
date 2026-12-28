@@ -4,62 +4,60 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
 // Rule allows (or, in Deny, refuses without asking) connections to one host pattern and port.
 type Rule struct {
 	// Host is an exact name, an IP address, or "*.suffix" for every name below suffix.
-	Host string `json:"host"`
+	Host string
 	// Port is the destination port; 0 means any port.
-	Port int `json:"port"`
+	Port uint16
 	// Private lets this rule reach loopback, private, link-local and similar addresses.
-	Private bool `json:"private,omitempty"`
+	Private bool
 }
 
-// Provider is an inference endpoint the broker forwards to, adding the key itself.
-type Provider struct {
-	ID      string            `json:"id"`
-	BaseURL string            `json:"baseURL"`
-	APIKey  string            `json:"apiKey,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
+// Endpoint is one host and port.
+type Endpoint struct {
+	Host string
+	Port uint16
 }
 
 // Upstream is an optional HTTP proxy that outbound connections go through.
 type Upstream struct {
-	URL      string `json:"url"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"password,omitempty"`
-	// Bypass lists host patterns reached directly instead of through the upstream proxy.
-	Bypass []string `json:"bypass,omitempty"`
+	Endpoint
+	// Auth is the value of its Proxy-Authorization header; empty sends none.
+	Auth string
 }
 
-// Policy is everything MDE tells the proxy. It only arrives through the control API.
-type Policy struct {
-	// Requests that began before a revocation cannot open sockets under a later policy.
-	epoch     uint64
-	Allow     []Rule     `json:"allow"`
-	Deny      []Rule     `json:"deny"`
-	Providers []Provider `json:"providers"`
-	Upstream  *Upstream  `json:"upstream,omitempty"`
-	// CA is extra PEM certificates trusted for the broker's and the upstream proxy's TLS.
-	CA string `json:"ca,omitempty"`
-	// AskSeconds is how long an unknown destination waits for a decision; 0 refuses at once.
-	AskSeconds int `json:"askSeconds"`
+// Rules is everything MDE tells the gate. They only arrive over the control socket.
+type Rules struct {
+	Revision uint64
+	Allow    []Rule
+	Deny     []Rule
+	// Models are the endpoints the model helper may reach. The web helper may not, unless Direct is set: a direct
+	// connection could carry another key and send the code to a different account.
+	Models   []Endpoint
+	Upstream *Upstream
+	// Bypass lists host patterns reached directly instead of through the upstream proxy.
+	Bypass []string
+	// AskSeconds is how long an unknown destination waits for an answer; 0 refuses at once.
+	AskSeconds uint16
 	// UploadLimit is the most bytes the sandbox may send out in total; 0 means no limit.
-	UploadLimit int64 `json:"uploadLimit,omitempty"`
-	// DirectModelAccess lets ordinary rules decide connections to provider hosts. Without it they are reached
-	// only through the broker, which always sends the person's key: a direct connection could carry another key
-	// and send the code to a different account. Such a connection is still asked about, as a model-host question.
-	DirectModelAccess bool `json:"directModelAccess,omitempty"`
+	UploadLimit uint64
+	Direct      bool
 }
+
+const (
+	maxRules     = 500
+	maxModels    = 100
+	maxBypass    = 500
+	maxAskSecond = 600
+)
 
 var hostLabel = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$`)
-var providerID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
-
-const maxRules = 500
 
 // NormalizeHost lowercases a host and strips one trailing dot; it returns "" for something that is not a host.
 func NormalizeHost(host string) string {
@@ -78,152 +76,177 @@ func NormalizeHost(host string) string {
 	return host
 }
 
-func validRule(rule Rule) error {
-	if rule.Port < 0 || rule.Port > 65535 {
-		return fmt.Errorf("invalid port %d", rule.Port)
+func validPattern(pattern string) error {
+	name, wildcard := strings.CutPrefix(pattern, "*.")
+	if wildcard && (net.ParseIP(name) != nil || !strings.Contains(name, ".")) {
+		return fmt.Errorf("wildcard %q needs a domain with a dot", pattern)
 	}
-	pattern := rule.Host
-	if strings.HasPrefix(pattern, "*.") {
-		pattern = pattern[2:]
-		if net.ParseIP(pattern) != nil || !strings.Contains(pattern, ".") {
-			return fmt.Errorf("wildcard %q needs a domain with a dot", rule.Host)
-		}
-	}
-	if pattern == "" || NormalizeHost(pattern) != pattern {
-		return fmt.Errorf("invalid host %q", rule.Host)
+	if name == "" || NormalizeHost(name) != name {
+		return fmt.Errorf("invalid host %q", pattern)
 	}
 	return nil
 }
 
-// Validate checks the shape of a policy before it replaces the current one.
-func (p *Policy) Validate() error {
-	if len(p.Allow) > maxRules || len(p.Deny) > maxRules {
+func validEndpoint(endpoint Endpoint) error {
+	if endpoint.Host == "" || NormalizeHost(endpoint.Host) != endpoint.Host {
+		return fmt.Errorf("invalid host %q", endpoint.Host)
+	}
+	if endpoint.Port == 0 {
+		return errors.New("a port is missing")
+	}
+	return nil
+}
+
+// Validate checks new rules before they replace the current ones.
+func (r *Rules) Validate() error {
+	if len(r.Allow) > maxRules || len(r.Deny) > maxRules || len(r.Models) > maxModels || len(r.Bypass) > maxBypass {
 		return errors.New("too many rules")
 	}
-	for _, rule := range append(append([]Rule{}, p.Allow...), p.Deny...) {
-		if err := validRule(rule); err != nil {
+	for _, rule := range slices.Concat(r.Allow, r.Deny) {
+		if err := validPattern(rule.Host); err != nil {
 			return err
 		}
 	}
-	seen := map[string]bool{}
-	for _, provider := range p.Providers {
-		if !providerID.MatchString(provider.ID) || seen[provider.ID] {
-			return fmt.Errorf("invalid provider id %q", provider.ID)
+	for _, pattern := range r.Bypass {
+		if err := validPattern(pattern); err != nil {
+			return err
 		}
-		seen[provider.ID] = true
-		parsed, err := url.Parse(provider.BaseURL)
-		if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
-			return fmt.Errorf("invalid base URL for provider %q", provider.ID)
+	}
+	for _, endpoint := range r.Models {
+		if err := validEndpoint(endpoint); err != nil {
+			return err
 		}
-		if NormalizeHost(parsed.Hostname()) == "" {
-			return fmt.Errorf("invalid host for provider %q", provider.ID)
+	}
+	if r.Upstream != nil {
+		if err := validEndpoint(r.Upstream.Endpoint); err != nil {
+			return err
 		}
-		for name := range provider.Headers {
-			if !validHeaderName(name) {
-				return fmt.Errorf("invalid header %q for provider %q", name, provider.ID)
+		for _, char := range []byte(r.Upstream.Auth) {
+			if char < 0x20 || char > 0x7e {
+				return errors.New("invalid upstream credentials")
 			}
 		}
 	}
-	if p.Upstream != nil {
-		parsed, err := url.Parse(p.Upstream.URL)
-		if err != nil || parsed.Scheme != "http" || parsed.Host == "" || parsed.Port() == "" || parsed.User != nil || (parsed.Path != "" && parsed.Path != "/") {
-			return errors.New("the upstream proxy must be http://host:port")
-		}
-		for _, pattern := range p.Upstream.Bypass {
-			if err := validRule(Rule{Host: pattern}); err != nil {
-				return err
-			}
-		}
-	}
-	if p.AskSeconds < 0 || p.AskSeconds > 600 {
-		return errors.New("askSeconds must be between 0 and 600")
-	}
-	if p.UploadLimit < 0 {
-		return errors.New("uploadLimit must not be negative")
+	if r.AskSeconds > maxAskSecond {
+		return errors.New("a question can wait at most 600 seconds")
 	}
 	return nil
-}
-
-var headerName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
-
-func validHeaderName(name string) bool {
-	if !headerName.MatchString(name) {
-		return false
-	}
-	switch strings.ToLower(name) {
-	case "host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "proxy-authorization", "proxy-connection", "keep-alive":
-		return false
-	}
-	return true
 }
 
 // MatchPattern reports whether host (already normalized) matches a rule's host pattern.
 func MatchPattern(pattern, host string) bool {
-	pattern = strings.ToLower(pattern)
 	if strings.HasPrefix(pattern, "*.") {
 		return strings.HasSuffix(host, pattern[1:]) && len(host) > len(pattern)-1
 	}
 	return pattern == host
 }
 
-func ruleMatches(rule Rule, host string, port int) bool {
-	return (rule.Port == 0 || rule.Port == port) && MatchPattern(rule.Host, host)
+func matching(rules []Rule, host string, port uint16) (Rule, bool) {
+	for _, rule := range rules {
+		if (rule.Port == 0 || rule.Port == port) && MatchPattern(rule.Host, host) {
+			return rule, true
+		}
+	}
+	return Rule{}, false
 }
 
-// Verdict is what the policy says about a destination before any address is looked up.
-type Verdict int
+// Source is who asks for a connection. The gate knows it by the socket file the request came through.
+type Source uint8
 
 const (
-	VerdictAsk Verdict = iota
-	VerdictAllow
-	VerdictDeny
+	fromWeb Source = iota
+	fromModel
 )
 
-// Decide applies the policy: a deny rule wins, then an allow rule, else the person is asked.
-// The returned rule is the matching allow rule.
-func (p *Policy) Decide(host string, port int) (Verdict, Rule) {
-	for _, rule := range p.Deny {
-		if ruleMatches(rule, host, port) {
-			return VerdictDeny, rule
-		}
+type Verdict uint8
+
+const (
+	verdictRefuse Verdict = iota
+	verdictAllow
+	verdictAsk
+)
+
+// Decision is what the rules say about one request before any address is looked up.
+type Decision struct {
+	Verdict Verdict
+	// Reason is why a refused request is refused.
+	Reason Reason
+	// Private permits local addresses.
+	Private bool
+	// Model marks a direct connection to a model host.
+	Model bool
+}
+
+// Decide applies the rules. A deny rule wins over everything, for both helpers. answered is set when the person has
+// said yes to this very request; it stands in for a missing allow rule and for nothing else.
+func (r *Rules) Decide(source Source, host string, port uint16, ask, answered bool) Decision {
+	if _, denied := matching(r.Deny, host, port); denied {
+		return Decision{Reason: reasonDenyRule}
 	}
-	for _, rule := range p.Allow {
-		if ruleMatches(rule, host, port) {
-			return VerdictAllow, rule
+	if source == fromModel {
+		if !slices.Contains(r.Models, Endpoint{host, port}) {
+			return Decision{Reason: reasonNotModel}
 		}
+		if !ask || answered {
+			// The endpoints are the person's own settings, so a local or private address is fine here.
+			return Decision{Verdict: verdictAllow, Private: true}
+		}
+		return r.question(reasonNotInference, false)
 	}
-	return VerdictAsk, Rule{}
+	if !r.Direct && r.IsModelHost(host) {
+		// Even a yes does not open it: MDE turns direct access on first.
+		if answered {
+			return Decision{Reason: reasonModelHost, Model: true}
+		}
+		return r.question(reasonModelHost, true)
+	}
+	if rule, allowed := matching(r.Allow, host, port); allowed {
+		return Decision{Verdict: verdictAllow, Private: rule.Private}
+	}
+	if answered {
+		return Decision{Verdict: verdictAllow}
+	}
+	return r.question(reasonNotAllowed, false)
+}
+
+func (r *Rules) question(reason Reason, model bool) Decision {
+	if r.AskSeconds == 0 {
+		return Decision{Reason: reason, Model: model}
+	}
+	return Decision{Verdict: verdictAsk, Model: model}
 }
 
 // ViaUpstream reports whether connections to host go through the upstream proxy.
-func (p *Policy) ViaUpstream(host string) bool {
-	if p.Upstream == nil {
+func (r *Rules) ViaUpstream(host string) bool {
+	return r.Upstream != nil && !slices.ContainsFunc(r.Bypass, func(pattern string) bool { return MatchPattern(pattern, host) })
+}
+
+// IsModelHost reports whether host is the host of a model endpoint, on any port.
+func (r *Rules) IsModelHost(host string) bool {
+	return slices.ContainsFunc(r.Models, func(endpoint Endpoint) bool { return endpoint.Host == host })
+}
+
+// onlyAdds reports whether next permits everything old did, so open connections may stay. An answer often adds an
+// allow rule while other requests are open or waiting.
+func onlyAdds(old, next *Rules) bool {
+	if old.Direct && !next.Direct || old.AskSeconds != next.AskSeconds || old.UploadLimit != next.UploadLimit {
 		return false
 	}
-	for _, pattern := range p.Upstream.Bypass {
-		if MatchPattern(pattern, host) {
+	if !slices.Equal(old.Deny, next.Deny) || !slices.Equal(old.Models, next.Models) || !slices.Equal(old.Bypass, next.Bypass) {
+		return false
+	}
+	if (old.Upstream == nil) != (next.Upstream == nil) || old.Upstream != nil && *old.Upstream != *next.Upstream {
+		return false
+	}
+	for i, rule := range old.Allow {
+		// The first matching rule supplies Private. A new pattern before a private rule can shadow it even if the
+		// old rule is still in the list.
+		if rule.Private && (len(next.Allow) <= i || !slices.Equal(old.Allow[:i+1], next.Allow[:i+1])) {
+			return false
+		}
+		if !slices.Contains(next.Allow, rule) {
 			return false
 		}
 	}
 	return true
-}
-
-// IsProviderHost reports whether host (already normalized) is the host of a broker provider, on any port.
-func (p *Policy) IsProviderHost(host string) bool {
-	for _, provider := range p.Providers {
-		if parsed, err := url.Parse(provider.BaseURL); err == nil && NormalizeHost(parsed.Hostname()) == host {
-			return true
-		}
-	}
-	return false
-}
-
-// ProviderByID finds a broker provider.
-func (p *Policy) ProviderByID(id string) (Provider, bool) {
-	for _, provider := range p.Providers {
-		if provider.ID == id {
-			return provider, true
-		}
-	}
-	return Provider{}, false
 }

@@ -530,7 +530,7 @@ if (bridgeLaunch) {
     // Docker can outlive the app. Reconcile egress even for sandboxes with no open thread.
     void sandboxManager.refreshPolicies().catch(() => console.warn('[app] Could not reconcile sandbox policies.'))
     const serviceClient = new OpenCodeServiceClient({
-      // A sandbox thread's OpenCode runs in its container, reached through the sandbox's published port.
+      // A sandbox thread's OpenCode runs in its container, reached through a pipe into the sandbox.
       discover: async (target, executable) => {
         if (target.kind === 'sandbox') return sandboxManager.endpoint(target.sandbox)
         if (openCodeStopping) throw new Error('MDE is quitting.')

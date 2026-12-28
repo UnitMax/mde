@@ -1,5 +1,5 @@
 /**
- * Sandboxes: Inbox threads that run in their own Docker containers, whose only way out is MDE's egress proxy.
+ * Sandboxes: Inbox threads that run in their own Docker containers without a network. MDE's gate is their only way out.
  * These types and checks are shared by the main process (which enforces them) and the renderer (which shows
  * problems while the person types).
  */
@@ -31,7 +31,7 @@ export const SANDBOX_DEFAULT_IMAGES: Record<SandboxBuiltinStack, string> = {
   java: 'eclipse-temurin:21-jdk-noble',
 }
 
-/** The proxy as the agent's container reaches it: its name on every sandbox network, and its port. */
+/** The web helper as the agent reaches it: its name in every sandbox, for 127.0.0.1, and its port. */
 export const SANDBOX_PROXY_HOST = 'mde-proxy'
 export const SANDBOX_PROXY_PORT = 3128
 
@@ -291,6 +291,18 @@ export function sandboxRuleWarning(host: string): 'upload' | 'wildcard' | null {
   return value.startsWith('*.') && value.split('.').length <= 3 ? 'wildcard' : null
 }
 
+/** The endpoints a list of refused hosts covers. A refusal wins over everything, so their models stop working. */
+export function sandboxRefusedEndpoints<T extends { baseUrl: string }>(deny: readonly SandboxRule[], endpoints: readonly T[]): T[] {
+  return endpoints.filter(({ baseUrl }) => {
+    if (sandboxUrlProblem(baseUrl)) return false
+    const url = new URL(baseUrl.trim())
+    const host = normalizeSandboxHost(url.hostname)!
+    const port = Number(url.port) || (url.protocol === 'http:' ? 80 : 443)
+    return deny.some((rule) => (rule.port === 0 || rule.port === port) &&
+      (rule.host.startsWith('*.') ? host.endsWith(rule.host.slice(1)) && host.length > rule.host.length - 1 : host === rule.host))
+  })
+}
+
 /** Keep the broker's literal path, including any tenant prefix. Only fold scheme, host, default port and trailing slashes. */
 export function normalizeSandboxBaseUrl(value: string): string {
   const text = value.trim().replace(/\/+$/, '')
@@ -439,7 +451,7 @@ export interface SandboxDiskUsage {
   containers: number | null
 }
 
-/** One line of a sandbox's network log, as the proxy reports it. */
+/** One line of a sandbox's network log, as the gate reports it. */
 export interface SandboxNetworkEvent {
   seq: number
   time: number
@@ -525,7 +537,7 @@ export interface SandboxSummary {
   /** What MDE knows: whether it started the sandbox and is watching its proxy. */
   status: SandboxState['status']
   error?: string
-  /** What Docker says about the two containers, which keep running when MDE quits. */
+  /** What Docker says about its containers, which keep running when MDE quits. */
   containers: 'running' | 'partly' | 'stopped' | 'missing' | 'unknown'
   questions: number
   uploaded: number

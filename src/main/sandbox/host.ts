@@ -1,9 +1,12 @@
+import { spawn } from 'node:child_process'
 import { promises as fs } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Duplex } from 'node:stream'
 import type { HostTarget } from '@shared/types'
 import { execFile } from '../exec-host'
-import { runWslCommand } from '../wsl/distros'
+import { resolveWslExecutable } from '../windows-executable'
+import { buildWslExecArgs, runWslCommand, wslEnv } from '../wsl/distros'
 import { uncPathFor } from '../wsl/paths'
 
 export interface HostResult {
@@ -17,6 +20,15 @@ export interface HostRunOptions {
   maxBuffer?: number
 }
 
+/** A command that keeps running, with its standard input and output as one stream. */
+export interface SandboxPipe {
+  stream: Duplex
+  /** Once the command has ended, however that came about, also when it could not be started. */
+  exited: Promise<{ code: number; stderr: string }>
+  /** Ends its input, which ends the command, and stops one that goes on. */
+  close(): void
+}
+
 /**
  * The machine a sandbox's Docker runs on: this computer, or the WSL distro of the project on Windows. Commands are
  * argument lists, never shell text, so names and paths are data. Files MDE writes for Docker (build contexts, the
@@ -24,6 +36,8 @@ export interface HostRunOptions {
  */
 export interface SandboxHost {
   run(host: HostTarget, argv: string[], options?: HostRunOptions): Promise<HostResult>
+  /** Starts a command that talks through its input and output for as long as it runs. */
+  open(host: HostTarget, argv: string[]): SandboxPipe
   /** Makes a fresh temporary folder on the host and returns its path there. */
   tempDir(host: HostTarget): Promise<string>
   removeTempDir(host: HostTarget, path: string): Promise<void>
@@ -56,7 +70,42 @@ function hostPath(host: HostTarget, path: string): string {
   return host.kind === 'wsl' ? uncPathFor(host.distro, path) : path
 }
 
+const MAX_STDERR = 4096
+const CLOSE_GRACE_MS = 2_000
+
+function openPipe(file: string, args: string[], options: { env: NodeJS.ProcessEnv; cwd?: string }): SandboxPipe {
+  const child = spawn(file, args, { ...options, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  let stderr = ''
+  child.stderr.setEncoding('utf8')
+  child.stderr.on('data', (chunk: string) => { stderr = (stderr + chunk).slice(-MAX_STDERR) })
+  const exited = new Promise<{ code: number; stderr: string }>((resolve) => {
+    child.once('error', (error) => resolve({ code: 1, stderr: error.message }))
+    child.once('close', (code) => resolve({ code: code ?? 1, stderr }))
+  })
+  const stream = Duplex.from({ writable: child.stdin, readable: child.stdout }) as Duplex
+  // A command that ends early breaks the pipe; `exited` says so.
+  stream.on('error', () => undefined)
+  return {
+    stream,
+    exited,
+    close() {
+      child.stdin.end()
+      const timer = setTimeout(() => child.kill(), CLOSE_GRACE_MS)
+      timer.unref()
+      void exited.then(() => clearTimeout(timer))
+    },
+  }
+}
+
 export const defaultSandboxHost: SandboxHost = {
+  open(host, argv) {
+    if (host.kind === 'wsl') {
+      const executable = resolveWslExecutable()
+      return openPipe(executable.file, buildWslExecArgs(host.distro, argv), { env: wslEnv(), ...(executable.cwd ? { cwd: executable.cwd } : {}) })
+    }
+    const [file, ...args] = argv
+    return openPipe(file!, args, { env: nativeEnv() })
+  },
   async run(host, argv, options = {}) {
     const timeoutMs = options.timeoutMs ?? 60_000
     if (host.kind === 'wsl') {

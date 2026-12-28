@@ -135,9 +135,9 @@ select the recipe when creating a sandbox. Use a new tag after rebuilding so MDE
 the workspace volume. A stopped sandbox stays stopped. If the destination branch is in use, you can choose
 a new branch or cancel. Both choices keep the sandbox. Check the recovered files before deleting it.
 
-Keep MDE open for sandbox network access. The proxy closes outbound connections if MDE stops confirming
-the network rules for 30 seconds. MDE reconnects to running proxies on startup. If MDE reports that an old
-proxy cannot confirm rules, bring back the sandbox's changes and create a new sandbox with the updated proxy.
+Keep MDE open for sandbox network access. The sandbox's gate closes outbound connections if MDE stops confirming
+the network rules for 30 seconds. MDE reconnects to running gates on startup. Sandboxes made before the
+gate can no longer be started: bring back their changes, then delete them.
 
 ## Development
 

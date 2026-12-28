@@ -436,9 +436,9 @@ names to fill the picker and never contacts a remote.
 Sandbox threads keep their settings in MDE's database: the model endpoints (with their
 API keys encrypted by the operating system's key store), the allowed and refused hosts, an upstream proxy (its
 password encrypted), extra certificates, image settings, your image recipes (base image, packages, variables and files) and limits. A record of each sandbox holds its
-project, branch, stack, the Docker endpoint it was made on, Docker proxy image and container IDs, the hosts allowed
+project, branch, stack, the Docker endpoint it was made on, the IDs of its Docker image and containers, the hosts allowed
 for it, whether Direct model access is on, the branch and commit of the last Bring back, and, in plain text, the random
-password and token MDE uses to reach it on this computer. A recipe's variables and files are plain text too, so keep
+password MDE uses for its OpenCode. A recipe's variables and files are plain text too, so keep
 secrets out of them. MDE remembers the agent and model you last chose for sandbox threads apart
 from the ones for other threads. Sandboxes are supported only in WSL on Windows.
 
@@ -453,10 +453,12 @@ configuration in its settings volume.
 
 MDE shows a sandbox's changes, files, Git history and terminals by running Git, file reads and shells inside its
 container; what they show is not saved on your computer. **Bring back** copies one branch of the sandbox into your
-project's repository. The proxy keeps the model keys and the upstream proxy password in memory only, and drops them
-when it stops or loses contact with MDE for 30 seconds.
+project's repository. The model keys and the upstream proxy password are kept only in the memory of the sandbox's
+model helper and gate. The gate drops the password when it stops or loses contact with MDE for 30 seconds. The model
+helper keeps the keys until the sandbox stops, but cannot use them without the gate.
 
-A sandbox's code, work and OpenCode conversations stay in Docker volumes (`mde-<id>-work`, `-home`, `-etc`)
+A sandbox's code, work and OpenCode conversations stay in Docker volumes (`mde-<id>-work`, `-home`, `-etc`;
+the `-gate-…` ones hold only empty connection files)
 even after you delete its last Inbox thread. When you quit, MDE checks for running sandboxes and offers
 to stop them. If you leave them running, processes can continue to change files inside the sandbox after
 MDE closes. To stop a sandbox or permanently delete its containers and volumes, open **Sandboxes** in the Inbox toolbar. Deleting the sandbox also removes
@@ -466,10 +468,10 @@ certificates you added and a recipe's files and variables.
 
 Building an image is network traffic MDE starts: Docker pulls the base image from its registry, and the build
 installs packages from the distribution's mirrors (or the ones you set), through the build proxy if you set one.
-While a sandbox runs, its proxy connects to the model endpoints you configured, to hosts you allowed, and through the
-upstream proxy you set. When MDE starts, it checks Docker for running proxies and sends them the current rules and
-credentials, even if you have no open sandbox threads. MDE renews the rules through the local control port every
-10 seconds. If you quit MDE or it loses contact, the proxy closes outbound connections 30 seconds after the last
+A sandbox has no network of its own. While it runs, its gate connects to the model endpoints you configured, to hosts you allowed, and through the
+upstream proxy you set. When MDE starts, it checks Docker for running gates and sends them the current rules and
+credentials, even if you have no open sandbox threads. MDE renews the rules through Docker every
+10 seconds. If you quit MDE or it loses contact, the gate closes outbound connections 30 seconds after the last
 successful update or renewal. Local work can continue. The network log in the thread lists every connection.
 MDE keeps the last few hundred in memory only.
 
@@ -588,7 +590,7 @@ HTTP only for `localhost`, `127.0.0.1` or `[::1]`, refuses redirects and times o
 settle it, nothing is sent. Otherwise both go to the saved endpoint. The sample never runs. The provider you
 choose determines how it handles and retains this data. Threads in other modes send nothing to the reviewer.
 For sandbox threads, the reviewer must run on the host of one of the sandbox's model endpoints. Before each
-attempt, the sandbox proxy checks the destination, counts the request body against the upload limit and logs
+attempt, the sandbox's gate checks the destination, counts the request body against the upload limit and logs
 the attempt in the sandbox's network log.
 
 The MDE browser in the Inbox sidebar loads the pages you open in it. Its pages can connect only to local

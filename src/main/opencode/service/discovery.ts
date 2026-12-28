@@ -11,6 +11,8 @@ export interface OpenCodeServiceEndpoint {
   /** Loopback origin, e.g. `http://127.0.0.1:49374`. */
   url: string
   password: string
+  /** How requests get there, when not over this computer's network: a sandbox is reached through a pipe. */
+  fetch?: typeof fetch
 }
 
 export type OpenCodeServiceDiscover = (target: OpenCodeTarget, executable: string) => Promise<OpenCodeServiceEndpoint>

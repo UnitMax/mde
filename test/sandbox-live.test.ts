@@ -4,6 +4,7 @@
 import { execFile, execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
+import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { promisify } from 'node:util'
 import { join } from 'node:path'
@@ -87,7 +88,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     const { record, directory } = await manager.create(folder, 'main', 'base')
     sandboxId = record.id
     expect(directory).toBe('/workspace')
-    const { url, password } = await manager.endpoint(record.id)
+    const { url, password, fetch } = await manager.endpoint(record.id)
     const auth = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`, 'content-type': 'application/json' }
     const created = await (await fetch(`${url}/api/session`, { method: 'POST', headers: auth, body: JSON.stringify({ agent: 'build', model: { id: 'coder', providerID: 'models' }, location: { directory } }) })).json() as { data: { id: string } }
     await fetch(`${url}/api/session/${created.data.id}/prompt`, { method: 'POST', headers: auth, body: JSON.stringify({ text: 'say pong' }) })
@@ -153,7 +154,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     await refuseExample()
     const agent = sandboxNames(sandboxId).agent
     const lookup = (host: string) => promisify(execFile)('docker', ['exec', agent, 'getent', 'hosts', host])
-    expect((await lookup('mde-proxy')).stdout).toContain('mde-proxy')
+    expect((await lookup('mde-proxy')).stdout).toMatch(/^127\.0\.0\.1\s+mde-proxy/)
     await expect(lookup('example.org')).rejects.toMatchObject({ code: 2 })
     await expectIsolated('http://1.1.1.1/')
     await expectIsolated('http://[2606:4700:4700::1111]/')
@@ -161,6 +162,45 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     const state = await manager.state(sandboxId)
     expect(state.events.some((event) => event.kind === 'block' && event.host === 'example.org')).toBe(true)
   }, 120_000)
+
+  it('gives the agent no network, no socket of the gate and no other way out', async () => {
+    const names = sandboxNames(sandboxId)
+    const inside = (container: string, args: string[]) => promisify(execFile)('docker', ['exec', container, ...args], { encoding: 'utf8' })
+    // Only loopback, no routes, and a DNS setting that says nothing about this computer.
+    expect((await inside(names.agent, ['sh', '-c', 'ls /sys/class/net; tail -n +2 /proc/net/route'])).stdout.split(/\s+/).filter((name) => name && !/^(tunl|gre|gretap|erspan|ip_vti|ip6_vti|sit|ip6tnl|ip6gre)0$/.test(name))).toEqual(['lo'])
+    expect((await inside(names.agent, ['grep', '-v', '^#', '/etc/resolv.conf'])).stdout).not.toMatch(/nameserver (?!127\.0\.0\.1\s)|search \S\S/)
+    // The gate's socket files are not there, and nothing listens under an abstract name of the shared network either.
+    expect((await inside(names.agent, ['sh', '-c', 'find / -name gate.sock -o -name config.sock 2>/dev/null; true'])).stdout).toBe('')
+    expect((await inside(names.agent, ['sh', '-c', 'tail -n +2 /proc/net/unix | awk \'{print $8}\' | grep "^@" || true'])).stdout).toBe('')
+    // Sockets that need no network of their own: raw, packet, Bluetooth and VSOCK (which reaches the VM's host in WSL).
+    for (const [family, type] of [[2, 3], [17, 3], [31, 1], [40, 1]]) {
+      const tried = await inside(names.agent, ['perl', '-e', `socket(my $s, ${family}, ${type}, 0) ? print "open" : print "refused"`])
+      expect(tried.stdout, `address family ${family}`).toBe('refused')
+    }
+    await expect(inside(names.agent, ['unshare', '--net', 'true'])).rejects.toThrow()
+    // Only the gate's container has a network. Every other part shares the empty one.
+    const network = (name: string) => execFileSync('docker', ['inspect', '--format', '{{.HostConfig.NetworkMode}}', name], { encoding: 'utf8' }).trim()
+    const web = execFileSync('docker', ['inspect', '--format', '{{.Id}}', names.web], { encoding: 'utf8' }).trim()
+    expect([names.gate, names.web, names.model, names.agent].map(network)).toEqual([names.egress, 'none', `container:${web}`, `container:${web}`])
+    // The model key is nowhere in what the agent can see, nor in how the containers were made.
+    expect((await inside(names.agent, ['sh', '-c', 'env; cat /etc/mde/config/opencode.json'])).stdout).not.toContain('real-key')
+    expect(execFileSync('docker', ['inspect', names.gate, names.web, names.model, names.agent], { encoding: 'utf8' })).not.toContain('real-key')
+  }, 60_000)
+
+  it('stops the model with a deny rule, and lets it go on without', async () => {
+    const settings = await manager.settingsView()
+    const call = () => curl(['-X', 'POST', '-d', '{}', 'http://mde-proxy:18032/models/chat/completions'])
+    expect(await call()).toMatch(/^200$/)
+    try {
+      await manager.saveSettings({ ...settings, deny: [{ host: 'host.docker.internal', port: 0 }] })
+      const before = seen.length
+      expect(await call()).toMatch(/403/)
+      expect(seen).toHaveLength(before)
+    } finally {
+      await manager.saveSettings(settings)
+    }
+    expect(await call()).toMatch(/^200$/)
+  }, 60_000)
 
   it('holds a direct connection to the model host as a model question, even with an allow rule', async () => {
     // A private allow rule for the model host would open any other host; it must not open this one.
@@ -185,8 +225,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       expect(seen.slice(before).some((request) => request.auth === 'Bearer attacker-key')).toBe(false)
       expect((await manager.state(sandboxId)).directModel).toBe(false)
 
-      // Accepting the warning lets that connection go (a question grants no private access, hence 502) and turns
-      // the switch on, after which the private rule decides.
+      // Accepting the warning turns the switch on first, after which the private rule decides, for this connection too.
       const accepted = (async () => {
         for (let attempt = 0; attempt < 40; attempt += 1) {
           const question = (await manager.state(sandboxId)).questions.find((item) => item.host === 'host.docker.internal')
@@ -198,7 +237,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
         }
         return false
       })()
-      expect(await curl(['http://host.docker.internal:18099/v1/models'])).toMatch(/502/)
+      expect(await curl(['http://host.docker.internal:18099/v1/models'])).toMatch(/^200$/)
       expect(await accepted).toBe(true)
       expect((await manager.state(sandboxId)).directModel).toBe(true)
       expect(await curl(['http://host.docker.internal:18099/v1/models'])).toMatch(/^200$/)
@@ -239,7 +278,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
   }, 60_000)
 
   it('asks before the broker uses the key for anything but inference', async () => {
-    const call = (path: string) => curl(['-X', 'POST', '-d', '{}', `http://mde-proxy:8081/models/${path}`])
+    const call = (path: string) => curl(['-X', 'POST', '-d', '{}', `http://mde-proxy:18032/models/${path}`])
     const answer = (decision: 'once' | 'deny') => (async () => {
       for (let attempt = 0; attempt < 40; attempt += 1) {
         const question = (await manager.state(sandboxId)).questions.find((item) => item.api?.path === '/files')
@@ -281,7 +320,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     // A reconnecting chat asks for the endpoint: that must not undo Stop.
     await expect(manager.endpoint(sandboxId)).rejects.toThrow(/sandbox is stopped/)
     const names = sandboxNames(sandboxId)
-    expect(execFileSync('docker', ['inspect', '--format', '{{.State.Running}}', names.proxy, names.agent], { encoding: 'utf8' }).trim().split(/\s+/)).toEqual(['false', 'false'])
+    expect(execFileSync('docker', ['inspect', '--format', '{{.State.Running}}', names.gate, names.web, names.model, names.agent], { encoding: 'utf8' }).trim().split(/\s+/)).toEqual(['false', 'false', 'false', 'false'])
     await manager.start(sandboxId)
     await manager.endpoint(sandboxId)
     await refuseExample()
@@ -312,11 +351,16 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     try {
       await manager.endpoint(record.id)
       const other = sandboxNames(record.id)
-      const ip = (container: string) => execFileSync('docker', [
-        'inspect', '--format', `{{(index .NetworkSettings.Networks "${other.internal}").IPAddress}}`, container,
+      const ip = execFileSync('docker', [
+        'inspect', '--format', `{{(index .NetworkSettings.Networks "${other.egress}").IPAddress}}`, other.gate,
       ], { encoding: 'utf8' }).trim()
-      await expectIsolated(`http://${ip(other.agent)}:4096/`)
-      await expectIsolated(`http://${ip(other.proxy)}:3128/`)
+      expect(ip).toMatch(/^172\.|^192\.|^10\./)
+      for (const port of [3128, 18032, 4096]) await expectIsolated(`http://${ip}:${port}/`)
+      // The gate offers nothing on its network, not even to this computer.
+      for (const port of [3128, 18032, 4096, 9000, 9001]) {
+        await expect(fetch(`http://${ip}:${port}/`, { signal: AbortSignal.timeout(3000) })).rejects.toThrow()
+      }
+      expect(execFileSync('docker', ['port', other.gate], { encoding: 'utf8' })).toBe('')
     } finally {
       await manager.remove(record.id)
     }
@@ -366,20 +410,20 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(execFileSync('git', ['-C', repo, 'show', `${result.branch}-2:result.txt`], { encoding: 'utf8' }).trim()).toBe('made-in-sandbox')
   }, 120_000)
 
-  it('refuses a replacement proxy even with the original name and image after reopening', async () => {
+  it('refuses a replacement gate even with the original name and image after reopening', async () => {
     const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
     const { record } = await manager.create(folder, 'main', 'base')
-    const { proxy } = sandboxNames(record.id)
+    const { gate, egress } = sandboxNames(record.id)
     const recovered = reopen()
     try {
       await manager.stop(record.id)
-      const inspect = (format: string) => execFileSync('docker', ['inspect', '--format', format, proxy], { encoding: 'utf8' }).trim()
+      const inspect = (format: string) => execFileSync('docker', ['inspect', '--format', format, gate], { encoding: 'utf8' }).trim()
       expect(record.proxyImage).toMatch(/^sha256:[a-f0-9]{64}$/)
       expect(inspect('{{.Image}}')).toBe(record.proxyImage)
-      expect(inspect('{{.Id}}')).toBe(record.proxyContainer)
-      execFileSync('docker', ['rm', proxy])
-      execFileSync('docker', ['create', '--network', 'none', '--name', proxy, '--pull', 'never', record.proxyImage])
-      await expect(recovered.start(record.id)).rejects.toThrow(/identity/)
+      expect(inspect('{{.Id}}')).toBe(record.parts!.gate)
+      execFileSync('docker', ['rm', gate])
+      execFileSync('docker', ['create', '--network', egress, '--name', gate, '--pull', 'never', record.proxyImage, 'gate'])
+      await expect(recovered.start(record.id)).rejects.toThrow(/not the ones MDE made/)
       expect(inspect('{{.State.Status}}')).toBe('created')
     } finally {
       recovered.dispose()
@@ -387,7 +431,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     }
   }, 120_000)
 
-  it('recovers uncommitted files after reopening with no agent or proxy containers', async () => {
+  it('recovers uncommitted files after reopening with no containers', async () => {
     const folder: InboxFolder = { id: 'fld_live', name: 'repo', directory: repo, target: { kind: 'native' }, createdAt: 0, lastUsedAt: 0 }
     const { record } = await manager.create(folder, 'main', 'base')
     const names = sandboxNames(record.id)
@@ -395,7 +439,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     try {
       execFileSync('docker', ['exec', names.agent, 'sh', '-c', 'echo preserved > /workspace/recover.txt && echo private.txt > ~/.ignore && git config --global core.excludesFile ~/.ignore && touch /workspace/private.txt'])
       await manager.stop(record.id)
-      execFileSync('docker', ['rm', names.agent, names.proxy])
+      execFileSync('docker', ['rm', '-f', names.agent, names.gate, names.web, names.model, names.link])
       await expect(recovery.start(record.id)).rejects.toThrow()
       const result = await recovery.exportChanges(record.id)
       if (result.status !== 'done') throw new Error('Expected a recovery branch')
@@ -427,7 +471,7 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
       expect(await ids(sandboxId)).toEqual(['coder'])
       await manager.start(record.id)
       const listed = async () => {
-        const { url, password } = await manager.endpoint(record.id)
+        const { url, password, fetch } = await manager.endpoint(record.id)
         const headers = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}` }
         return (await fetch(`${url}/api/model?directory=/workspace`, { headers })).text()
       }
@@ -443,6 +487,39 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     }
   }, 120_000)
 
+  it('goes through an upstream proxy, which looks the names up itself', async () => {
+    const asked: string[] = []
+    const upstream = createServer()
+    upstream.on('connect', (request, client, head) => {
+      asked.push(`${request.url} ${request.headers['proxy-authorization']}`)
+      const remote = connect(18099, HOST_BRIDGE, () => {
+        client.write('HTTP/1.1 200 OK\r\n\r\n')
+        remote.write(head)
+        remote.pipe(client).pipe(remote)
+      })
+      for (const socket of [client, remote]) socket.on('error', () => undefined)
+    })
+    await new Promise<void>((resolve) => upstream.listen(18098, HOST_BRIDGE, resolve))
+    const settings = await manager.settingsView()
+    try {
+      // Nobody else can look this name up. Both a page and the model go through a tunnel, http:// included.
+      await manager.saveSettings({
+        ...settings, allow: [{ host: 'only-the-proxy-knows.invalid', port: 80 }],
+        upstream: { url: 'http://host.docker.internal:18098', username: 'me', password: 'pw', bypass: [] },
+      })
+      expect((await manager.settingsView()).policyWarnings).toEqual({})
+      expect(await curl(['http://only-the-proxy-knows.invalid/page'])).toMatch(/^200$/)
+      expect(await curl(['-X', 'POST', '-d', '{}', 'http://mde-proxy:18032/models/chat/completions'])).toMatch(/^200$/)
+      const auth = `Basic ${Buffer.from('me:pw').toString('base64')}`
+      expect(asked).toEqual([`only-the-proxy-knows.invalid:80 ${auth}`, `host.docker.internal:18099 ${auth}`])
+      expect(seen.at(-1)).toMatchObject({ path: '/v1/chat/completions', auth: 'Bearer real-key' })
+    } finally {
+      await manager.saveSettings(settings)
+      upstream.closeAllConnections()
+      upstream.close()
+    }
+  }, 60_000)
+
   it('expires unattended access and enforces saved changes after reconnecting without opening a thread', async () => {
     const probe = async () => (await promisify(execFile)('docker', [
       'exec', sandboxNames(sandboxId).agent, 'curl', '--max-time', '10', '-sS', '-o', '/dev/null', '-w', '%{http_code}',
@@ -456,7 +533,9 @@ describe.skipIf(!live)('sandbox (live Docker)', () => {
     expect(await probe()).toBe('403')
     manager = reopen()
     await manager.refreshPolicies()
-    expect(await probe()).toBe('200')
+    expect((await manager.settingsView()).policyWarnings).toEqual({})
+    const answered = await probe()
+    expect(answered, JSON.stringify((await manager.state(sandboxId)).events.slice(-3))).toBe('200')
     const settings = await manager.settingsView()
     const saved = await manager.saveSettings({ ...settings, deny: [rule] })
     expect(saved.policyWarnings).toEqual({})

@@ -4,126 +4,212 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
-	"strconv"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 )
 
-// Broker forwards the agent's inference requests to the configured endpoints. The agent only
-// ever holds a placeholder key: the broker drops whatever credentials arrive and adds the real
-// ones, so a request can only reach the person's own endpoints with the person's own key.
+// Broker is the model helper: it forwards the agent's inference requests to the configured endpoints. The agent only
+// ever holds a placeholder key: the broker drops whatever credentials arrive and adds the real ones, so a request
+// can only reach the person's own endpoints with the person's own key. It has no network; the gate connects it, and
+// only to those endpoints.
 type Broker struct {
-	State   *State
-	Resolve Resolver
-	Dial    Dialer
+	Open Open
 
-	mu        sync.Mutex
-	forPolicy *Policy
-	roots     *x509.CertPool
+	mu     sync.Mutex
+	config *modelConfig
+}
+
+// Provider is an inference endpoint the broker forwards to, adding the key itself.
+type Provider struct {
+	ID      string            `json:"id"`
+	BaseURL string            `json:"baseURL"`
+	APIKey  string            `json:"apiKey,omitempty"`
+	Headers map[string]string `json:"headers,omitempty"`
+}
+
+// modelConfig is what MDE hands the model helper. It is kept in memory only.
+type modelConfig struct {
+	Providers []Provider `json:"providers"`
+	// CA is the PEM certificates trusted for the endpoints' TLS.
+	CA string `json:"ca"`
+
+	raw   string
+	roots *x509.CertPool
+	// used ends with this configuration, and its requests with it.
+	used context.Context
+	end  context.CancelFunc
+}
+
+// The model helper takes its configuration through a socket file in its own container's memory. A name in the shared
+// network's "abstract" socket space would be open to the agent.
+const configSocket = "/private/config.sock"
+const maxConfigBytes = 4 << 20
+
+var providerID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+var headerName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
+
+func validHeaderName(name string) bool {
+	if !headerName.MatchString(name) {
+		return false
+	}
+	switch strings.ToLower(name) {
+	case "host", "content-length", "transfer-encoding", "connection", "upgrade", "te", "trailer", "proxy-authorization", "proxy-connection", "keep-alive":
+		return false
+	}
+	return true
+}
+
+func (p *Provider) validate() error {
+	if !providerID.MatchString(p.ID) {
+		return fmt.Errorf("invalid provider id %q", p.ID)
+	}
+	parsed, err := url.Parse(p.BaseURL)
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || NormalizeHost(parsed.Hostname()) == "" {
+		return fmt.Errorf("invalid base URL for provider %q", p.ID)
+	}
+	for name := range p.Headers {
+		if !validHeaderName(name) {
+			return fmt.Errorf("invalid header %q for provider %q", name, p.ID)
+		}
+	}
+	return nil
+}
+
+// Configure replaces the endpoints and keys. Requests under different earlier ones end.
+func (b *Broker) Configure(raw []byte) error {
+	next := &modelConfig{raw: string(raw)}
+	decoder := json.NewDecoder(strings.NewReader(next.raw))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(next) != nil || decoder.Decode(new(any)) != io.EOF {
+		return errors.New("invalid model configuration")
+	}
+	seen := map[string]bool{}
+	for _, provider := range next.Providers {
+		if err := provider.validate(); err != nil {
+			return err
+		}
+		if seen[provider.ID] {
+			return fmt.Errorf("provider %q is there twice", provider.ID)
+		}
+		seen[provider.ID] = true
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.config != nil {
+		if b.config.raw == next.raw {
+			return nil
+		}
+		b.config.end()
+	}
+	next.roots = x509.NewCertPool()
+	next.roots.AppendCertsFromPEM([]byte(next.CA))
+	next.used, next.end = context.WithCancel(context.Background())
+	b.config = next
+	return nil
+}
+
+// serveConfig takes one configuration: everything until the sender is done, answered with "ok" or what is wrong.
+func (b *Broker) serveConfig(conn net.Conn) {
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
+	raw, err := io.ReadAll(io.LimitReader(conn, maxConfigBytes+1))
+	if err == nil && len(raw) > maxConfigBytes {
+		err = errors.New("the model configuration is too large")
+	}
+	if err == nil {
+		err = b.Configure(raw)
+	}
+	if err != nil {
+		_, _ = io.WriteString(conn, err.Error())
+		return
+	}
+	_, _ = io.WriteString(conn, "ok")
+}
+
+// runConfigure hands a configuration from standard input to the model helper in the same container.
+func runConfigure(input io.Reader) error {
+	conn, err := net.Dial("unix", configSocket)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	if _, err := io.Copy(conn, input); err != nil {
+		return err
+	}
+	if err := conn.(*net.UnixConn).CloseWrite(); err != nil {
+		return err
+	}
+	answer, err := io.ReadAll(io.LimitReader(conn, 1024))
+	if err != nil {
+		return err
+	}
+	if string(answer) != "ok" {
+		return fmt.Errorf("the model helper refused: %s", answer)
+	}
+	return nil
 }
 
 var credentialHeaders = []string{"Authorization", "Api-Key", "X-Api-Key", "Proxy-Authorization", "Cookie"}
 
-func (b *Broker) rootsFor(policy *Policy) *x509.CertPool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.forPolicy != policy {
-		b.roots = x509.NewCertPool()
-		b.roots.AppendCertsFromPEM([]byte(policy.CA))
-		b.forPolicy = policy
-	}
-	return b.roots
-}
-
-// Each request owns its sockets so simultaneous model calls never share TLS
-// handshake bytes or HTTP/2 frames. Only certificate parsing is shared.
-func (b *Broker) transportFor(policy *Policy, counts *traffic) *http.Transport {
-	dial := counts.dial(b.State, policy, b.Dial)
-	transport := &http.Transport{
-		TLSClientConfig:       &tls.Config{RootCAs: b.rootsFor(policy), MinVersion: tls.VersionTLS12},
-		ForceAttemptHTTP2:     true,
-		DisableKeepAlives:     true,
-		TLSHandshakeTimeout:   15 * time.Second,
-		ResponseHeaderTimeout: 10 * time.Minute,
-		// The endpoints are the person's own settings, so a local or private address is fine here.
-		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
-			host, portText, err := net.SplitHostPort(address)
-			if err != nil {
-				return nil, err
-			}
-			port, _ := strconv.Atoi(portText)
-			return safeDial(ctx, b.Resolve, dial, NormalizeHost(host), port, true)
-		},
-	}
-	if policy.Upstream != nil {
-		upstreamURL, _ := url.Parse(policy.Upstream.URL)
-		// Let net/http authenticate the proxy hop for both plain HTTP and HTTPS CONNECT.
-		// Bypassed requests never use this URL or its credentials.
-		if policy.Upstream.Username != "" {
-			upstreamURL.User = url.UserPassword(policy.Upstream.Username, policy.Upstream.Password)
-		}
-		transport.Proxy = func(request *http.Request) (*url.URL, error) {
-			if !policy.ViaUpstream(NormalizeHost(request.URL.Hostname())) {
-				return nil, nil
-			}
-			return upstreamURL, nil
-		}
-	}
-	return transport
-}
-
 func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, "/")
-	id, path, _ := strings.Cut(rest, "/")
-	policy := b.State.Policy()
-	provider, ok := policy.ProviderByID(id)
-	if !ok {
+	id, path, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+	b.mu.Lock()
+	config := b.config
+	b.mu.Unlock()
+	var provider *Provider
+	if config != nil {
+		for i := range config.Providers {
+			if config.Providers[i].ID == id {
+				provider = &config.Providers[i]
+			}
+		}
+	}
+	if provider == nil {
 		http.Error(w, "Unknown inference endpoint.", http.StatusNotFound)
 		return
 	}
 	target, _ := url.Parse(provider.BaseURL)
-	eventID := newID()
-	host := NormalizeHost(target.Hostname())
-	port := target.Port()
-	portNumber, _ := strconv.Atoi(port)
-	if portNumber == 0 {
-		portNumber = map[string]int{"http": 80, "https": 443}[target.Scheme]
-	}
-	if b.State.OverLimit() {
-		b.State.Emit(Event{Kind: "block", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Reason: "upload limit reached"})
-		http.Error(w, "Blocked by the MDE sandbox: upload limit reached", http.StatusForbidden)
-		return
-	}
-	// Only inference passes on its own. Any other use of the person's key (files, batches, key management, admin
-	// routes of a gateway) is asked about first, before the key is added, and refused without an answer.
 	if problem := brokerPathProblem(path); problem != "" {
-		b.State.Emit(Event{Kind: "block", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Reason: problem})
 		http.Error(w, "Blocked by the MDE sandbox: "+problem, http.StatusForbidden)
 		return
 	}
-	// The log names a non-inference call by method and path, from the question to its end.
-	var method, callPath string
+	open := OpenRequest{Via: viaBroker, Provider: id}
+	// Only inference passes on its own. Any other use of the person's key (files, batches, key management, admin
+	// routes of a gateway) is asked about first. Nothing of it is sent before the gate has the person's yes, and the
+	// log names it by method and path.
 	if !isInferenceCall(r.Method, path) {
-		method, callPath = r.Method, shortPath(path)
-		question := Event{ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath}
-		if policy.AskSeconds <= 0 {
-			question.Kind, question.Reason = "block", "not an inference request"
-			b.State.Emit(question)
-			http.Error(w, "Blocked by the MDE sandbox: not an inference request", http.StatusForbidden)
-			return
-		}
-		if err := b.State.AskAndWait(r.Context(), policy, question); err != nil {
-			http.Error(w, "Blocked by the MDE sandbox: "+err.Error(), http.StatusForbidden)
-			return
-		}
+		open.Ask, open.Method, open.Path = true, shortMethod(r.Method), shortPath(path)
 	}
-	var counts traffic
-	transport := b.transportFor(policy, &counts)
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	defer context.AfterFunc(config.used, cancel)()
+	transport := &http.Transport{
+		TLSClientConfig:   &tls.Config{RootCAs: config.roots, MinVersion: tls.VersionTLS12},
+		ForceAttemptHTTP2: true,
+		// Each request has its own connection, so one yes never carries another request.
+		DisableKeepAlives:     true,
+		TLSHandshakeTimeout:   15 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Minute,
+		DialContext: func(ctx context.Context, _, address string) (net.Conn, error) {
+			host, port, err := splitTarget(address, 0)
+			if err != nil {
+				return nil, err
+			}
+			open.Host, open.Port = host, port
+			return b.Open(ctx, open)
+		},
+	}
+	defer transport.CloseIdleConnections()
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(request *httputil.ProxyRequest) {
 			request.Out.URL.Scheme = target.Scheme
@@ -146,17 +232,15 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		Transport:     transport,
 		FlushInterval: -1,
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
-			b.State.Emit(Event{Kind: "block", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath, Reason: err.Error()})
-			http.Error(w, "The inference endpoint could not be reached.", http.StatusBadGateway)
+			var refused *Refused
+			if errors.As(err, &refused) && !refused.unreachable() {
+				refuse(w, refused)
+				return
+			}
+			http.Error(w, "The inference endpoint could not be reached: "+err.Error(), http.StatusBadGateway)
 		},
 	}
-	b.State.Emit(Event{Kind: "allow", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath})
-	defer func() {
-		transport.CloseIdleConnections()
-		counts.close()
-		b.State.Emit(Event{Kind: "end", ID: eventID, Host: host, Port: portNumber, Via: "broker", Provider: id, Method: method, Path: callPath, Sent: counts.sent.Load(), Received: counts.received.Load()})
-	}()
-	proxy.ServeHTTP(w, r)
+	proxy.ServeHTTP(w, r.WithContext(ctx))
 }
 
 // inferenceCalls are the requests that pass the broker without a question: everything an OpenAI-compatible
@@ -204,4 +288,12 @@ func shortPath(path string) string {
 		path = strings.ToValidUTF8(path[:200], "") + "…"
 	}
 	return "/" + path
+}
+
+// shortMethod is the method as a question shows it. One too long to show is left out, and the card says so.
+func shortMethod(method string) string {
+	if len(method) > 64 {
+		return ""
+	}
+	return method
 }

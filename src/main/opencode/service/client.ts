@@ -126,6 +126,8 @@ export const SERVICE_UNREACHABLE =
   'Could not reach the OpenCode background service. On Windows, WSL must forward localhost ' +
   '(the default; check `localhostForwarding` in .wslconfig).'
 
+const SANDBOX_UNREACHABLE = 'Could not reach OpenCode in the sandbox.'
+
 /** Builds the request URL from a fixed template; parameters never change the path's shape. */
 export function serviceUrl(origin: string, operation: ServiceOperation, request: ServiceRequest = {}): string {
   const spec = SERVICE_OPERATIONS[operation]
@@ -263,7 +265,7 @@ export class OpenCodeServiceClient {
           this.forget(target, pending)
           continue
         }
-        if (isConnectionFailure(error)) throw new Error(SERVICE_UNREACHABLE)
+        if (isConnectionFailure(error)) throw new Error(endpoint.fetch ? SANDBOX_UNREACHABLE : SERVICE_UNREACHABLE)
         if (error instanceof Error && error.name === 'TimeoutError') throw new Error('The OpenCode service did not answer in time.')
         throw error
       }
@@ -276,7 +278,7 @@ export class OpenCodeServiceClient {
     const body = request.body === undefined ? undefined : JSON.stringify(request.body)
     if (body !== undefined && Buffer.byteLength(body) > (operation === 'session.prompt' ? 32 * 1024 * 1024 : SERVICE_MAX_BODY_BYTES)) throw new Error('The message is too large.')
     request.beforeSend?.()
-    const response = await this.fetch(url, {
+    const response = await (endpoint.fetch ?? this.fetch)(url, {
       method,
       headers: {
         authorization: basicAuthorization(endpoint.password),
@@ -313,7 +315,7 @@ export class OpenCodeServiceClient {
       const endpoint = await pending
       let response: Response
       try {
-        response = await this.fetch(`${endpoint.url}/api/event`, {
+        response = await (endpoint.fetch ?? this.fetch)(`${endpoint.url}/api/event`, {
           headers: { authorization: basicAuthorization(endpoint.password), accept: 'text/event-stream' },
           redirect: 'error',
           signal,
@@ -323,7 +325,7 @@ export class OpenCodeServiceClient {
           this.forget(target, pending)
           continue
         }
-        throw isConnectionFailure(error) ? new Error(SERVICE_UNREACHABLE) : error
+        throw isConnectionFailure(error) ? new Error(endpoint.fetch ? SANDBOX_UNREACHABLE : SERVICE_UNREACHABLE) : error
       }
       if (response.status === 401 && attempt === 0) {
         await response.body?.cancel().catch(() => {})

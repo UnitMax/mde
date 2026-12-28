@@ -1,161 +1,191 @@
 package main
 
 import (
-	"crypto/subtle"
-	"encoding/json"
-	"io"
-	"net/http"
-	"strconv"
+	"net"
+	"sync"
 	"time"
 )
 
-// Control is the API MDE uses to set the policy, read the network log and answer questions.
-// It listens only on the address the host can reach, never on the sandbox network.
+// Control serves MDE's link: rules and answers come in, the log and the questions go out. The socket file is
+// mounted only into the control link's container, so nothing in the sandbox can reach it. The newest link replaces
+// an older one, which can only be a leftover of an MDE that is gone.
 type Control struct {
 	State *State
-	Token string
+
+	mu      sync.Mutex
+	current net.Conn
 }
 
-const maxPolicyBytes = 4 << 20
+func (c *Control) Serve(conn net.Conn) {
+	c.mu.Lock()
+	if c.current != nil {
+		c.current.Close()
+	}
+	c.current = conn
+	c.mu.Unlock()
+	defer conn.Close()
 
-func (c *Control) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	given := []byte(r.Header.Get("Authorization"))
-	expected := []byte("Bearer " + c.Token)
-	if c.Token == "" || subtle.ConstantTimeCompare(given, expected) != 1 {
-		http.Error(w, "unauthorized", http.StatusUnauthorized)
-		return
-	}
-	switch {
-	case r.URL.Path == "/health" && r.Method == http.MethodGet:
-		writeJSON(w, map[string]any{"ok": true, "revision": c.State.Revision()})
-	case r.URL.Path == "/policy" && r.Method == http.MethodPut:
-		c.putPolicy(w, r)
-	case r.URL.Path == "/renew" && r.Method == http.MethodPost:
-		var body struct{ Revision string }
-		if json.NewDecoder(io.LimitReader(r.Body, 512)).Decode(&body) != nil || !c.State.Renew(body.Revision) {
-			http.Error(w, "policy expired or changed", http.StatusConflict)
-			return
-		}
-		writeJSON(w, map[string]any{"ok": true, "revision": body.Revision})
-	case r.URL.Path == "/block" && r.Method == http.MethodPost:
-		c.State.Block()
-		writeJSON(w, map[string]any{"blocked": true})
-	case r.URL.Path == "/events" && r.Method == http.MethodGet:
-		c.events(w, r)
-	case r.URL.Path == "/decide" && r.Method == http.MethodPost:
-		c.decide(w, r)
-	case r.URL.Path == "/external" && r.Method == http.MethodPost:
-		c.external(w, r)
-	default:
-		http.Error(w, "not found", http.StatusNotFound)
-	}
-}
-
-func (c *Control) putPolicy(w http.ResponseWriter, r *http.Request) {
-	var update struct {
-		Previous string  `json:"previous"`
-		Revision string  `json:"revision"`
-		Policy   *Policy `json:"policy"`
-	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPolicyBytes))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(&update) != nil || decoder.Decode(new(any)) != io.EOF || update.Policy == nil || update.Revision == "" {
-		http.Error(w, "invalid policy", http.StatusBadRequest)
-		return
-	}
-	policy := update.Policy
-	for i := range policy.Allow {
-		policy.Allow[i].Host = NormalizeWildcard(policy.Allow[i].Host)
-	}
-	for i := range policy.Deny {
-		policy.Deny[i].Host = NormalizeWildcard(policy.Deny[i].Host)
-	}
-	if err := policy.Validate(); err != nil {
-		http.Error(w, err.Error(), http.StatusBadRequest)
-		return
-	}
-	if !c.State.Apply(update.Previous, update.Revision, policy) {
-		http.Error(w, "policy changed", http.StatusConflict)
-		return
-	}
-	writeJSON(w, map[string]any{"ok": true, "revision": update.Revision})
-}
-
-// NormalizeWildcard lowercases a rule's host pattern.
-func NormalizeWildcard(pattern string) string {
-	if len(pattern) > 2 && pattern[:2] == "*." {
-		return "*." + NormalizeHost(pattern[2:])
-	}
-	return NormalizeHost(pattern)
-}
-
-// events answers at once when there are events after `after`, else waits up to `wait` seconds.
-func (c *Control) events(w http.ResponseWriter, r *http.Request) {
-	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
-	// Sequence numbers are local to one process. Report a restart even if its log is empty.
-	if run := r.URL.Query().Get("runId"); run != "" && run != c.State.runID {
-		after, wait = 0, 0
-	}
-	if wait < 0 || wait > 30 {
-		wait = 30
-	}
-	events, changed := c.State.EventsAfter(after)
-	if len(events) == 0 && wait > 0 {
-		timer := time.NewTimer(time.Duration(wait) * time.Second)
-		defer timer.Stop()
+	replies := make(chan *writer, 16)
+	gone := make(chan struct{})
+	go func() {
+		defer conn.Close()
+		c.send(conn, replies, gone)
+	}()
+	defer close(gone)
+	reply := func(w *writer) { // the sender drains them until gone
 		select {
-		case <-changed:
-			events, _ = c.State.EventsAfter(after)
-		case <-timer.C:
-		case <-r.Context().Done():
+		case replies <- w:
+		case <-time.After(lease):
+			conn.Close()
+		}
+	}
+
+	var next *Rules // the rules being received
+	for {
+		kind, r, err := receive(conn)
+		if err != nil {
+			return
+		}
+		switch kind {
+		case msgRulesBegin:
+			next = &Rules{Revision: r.u64()}
+		case msgRule:
+			if next == nil {
+				return
+			}
+			list, flags := r.u8(), r.u8()
+			rule := Rule{Port: r.u16(), Host: r.str(), Private: flags&flagPrivate != 0}
+			switch list {
+			case listAllow:
+				next.Allow = append(next.Allow, rule)
+			case listDeny:
+				next.Deny = append(next.Deny, rule)
+			case listModel:
+				next.Models = append(next.Models, Endpoint{rule.Host, rule.Port})
+			case listBypass:
+				next.Bypass = append(next.Bypass, rule.Host)
+			default:
+				return
+			}
+			if len(next.Allow)+len(next.Deny)+len(next.Models)+len(next.Bypass) > 2*maxRules+maxModels+maxBypass {
+				return
+			}
+		case msgUpstream:
+			if next == nil {
+				return
+			}
+			next.Upstream = &Upstream{Endpoint: Endpoint{Port: r.u16(), Host: r.str()}, Auth: r.long()}
+		case msgRulesEnd:
+			if next == nil {
+				return
+			}
+			revision := r.u64()
+			next.AskSeconds, next.Direct, next.UploadLimit = r.u16(), r.u8()&flagDirect != 0, r.u64()
+			if !r.end() || revision != next.Revision || revision == 0 {
+				return
+			}
+			if err := next.Validate(); err != nil {
+				// Rules the gate cannot take are not a reason to go on with the old ones.
+				c.State.Block()
+				text := err.Error()
+				reply(message(msgRejected).u64(revision).str(text[:min(len(text), 255)]))
+			} else {
+				c.State.Apply(next)
+				reply(c.state())
+			}
+			next = nil
+		case msgAlive:
+			c.State.Alive(r.u64())
+			reply(c.state())
+		case msgBlock:
+			c.State.Block()
+			reply(c.state())
+		case msgAnswer:
+			id, allow := r.u64(), r.u8() == 1
+			if !r.end() {
+				return
+			}
+			taken := uint8(0)
+			if c.State.Answer(id, allow) {
+				taken = 1
+			}
+			reply(message(msgAnswerResult).u64(id).u8(taken))
+		case msgExternal:
+			request, port, size, host := r.u32(), r.u16(), r.u64(), r.str()
+			if !r.end() {
+				return
+			}
+			reason := reasonInvalid
+			if port != 0 && host != "" && NormalizeHost(host) == host && size <= 64<<20 {
+				reason = c.State.External(host, port, size)
+			}
+			reply(message(msgExternalResult).u32(request).u8(uint8(reason)))
+		default:
+			return
+		}
+		if !r.end() {
 			return
 		}
 	}
-	if events == nil {
-		events = []Event{}
-	}
-	writeJSON(w, map[string]any{"runId": c.State.runID, "events": events, "pending": c.State.Pending(), "uploaded": c.State.uploaded.Load()})
 }
 
-func (c *Control) decide(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		ID    string `json:"id"`
-		Allow bool   `json:"allow"`
-	}
-	decoder := json.NewDecoder(io.LimitReader(r.Body, 4096))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil || body.ID == "" {
-		http.Error(w, "invalid decision", http.StatusBadRequest)
+func (c *Control) state() *writer {
+	revision, uploaded := c.State.status()
+	return message(msgState).u64(revision).u64(uploaded)
+}
+
+// send writes the whole log and the open questions, then what is new, and the replies in between.
+func (c *Control) send(conn net.Conn, replies <-chan *writer, gone <-chan struct{}) {
+	if message(msgHello).u8(protocolVersion).u64(c.State.run).send(conn) != nil {
 		return
 	}
-	writeJSON(w, map[string]any{"pending": c.State.Answer(body.ID, body.Allow)})
+	var seq uint64
+	shown := map[uint64]bool{}
+	for {
+		events, open, changed := c.State.EventsAfter(seq)
+		for _, event := range events {
+			if c.event(event).send(conn) != nil {
+				return
+			}
+			seq = event.Seq
+			c.State.Delivered(seq)
+		}
+		waiting := map[uint64]bool{}
+		for _, q := range open {
+			waiting[q.ID] = true
+			if !shown[q.ID] && c.question(q).send(conn) != nil {
+				return
+			}
+		}
+		for id := range shown {
+			if !waiting[id] && message(msgQuestionGone).u64(id).send(conn) != nil {
+				return
+			}
+		}
+		shown = waiting
+		select {
+		case reply := <-replies:
+			if reply.send(conn) != nil {
+				return
+			}
+		case <-changed:
+		case <-gone:
+			return
+		}
+	}
 }
 
-// external is MDE asking to send data for the sandbox from outside it; see State.SendExternal.
-func (c *Control) external(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Via  string `json:"via"`
-		Host string `json:"host"`
-		Port int    `json:"port"`
-		Sent int64  `json:"sent"`
-	}
-	decoder := json.NewDecoder(io.LimitReader(r.Body, 4096))
-	decoder.DisallowUnknownFields()
-	host := ""
-	if decoder.Decode(&body) == nil {
-		host = NormalizeHost(body.Host)
-	}
-	if body.Via != "reviewer" || host == "" || body.Port < 1 || body.Port > 65535 || body.Sent < 0 || body.Sent > 64<<20 {
-		http.Error(w, "invalid request", http.StatusBadRequest)
-		return
-	}
-	ok, reason := c.State.SendExternal(body.Via, host, body.Port, body.Sent)
-	writeJSON(w, map[string]any{"ok": ok, "reason": reason})
+// Times go out as how long ago or how much longer, so the two sides need not agree on the time of day.
+func (c *Control) event(e Event) *writer {
+	_, uploaded := c.State.status()
+	age := max(0, c.State.now().Sub(e.At).Milliseconds())
+	return message(msgEvent).u64(e.Seq).u64(uint64(age)).u64(e.ID).u8(e.Kind).u8(e.Via).flag(e.Model, flagModel).
+		u8(uint8(e.Reason)).u16(e.Detail).u16(e.Port).u64(e.Sent).u64(e.Received).u64(uploaded).
+		str(e.Host).str(e.Provider).str(e.Method).str(e.Path)
 }
 
-func writeJSON(w http.ResponseWriter, value any) {
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(value)
+func (c *Control) question(q question) *writer {
+	left := max(0, q.deadline.Sub(c.State.now()).Milliseconds())
+	return message(msgQuestion).u64(q.ID).u32(uint32(left)).u8(q.Via).flag(q.Model, flagModel).u16(q.Port).
+		str(q.Host).str(q.Provider).str(q.Method).str(q.Path)
 }
