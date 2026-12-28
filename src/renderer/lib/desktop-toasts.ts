@@ -1,8 +1,9 @@
 import type { DesktopToast } from '@shared/desktop-toasts'
 import { setToastSurface, useToasts, type Toast } from '@/store/toasts'
+import { answerToast } from './toast-details'
 import { ALERT_SETTINGS_CHANGE_EVENT, getAlertSettings } from './alert-settings'
 
-/** What the desktop window is given of a toast: everything but what a click does, which stays here. */
+/** What the desktop window is given of a toast: everything but what a click or a button does, which stays here. */
 export function desktopToastView(toast: Toast): DesktopToast {
   return {
     id: toast.id,
@@ -14,6 +15,7 @@ export function desktopToastView(toast: Toast): DesktopToast {
     duration: toast.duration,
     ...(toast.leaving ? { leaving: true } : {}),
     openable: Boolean(toast.onOpen),
+    ...(toast.details ? { details: toast.details } : {}),
   }
 }
 
@@ -70,6 +72,7 @@ export function startDesktopToasts(): () => void {
     useToasts.getState().dismiss(id)
   })
   const stopDismissed = api.onDismissed(({ id }) => useToasts.getState().dismiss(id))
+  const stopAnswered = api.onAnswered(({ id, action }) => void answerToast(id, action))
   const unsubscribe = useToasts.subscribe((state, previous) => {
     if (state.toasts !== previous.toasts) sync(state.toasts)
   })
@@ -85,6 +88,7 @@ export function startDesktopToasts(): () => void {
     stopFocus()
     stopOpened()
     stopDismissed()
+    stopAnswered()
     unsubscribe()
     window.removeEventListener(ALERT_SETTINGS_CHANGE_EVENT, settingsChanged)
     if (available) void api.update({ toasts: [] }).catch(() => {})

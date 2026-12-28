@@ -13,6 +13,7 @@ import {
   type FormDraft,
   type FormOthers,
 } from '@/lib/chat'
+import { choicesOf, wording, type Choice } from '@/lib/chat-question'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useWorkspace } from '@/store/workspace'
 import { cn } from '@/lib/utils'
@@ -34,33 +35,6 @@ export function questionShortcut(event: Pick<KeyboardEvent, 'key' | 'code' | 'ct
   return digit ? Number(digit) : null
 }
 
-/** A choice of the open question: an option, or Yes and No for a yes/no question. */
-interface Choice {
-  key: string
-  label: string
-  description?: string
-  value: string | boolean
-  /** The agent marked it "(Recommended)"; shown as a tag instead. */
-  recommended?: boolean
-}
-
-const RECOMMENDED = /\s*\(recommended\)\s*$/i
-
-function choicesOf(field: ChatFormField): Choice[] {
-  if (field.type === 'boolean') return [{ key: 'yes', label: 'Yes', value: true }, { key: 'no', label: 'No', value: false }]
-  if (field.type !== 'string' && field.type !== 'multiselect') return []
-  return field.options.map((option) => {
-    const recommended = RECOMMENDED.test(option.label) && option.label.replace(RECOMMENDED, '') !== ''
-    return {
-      key: option.value,
-      label: recommended ? option.label.replace(RECOMMENDED, '') : option.label,
-      value: option.value,
-      ...(option.description ? { description: option.description } : {}),
-      ...(recommended ? { recommended } : {}),
-    }
-  })
-}
-
 /** Whether the question is answered by typing alone: a number, or text with nothing to choose from. */
 function typedOnly(field: ChatFormField): boolean {
   return field.type === 'number' || field.type === 'integer' || (field.type === 'string' && field.options.length === 0)
@@ -69,12 +43,6 @@ function typedOnly(field: ChatFormField): boolean {
 /** Whether the question offers a "Something else" line besides its options. */
 function offersOther(field: ChatFormField): boolean {
   return field.custom && (field.type === 'string' || field.type === 'multiselect') && field.options.length > 0
-}
-
-/** The words a question is asked in, and the short name it goes by in its line. */
-function wording(field: ChatFormField, index: number): { question: string; name: string | null } {
-  if (field.description) return { question: field.description, name: field.title ?? null }
-  return { question: field.title ?? `Question ${index + 1}`, name: null }
 }
 
 /**

@@ -66,6 +66,15 @@ export function NotificationSettings(): JSX.Element {
           testId="alert-toasts"
           onClick={() => update({ toasts: !settings.toasts })}
         />
+        <SwitchRow
+          checked={settings.toastDetails}
+          label="Details in toasts"
+          description="Show the start of a reply, what changed, or why a thread failed, and answer a permission or a short question from its toast. Off, a toast has only its title and what happened."
+          keywords="preview reply content buttons allow reject answer permission question compact notification privacy"
+          testId="alert-toast-details"
+          disabled={!settings.toasts}
+          onClick={() => update({ toastDetails: !settings.toastDetails })}
+        />
         {windows && (
           <SwitchRow
             checked={settings.desktopToasts}

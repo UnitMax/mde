@@ -125,7 +125,8 @@ These are short texts under the following names:
 - `mde.alert-settings`: the Notifications choices: whether and how loudly
   sounds play, the sound for each of Done, Needs input and Failed, whether they play only while MDE is in the
   background, whether the taskbar flashes, whether it is coloured and badged, and whether toasts are shown in the window
-  and, on Windows, on the desktop. The sounds are generated on the device; nothing is downloaded or sent.
+  and, on Windows, on the desktop, and whether they show details. Those details (the start of a reply, a command, a
+  question) are held in memory while the toast is up and never stored. The sounds are generated on the device; nothing is downloaded or sent.
 - `mde.voice`: the voice dictation preferences: whether it is on, whether the key is
   held, the name of the chosen input, the backend, the language and how long the model stays loaded.
 - `mde.workspace-navigation`: the selected Inbox thread's

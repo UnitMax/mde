@@ -282,6 +282,7 @@ const api: RendererApi = {
     onWindowFocus: (listener) => subscribe<boolean>(IpcEvents.windowFocusChanged, listener),
     onOpened: (listener) => subscribe<{ id: string }>(IpcEvents.desktopToastOpened, listener),
     onDismissed: (listener) => subscribe<{ id: string }>(IpcEvents.desktopToastDismissed, listener),
+    onAnswered: (listener) => subscribe<{ id: string; action: string }>(IpcEvents.desktopToastAnswered, listener),
   },
   attention: {
     update: (req) => ipcRenderer.invoke(IpcChannels.attentionUpdate, req),

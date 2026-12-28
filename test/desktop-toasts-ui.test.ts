@@ -19,6 +19,7 @@ function mainApi(state: DesktopToastsAvailability) {
     focus: [] as ((focused: boolean) => void)[],
     opened: [] as ((req: { id: string }) => void)[],
     dismissed: [] as ((req: { id: string }) => void)[],
+    answered: [] as ((req: { id: string; action: string }) => void)[],
   }
   const api = {
     state: vi.fn(async () => state),
@@ -26,12 +27,14 @@ function mainApi(state: DesktopToastsAvailability) {
     onWindowFocus: (listener: (focused: boolean) => void) => { listeners.focus.push(listener); return () => {} },
     onOpened: (listener: (req: { id: string }) => void) => { listeners.opened.push(listener); return () => {} },
     onDismissed: (listener: (req: { id: string }) => void) => { listeners.dismissed.push(listener); return () => {} },
+    onAnswered: (listener: (req: { id: string; action: string }) => void) => { listeners.answered.push(listener); return () => {} },
   }
   return {
     api,
     focus: (focused: boolean) => listeners.focus.forEach((listener) => listener(focused)),
     opened: (id: string) => listeners.opened.forEach((listener) => listener({ id })),
     dismissed: (id: string) => listeners.dismissed.forEach((listener) => listener({ id })),
+    answered: (id: string, action: string) => listeners.answered.forEach((listener) => listener({ id, action })),
     lastSent: () => api.update.mock.calls.at(-1)?.[0].toasts as { id: string; title: string; leaving?: boolean }[] | undefined,
   }
 }
@@ -125,6 +128,22 @@ describe('toasts while MDE is in the background', () => {
     expect(useToasts.getState().toasts[0]?.leaving).toBe(true)
   })
 
+  it('sends the details without what the buttons do, and the answer pressed there from here', async () => {
+    const main = await start({ available: true, focused: false })
+    const onAnswer = vi.fn(async () => 'Allowed once')
+    const details = { code: ['npm test'], actions: [{ id: 'once', label: 'Allow once', primary: true }] }
+    notify(news({ details, onAnswer }))
+    const id = useToasts.getState().toasts[0]!.id
+    expect(main.lastSent()).toEqual([expect.objectContaining({ id, details })])
+    expect(JSON.stringify(main.lastSent())).not.toContain('onAnswer')
+    main.answered(id, 'once')
+    main.answered(id, 'once')
+    await act(async () => {})
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    expect(onAnswer).toHaveBeenCalledWith('once')
+    expect(main.lastSent()).toEqual([expect.objectContaining({ details: { ...details, state: 'answered', said: 'Allowed once' } })])
+  })
+
   it('tell the desktop only of the ones on it', () => {
     notify(news({ title: 'In the window' }))
     expect(desktopToastViews(useToasts.getState().toasts)).toEqual([])
@@ -154,7 +173,7 @@ describe('the toasts drawn', () => {
     expect(q('toaster')).toHaveLength(0)
   })
 
-  it('on the desktop say they are from MDE, and pass clicks, dismissals and the pointer on', async () => {
+  it('on the desktop pass clicks, answers, dismissals and the place of the cards on', async () => {
     let push: ((state: DesktopToastsState) => void) | null = null
     const api: ToastWindowApi & { [key: string]: unknown } = {
       settings: null,
@@ -162,18 +181,21 @@ describe('the toasts drawn', () => {
       onState: (listener) => { push = listener; return () => {} },
       open: vi.fn(async () => {}),
       dismiss: vi.fn(async () => {}),
-      pointer: vi.fn(async () => {}),
+      answer: vi.fn(async () => {}),
+      region: vi.fn(async () => {}),
     }
     await act(async () => root.render(createElement(DesktopToaster, { api })))
     expect(q('desktop-toaster')).toHaveLength(0)
     await act(async () => push!({
       toasts: [
-        { id: 'toast-1', tone: 'accent', icon: 'input', label: 'Needs input', title: 'Fix login', detail: 'app', duration: 10_000, openable: true },
+        { id: 'toast-1', tone: 'accent', icon: 'input', label: 'Needs input', title: 'Fix login', detail: 'app', duration: 10_000, openable: true, details: { ask: 'Which one?', actions: [{ id: 'reject', label: 'Reject' }] } },
         { id: 'toast-2', tone: 'ok', icon: 'done', label: 'Done', title: 'Deploy', duration: 6000, openable: false },
       ],
       paused: false,
     }))
-    expect(q('toast-source').map((source) => source.textContent)).toEqual(['MDE', 'MDE'])
+    await act(async () => q('toast-action-reject')[0]!.click())
+    expect(api.answer).toHaveBeenCalledWith('toast-1', 'reject')
+    expect(api.open).not.toHaveBeenCalled()
     expect(q('toast-title').map((title) => title.textContent)).toEqual(['Fix login', 'Deploy'])
     expect(q('toast-open')[1]!.hasAttribute('disabled')).toBe(true)
     expect(q('toast-countdown')[0]!.style.animationDuration).toBe('10000ms')
@@ -185,11 +207,11 @@ describe('the toasts drawn', () => {
     expect(api.dismiss).toHaveBeenCalledWith('toast-2')
     expect(api.dismiss).toHaveBeenCalledWith('toast-1')
 
-    await act(async () => { q('toast-title')[0]!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })) })
-    await act(async () => { container.dispatchEvent(new MouseEvent('mousemove', { bubbles: true })) })
-    expect(vi.mocked(api.pointer).mock.calls).toEqual([[true], [false]])
+    expect(api.region).toHaveBeenCalledWith({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) })
 
     await act(async () => push!({ toasts: [{ id: 'toast-1', tone: 'ok', icon: 'done', label: 'Done', title: 'Fix login', duration: 6000, openable: true }], paused: true }))
     expect(q('desktop-toaster')[0]!.hasAttribute('data-paused')).toBe(true)
+    await act(async () => push!({ toasts: [], paused: false }))
+    expect(api.region).toHaveBeenLastCalledWith({ x: 0, y: 0, width: 0, height: 0 })
   })
 })

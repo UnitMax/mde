@@ -3,7 +3,8 @@ import type { ChatMessage, InboxThread } from '../src/shared/types'
 import { INBOX_PREVIEW_MAX_LENGTH } from '../src/shared/types'
 import { InboxStore, validateInboxThread } from '../src/main/inbox/store'
 import { InboxRecorder } from '../src/main/inbox/recorder'
-import { lastReplyPreview, plainPreview, readThreadPreview } from '../src/main/inbox/preview'
+import { readThreadPreview } from '../src/main/inbox/preview'
+import { lastReplyPreview, plainPreview } from '../src/shared/reply-preview'
 import { memoryDatabase } from './helpers/database'
 
 describe('plainPreview', () => {

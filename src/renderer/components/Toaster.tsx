@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ToastCard } from '@/components/ToastCard'
+import { ToastCard, toastsBelow } from '@/components/ToastCard'
+import { answerToast } from '@/lib/toast-details'
 import { useToasts, type Toast } from '@/store/toasts'
 
-function AppToast({ toast }: { toast: Toast }): JSX.Element {
+function AppToast({ toast, below }: { toast: Toast; below: string }): JSX.Element {
   const dismiss = useToasts((state) => state.dismiss)
   return (
     <ToastCard
@@ -12,6 +13,8 @@ function AppToast({ toast }: { toast: Toast }): JSX.Element {
         dismiss(toast.id)
       }}
       onDismiss={() => dismiss(toast.id)}
+      onAnswer={(action) => void answerToast(toast.id, action)}
+      below={below}
     />
   )
 }
@@ -44,8 +47,8 @@ export function Toaster(): JSX.Element | null {
       data-paused={focused ? undefined : ''}
       data-testid="toaster"
     >
-      {toasts.map((toast) => (
-        <AppToast key={toast.id} toast={toast} />
+      {toasts.map((toast, index) => (
+        <AppToast key={toast.id} toast={toast} below={toastsBelow(toasts, index)} />
       ))}
     </section>
   )

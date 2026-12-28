@@ -1,4 +1,5 @@
 import type { InboxThread } from '@shared/types'
+import { useLiveView } from '@/store/live-view'
 import { useToasts, type ToastInput } from '@/store/toasts'
 import { useWorkspace } from '@/store/workspace'
 import { alertKind } from './alerts'
@@ -31,7 +32,10 @@ export function titleErrorToastKey(threadId: string): string {
 /** Opens a thread a toast is about, in the Inbox, if it is still there. */
 export function openThreadFromToast(threadId: string): void {
   const workspace = useWorkspace.getState()
-  if (workspace.inboxThreads.some((thread) => thread.id === threadId)) workspace.selectInboxThread(threadId)
+  if (!workspace.inboxThreads.some((thread) => thread.id === threadId)) return
+  // It goes by itself when another thread is chosen, but not for the one already open behind it.
+  useLiveView.getState().close()
+  workspace.selectInboxThread(threadId)
 }
 
 /** The key of a thread's news toast; a newer one about the same thread takes its place. */

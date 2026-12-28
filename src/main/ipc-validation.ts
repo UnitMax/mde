@@ -11,7 +11,7 @@ import { isAutomationId, isAutomationSchedule } from '@shared/automations'
 import { PROMPT_CONTROL_CHARACTERS, PROMPT_TEXT_LIMIT } from '@shared/prompt-text'
 import { worktreeBranchProblem } from '@shared/worktree-branch'
 import { ATTENTION_COUNT_LIMIT } from '@shared/taskbar-attention'
-import { DESKTOP_TOAST_DURATION_LIMIT, DESKTOP_TOAST_LIST_LIMIT, DESKTOP_TOAST_TEXT_LIMIT, TOAST_ICONS, TOAST_TONES } from '@shared/desktop-toasts'
+import { DESKTOP_TOAST_ACTION_LIMIT, DESKTOP_TOAST_CODE_LIMIT, DESKTOP_TOAST_DURATION_LIMIT, DESKTOP_TOAST_LIST_LIMIT, DESKTOP_TOAST_TEXT_LIMIT, TOAST_ICONS, TOAST_TONES } from '@shared/desktop-toasts'
 import { USAGE_HISTORY_SPANS } from '@shared/types'
 import { isQuitOpenCode } from '@shared/quit'
 import { isChord, MAX_SHORTCUT_KEYS, SHORTCUT_COMMANDS } from '@shared/shortcuts'
@@ -97,6 +97,19 @@ const attentionCount: Validator = (value) =>
   typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= ATTENTION_COUNT_LIMIT
 /** A toast's words reach only the desktop window's text, never a native API, so line breaks (a command) are fine. */
 const toastText = string(DESKTOP_TOAST_TEXT_LIMIT, true, true)
+const toastCount: Validator = (value) => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 1_000_000_000
+const toastDetails = object({
+  ask: optional(toastText),
+  text: optional(toastText),
+  code: optional(array(toastText, DESKTOP_TOAST_CODE_LIMIT)),
+  changes: optional(object({ files: toastCount, additions: toastCount, deletions: toastCount })),
+  duration: optional(toastText),
+  actions: optional(array(object({ id, label: toastText, primary: optional(boolean) }), DESKTOP_TOAST_ACTION_LIMIT)),
+  openThread: optional(boolean),
+  state: optional(oneOf('sending', 'answered')),
+  said: optional(toastText),
+  problem: optional(toastText),
+})
 const desktopToast = object({
   id,
   tone: oneOf(...TOAST_TONES),
@@ -107,6 +120,7 @@ const desktopToast = object({
   duration: (value) => typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= DESKTOP_TOAST_DURATION_LIMIT,
   leaving: optional(boolean),
   openable: boolean,
+  details: optional(toastDetails),
 })
 const distro: Validator = (value) => typeof value === 'string' && value.length <= 128 && !controls.test(value) &&
   /^[A-Za-z0-9][A-Za-z0-9._ -]{0,127}$/.test(value.trim())

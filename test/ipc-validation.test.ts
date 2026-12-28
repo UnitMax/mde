@@ -196,7 +196,7 @@ const validPayloads = {
   [IpcChannels.attentionUpdate]: { indicator: { tone: 'failed', count: 2 }, flash: 'brief' },
   [IpcChannels.attentionBeep]: undefined,
   [IpcChannels.desktopToastsState]: undefined,
-  [IpcChannels.desktopToastsUpdate]: { toasts: [{ id: 'toast-3', tone: 'accent', icon: 'approval', label: 'Command waits for approval', title: 'npm test\n  --watch', detail: 'Dev server', duration: 10_000, openable: true }, { id: 'toast-4', tone: 'ok', icon: 'done', label: 'Done', title: 'Fix the build', duration: 6000, leaving: true, openable: false }] },
+  [IpcChannels.desktopToastsUpdate]: { toasts: [{ id: 'toast-3', tone: 'accent', icon: 'approval', label: 'Command waits for approval', title: 'npm test\n  --watch', detail: 'Dev server', duration: 10_000, openable: true, details: { ask: 'Edit files', text: 'Why', code: ['npm test\n  --watch'], changes: { files: 2, additions: 10, deletions: 0 }, duration: '2m', actions: [{ id: 'once', label: 'Allow once', primary: true }], openThread: true, state: 'sending', said: 'Rejected', problem: 'Gone' } }, { id: 'toast-4', tone: 'ok', icon: 'done', label: 'Done', title: 'Fix the build', duration: 6000, leaving: true, openable: false }] },
   [IpcChannels.terminalKeyActive]: { active: true },
   [IpcChannels.inboxComposerKeyActive]: { active: true },
   [IpcChannels.todoKeyActive]: { active: true },

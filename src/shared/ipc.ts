@@ -376,6 +376,8 @@ export const IpcEvents = {
   desktopToastOpened: 'desktop-toast:opened',
   /** A toast on the desktop was dismissed or ran out of time. Carries its id. */
   desktopToastDismissed: 'desktop-toast:dismissed',
+  /** A button on a desktop toast was pressed. Carries the toast's id and the button's. */
+  desktopToastAnswered: 'desktop-toast:answered',
   /** F9 was pressed while the Inbox is on screen: put the keyboard in the message box. */
   inboxComposerFocus: 'inbox-composer:focus',
   inboxSidebarToggle: 'inbox-sidebar:toggle',
@@ -950,6 +952,7 @@ export interface RendererApi {
     onWindowFocus(listener: (focused: boolean) => void): () => void
     onOpened(listener: (req: { id: string }) => void): () => void
     onDismissed(listener: (req: { id: string }) => void): () => void
+    onAnswered(listener: (req: { id: string; action: string }) => void): () => void
   }
   attention: {
     /** Flashes, colours and badges the taskbar button; see `TaskbarAttentionRequest`. */

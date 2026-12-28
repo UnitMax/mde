@@ -173,12 +173,16 @@ const toastWindows = toastWindowFactory(toastPage, join(__dirname, '../preload/t
 const desktopToasts = process.platform !== 'win32' ? null : new DesktopToasts({
   createWindow: () => toastWindows.create(),
   workArea: () => screen.getPrimaryDisplay().workArea,
+  cursor: () => screen.getCursorScreenPoint(),
   owner: () => mainWindow,
   opened: (id) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.desktopToastOpened, { id })
   },
   dismissed: (id) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.desktopToastDismissed, { id })
+  },
+  answered: (id, action) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.desktopToastAnswered, { id, action })
   },
   away: () => {
     const state = powerMonitor.getSystemIdleState(60)

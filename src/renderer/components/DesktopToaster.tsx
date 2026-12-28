@@ -1,70 +1,53 @@
-import { useEffect, useRef, useState } from 'react'
-import { ToastCard } from '@/components/ToastCard'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { ToastCard, toastsBelow } from '@/components/ToastCard'
 import type { DesktopToastsState, ToastWindowApi } from '@shared/desktop-toasts'
-
-/** Whether a point of the window is on a card, where the window takes the click rather than letting it through. */
-function overCard(target: EventTarget | Element | null): boolean {
-  return target instanceof Element && target.closest('[data-testid="toast"]') !== null
-}
 
 /**
  * The toasts on the desktop, in the bottom-right corner of the screen, above every other window. The window is
- * see-through and lets clicks through everywhere but on a card. Time runs while nobody points at them and the person
- * is at the computer; MDE says when they are away.
+ * see-through and lets clicks through everywhere but on the toasts: this tells MDE where they are, and MDE watches the
+ * pointer (`DesktopToasts` in main). Time runs while nobody points at them and the person is at the computer.
  */
 export function DesktopToaster({ api }: { api: ToastWindowApi }): JSX.Element | null {
   const [state, setState] = useState<DesktopToastsState>({ toasts: [], paused: false })
-  const pointer = useRef<{ x: number; y: number } | null>(null)
-  const over = useRef(false)
-
-  const setOver = (next: boolean): void => {
-    if (over.current === next) return
-    over.current = next
-    void api.pointer(next).catch(() => {})
-  }
+  const stack = useRef<HTMLElement>(null)
+  const empty = state.toasts.length === 0
 
   useEffect(() => api.onState(setState), [api])
 
-  useEffect(() => {
-    const move = (event: MouseEvent): void => {
-      pointer.current = { x: event.clientX, y: event.clientY }
-      setOver(overCard(event.target))
+  // The stack grows and shrinks with its cards: as they come and go, and as their details unfold.
+  useLayoutEffect(() => {
+    const element = stack.current
+    if (empty || !element) return undefined
+    const report = (): void => {
+      const { x, y, width, height } = element.getBoundingClientRect()
+      void api.region({ x, y, width, height }).catch(() => {})
     }
-    const leave = (): void => {
-      pointer.current = null
-      setOver(false)
-    }
-    document.addEventListener('mousemove', move)
-    document.documentElement.addEventListener('mouseleave', leave)
+    report()
+    const observer = new ResizeObserver(report)
+    observer.observe(element)
     return () => {
-      document.removeEventListener('mousemove', move)
-      document.documentElement.removeEventListener('mouseleave', leave)
+      observer.disconnect()
+      void api.region({ x: 0, y: 0, width: 0, height: 0 }).catch(() => {})
     }
-  }, [api])
+  }, [api, empty])
 
-  // A card that went from under a pointer that did not move would otherwise leave the window taking clicks there.
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      const at = pointer.current
-      setOver(at ? overCard(document.elementFromPoint(at.x, at.y)) : false)
-    })
-    return () => cancelAnimationFrame(frame)
-  }, [state])
-
-  if (state.toasts.length === 0) return null
+  if (empty) return null
   return (
     <section
+      ref={stack}
       aria-label="MDE notifications"
       className="mde-toasts pointer-events-none fixed bottom-4 right-4 flex w-[340px] max-w-[calc(100vw-2rem)] flex-col"
       data-paused={state.paused ? '' : undefined}
       data-surface="desktop"
       data-testid="desktop-toaster"
     >
-      {state.toasts.map((toast) => (
+      {state.toasts.map((toast, index) => (
         <ToastCard
           key={toast.id}
           toast={toast}
-          source="MDE"
+          desktop
+          below={toastsBelow(state.toasts, index)}
+          onAnswer={(action) => void api.answer(toast.id, action).catch(() => {})}
           onOpen={() => void api.open(toast.id).catch(() => {})}
           onDismiss={() => void api.dismiss(toast.id).catch(() => {})}
         />

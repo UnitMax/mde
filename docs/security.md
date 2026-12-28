@@ -55,11 +55,14 @@ never grants authority. The current window/frame is checked on every request,
 so a replaced or closed window is not trusted through a cached ID.
 
 The desktop toasts' window (Windows; see **Toasts outside MDE** in `docs/architecture.md`) is a second window with
-its own preload (`src/preload/toasts.ts`), which exposes only what to draw and three calls: open, dismiss and
-pointer. Those three channels (`toast-window:*`) are registered apart, in `src/main/toast-window.ts`, with the same
+its own preload (`src/preload/toasts.ts`), which exposes only what to draw and four calls: open, dismiss,
+answer and region (where the cards are). Those four channels (`toast-window:*`) are registered apart, in `src/main/toast-window.ts`, with the same
 sender check against that window's own `WebContents`, main frame and `toasts.html` URL, and accept only an `{ id }` of
-at most 512 code units or an `{ over }` boolean. The main window's channels are not reachable from it, and it cannot
+at most 512 code units, `{ id, action }` of the same, or a region of four numbers. The main window's channels are not reachable from it, and it cannot
 open windows or navigate. A toast's text reaches it only as text React renders; its actions stay in the main window.
+An answer names a button that the toast shown has, or it is dropped; the main window then sends the reply, and an
+approval through the same check as one in the conversation: the request must still be the one that was shown. A toast
+offers approval only when all that is asked fits on it and none of it is hidden (`allowableFromToast`).
 
 Two channels are synchronous and answer a window's preload before its page runs: `window-settings:load`, all of the
 window's settings, for the main window, and `toast-window:settings-load`, the one the theme is in, for the toasts'. They

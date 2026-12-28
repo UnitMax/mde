@@ -269,7 +269,7 @@ describe('alert settings', () => {
   })
 
   it('keeps what is valid and limits the volume', () => {
-    const settings = normalizeAlertSettings({ sound: false, volume: 4, flash: 'until-focus', badge: false, onlyWhenAway: true, toasts: false, desktopToasts: false, sounds: { input: 'off', failed: 'beep' } })
+    const settings = normalizeAlertSettings({ sound: false, volume: 4, flash: 'until-focus', badge: false, onlyWhenAway: true, toasts: false, toastDetails: false, desktopToasts: false, sounds: { input: 'off', failed: 'beep' } })
     expect(settings).toEqual({
       sound: false,
       volume: 1,
@@ -278,6 +278,7 @@ describe('alert settings', () => {
       badge: false,
       onlyWhenAway: true,
       toasts: false,
+      toastDetails: false,
       desktopToasts: false
     })
     expect(normalizeAlertSettings({ volume: -2 }).volume).toBe(0)

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ToastIcon, ToastTone } from '@shared/desktop-toasts'
+import type { ToastDetails, ToastIcon, ToastTone } from '@shared/desktop-toasts'
 
 export type { ToastIcon, ToastTone }
 
@@ -22,6 +22,10 @@ export interface ToastInput {
   detail?: string
   /** What a click on the toast does; the toast goes away after it. */
   onOpen?: () => void
+  /** What it shows below the title; usually read a moment after the toast is up (see `lib/toast-details.ts`). */
+  details?: ToastDetails
+  /** Sends the answer one of the details' buttons stands for, and says what was answered. */
+  onAnswer?: (action: string) => Promise<string>
   /** Milliseconds on screen while the window is in use and the pointer is not over the toasts. */
   duration?: number
 }
@@ -49,6 +53,8 @@ interface Store {
   dismissKey: (key: string) => void
   /** Changes the title of the toast with this key, if one is shown, without restarting its time. */
   retitle: (key: string, title: string) => void
+  /** Puts details on a toast still shown, or takes them off, without restarting its time. */
+  setDetails: (id: string, details: ToastDetails | undefined, onAnswer?: ToastInput['onAnswer']) => void
   /** Brings the toasts on the desktop into the window, where they start their time again; ones going stay. */
   bringIntoApp: () => void
   clear: () => void
@@ -99,6 +105,14 @@ export const useToasts = create<Store>((set, get) => ({
     if (!toast || toast.title === title) return
     set((state) => ({ toasts: state.toasts.map((item) => (item.id === toast.id ? { ...item, title } : item)) }))
   },
+
+  setDetails: (id, details, onAnswer) => set((state) => ({
+    toasts: state.toasts.map((item) => {
+      if (item.id !== id || item.leaving) return item
+      const { details: _details, onAnswer: _onAnswer, ...rest } = item
+      return { ...rest, ...(details ? { details } : {}), ...(onAnswer ? { onAnswer } : {}) }
+    }),
+  })),
 
   bringIntoApp: () => {
     // One already on its way out finishes going where it is.

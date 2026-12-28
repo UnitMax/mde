@@ -3328,12 +3328,38 @@ Notifications → Toasts turns them off (on by default). There is no history: a 
 A click on a toast goes there: it opens the thread (and reads it), or for a terminal brings the Inbox terminal into
 view where it is, and focuses that pane. Each toast has a key, so a thread's
 newer news takes the place of its older toast; at most four are on screen and the oldest goes first. A toast stays
-6 s, or 10 s for Failed, a question, a permission, a command to approve or a failed action. A 2 px bar at its foot shows the time left
+6 s, or 10 s for Failed, a question, a permission, a command to approve or a failed action. The ring round its sign shows the time left
 (a CSS animation whose `animationend` dismisses it); it stops while the pointer or keyboard is on the toasts and while
 MDE is not the focused window, so news is not missed by looking away. Esc or the X dismisses one.
 The pure rules are in `lib/toasts.ts`, the list in
 `store/toasts.ts`, one card in `components/ToastCard.tsx` and the window's corner in `components/Toaster.tsx` (mounted
 in `App`); the setting is the `toasts` field of `mde.alert-settings`.
+
+A card has the title first, then what happened in the words and weights of the thread list's states, and the project. A
+failed action's reason is shown below in full rather than cut to a line. The edge is see-through and the shadow small, as
+a menu's: the toasts' window on the desktop cuts whatever goes further than its 16 px round the cards
+(`.mde-toast-slot` in `index.css`; `drop-shadow()` takes a standard deviation, not a blur radius, and a test holds it).
+
+**Details in toasts** (Settings → Notifications, on by default; the `toastDetails` field) adds what a thread's news is
+about, and buttons (`lib/toast-details.ts`). The toast is shown at once; the details are read from the thread's OpenCode
+through `chat:messages` or `chat:requests` and unfold when they arrive, or never when they cannot be read. They live on the
+toast in the store, in memory, and go with it. Off, nothing is read and the card is only its title and what happened.
+
+- **Done:** the start of the last turn's reply as plain text (`shared/reply-preview.ts`, as in the thread list's preview),
+  the files it changed with their lines, and how long it took. The counts are left out when the turn's start is not in the
+  page read. **Failed:** the error, up to three lines.
+- **A permission:** the command, or the kind of action and what it is for, with the subagent that asks, and the tool
+  reviewer's reason or the request's own explanation. **Reject** is always there. **Allow once** only when
+  `allowableFromToast` says so: at most three things asked for, 200 characters and five lines in all, no hidden characters,
+  readable, and not a high risk to the reviewer. Such text is never cut on the card. Anything else has **Open thread**
+  instead. There is no Always allow, whose reach needs explaining.
+- **A question:** when it is a single one with at most three short options (or yes/no), a button for each. **Open thread**
+  is there too, for typing an answer; other questions have only that.
+- **Answering:** all buttons but Reject and Open thread are off for a second after the card came or anything under it
+  changed (`TOAST_HOLD_MS`, `toastsBelow`), so that a click on its way elsewhere answers nothing. An approval carries the
+  request's `revision`, and main refuses it for one that changed or is gone; the toast then says so and offers the thread instead. After an answer it
+  says which for about a second, then goes, or shows the next request if the thread waits for more. A request answered
+  elsewhere takes its toast away.
 
 #### Toasts outside MDE
 
@@ -3350,23 +3376,30 @@ field of `mde.alert-settings`). Nothing is installed or registered for it, so it
   A toast that came while MDE was in use stays in it.
 - **The window** (`src/main/desktop-toasts.ts` for the rules, `toast-window.ts` for Electron): frameless,
   transparent, `focusable: false` (on Windows `WS_EX_NOACTIVATE`, so it never takes the keyboard from what the
-  person types in), `skipTaskbar`, always on top at the `screen-saver` level, and a fixed 372 × 480 so cards slide in
+  person types in), `skipTaskbar`, always on top at the `screen-saver` level, and a fixed 372 × 960 (less on a smaller screen) so cards slide in
   and out without the window resizing under them. It is made for the first toast, shown with `showInactive`, hidden
   260 ms after the last card has gone, kept for the next ones, and destroyed with the main window (a hidden window
-  left over would keep MDE from quitting). It lets clicks through (`setIgnoreMouseEvents(true, { forward: true })`)
-  except while the pointer is on a card, which its page reports from forwarded mouse moves.
-- **The page** (`toasts.html`, `toasts.tsx`, `components/DesktopToaster.tsx`) draws the same `ToastCard` with
-  **MDE ·** before the label and a firmer shadow. It reads the theme from the storage it shares with the main window
+  left over would keep MDE from quitting). It lets clicks through (`setIgnoreMouseEvents(true)`)
+  except while the pointer is on the cards. Its page only reports where those are (`toast-window:region`); main compares
+  that with the system's pointer position every 40 ms while toasts are up. Electron's forwarded mouse moves are not used for
+  it: once the window takes clicks, Windows sends it a `WM_MOUSELEAVE`, and a page that believes that lets the click through.
+  The window must keep Electron's `backgroundThrottling`. Without it, Electron 45 hides Chromium's inner window (`Chrome Legacy
+  Window`, which takes the clicks) with the toasts and does not show it with the next ones; clicks then reach the outer window,
+  which Windows may not activate, and are dropped (`MA_NOACTIVATEANDEAT`), while hovering goes on working.
+- **The page** (`toasts.html`, `toasts.tsx`, `components/DesktopToaster.tsx`) draws the same `ToastCard`. It reads the theme from the storage it shares with the main window
   and follows a change through the `storage` event. The main window's page sends the desktop toasts without their
   actions (`desktop-toasts:update`); a click goes back through the main process, which first tells the page
   (`desktop-toast:opened`, which runs the toast's action and dismisses it) and then restores, shows and focuses
-  the MDE window. A click on the window counts as the person's input, so Windows lets MDE come to the front.
+  the MDE window. A button on a card goes the same way (`toast-window:answer` with the toast's and the button's ID, then
+  `desktop-toast:answered`) but leaves MDE where it is; the answer is sent by the main window's page. Windows can refuse a background app
+  the focus (`SetForegroundWindow`) and only flash its taskbar button, so MDE is also raised, which is never refused: topmost
+  for the moment it asks for the focus, then an ordinary window again, which stays in front.
 - **Time.** A desktop toast's time runs while MDE is in the background (unlike in the window, where that is when it
   stops), stops while the pointer is on the toasts, and stops while the person is away: every 2 s while toasts are
   up, `powerMonitor.getSystemIdleState(60)` says `idle` or `locked`.
 
-Not on macOS or Linux: macOS has notifications of its own for an app bundle, and click-through with forwarded mouse
-moves is not available on Linux.
+Not on macOS or Linux: macOS has notifications of its own for an app bundle, and the click-through window was only made
+for Windows.
 
 ### To Do
 

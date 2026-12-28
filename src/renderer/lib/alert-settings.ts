@@ -25,6 +25,8 @@ export interface AlertSettings {
   onlyWhenAway: boolean
   /** Small cards in the corner of the window: a thread is done or needs input, an agent did something through the MDE MCP. */
   toasts: boolean
+  /** Toasts about a thread show the start of its reply, what it asks for and buttons to answer it. */
+  toastDetails: boolean
   /** On Windows, while MDE is not the window in use, the toasts go in the corner of the screen above other windows. */
   desktopToasts: boolean
 }
@@ -40,6 +42,7 @@ export const DEFAULT_ALERT_SETTINGS: AlertSettings = {
   badge: true,
   onlyWhenAway: false,
   toasts: true,
+  toastDetails: true,
   desktopToasts: true
 }
 
@@ -71,6 +74,7 @@ export function normalizeAlertSettings(value: unknown): AlertSettings {
     badge: typeof stored.badge === 'boolean' ? stored.badge : DEFAULT_ALERT_SETTINGS.badge,
     onlyWhenAway: typeof stored.onlyWhenAway === 'boolean' ? stored.onlyWhenAway : DEFAULT_ALERT_SETTINGS.onlyWhenAway,
     toasts: typeof stored.toasts === 'boolean' ? stored.toasts : DEFAULT_ALERT_SETTINGS.toasts,
+    toastDetails: typeof stored.toastDetails === 'boolean' ? stored.toastDetails : DEFAULT_ALERT_SETTINGS.toastDetails,
     desktopToasts: typeof stored.desktopToasts === 'boolean' ? stored.desktopToasts : DEFAULT_ALERT_SETTINGS.desktopToasts
   }
 }

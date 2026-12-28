@@ -1,5 +1,5 @@
 import { BrowserWindow, ipcMain, type IpcMainInvokeEvent, type WebContents } from 'electron'
-import { ToastWindowChannels, ToastWindowEvents, type DesktopToastsState } from '@shared/desktop-toasts'
+import { ToastWindowChannels, ToastWindowEvents, type DesktopToastsState, type ToastRegion } from '@shared/desktop-toasts'
 import { assertIpcSender } from './ipc-security'
 import { TOAST_WINDOW_SIZE, type DesktopToasts, type ToastWindowTarget } from './desktop-toasts'
 
@@ -43,8 +43,8 @@ export function toastWindowFactory(pageUrl: string, preload: string): {
         nodeIntegration: false,
         sandbox: true,
         spellcheck: false,
-        // A hidden or covered window must still play its countdowns and animations on time.
-        backgroundThrottling: false,
+        // Never `backgroundThrottling: false`: once such a window was hidden and shown again, Windows swallows every
+        // click on it, though the pointer still hovers (Electron 45; see "Toasts outside MDE" in docs/architecture.md).
       },
     })
     current = window
@@ -64,8 +64,9 @@ export function toastWindowFactory(pageUrl: string, preload: string): {
       showInactive: () => window.showInactive(),
       hide: () => window.hide(),
       destroy: () => window.destroy(),
-      // `forward` keeps mouse moves coming while clicks go through, so the page sees the pointer reach a card.
-      setClickThrough: (through) => window.setIgnoreMouseEvents(through, { forward: true }),
+      getBounds: () => window.getBounds(),
+      // Without `forward`: where the pointer is, main asks the system (see `DesktopToasts`).
+      setClickThrough: (through) => window.setIgnoreMouseEvents(through),
       raise: () => window.setAlwaysOnTop(true, 'screen-saver'),
       send: (state: DesktopToastsState) => {
         if (!window.isDestroyed()) window.webContents.send(ToastWindowEvents.state, state)
@@ -94,13 +95,19 @@ function idPayload(value: unknown): value is { id: string } {
   return keys.length === 1 && keys[0] === 'id' && typeof id === 'string' && id.length > 0 && id.length <= 512
 }
 
-function pointerPayload(value: unknown): value is { over: boolean } {
+function answerPayload(value: unknown): value is { id: string; action: string } {
   if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return false
-  const keys = Object.keys(value)
-  return keys.length === 1 && keys[0] === 'over' && typeof (value as { over?: unknown }).over === 'boolean'
+  if (Object.keys(value).sort().join() !== 'action,id') return false
+  return Object.values(value).every((text) => typeof text === 'string' && text.length > 0 && text.length <= 512)
 }
 
-/** The desktop window's three channels, answered only for that window's own page. */
+function regionPayload(value: unknown): value is ToastRegion {
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return false
+  if (Object.keys(value).sort().join() !== 'height,width,x,y') return false
+  return Object.values(value).every((length) => typeof length === 'number' && Number.isFinite(length) && Math.abs(length) <= 100_000)
+}
+
+/** The desktop window's four channels, answered only for that window's own page. */
 export function registerToastWindowIpc(
   webContents: () => WebContents | null,
   pageUrl: string,
@@ -116,5 +123,6 @@ export function registerToastWindowIpc(
   }
   handle(ToastWindowChannels.open, idPayload, (req: { id: string }) => toasts.open(req.id))
   handle(ToastWindowChannels.dismiss, idPayload, (req: { id: string }) => toasts.dismiss(req.id))
-  handle(ToastWindowChannels.pointer, pointerPayload, (req: { over: boolean }) => toasts.pointer(req.over))
+  handle(ToastWindowChannels.answer, answerPayload, (req: { id: string; action: string }) => toasts.answer(req.id, req.action))
+  handle(ToastWindowChannels.region, regionPayload, (req: ToastRegion) => toasts.setRegion(req))
 }

@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Toaster } from '../src/renderer/components/Toaster'
 import { getAlertSettings, resetAlertSettingsCache, saveAlertSettings } from '../src/renderer/lib/alert-settings'
 import { startToasts } from '../src/renderer/lib/toast-controller'
-import { backgroundThreadToast, notify, notifyActionError, spawnedThreadToast, threadToast, titleErrorToastKey } from '../src/renderer/lib/toasts'
+import { backgroundThreadToast, notify, notifyActionError, openThreadFromToast, spawnedThreadToast, threadToast, titleErrorToastKey } from '../src/renderer/lib/toasts'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
+import { useLiveView } from '../src/renderer/store/live-view'
 import { TOAST_LEAVE_MS, TOAST_LIMIT, useToasts, type ToastInput } from '../src/renderer/store/toasts'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import type { InboxThread } from '../src/shared/types'
@@ -102,6 +103,15 @@ describe('which thread changes are news', () => {
     useWorkspace.setState({ inboxThreads: [thread({ status: 'completed', lastActivityAt: 5, readAt: 1 })] })
     backgroundThreadToast(thread()).onOpen!()
     expect(useWorkspace.getState()).toMatchObject({ selectedInboxThreadId: 'ses_one' })
+  })
+})
+
+describe('a thread opened from its toast', () => {
+  it('comes out from behind the live view, also when it was the open one already', () => {
+    useWorkspace.setState({ inboxThreads: [thread()], selectedInboxThreadId: 'ses_one' })
+    useLiveView.setState({ open: true })
+    openThreadFromToast('ses_one')
+    expect(useLiveView.getState().open).toBe(false)
   })
 })
 

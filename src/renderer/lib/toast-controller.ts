@@ -2,11 +2,18 @@ import type { InboxThread } from '@shared/types'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useToasts } from '@/store/toasts'
 import { useWorkspace } from '@/store/workspace'
+import { loadToastDetails } from './toast-details'
 import { ALERT_SETTINGS_CHANGE_EVENT, getAlertSettings } from './alert-settings'
 import { automationThreadToast, notify, spawnedThreadToast, threadDisplayTitle, threadToast, threadToastKey, titleErrorToastKey } from './toasts'
 
 function projectName(thread: InboxThread): string | undefined {
   return useInboxChat.getState().folders.find((folder) => folder.id === thread.folderId)?.name
+}
+
+/** Takes away the toast that says a thread waits for an answer. One answered from the toast itself goes on its own. */
+function withdrawRequest(key: string): void {
+  const toast = useToasts.getState().toasts.find((item) => item.key === key && !item.leaving)
+  if (toast && (toast.icon === 'input' || toast.icon === 'permission') && !toast.details?.state) useToasts.getState().dismiss(toast.id)
 }
 
 /**
@@ -28,12 +35,17 @@ export function startToasts(): () => void {
         // OpenCode can still rename the thread after the request for it gave up waiting; the new title answers it.
         if (previous.title !== thread.title) useToasts.getState().dismissKey(titleErrorToastKey(thread.id))
         const toast = threadToast(previous, thread, { project })
-        if (toast) notify(toast)
+        if (toast) {
+          notify(toast)
+          loadToastDetails(thread)
+        }
         // OpenCode names a new thread a moment after it answers, so a "Done" toast can be up with the placeholder
         // title; the name it gets then goes on the toast already shown.
         else if (threadDisplayTitle(previous) !== threadDisplayTitle(thread)) {
           useToasts.getState().retitle(threadToastKey(thread.id), threadDisplayTitle(thread))
         }
+        // Answered in the conversation or elsewhere: a toast that still asks would be out of date.
+        if (!toast && previous.status === 'attention' && thread.status !== 'attention') withdrawRequest(threadToastKey(thread.id))
         continue
       }
       const parentId = thread.spawnedBy?.threadId
@@ -45,7 +57,10 @@ export function startToasts(): () => void {
   })
 
   const settingsChanged = (): void => {
-    if (!getAlertSettings().toasts) useToasts.getState().clear()
+    const settings = getAlertSettings()
+    const { toasts, clear, setDetails } = useToasts.getState()
+    if (!settings.toasts) clear()
+    else if (!settings.toastDetails) for (const toast of toasts) if (toast.details) setDetails(toast.id, undefined)
   }
   window.addEventListener(ALERT_SETTINGS_CHANGE_EVENT, settingsChanged)
 

@@ -1,4 +1,4 @@
-import type { DesktopToast, DesktopToastsState } from '@shared/desktop-toasts'
+import type { DesktopToast, DesktopToastsState, ToastRegion } from '@shared/desktop-toasts'
 
 export interface Rect {
   x: number
@@ -8,21 +8,25 @@ export interface Rect {
 }
 
 /**
- * The window's fixed size: room for the most cards the store shows at once plus one on its way out, with space for
- * their shadow. A fixed size lets cards slide in and out without the window resizing under them; the empty part lets
+ * The window's fixed size: room for the most cards the store shows at once, with their details, plus one on its way
+ * out; a smaller screen gets less, and the oldest card then goes past the top. Round the cards are 16px, which their
+ * shadow must stay within (`.mde-toast-slot` in index.css), since the window cuts it there. A fixed size lets cards slide in and out without the window resizing under them; the empty part lets
  * the pointer through to whatever is below.
  */
-export const TOAST_WINDOW_SIZE = { width: 372, height: 480 } as const
+export const TOAST_WINDOW_SIZE = { width: 372, height: 960 } as const
 /** How long after the last toast went the window hides: the card's leaving animation (180 ms) and a frame to spare. */
 export const TOAST_WINDOW_HIDE_DELAY_MS = 260
 /** How often, while toasts are up, MDE checks whether the person is still at the computer. */
 export const TOAST_IDLE_CHECK_MS = 2000
+/** How often, while toasts are up, MDE looks whether the pointer is on them: sooner than a person can point and press. */
+export const TOAST_POINTER_CHECK_MS = 40
 
 /** The slice of the toast BrowserWindow the controller needs, so it can be tested without Electron. */
 export interface ToastWindowTarget {
   isDestroyed(): boolean
   isVisible(): boolean
   setBounds(bounds: Rect): void
+  getBounds(): Rect
   showInactive(): void
   hide(): void
   destroy(): void
@@ -45,6 +49,7 @@ export interface ToastOwnerWindow {
   isVisible(): boolean
   show(): void
   focus(): void
+  setAlwaysOnTop(onTop: boolean): void
 }
 
 export interface DesktopToastsDependencies {
@@ -52,9 +57,13 @@ export interface DesktopToastsDependencies {
   /** The part of the screen windows go on: the primary display's, where Windows puts its own notifications. */
   workArea(): Rect
   owner(): ToastOwnerWindow | null
+  /** Where the pointer is on the screen, in the same units as the window's bounds. */
+  cursor(): { x: number; y: number }
   /** Tells the main window's page that a toast was clicked or dismissed on the desktop. */
   opened(id: string): void
   dismissed(id: string): void
+  /** Tells it that one of a toast's buttons was pressed. */
+  answered(id: string, action: string): void
   /** True while the person is away: no input for a while, or the screen is locked. */
   away(): boolean
   setTimeout(callback: () => void, ms: number): unknown
@@ -84,7 +93,11 @@ export class DesktopToasts {
   private window: ToastWindowTarget | null = null
   private loaded = false
   private toasts: DesktopToast[] = []
-  private paused = false
+  private away = false
+  private region: ToastRegion | null = null
+  /** The pointer is on the toasts, and the window takes the clicks. */
+  private over = false
+  private pointerTimer: unknown = null
   private hideTimer: unknown = null
   private idleTimer: unknown = null
   private disposed = false
@@ -116,23 +129,72 @@ export class DesktopToasts {
     if (!owner || owner.isDestroyed()) return
     if (owner.isMinimized()) owner.restore()
     if (!owner.isVisible()) owner.show()
-    owner.focus()
+    // Windows can refuse a background app the focus, and then only flashes its taskbar button. It does not refuse to
+    // raise a window: made topmost and ordinary again, it stays in front of the others, focused or not.
+    owner.setAlwaysOnTop(true)
+    try {
+      owner.focus()
+    } finally {
+      owner.setAlwaysOnTop(false)
+    }
   }
 
   dismiss(id: string): void {
     if (this.toasts.some((toast) => toast.id === id)) this.deps.dismissed(id)
   }
 
-  /** Over a card the window takes the click; anywhere else it lets it through. */
-  pointer(over: boolean): void {
+  /** One of a toast's buttons was pressed. MDE stays where it is: answering from here is the point. */
+  answer(id: string, action: string): void {
+    const details = this.toasts.find((toast) => toast.id === id)?.details
+    if (details?.state === undefined && details?.actions?.some((item) => item.id === action)) this.deps.answered(id, action)
+  }
+
+  /** Where the page drew the toasts. */
+  setRegion(region: ToastRegion): void {
+    this.region = region
+    if (this.pointerTimer !== null) this.checkPointer()
+  }
+
+  /**
+   * Over the toasts the window takes the click; anywhere else it lets it through. Where the pointer is comes from the
+   * system and not from the page's mouse events: when a window that lets clicks through starts to take them, Windows
+   * tells it that the mouse has left, so a page that believed it would let clicks through again under the pointer.
+   */
+  private checkPointer(): void {
     const window = this.liveWindow()
-    window?.setClickThrough(!over)
+    if (!window) return
+    const { region } = this
+    let over = false
+    if (region && region.width > 0 && region.height > 0 && window.isVisible()) {
+      const cursor = this.deps.cursor()
+      const bounds = window.getBounds()
+      const x = cursor.x - bounds.x - region.x
+      const y = cursor.y - bounds.y - region.y
+      over = x >= 0 && x < region.width && y >= 0 && y < region.height
+    }
+    if (over === this.over) return
+    this.over = over
+    window.setClickThrough(!over)
+    this.send()
+  }
+
+  private startPointerCheck(): void {
+    if (this.pointerTimer !== null) return
+    this.pointerTimer = this.deps.setInterval(() => this.checkPointer(), TOAST_POINTER_CHECK_MS)
+  }
+
+  private stopPointerCheck(): void {
+    if (this.pointerTimer !== null) this.deps.clearInterval(this.pointerTimer)
+    this.pointerTimer = null
+    if (this.over) this.liveWindow()?.setClickThrough(true)
+    this.over = false
   }
 
   dispose(): void {
     this.disposed = true
     this.cancelHide()
     this.stopIdleCheck()
+    this.stopPointerCheck()
     const window = this.window
     this.window = null
     this.loaded = false
@@ -156,7 +218,9 @@ export class DesktopToasts {
       if (this.window !== window) return
       this.window = null
       this.loaded = false
+      this.region = null
       this.stopIdleCheck()
+      this.stopPointerCheck()
     })
     return window
   }
@@ -164,17 +228,17 @@ export class DesktopToasts {
   private present(window: ToastWindowTarget): void {
     if (!window.isVisible()) {
       window.setBounds(toastWindowBounds(this.deps.workArea()))
-      window.setClickThrough(true)
       window.showInactive()
     }
     window.raise()
     this.startIdleCheck()
+    this.startPointerCheck()
   }
 
   private send(): void {
     const window = this.liveWindow()
     if (!window || !this.loaded) return
-    window.send({ toasts: this.toasts, paused: this.paused })
+    window.send({ toasts: this.toasts, paused: this.away || this.over })
   }
 
   private scheduleHide(): void {
@@ -183,6 +247,7 @@ export class DesktopToasts {
     this.hideTimer = this.deps.setTimeout(() => {
       this.hideTimer = null
       if (this.toasts.length > 0) return
+      this.stopPointerCheck()
       const window = this.liveWindow()
       if (window?.isVisible()) window.hide()
     }, TOAST_WINDOW_HIDE_DELAY_MS)
@@ -204,13 +269,13 @@ export class DesktopToasts {
   private stopIdleCheck(): void {
     if (this.idleTimer !== null) this.deps.clearInterval(this.idleTimer)
     this.idleTimer = null
-    this.paused = false
+    this.away = false
   }
 
   private checkAway(): void {
     const away = this.deps.away()
-    if (away === this.paused) return
-    this.paused = away
+    if (away === this.away) return
+    this.away = away
     this.send()
   }
 

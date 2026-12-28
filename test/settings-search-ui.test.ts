@@ -189,6 +189,16 @@ describe('Settings', () => {
     expect(q('[data-testid="terminal-osc52-policy"]')).not.toBeNull()
   })
 
+  it('finds the switch for the details in toasts, which is on by default', async () => {
+    await show()
+    await type('allow reject answer')
+    const row = q('[data-testid="alert-toast-details"]')!
+    expect(row.getAttribute('aria-checked')).toBe('true')
+    expect(q('[data-testid="alert-toasts"]')).toBeNull()
+    await act(async () => row.click())
+    expect(row.getAttribute('aria-checked')).toBe('false')
+  })
+
   it('finds the desktop toasts switch on Windows only, by words only its keywords have', async () => {
     await show()
     await type('always on top')
