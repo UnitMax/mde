@@ -890,6 +890,50 @@
     margin-bottom: 0;
   }
 
+  /* A Markdown quote in its card (ChatQuoteCard): a reply at the size of the card, set closer. Lines end where they were written to. */
+  .chat-quote-markdown > div {
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .chat-quote-markdown .chat-markdown p {
+    white-space: pre-line;
+  }
+
+  .chat-quote-markdown .chat-markdown :is(p, ul, ol, blockquote, pre, table, .tableWrapper) {
+    margin: 0.4rem 0;
+  }
+
+  .chat-quote-markdown .chat-markdown li > :is(p, ul, ol) {
+    margin: 0.1em 0;
+  }
+
+  .chat-quote-markdown .chat-markdown :is(h1, h2, h3, h4, h5, h6) {
+    margin: 0.7rem 0 0.25rem;
+    font-size: 1em;
+  }
+
+  .chat-quote-markdown .chat-markdown :is(h1, h2, h3, h4, h5, h6, strong) {
+    color: var(--color-fg);
+  }
+
+  .chat-quote-markdown .chat-markdown > :first-child {
+    margin-top: 0;
+  }
+
+  .chat-quote-markdown .chat-markdown > :last-child {
+    margin-bottom: 0;
+  }
+
+  .chat-quote-code {
+    border-radius: 0.25rem;
+    background-color: color-mix(in oklab, var(--color-fg) 6%, transparent);
+    padding: 0.05em 0.3em;
+    font-family: var(--inbox-code-font, var(--font-mono));
+    font-size: 0.88em;
+    box-decoration-break: clone;
+  }
+
   .chat-reply :is(h1, h2, h3, h4, h5, h6, strong) {
     color: var(--chat-strong);
   }

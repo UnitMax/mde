@@ -2,6 +2,7 @@ import { useContext, useLayoutEffect, useRef, useState, type DragEvent, type Key
 import { CornerDownRight, FoldVertical, GripVertical, Mic, UnfoldVertical } from 'lucide-react'
 import { ChatQuoteCard, QuoteNumber } from '@/components/inbox/ChatQuoteCard'
 import { QuoteRevealContext } from '@/components/inbox/ChatMessageView'
+import { quoteLine } from '@/lib/quote-markdown'
 import { cn } from '@/lib/utils'
 import { useShortcutLabel } from '@/store/shortcuts'
 import { state as dictation } from '@/voice/dictation'
@@ -348,7 +349,7 @@ export function ChatQuotePairs({
                   className="flex w-full min-w-0 items-center gap-2 px-2.5 py-1.5 text-left text-[12.5px]"
                 >
                   <QuoteNumber index={index} />
-                  <span className="min-w-0 max-w-[46%] shrink truncate pr-1 italic text-fg-muted">“{quote.text.replace(/\s+/g, ' ')}”</span>
+                  <span className="min-w-0 max-w-[46%] shrink truncate pr-1 italic text-fg-muted">“{quoteLine(quote.text)}”</span>
                   <span aria-hidden className="shrink-0 text-fg-subtle">→</span>
                   <span className={cn('min-w-0 flex-1 truncate', quote.note.trim() ? 'text-fg' : 'text-fg-subtle')}>
                     {quote.note.trim() ? quote.note.replace(/\s+/g, ' ') : 'No answer: sent as a plain quote'}

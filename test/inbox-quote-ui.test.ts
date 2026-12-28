@@ -916,6 +916,51 @@ describe('dictating the answer to a quote', () => {
   })
 })
 
+describe('a quote that is Markdown', () => {
+  const MARKDOWN = '**Summary:**\n\n- Ran `sleep 5`\n- See [the docs](https://example.com/a) and [this](javascript:alert(1))\n\n<img src="https://example.com/x.png" onerror="alert(1)">'
+  const quoted = MARKDOWN.replace(/^/gm, '> ')
+  const text = (root: Element): HTMLElement => root.querySelector('[data-testid="chat-quote-text"]')!
+  const toggle = (root: Element): Promise<void> => act(async () => root.querySelector<HTMLElement>('[data-testid="chat-quote-toggle"]')!.click())
+
+  it('shows its first words without the marks, and all of it as a reply once opened', async () => {
+    page = { messages: [...conversation, { kind: 'user', id: 'msg_6', time: 6, text: `${quoted}\n\nDo it` }], older: null, running: false }
+    const view = await render()
+    const card = view.querySelector('[data-chat-message="msg_6"]')!
+    expect(text(card).textContent).toMatch(/^Summary: Ran sleep 5 · See the docs and this/)
+    expect(text(card).querySelector('strong')!.textContent).toBe('Summary:')
+    expect(text(card).querySelector('code')!.textContent).toBe('sleep 5')
+    expect(text(card).querySelector('a, img')).toBeNull()
+
+    await toggle(card)
+    expect(text(card).querySelectorAll('li')).toHaveLength(2)
+    expect(text(card).textContent).not.toContain('**')
+    // Links go through the check of a reply's; HTML and other schemes are never more than text.
+    expect(Array.from(text(card).querySelectorAll('a'), (link) => link.getAttribute('href')).filter(Boolean)).toEqual(['https://example.com/a'])
+    expect(text(card).querySelector('img')).toBeNull()
+    // Found once by the search in the conversation, which looks through the message already.
+    expect(text(card).querySelector('[data-chat-searchable]')).toBeNull()
+
+    // A press on a link is not one on the card.
+    await act(async () => text(card).querySelector<HTMLElement>('a[href^="https"]')!.click())
+    expect(text(card).querySelector('li')).not.toBeNull()
+    await act(async () => text(card).querySelector<HTMLElement>('strong')!.click())
+    expect(text(card).querySelector('li')).toBeNull()
+  })
+
+  it('is the same card in the message box, and is sent as it was written', async () => {
+    draft = async (req) => ({ text: req.action === 'load' ? `${quoted}\n\nDo it` : req.text ?? '', revision: 1, attachments: [] })
+    const view = await render()
+    await vi.waitFor(() => expect(cards(view)).toHaveLength(1))
+    await vi.waitFor(() => expect(view.querySelector('[data-testid="chat-model-picker"]')?.textContent).toContain('Flint Free'))
+    expect(cards(view)[0]).toMatch(/^Summary: Ran sleep 5/)
+    await toggle(view.querySelector('[data-testid="chat-quotes"]')!)
+    expect(view.querySelectorAll('[data-testid="chat-quotes"] li')).toHaveLength(2)
+    await act(async () => view.querySelector<HTMLElement>('[data-testid="chat-send"]')!.click())
+    await vi.waitFor(() => expect(api.chat.send).toHaveBeenCalled())
+    expect((api.chat.send.mock.calls[0]![0] as { text: string }).text).toBe(`${quoted.replace(/^> $/gm, '>')}\n\nDo it`)
+  })
+})
+
 describe('a sent message with answered quotes', () => {
   const sent: ChatMessage = { kind: 'user', id: 'msg_6', time: 6, text: '> The token is checked twice.\n\nWhy twice?\n\n> Fix the login\n\n---\n\nThanks' }
 

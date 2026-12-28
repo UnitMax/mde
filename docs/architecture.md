@@ -1769,6 +1769,15 @@ or "No answer"), except the one whose answer is being written, which folds too o
 box; a click on a folded card opens it with the caret in its answer. The cards scroll inside a height
 when there are many, and the one being answered is brought into view.
 
+A quote that is Markdown, mostly an answer added from a side chat, is shown without its marks, in the message box, in a
+sent message and in a side chat alike. Shut, a card shows its first words as one run of text with bold, italics and
+code styled (`quotePreview` in `lib/quote-markdown.ts`): plain React text, so nothing in it is HTML, a link or a
+picture. Opened, it is drawn by `ChatMarkdown`, with the link, file and picture checks of a reply; only then is an
+editor made for it. A quote does not say whether it is Markdown, so `isMarkdownQuote` tells by marks that plain text
+hardly ever has (bold, fences, links, table rules, `##`, code in backticks unless lines are set in by hand, as in
+compiler messages); anything else, such as terminal output or `__init__`, is shown as it was written. What is sent and
+kept is always the text itself.
+
 Each answer is dictated into with a microphone of its own at the end of its line, shown while the card is pointed at
 or answered. Dictation goes where the caret is: the shortcut and the message box's microphone also dictate into the
 answer the caret is in (`boxAt`). The words are drawn in the answer as they come (`DictatedNote`, over which the field

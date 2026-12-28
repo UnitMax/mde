@@ -1,6 +1,8 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronDown, X } from 'lucide-react'
+import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { quoteColor } from '@/lib/chat-quote-marks'
+import { isMarkdownQuote, quotePreview, type QuoteRun } from '@/lib/quote-markdown'
 import { cn } from '@/lib/utils'
 
 /** The number of a quote in its message, on the quote's colour: the same badge marks where it came from. */
@@ -19,11 +21,25 @@ export function QuoteNumber({ index, className }: { index: number; className?: s
 
 const ACTION = 'flex h-6 w-6 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-50'
 
+/** The first words of a Markdown quote: plain text in React, so nothing in it is a link, a picture or HTML. */
+function Preview({ runs }: { runs: readonly QuoteRun[] }): JSX.Element {
+  return (
+    <>
+      {runs.map(({ text, style }, index) => style === 'strong' ? <strong key={index} className="font-semibold text-fg">{text}</strong>
+        : style === 'em' ? <em key={index}>{text}</em>
+          : style === 'code' ? <code key={index} className="chat-quote-code">{text}</code>
+            : text)}
+    </>
+  )
+}
+
 /**
  * A quote as a card, like an attachment: a mark beside the text, which is cut short and opens on request, so
  * that a long quote takes the room of a few lines and not of a page. In the message box (`onRemove` given) the
  * controls are on its right, with an X to take it off; in a sent message only the chevron. A click on the text
  * of a long quote opens it too. With `index` the mark is the quote's number in its colour instead of a bar.
+ * A quote that is Markdown (an answer of a side chat, mostly) shows its first words without the marks while it is shut,
+ * and opened it is drawn as a reply is, by the same renderer with the same checks of its links and pictures.
  * `bare` draws no ground of its own, for a card that sits inside another (a quote with its answer).
  */
 export function ChatQuoteCard({
@@ -52,11 +68,13 @@ export function ChatQuoteCard({
 }): JSX.Element {
   const draft = onRemove !== undefined
   const preview = draft ? 2 : 3
-  const body = useRef<HTMLSpanElement>(null)
+  const body = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
   // Whether the text runs past the lines it is cut to, which depends on the width, so it is measured.
   const [overflowing, setOverflowing] = useState(false)
-  const long = text.split('\n').length > preview || overflowing
+  const runs = useMemo(() => (isMarkdownQuote(text) ? quotePreview(text) : null), [text])
+  // The lines of Markdown run on in the preview, so that more than one is more than it shows as it is.
+  const long = text.split('\n').length > (runs ? 1 : preview) || overflowing
 
   useLayoutEffect(() => {
     const element = body.current
@@ -74,7 +92,9 @@ export function ChatQuoteCard({
   // of ending at the first line break. Only the drawing: the text itself stays as it was written.
   const flowing = !open && text.split('\n').length > preview
   // A click on the text of a long quote opens or shuts it, unless it ended a selection of some of the text.
-  const clickText = (): void => {
+  const clickText = (event: MouseEvent): void => {
+    // What can be pressed in an opened one (a link, a file, a code block's buttons) is not the card.
+    if (event.defaultPrevented || (event.target as Element).closest('a, button, [data-file-path]')) return
     if (!long || !window.getSelection()?.isCollapsed) return
     toggle()
   }
@@ -97,19 +117,19 @@ export function ChatQuoteCard({
         // The quote mark: a bar of its own, so that it stays straight against the rounded corners.
         : <span aria-hidden className="absolute bottom-2 left-2 top-2 w-[3px] rounded-full bg-accent/70" />}
       <div className="min-w-0 flex-1">
-        <span
+        <div
           ref={body}
           data-testid="chat-quote-text"
           onClick={clickText}
           className={cn(
-            'block min-w-0 break-words py-0.5',
-            flowing ? 'whitespace-normal' : 'whitespace-pre-wrap',
+            'min-w-0 break-words py-0.5',
+            flowing || runs ? 'whitespace-normal' : 'whitespace-pre-wrap',
             long && 'cursor-pointer',
             open ? (draft ? 'max-h-48 overflow-y-auto' : 'max-h-80 overflow-y-auto') : draft ? 'line-clamp-2' : 'line-clamp-3',
           )}
         >
-          {text}
-        </span>
+          {!runs ? text : open ? <div className="chat-quote-markdown"><ChatMarkdown text={text} variant="reasoning" label="Quote" /></div> : <Preview runs={runs} />}
+        </div>
         {source && <span data-testid="chat-quote-source" className="block pb-0.5 text-[11px] text-fg-subtle">{source}</span>}
       </div>
       {controls && <div className="-my-0.5 flex shrink-0 items-center">
