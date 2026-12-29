@@ -1,6 +1,6 @@
 import type { ChatDraftSummary, InboxFolder } from '@shared/types'
 import { inboxThreadFolder } from '@/lib/inbox'
-import { matchSubsequence, queryTokens } from '@/lib/fuzzy-search'
+import { foldCase, searchTerms } from '@shared/text-search'
 
 /** A new id for a draft the new-thread page is about to edit; it is only saved once something is typed. */
 export function newDraftId(): string {
@@ -52,11 +52,11 @@ export function visibleDrafts(
   folders: readonly InboxFolder[],
   query = '',
 ): ChatDraftSummary[] {
-  const tokens = queryTokens(query)
+  const terms = searchTerms(query)
   return drafts.filter((draft) => {
     if (draft.id === hidden) return false
-    if (tokens.length === 0) return true
-    const fields = [draft.preview, draft.attachmentName ?? '', draftFolderLabel(draft, folders)]
-    return tokens.every((token) => fields.some((field) => matchSubsequence(token, field)))
+    if (!terms) return true
+    const fields = [draft.preview, draft.attachmentName ?? '', draftFolderLabel(draft, folders)].map(foldCase)
+    return terms.words.every((word) => fields.some((field) => field.includes(word)))
   })
 }

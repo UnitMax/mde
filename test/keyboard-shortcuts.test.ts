@@ -61,7 +61,7 @@ describe('the keyboard shortcuts page', () => {
   it('lists every command in its group, with nothing to reset at first', () => {
     expect(rows().sort()).toEqual(SHORTCUT_COMMANDS.map((command) => command.id).sort())
     expect(Array.from(container.querySelectorAll('h3')).map((heading) => heading.textContent)).toEqual(SHORTCUT_GROUPS.map((group) => group.label))
-    expect(caps('search-threads')).toBe('Ctrl Shift F')
+    expect(caps('git-graph')).toBe('Ctrl Shift G')
     expect(caps('back')).toBe('Alt ←')
     expect(q('shortcuts-reset-all')).toBeNull()
     expect(q('shortcuts-changed')).toBeNull()
@@ -69,7 +69,7 @@ describe('the keyboard shortcuts page', () => {
 
   it('uses Mac symbols on a Mac', () => {
     act(() => useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false } }))
-    expect(caps('search-threads')).toBe('⌘ ⇧ F')
+    expect(caps('git-graph')).toBe('⌘ ⇧ G')
     expect(q('tooltip')?.textContent).toBe('New thread (⌃N)')
   })
 

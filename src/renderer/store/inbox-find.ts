@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 
-/** A request to open the search bar of a thread's conversation, from a result of the search over all threads. */
+/** A request to open the search bar of a thread's conversation, from a result of the thread list's search. */
 export interface InboxFindRequest {
   threadId: string
   query: string

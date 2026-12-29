@@ -16,7 +16,7 @@ import { useInboxDrafts } from '../src/renderer/store/inbox-drafts'
 import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import type { ChatDraftSummary, InboxFolder, InboxThread } from '../src/shared/types'
-import { openInboxSearch, showInboxThreads } from './helpers/inbox-toolbar'
+import { foundTitles, openInboxSearch, showInboxThreads } from './helpers/inbox-toolbar'
 
 function folder(id: string, name: string, overrides: Partial<InboxFolder> = {}): InboxFolder {
   return { id, name, directory: `/home/me/${name}`, target: { kind: 'native' }, createdAt: 1, lastUsedAt: 1, ...overrides }
@@ -345,7 +345,7 @@ describe('the Inbox panel narrowed to a project', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'working')
       search.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(listIds()).toEqual(['ses_appwork'])
+    expect(foundTitles(container)).toEqual(['ses_appwork'])
   })
 
   it('says which project has no threads', async () => {

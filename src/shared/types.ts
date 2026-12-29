@@ -996,14 +996,17 @@ export interface ChatMessagesRequest {
   cursor?: string
 }
 
-/** Search over the text of all the Inbox's threads (Ctrl+Shift+F). */
+/** Search over the text of the Inbox's conversations, from the thread list's search field. */
 export interface ChatSearchRequest {
+  /** Every word of it must be in a message. Empty finds nothing, but has the conversations read. */
   query: string
-  /** Search parked threads too (a setting); they are left out by default. */
+  /** Search parked threads too; they are left out by default. */
   includeParked?: boolean
+  /** Only these threads, while the list is narrowed to a project or to unread ones. */
+  only?: string[]
 }
 
-/** One message with the query in it: a stretch of its text around the first match, cut into the part before, the match and the part after. */
+/** One message that matches: a stretch of its text around the match, cut into the part before, the match and the part after. */
 export interface ChatSearchHit {
   messageId: string
   role: 'user' | 'assistant'
@@ -1014,20 +1017,24 @@ export interface ChatSearchHit {
 
 export interface ChatSearchResult {
   threadId: string
-  /** The newest messages with the query in them, newest first; there may be more (`hitCount`). */
+  /** The messages that match best, of equals the newest first; there may be more (`hitCount`). */
   hits: ChatSearchHit[]
-  /** How many messages of the thread have the query in them. */
+  /** How many messages of the thread match. */
   hitCount: number
 }
 
 export interface ChatSearchResponse {
-  /** Threads with a match, the most recently active first. */
+  /** Threads with a match: the best match first, of equals the most recently active. */
   results: ChatSearchResult[]
-  /** Threads read so far and threads there are; the search is complete when they are equal, and until then asking again finds more. */
+  /** How many threads match, listed or not. */
+  matched: number
+  /** Threads read so far and threads there are. */
   indexed: number
   total: number
-  /** More threads matched than are listed. */
-  truncated: boolean
+  /** Threads are still being read, so asking again can find more. */
+  reading: boolean
+  /** Threads whose newest text could not be read (a stopped sandbox, or OpenCode not answering). */
+  unread: number
   /** Older threads not searched because the text of the newer ones fills the memory set aside for search. */
   leftOut: number
 }

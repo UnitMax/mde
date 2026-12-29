@@ -2,6 +2,7 @@ import { InboxDraftStore } from '../src/main/inbox/drafts'
 import { describe, expect, it, vi } from 'vitest'
 import type { ChatEvent, InboxWorktreeEntry, OpenCodeTarget } from '../src/shared/types'
 import { SIDE_TIMEOUT_MS, InboxChatService, TITLE_TIMEOUT_MS, type InboxChatDependencies } from '../src/main/inbox/chat'
+import { SEARCH_BACKGROUND_DELAY_MS } from '../src/main/inbox/search'
 import { InboxRecorder, isInboxThreadUnread } from '../src/main/inbox/recorder'
 import { SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from '../src/main/inbox/suggestion'
 import { InboxStore } from '../src/main/inbox/store'
@@ -95,6 +96,31 @@ describe('Inbox chat service', () => {
     emit('shell.created')
     expect(events).toHaveLength(5)
     service.stop()
+  })
+
+  it('reads conversations for the search once a service is connected and after each turn', async () => {
+    vi.useFakeTimers()
+    try {
+      const { service, folder, calls, openEvents } = setup({
+        'session.create': { data: { id: 'ses_search' } },
+        'session.message.list': { data: [{ id: 'msg_1', type: 'user', text: 'Find the needle', time: { created: 1 } }] },
+      })
+      // The stream stays open and says nothing by itself.
+      openEvents.mockImplementation(async () => new ReadableStream<Uint8Array>())
+      const reads = (): number => calls.filter((call) => call.operation === 'session.message.list').length
+      const emit = (type: string): void =>
+        (service as unknown as { onEvent(event: { type: string; data: Record<string, unknown> }, target: typeof wsl): void }).onEvent({ type, data: { sessionID: 'ses_search' } }, wsl)
+      await service.create({ folderId: folder.id, text: 'Start', agent: 'build', model })
+      await vi.advanceTimersByTimeAsync(SEARCH_BACKGROUND_DELAY_MS + 50)
+      expect(reads()).toBe(1)
+      expect(await service.search({ query: 'needle' })).toMatchObject({ matched: 1, results: [{ threadId: 'ses_search' }] })
+      emit('session.revert.committed')
+      await vi.advanceTimersByTimeAsync(SEARCH_BACKGROUND_DELAY_MS + 50)
+      expect(reads()).toBe(2)
+      service.stop()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it.each([

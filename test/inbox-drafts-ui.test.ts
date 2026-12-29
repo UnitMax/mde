@@ -423,10 +423,8 @@ describe('Inbox Drafts section', () => {
     await type('docs')
     expect(rowIds()).toEqual(['drf_two'])
     await type('zebra')
-    expect(rowIds()).toEqual([])
-    // The section stays, since there are drafts, and says none match.
-    expect(q('inbox-drafts-list')!.textContent).toBe('No drafts match your search.')
-    expect(q('inbox-drafts-count')?.textContent).toBe('0')
+    // Nothing to show, so the section goes too.
+    expect(section()).toBeNull()
     await type('')
     expect(rowIds()).toEqual(['drf_one', 'drf_two'])
   })

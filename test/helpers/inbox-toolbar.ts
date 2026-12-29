@@ -5,6 +5,11 @@ export async function openInboxSearch(container: ParentNode): Promise<HTMLInputE
   return container.querySelector<HTMLInputElement>('input[aria-label="Search inbox"]')!
 }
 
+/** The IDs of the threads the search lists by title, in order. */
+export function foundTitles(container: ParentNode): string[] {
+  return Array.from(container.querySelectorAll('[data-testid="inbox-search-titles"] [role="option"]')).map((row) => row.id.replace('inbox-search-title-', ''))
+}
+
 /** Opens the menu at the end of the Inbox toolbar (projects, sandboxes, automations, usage, settings). */
 export async function openInboxMoreMenu(container: ParentNode): Promise<void> {
   await act(async () => void container.querySelector<HTMLElement>('[data-testid="inbox-more"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))

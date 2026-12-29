@@ -99,7 +99,7 @@ const validPayloads = {
   [IpcChannels.gitCommitDiff]: { threadId: 'ses_thread', hash: 'b'.repeat(40), path: 'src/a.ts' },
   [IpcChannels.inboxChanges]: { threadId: 'ses_thread', details: true },
   [IpcChannels.chatMessages]: { threadId: 'ses_thread', cursor: 'eyJpZCI6Im1zZyJ9' },
-  [IpcChannels.chatSearch]: { query: 'login redirect' },
+  [IpcChannels.chatSearch]: { query: 'login redirect', only: ['ses_thread'] },
   [IpcChannels.chatFiles]: { folderId: 'fld_1234', query: 'src/main' },
   [IpcChannels.chatFilesCheck]: { threadId: 'ses_thread', paths: ['src/main.ts'] },
   [IpcChannels.chatSend]: { threadId: 'ses_thread', text: 'Next step', agent: 'plan', model },

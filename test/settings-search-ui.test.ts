@@ -249,7 +249,7 @@ describe('Settings', () => {
     const rows = (): string[] => Array.from(document.body.querySelectorAll('[data-testid^="keyboard-shortcut-row-"]'))
       .map((row) => row.getAttribute('data-testid')!.slice('keyboard-shortcut-row-'.length))
     // By name, by a word only its keywords have, and by its keys.
-    for (const [query, id] of [['git graph', 'git-graph'], ['microphone', 'dictate'], ['ctrl+shift+f', 'search-threads']] as const) {
+    for (const [query, id] of [['git graph', 'git-graph'], ['microphone', 'dictate'], ['ctrl+shift+g', 'git-graph']] as const) {
       await type(query)
       expect(rows(), query).toContain(id)
       expect(rows().length, query).toBeLessThan(8)

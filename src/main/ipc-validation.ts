@@ -487,7 +487,7 @@ export const ipcPayloadValidators = {
     sessionId: optional(opencodeSessionId),
     cursor: optional((value) => typeof value === 'string' && /^[A-Za-z0-9_=.-]{1,2048}$/.test(value)),
   }),
-  [IpcChannels.chatSearch]: object({ query: string(200, true), includeParked: optional((v) => typeof v === 'boolean') }),
+  [IpcChannels.chatSearch]: object({ query: string(200, true), includeParked: optional((v) => typeof v === 'boolean'), only: optional(array(opencodeSessionId, 5000)) }),
   [IpcChannels.chatFiles]: (value) => object({ folderId: optional(inboxFolderId), threadId: optional(opencodeSessionId), query: string(300, true), search: optional((v) => typeof v === 'boolean') })(value) &&
     exactlyOnePlace(value),
   [IpcChannels.chatFilesCheck]: (value) => object({ folderId: optional(inboxFolderId), threadId: optional(opencodeSessionId), paths: array(string(1000), 20) })(value) &&

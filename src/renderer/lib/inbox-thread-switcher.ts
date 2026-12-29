@@ -35,9 +35,9 @@ function row(thread: InboxThread, folders: readonly InboxFolder[]): ThreadSwitch
  */
 export function searchInboxThreads(threads: readonly InboxThread[], folders: readonly InboxFolder[], query: string): ThreadSwitcherRow[] {
   const tokens = queryTokens(query)
-  if (tokens.length === 0) return visibleInboxThreads(threads, 'all', '').map((thread) => row(thread, folders))
+  if (tokens.length === 0) return visibleInboxThreads(threads, 'all').map((thread) => row(thread, folders))
 
-  const order = new Map(visibleInboxThreads(threads, 'all', '').map((thread, index) => [thread.id, index]))
+  const order = new Map(visibleInboxThreads(threads, 'all').map((thread, index) => [thread.id, index]))
   return threads
     .flatMap((thread) => {
       const found = row(thread, folders)

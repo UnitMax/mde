@@ -1,6 +1,5 @@
 import type { InboxFolder, InboxGitInfo, InboxThread, InboxWorktree, OpenCodeModelRef, OpenCodeTarget, DirectoryContext } from '@shared/types'
 import { mcpTargetKey } from '@/lib/mcp'
-import { matchSubsequence, queryTokens } from '@/lib/fuzzy-search'
 
 export type InboxFilter = 'all' | 'unread' | 'archived'
 
@@ -247,28 +246,15 @@ function matchesFilter(thread: InboxThread, filter: InboxFilter | 'any'): boolea
   return true
 }
 
-function searchFields(thread: InboxThread): string[] {
-  const model = thread.model ? `${thread.model.providerId}/${thread.model.id}` : ''
-  return [thread.customTitle ?? '', thread.title, thread.directory, thread.branch ?? '', model]
-}
-
-function matchesQuery(thread: InboxThread, tokens: readonly string[]): boolean {
-  const fields = searchFields(thread)
-  return tokens.every((token) => fields.some((field) => matchSubsequence(token, field)))
-}
-
 /**
- * Filters, then searches title, folder, branch and model ('any' filters nothing: parked and snoozed threads too); pinned threads first, then newest activity within each.
+ * The threads the filter lets through ('any' filters nothing: parked and snoozed threads too); pinned threads first, then newest activity within each.
  */
 export function visibleInboxThreads(
   threads: readonly InboxThread[],
-  filter: InboxFilter | 'any',
-  query: string
+  filter: InboxFilter | 'any'
 ): InboxThread[] {
-  const tokens = queryTokens(query)
   return threads
     .filter((thread) => matchesFilter(thread, filter))
-    .filter((thread) => matchesQuery(thread, tokens))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
       b.lastActivityAt - a.lastActivityAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
 }
@@ -334,13 +320,11 @@ export function inboxThreadGroups(threads: readonly InboxThread[], now = Date.no
 }
 
 /**
- * Snoozed threads, for the Snoozed section: the first to come back first. It ignores the filter but not the
- * search. A snoozed thread is here even when it is pinned or working.
+ * Snoozed threads, for the Snoozed section: the first to come back first. It ignores the filter. A snoozed thread is here even when it is pinned or working.
  */
-export function snoozedInboxThreads(threads: readonly InboxThread[], query = ''): InboxThread[] {
-  const tokens = queryTokens(query)
+export function snoozedInboxThreads(threads: readonly InboxThread[]): InboxThread[] {
   return threads
-    .filter((thread) => isInboxThreadSnoozed(thread) && matchesQuery(thread, tokens))
+    .filter(isInboxThreadSnoozed)
     .sort((a, b) => (a.snoozedUntil ?? 0) - (b.snoozedUntil ?? 0) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
 }
 

@@ -11,7 +11,7 @@ import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useSandboxStatus } from '../src/renderer/store/sandbox-status'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import type { InboxFolder, InboxThread } from '../src/shared/types'
-import { openInboxMoreMenu, openInboxSearch, showInboxThreads } from './helpers/inbox-toolbar'
+import { openInboxMoreMenu, showInboxThreads } from './helpers/inbox-toolbar'
 
 const HOUR = 3_600_000
 
@@ -154,13 +154,6 @@ describe('Inbox thread list in groups', () => {
     await render()
     expect(q('inbox-thread-project-icon-ses_app')).not.toBeNull()
     expect(q('inbox-thread-project-icon-ses_web')).not.toBeNull()
-    // A search that leaves one project leaves the icons out too, and so does a project filter.
-    const search = await openInboxSearch(container)
-    await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
-      setter.call(search, 'ses_app')
-      search.dispatchEvent(new Event('input', { bubbles: true }))
-    })
     await act(async () => useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_app' })] }))
     expect(q('inbox-thread-project-icon-ses_app')).toBeNull()
   })

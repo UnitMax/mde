@@ -16,7 +16,6 @@ import { InboxThreadView } from '@/components/InboxThreadView'
 import { BesideFilePane } from '@/components/inbox/BesideFilePane'
 import { SettingsDialog } from '@/components/SettingsDialog'
 import { OpenCodeConfigDialog } from '@/components/inbox/OpenCodeConfigDialog'
-import { InboxSearchDialog } from '@/components/inbox/InboxSearchDialog'
 import { isShortcut, sendShortcuts } from '@/store/shortcuts'
 import { startAlerts } from '@/lib/alert-controller'
 import { startToasts } from '@/lib/toast-controller'
@@ -48,7 +47,6 @@ export function App(): JSX.Element {
   useLayoutEffect(() => { if (platform) document.documentElement.dataset.platform = platform }, [platform])
   const [threadSwitcherOpen, setThreadSwitcherOpen] = useState(false)
   const [filePickerOpen, setFilePickerOpen] = useState(false)
-  const [inboxSearchOpen, setInboxSearchOpen] = useState(false)
   useEffect(() => useInboxChat.getState().init(), [])
   // The main process keeps the thread list's previews only while their line is on; it is told at start and on each
   // change, wherever the app is, so a turn that ends meanwhile still updates its thread's (and off deletes them).
@@ -72,7 +70,6 @@ export function App(): JSX.Element {
         !isShortcut(event, 'switcher') ||
         threadSwitcherOpen ||
         filePickerOpen ||
-        inboxSearchOpen ||
         opencodeConfigOpen ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
       ) {
@@ -86,28 +83,7 @@ export function App(): JSX.Element {
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [filePickerOpen, inboxSearchOpen, threadSwitcherOpen, opencodeConfigOpen])
-
-  // Ctrl+Shift+F searches the text of every Inbox thread.
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        !isShortcut(event, 'search-threads') ||
-        inboxSearchOpen ||
-        opencodeConfigOpen ||
-        document.querySelector('[role="dialog"], [role="alertdialog"]')
-      ) {
-        return
-      }
-
-      event.preventDefault()
-      event.stopPropagation()
-      setInboxSearchOpen(true)
-    }
-
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [inboxSearchOpen, opencodeConfigOpen])
+  }, [filePickerOpen, threadSwitcherOpen, opencodeConfigOpen])
 
   // The Inbox shows the files of the open thread's folder, or of the folder the new thread starts in.
   // The MDE browser's allowed hosts decide where a clicked link opens, so they are read up front.
@@ -307,7 +283,6 @@ export function App(): JSX.Element {
             project={inboxRoot.name}
           />
         )}
-        <InboxSearchDialog open={inboxSearchOpen} onOpenChange={setInboxSearchOpen} />
       </div>
       <Toaster />
       <ImageViewer />

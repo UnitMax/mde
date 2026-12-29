@@ -316,6 +316,14 @@ const MESSAGE_EVENTS = new Set([
   'session.revert.cleared',
   'session.revert.committed',
 ])
+/** After these a thread has text the search has not read: the person's message as a turn starts, the reply as it ends. */
+const SEARCH_EVENTS = new Set([
+  'session.execution.started',
+  'session.execution.succeeded',
+  'session.execution.failed',
+  'session.execution.interrupted',
+  'session.revert.committed',
+])
 const REQUEST_EVENTS = new Set(['permission.asked', 'permission.replied', 'form.created', 'form.replied', 'form.cancelled'])
 
 /**
@@ -421,6 +429,7 @@ export class InboxChatService {
       // A stopped sandbox stays stopped until the person starts it; retrying would only ask Docker again.
       isFinal: (error) => error instanceof SandboxStoppedError,
       onConnected: (target, reconnected) => {
+        this.searcher.connected(target)
         if (!reconnected) return
         this.live.reconnected(target)
         // Servers may have changed while the stream was down, whether or not a thread is open.
@@ -444,6 +453,7 @@ export class InboxChatService {
     for (const key of this.options.keys()) if (key.startsWith(prefix)) this.options.delete(key)
     for (const key of this.modelsSettled) if (key.startsWith(prefix)) this.modelsSettled.delete(key)
     this.streams.stop(target)
+    this.searcher.disconnected(target)
     this.dependencies.client.forget?.(target)
   }
 
@@ -482,6 +492,7 @@ export class InboxChatService {
 
   stop(): void {
     this.streams.stopAll()
+    this.searcher.stop()
     this.hold.stop()
     this.subagentParents.clear()
     this.subagentCalls.clear()
@@ -1109,7 +1120,7 @@ export class InboxChatService {
   }
 
   /** Looks for text in the messages of all threads; see `InboxSearch`. */
-  search(request: ChatSearchRequest): ChatSearchResponse {
+  search(request: ChatSearchRequest): Promise<ChatSearchResponse> {
     return this.searcher.search(request)
   }
 
@@ -2092,6 +2103,9 @@ export class InboxChatService {
     if (threadId && (event.type === 'session.model.selected' || event.type === 'session.agent.selected')) {
       const parent = this.subagentParents.get(`${serviceTargetKey(target)}\n${threadId}`)
       if (parent && this.subscribed.has(parent)) this.dependencies.send({ type: 'messages', threadId: parent })
+    }
+    if (threadId && SEARCH_EVENTS.has(event.type) && this.dependencies.store.get(threadId)) {
+      this.searcher.changed(threadId, event.type === 'session.revert.committed')
     }
     if (threadId && event.type === 'session.renamed') {
       const read = this.titleReads.get(threadId)

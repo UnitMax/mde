@@ -247,16 +247,17 @@ opened threads); MDE does not write them to disk. Prompts and answers you send g
 which stores them in OpenCode's own data and forwards them to the model provider you chose, as
 OpenCode does in a terminal.
 
-The Inbox's search over all threads (Ctrl+Shift+F) is the exception to opening a thread to read it: while
-the search overlay is open, the main process reads the user and assistant text of the messages of every
-thread that is not parked (parked threads too only when Settings → OpenCode → Search parked threads is on)
-from the service, newest thread first, and keeps that text in memory so that searching is fast, up to a
-fixed total; older threads past it are not read. Tool calls, reasoning and command output are not retained in
-the search index, although message pages containing them reach the main process before it extracts
-user and assistant text. The index is never intentionally written to disk or logged, is sent only to
-the renderer as short snippets of the matches, and is dropped when a thread is removed or MDE quits.
-Reading stops about 30 seconds after the search overlay closes; the main process keeps the text read so
-far for later searches.
+The search of the Inbox's thread list is the exception to opening a thread to read it: it also finds what was written in the
+conversations, so the main process reads the user and assistant text of the messages of every thread that is not
+parked (parked threads too only when Settings → Inbox → Search parked threads is on, or while you search among parked
+threads or those of running sandboxes) from the service and keeps that text in memory. For a service MDE is connected to this happens in the background, shortly after
+connecting and again after each turn, whether or not you search; it does not start OpenCode for it. Entering the search field
+reads the threads of the other services too, which can start OpenCode there but never a stopped sandbox, and that reading stops
+about 30 seconds after the last search. The newest threads are read first, up to a fixed total; older ones past it are not
+read. Tool calls, reasoning, attached files and command output are not retained, although message pages containing them
+reach the main process before it extracts the user and assistant text. The text is never intentionally written to disk
+or logged, is sent only to the renderer as short passages around the matches, and is dropped when a thread is removed or
+MDE quits.
 
 While the thread list's **Preview line** is on, the main process reads a conversation's newest 20 messages (3 when
 those are too large) from the same service after each turn ends, fails, is stopped or asks something, and once per

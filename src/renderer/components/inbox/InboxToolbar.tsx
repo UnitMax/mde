@@ -1,7 +1,8 @@
 import type { RefObject } from 'react'
-import { Layers, ListFilter, PenSquare, Search, X } from 'lucide-react'
+import { Layers, ListFilter, PenSquare, X } from 'lucide-react'
 import type { InboxFolder } from '@shared/types'
 import { InboxMoreMenu } from '@/components/inbox/InboxMoreMenu'
+import { InboxSearchField } from '@/components/inbox/InboxSearchField'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import {
   DropdownMenu,
@@ -93,8 +94,6 @@ function ActiveFilter({
 export function InboxToolbar({
   newThreadActive,
   onNewThread,
-  query,
-  onQueryChange,
   searchRef,
   filter,
   onFilterChange,
@@ -107,8 +106,6 @@ export function InboxToolbar({
   /** The new-thread page is the one showing. */
   newThreadActive: boolean
   onNewThread: () => void
-  query: string
-  onQueryChange: (query: string) => void
   searchRef: RefObject<HTMLInputElement>
   filter: InboxFilter
   onFilterChange: (filter: InboxFilter) => void
@@ -126,40 +123,7 @@ export function InboxToolbar({
   return (
     <>
       <div className="app-drag flex items-center gap-0.5 px-1 pt-0.5">
-        <div className="relative min-w-0 flex-1">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
-          <input
-            ref={searchRef}
-            type="text"
-            data-testid="inbox-search-field"
-            aria-label="Search inbox"
-            placeholder="Search"
-            value={query}
-            onChange={(event) => onQueryChange(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape') return
-              event.stopPropagation()
-              // The first Escape clears what was typed, the next leaves the field.
-              if (query) onQueryChange('')
-              else event.currentTarget.blur()
-            }}
-            className="h-7 w-full min-w-0 rounded-md border border-transparent bg-hover pl-8 pr-7 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-line-strong focus:bg-elevated"
-          />
-          {query.length > 0 && (
-            <button
-              type="button"
-              aria-label="Clear search"
-              title="Clear search"
-              onClick={() => {
-                onQueryChange('')
-                searchRef.current?.focus()
-              }}
-              className="absolute right-1 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-fg-subtle transition-colors hover:bg-active hover:text-fg"
-            >
-              <X aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+        <InboxSearchField fieldRef={searchRef} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button

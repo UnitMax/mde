@@ -36,12 +36,6 @@ function thread(overrides: Partial<InboxThread> = {}): InboxThread {
 }
 
 describe('inbox list helpers', () => {
-  it('finds threads by their custom name or their current OpenCode title', () => {
-    const custom = thread({ customTitle: 'Release checklist' })
-    expect(visibleInboxThreads([custom], 'all', 'checklist')).toEqual([custom])
-    expect(visibleInboxThreads([custom], 'all', 'login')).toEqual([custom])
-  })
-
   it('shows compact ages while retaining full dates separately', () => {
     const now = Date.UTC(2026, 0, 1)
     expect(sessionAge(now, now)).toBe('Just now')
@@ -62,18 +56,10 @@ describe('inbox list helpers', () => {
 
   it('filters by mailbox and sorts newest first', () => {
     const ids = (filter: Parameters<typeof visibleInboxThreads>[1]) =>
-      visibleInboxThreads(threads, filter, '').map((item) => item.id)
+      visibleInboxThreads(threads, filter).map((item) => item.id)
     expect(ids('all')).toEqual(['ses_unread', 'ses_question', 'ses_read'])
     expect(ids('unread')).toEqual(['ses_unread', 'ses_question'])
     expect(ids('archived')).toEqual(['ses_archived'])
-  })
-
-  it('searches title, folder, branch and model', () => {
-    const ids = (query: string) => visibleInboxThreads(threads, 'all', query).map((item) => item.id)
-    expect(ids('feature')).toEqual(['ses_unread'])
-    expect(ids('anthropic')).toEqual(['ses_question'])
-    expect(ids('read work')).toEqual(['ses_unread', 'ses_read'])
-    expect(ids('nothing-matches')).toEqual([])
   })
 
   it('puts pinned threads first, then sorts each group by activity with a stable tie break', () => {
@@ -85,24 +71,23 @@ describe('inbox list helpers', () => {
       thread({ id: 'ses_pin_new', lastActivityAt: 20, pinned: true }),
     ]
     const expected = ['ses_pin_new', 'ses_pin_b', 'ses_pin_a', 'ses_new', 'ses_old']
-    expect(visibleInboxThreads(list, 'all', '').map((item) => item.id)).toEqual(expected)
-    expect(visibleInboxThreads([...list].reverse(), 'all', '').map((item) => item.id)).toEqual(expected)
+    expect(visibleInboxThreads(list, 'all').map((item) => item.id)).toEqual(expected)
+    expect(visibleInboxThreads([...list].reverse(), 'all').map((item) => item.id)).toEqual(expected)
     expect(list[0]?.id).toBe('ses_new')
   })
 
-  it('keeps pins subject to search, unread and parked filters', () => {
+  it('keeps pins subject to the unread and parked filters', () => {
     const list = [
       thread({ id: 'ses_read', pinned: true, readAt: 20 }),
       thread({ id: 'ses_question', pinned: true, status: 'attention', attentionReason: 'question', readAt: 20 }),
       thread({ id: 'ses_parked', pinned: true, archived: true }),
       thread({ id: 'ses_match', pinned: true, title: 'Parser' }),
     ]
-    const ids = (filter: Parameters<typeof visibleInboxThreads>[1], query = '') =>
-      visibleInboxThreads(list, filter, query).map((item) => item.id)
+    const ids = (filter: Parameters<typeof visibleInboxThreads>[1]) =>
+      visibleInboxThreads(list, filter).map((item) => item.id)
     expect(ids('all')).toEqual(['ses_read', 'ses_question', 'ses_match'])
     expect(ids('unread')).toEqual(['ses_question', 'ses_match'])
     expect(ids('archived')).toEqual(['ses_parked'])
-    expect(ids('all', 'parser')).toEqual(['ses_match'])
   })
 
   it('counts unread threads outside the archive', () => {
@@ -117,11 +102,10 @@ describe('inbox list helpers', () => {
       thread({ id: 'ses_read', readAt: 20 }),
       thread({ id: 'ses_parked', status: 'attention', archived: true }),
     ]
-    expect(visibleInboxThreads(list, 'unread', '').map((item) => item.id))
+    expect(visibleInboxThreads(list, 'unread').map((item) => item.id))
       .toEqual(['ses_unread', 'ses_question', 'ses_permission'])
-    expect(visibleInboxThreads(list, 'unread', 'approve').map((item) => item.id)).toEqual(['ses_permission'])
     const resolved = list.map((item) => item.status === 'attention' ? { ...item, status: 'working' as const } : item)
-    expect(visibleInboxThreads(resolved, 'unread', '').map((item) => item.id)).toEqual(['ses_unread'])
+    expect(visibleInboxThreads(resolved, 'unread').map((item) => item.id)).toEqual(['ses_unread'])
   })
 
   it('labels folders, models and statuses', () => {

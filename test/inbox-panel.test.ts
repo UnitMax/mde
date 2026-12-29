@@ -11,7 +11,7 @@ import { useInboxView } from '../src/renderer/store/inbox-view'
 import { useSandboxStatus } from '../src/renderer/store/sandbox-status'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { messageInput, pressMessageKey } from './helpers/chat-input'
-import { openInboxFilterMenu, openInboxSearch, showInboxThreads } from './helpers/inbox-toolbar'
+import { foundTitles, openInboxFilterMenu, openInboxSearch, showInboxThreads } from './helpers/inbox-toolbar'
 
 const roots: Root[] = []
 const setRead = vi.fn(async () => null)
@@ -450,9 +450,10 @@ describe('Inbox', () => {
       setter.call(search, 'feature')
       search.dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')).not.toBeNull()
-    expect(panel.querySelector('[data-testid="inbox-thread-ses_two"]')).toBeNull()
+    expect(foundTitles(panel)).toEqual(['ses_one'])
+    expect(panel.querySelector('[data-testid="inbox-thread-list"]')!.getAttribute('aria-hidden')).toBe('true')
     await act(async () => panel.querySelector<HTMLButtonElement>('[aria-label="Clear search"]')!.click())
+    expect(panel.querySelector('[data-testid="inbox-thread-list"]')!.hasAttribute('aria-hidden')).toBe(false)
     expect(search.value).toBe('')
     expect(document.activeElement).toBe(search)
     expect(panel.querySelector('[aria-label="Clear search"]')).toBeNull()
@@ -469,7 +470,7 @@ describe('Inbox', () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), 'zebra')
       field().dispatchEvent(new Event('input', { bubbles: true }))
     })
-    expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')).toBeNull()
+    expect(foundTitles(panel)).toEqual([])
     const escape = (): Promise<void> => act(async () => void field().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
     await escape()
     expect(field().value).toBe('')

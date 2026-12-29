@@ -1,6 +1,6 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { InboxThread } from '../src/shared/types'
-import { InboxSearch, SEARCH_HITS_PER_THREAD, SEARCH_MAX_RESULTS, SEARCH_MAX_TOTAL_CHARS, snippet } from '../src/main/inbox/search'
+import { InboxSearch, SEARCH_BACKGROUND_DELAY_MS, SEARCH_HITS_PER_THREAD, SEARCH_MAX_RESULTS, SEARCH_MAX_TOTAL_CHARS, snippet } from '../src/main/inbox/search'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 
 const wsl = { kind: 'wsl' as const, distro: 'Ubuntu-24.04' }
@@ -32,11 +32,11 @@ function setup(threads: InboxThread[], handler: Handler) {
     return result
   })
   const search = new InboxSearch({ client: { request }, store: { list: () => list }, enabled: () => true, now: () => now })
-  const settle = async (query = '', includeParked = false): Promise<ReturnType<InboxSearch['search']>> => {
-    let answer = search.search({ query, includeParked })
-    for (let tries = 0; answer.indexed < answer.total && tries < 50; tries += 1) {
+  const settle = async (query = '', includeParked = false): Promise<Awaited<ReturnType<InboxSearch['search']>>> => {
+    let answer = await search.search({ query, includeParked })
+    for (let tries = 0; answer.reading && tries < 200; tries += 1) {
       await new Promise((resolve) => setTimeout(resolve, 0))
-      answer = search.search({ query, includeParked })
+      answer = await search.search({ query, includeParked })
     }
     return answer
   }
@@ -45,17 +45,24 @@ function setup(threads: InboxThread[], handler: Handler) {
 
 describe('snippet', () => {
   it('cuts the text around the match and says where it was cut', () => {
-    const text = `${'a'.repeat(100)} needle ${'b'.repeat(200)}`
-    const cut = snippet(text, 101, 6)
+    const text = `${'a'.repeat(300)} needle ${'b'.repeat(600)}`
+    const cut = snippet(text, 301, 6)
     expect(cut.match).toBe('needle')
     expect(cut.before.startsWith('…')).toBe(true)
     expect(cut.after.endsWith('…')).toBe(true)
-    expect(cut.before.length).toBeLessThan(60)
-    expect(cut.after.length).toBeLessThan(110)
+    expect(cut.before.length).toBeLessThan(130)
+    expect(cut.after.length).toBeLessThan(290)
   })
 
   it('keeps a short text whole and folds line breaks into spaces', () => {
     expect(snippet('first line\nthe needle\n\nlast', 15, 6)).toEqual({ before: 'first line the ', match: 'needle', after: ' last' })
+  })
+
+  it('leaves out the Markdown marks around the match, but not what only looks like them', () => {
+    const text = '## Fixed\nThe **big** needle is in `src/a.ts`, see [the docs](https://example.com/x). Not src/**/b.ts or __init__.'
+    expect(snippet(text, text.indexOf('needle'), 6)).toEqual({
+      before: 'Fixed The big ', match: 'needle', after: ' is in src/a.ts, see the docs. Not src/**/b.ts or __init__.',
+    })
   })
 })
 
@@ -98,13 +105,13 @@ describe('InboxSearch', () => {
 
   it('has nothing to list for an empty query, but starts reading and reports how far it is', async () => {
     const { search, settle } = setup([thread('ses_a'), thread('ses_b')], () => ({ data: [user('msg_1', 'needle')] }))
-    expect(search.search({ query: '  ' })).toMatchObject({ results: [], total: 2 })
+    expect(await search.search({ query: '  ' })).toMatchObject({ results: [], total: 2, reading: true })
     expect(await settle('')).toMatchObject({ results: [], indexed: 2, total: 2 })
   })
 
   it('answers with what is read so far while the rest is still being read', async () => {
     const { search } = setup([thread('ses_a')], () => ({ data: [user('msg_1', 'needle')] }))
-    expect(search.search({ query: 'needle' })).toMatchObject({ results: [], indexed: 0, total: 1 })
+    expect(await search.search({ query: 'needle' })).toMatchObject({ results: [], indexed: 0, total: 1, reading: true })
   })
 
   it('reads a thread again once it has had activity, and not before', async () => {
@@ -133,13 +140,11 @@ describe('InboxSearch', () => {
     const { settle, request, advance } = setup([thread('ses_bad', { lastActivityAt: 2_000 }), thread('ses_ok')], (id) =>
       id === 'ses_bad' && broken ? new Error('The OpenCode service is not reachable.') : { data: [user('msg_1', 'needle')] })
     const answer = await settle('needle')
-    expect(answer).toMatchObject({ indexed: 2, total: 2 })
+    expect(answer).toMatchObject({ indexed: 2, total: 2, unread: 1 })
     expect(answer.results.map((result) => result.threadId)).toEqual(['ses_ok'])
     broken = false
     advance(31_000)
     await settle('needle')
-    // The thread counts as read while it is read again, so the new text shows with the next question.
-    await new Promise((resolve) => setTimeout(resolve, 5))
     expect(request).toHaveBeenCalledTimes(3)
     expect((await settle('needle')).results.map((result) => result.threadId)).toEqual(['ses_bad', 'ses_ok'])
   })
@@ -156,7 +161,7 @@ describe('InboxSearch', () => {
     const { settle } = setup(threads, () => ({ data: [user('msg_1', 'needle')] }))
     const answer = await settle('needle')
     expect(answer.results).toHaveLength(SEARCH_MAX_RESULTS)
-    expect(answer.truncated).toBe(true)
+    expect(answer.matched).toBe(SEARCH_MAX_RESULTS + 5)
   })
 
   it('asks again in smaller pages when a page is more than the client accepts', async () => {
@@ -187,7 +192,7 @@ describe('InboxSearch', () => {
   })
 
   it('holds at most so much text for all threads, the newest first, and says how many older ones are left out', async () => {
-    // Each thread fills its own most (2,000,000 characters, in two messages of the most a message keeps), so the total fits 25.
+    // Each thread fills its own most (2,000,000 characters, in two messages of the most a message keeps), so the total fits 12.
     const half = 'x'.repeat(1_000_000)
     const threads = Array.from({ length: 30 }, (_, index) => thread(`ses_${index}`, { lastActivityAt: 10_000 - index }))
     const { settle, request } = setup(threads, () => ({ data: [user('msg_2', `needle${half.slice(6)}`), user('msg_1', half)] }))
@@ -196,20 +201,20 @@ describe('InboxSearch', () => {
     expect(answer).toMatchObject({ indexed: held, total: held, leftOut: 30 - held })
     expect(answer.results.map((result) => result.threadId)).toEqual(threads.slice(0, held).map((item) => item.id))
     // Threads read side by side may each start before the others are counted; one read past the total is let go again.
-    expect(request.mock.calls.length).toBeLessThan(held + 3)
+    expect(request.mock.calls.length).toBeLessThan(held + 7)
   })
 
   it('cuts the oldest messages of the thread that reaches the total, keeping its newest', async () => {
     const half = 'x'.repeat(1_000_000)
-    const threads = Array.from({ length: 26 }, (_, index) => thread(`ses_${index}`, { lastActivityAt: 10_000 - index }))
-    const { settle } = setup(threads, (id) => id === 'ses_24'
+    const threads = Array.from({ length: 13 }, (_, index) => thread(`ses_${index}`, { lastActivityAt: 10_000 - index }))
+    const { settle } = setup(threads, (id) => id === 'ses_11'
       ? { data: [user('msg_3', 'the newest needle'), user('msg_2', half), user('msg_1', `needle${half.slice(6)}`)] }
       : { data: [user('msg_2', half), user('msg_1', half)] })
-    // The first 24 threads hold 48,000,000 characters; the 25th gets the 2,000,000 left, its newest message first.
+    // The first 11 threads hold 22,000,000 characters; the 12th gets the 2,000,000 left, its newest message first.
     const answer = await settle('needle')
-    expect(answer).toMatchObject({ indexed: 25, leftOut: 1 })
+    expect(answer).toMatchObject({ indexed: 12, leftOut: 1 })
     // Only its newest needle is held: the start of the oldest message, with the other needle, was cut away.
-    expect(answer.results).toEqual([expect.objectContaining({ threadId: 'ses_24', hitCount: 1, hits: [expect.objectContaining({ messageId: 'msg_3' })] })])
+    expect(answer.results).toEqual([expect.objectContaining({ threadId: 'ses_11', hitCount: 1, hits: [expect.objectContaining({ messageId: 'msg_3' })] })])
   })
 
   it('stops reading when nobody has asked for a while, and goes on with the next question', async () => {
@@ -223,12 +228,187 @@ describe('InboxSearch', () => {
     })
     search.search({ query: '' })
     for (let tick = 0; tick < 10; tick += 1) await new Promise((resolve) => setTimeout(resolve, 0))
-    expect(request.mock.calls.length).toBeLessThanOrEqual(3)
+    expect(request.mock.calls.length).toBeLessThanOrEqual(6)
     expect((await settle('needle')).results).toHaveLength(10)
   })
 
-  it('is empty where the Inbox is not available', () => {
+  it('is empty where the Inbox is not available', async () => {
     const search = new InboxSearch({ client: { request: vi.fn() }, store: { list: () => [thread('ses_a')] }, enabled: () => false, now: () => 1 })
-    expect(search.search({ query: 'needle' })).toEqual({ results: [], indexed: 0, total: 0, truncated: false, leftOut: 0 })
+    expect(await search.search({ query: 'needle' })).toEqual({ results: [], matched: 0, indexed: 0, total: 0, reading: false, unread: 0, leftOut: 0 })
+  })
+
+  it('finds a message with every word of the query, wherever they stand, and not one that lacks one', async () => {
+    const { settle } = setup([thread('ses_a'), thread('ses_b')], (id) => ({ data: [user('msg_1', id === 'ses_a' ? 'The DNS of the gate' : 'Only the gate')] }))
+    const answer = await settle('gate dns')
+    expect(answer.results.map((result) => result.threadId)).toEqual(['ses_a'])
+  })
+
+  it('lists the phrase before its words apart, a whole word before a part of one, and of equals the newest', async () => {
+    const texts: Record<string, string> = {
+      ses_inside: 'it reports back', ses_new: 'a port', ses_old: 'the port', ses_start: 'some ports',
+    }
+    const { settle } = setup([
+      thread('ses_inside', { lastActivityAt: 9_000 }), thread('ses_start', { lastActivityAt: 8_000 }),
+      thread('ses_new', { lastActivityAt: 2_000 }), thread('ses_old', { lastActivityAt: 1_000 }),
+    ], (id) => ({ data: [user('msg_1', texts[id]!)] }))
+    expect((await settle('port')).results.map((result) => result.threadId)).toEqual(['ses_new', 'ses_old', 'ses_start', 'ses_inside'])
+  })
+
+  it('looks through only the threads it is given, and still reads all', async () => {
+    const { search, settle } = setup([thread('ses_a'), thread('ses_b')], () => ({ data: [user('msg_1', 'needle')] }))
+    await settle()
+    const answer = await search.search({ query: 'needle', only: ['ses_b'] })
+    expect(answer).toMatchObject({ matched: 1, total: 2, results: [{ threadId: 'ses_b' }] })
+  })
+
+  it('finds the same whether the query is typed letter by letter or at once, and after going back', async () => {
+    const texts = ['need less', 'a needle', 'NEEDLES and pins', 'nothing', 'knee deep, needle']
+    const threads = texts.map((_, index) => thread(`ses_${index}`, { lastActivityAt: 100 - index }))
+    const make = () => setup(threads, (id) => ({ data: [user('msg_1', texts[Number(id.slice(4))]!)] }))
+    const typed = make()
+    await typed.settle()
+    for (const query of ['n', 'ne', 'need', 'needle', 'needle p', 'needle pins', 'needle', 'nee', 'pins needle', 'x', 'nothing']) {
+      const once = make()
+      expect((await typed.settle(query)).results, query).toEqual((await once.settle(query)).results)
+    }
+  })
+
+  it('does not go by an earlier search for a thread that was read again since', async () => {
+    let text = 'a hay'
+    const { settle, list } = setup([thread('ses_a')], () => ({ data: [user('msg_1', text)] }))
+    expect((await settle('need')).results).toEqual([])
+    text = 'a needle'
+    list[0] = thread('ses_a', { lastActivityAt: 2_000 })
+    expect((await settle('needle')).results).toHaveLength(1)
+  })
+
+  it('drops a search that a newer one replaces, without holding the process up', async () => {
+    // Enough text that looking through it takes several slices.
+    const filler = 'the quick brown fox jumps over the lazy dog '.repeat(20_000)
+    const threads = Array.from({ length: 12 }, (_, index) => thread(`ses_${index}`, { lastActivityAt: 100 - index }))
+    const { search, settle } = setup(threads, () => ({ data: [user('msg_2', `${filler}needle`), user('msg_1', filler)] }))
+    await settle()
+    const first = search.search({ query: 'dog needle' })
+    const second = search.search({ query: 'needle' })
+    expect((await second).matched).toBe(12)
+    // Whether it was done before the second came is a matter of speed; a wrong answer is not.
+    expect([0, 12]).toContain((await first).matched)
+  })
+
+  it('does not take part of a file or a tool call for text', async () => {
+    const { settle } = setup([thread('ses_a')], () => ({
+      data: [{ ...user('msg_2', 'see this'), files: [{ mime: 'text/plain', name: 'needle.txt', data: 'bmVlZGxl' }] }, { ...agent('msg_1'), content: [tool] }],
+    }))
+    expect((await settle('needle')).results).toEqual([])
+    expect((await settle('see this')).results).toHaveLength(1)
+  })
+})
+
+describe('reading more of a thread that was read before', () => {
+  const turns = (count: number) => Array.from({ length: count }, (_, index) => user(`msg_${count - index}`, `message ${count - index}`))
+  /** A service that pages through `messages`, newest first. */
+  const service = (messages: () => ReturnType<typeof user>[]) => (_id: string, req: ServiceRequest) => {
+    const from = Number(req.query?.cursor ?? 0)
+    const limit = Number(req.query?.limit)
+    return { data: messages().slice(from, from + limit), cursor: { next: String(from + limit) } }
+  }
+
+  it('asks only for what is new, and keeps the rest', async () => {
+    let messages = turns(120)
+    const { settle, request, list } = setup([thread('ses_a')], service(() => messages))
+    await settle()
+    const before = request.mock.calls.length
+    messages = [user('msg_121', 'a needle'), ...messages]
+    list[0] = thread('ses_a', { lastActivityAt: 2_000 })
+    expect((await settle('needle')).results[0]?.hits[0]?.messageId).toBe('msg_121')
+    expect(request.mock.calls.slice(before).map((call) => call[2]?.query?.limit)).toEqual(['10'])
+    expect((await settle('message')).results[0]?.hitCount).toBe(120)
+  })
+
+  it('goes back as far as it has to after a long turn', async () => {
+    let messages = turns(20)
+    const { settle, request, list } = setup([thread('ses_a')], service(() => messages))
+    await settle()
+    const before = request.mock.calls.length
+    messages = turns(600)
+    list[0] = thread('ses_a', { lastActivityAt: 2_000 })
+    expect((await settle('message')).results[0]?.hitCount).toBe(600)
+    // A small page first, then whole ones up to the first message that is known.
+    expect(request.mock.calls.slice(before).map((call) => call[2]?.query?.limit)).toEqual(['10', ...Array.from({ length: 12 }, () => '50')])
+  })
+
+  it('takes over a reply that has grown, and lets go of messages a revert took away', async () => {
+    let messages = [agent('msg_3', 'half a repl'), user('msg_2', 'question'), user('msg_1', 'start')] as ReturnType<typeof user>[]
+    const { search, settle, list } = setup([thread('ses_a')], service(() => messages))
+    await settle()
+    messages = [agent('msg_3', 'half a reply, now whole') as unknown as ReturnType<typeof user>, ...messages.slice(1)]
+    list[0] = thread('ses_a', { lastActivityAt: 2_000 })
+    expect((await settle('whole')).results).toHaveLength(1)
+    messages = messages.slice(1)
+    search.changed('ses_a', true)
+    expect((await settle('whole')).results).toEqual([])
+    expect((await settle('question')).results).toHaveLength(1)
+  })
+})
+
+describe('reading in the background', () => {
+  beforeEach(() => void vi.useFakeTimers())
+  afterEach(() => void vi.useRealTimers())
+  const wait = (): Promise<unknown> => vi.advanceTimersByTimeAsync(SEARCH_BACKGROUND_DELAY_MS + 50)
+  const read = (request: ReturnType<typeof setup>['request']): unknown[] => request.mock.calls.map((call) => call[2]?.params?.sessionID)
+
+  it('reads the threads of a service MDE is connected to, and no others', async () => {
+    const { search, request } = setup([thread('ses_a'), thread('ses_b', { target: { kind: 'native' } }), thread('ses_parked', { archived: true })], () => ({ data: [user('msg_1', 'needle')] }))
+    await wait()
+    expect(read(request)).toEqual([])
+    search.connected(wsl)
+    // The conversation being opened goes first.
+    expect(read(request)).toEqual([])
+    await wait()
+    expect(read(request)).toEqual(['ses_a'])
+    expect((await search.search({ query: 'needle' })).results.map((result) => result.threadId)).toEqual(['ses_a'])
+    search.stop()
+  })
+
+  it('reads a thread again after a turn, before anyone searches', async () => {
+    const { search, request, list } = setup([thread('ses_a')], () => ({ data: [user('msg_1', 'needle')] }))
+    search.connected(wsl)
+    await wait()
+    list[0] = thread('ses_a', { lastActivityAt: 2_000 })
+    search.changed('ses_a')
+    await wait()
+    expect(read(request)).toEqual(['ses_a', 'ses_a'])
+    await wait()
+    expect(request).toHaveBeenCalledTimes(2)
+    search.stop()
+  })
+
+  it('does not go on asking a service that fails, and tries again once it is back', async () => {
+    const { search, request } = setup([thread('ses_a')], () => new Error('The OpenCode service is not reachable.'))
+    search.connected(wsl)
+    await wait()
+    await wait()
+    expect(request).toHaveBeenCalledTimes(1)
+    search.connected(wsl)
+    await wait()
+    expect(request).toHaveBeenCalledTimes(2)
+    search.stop()
+  })
+
+  it('reads nothing more of a stopped sandbox, or once MDE quits', async () => {
+    const sandbox = { kind: 'sandbox' as const, sandbox: 'sbx_1' }
+    const { search, request, list } = setup([thread('ses_a', { target: sandbox })], () => ({ data: [user('msg_1', 'needle')] }))
+    search.connected(sandbox)
+    await wait()
+    expect(request).toHaveBeenCalledTimes(1)
+    search.disconnected(sandbox)
+    list[0] = thread('ses_a', { target: sandbox, lastActivityAt: 2_000 })
+    search.changed('ses_a')
+    await wait()
+    expect(request).toHaveBeenCalledTimes(1)
+    search.connected(sandbox)
+    search.stop()
+    await wait()
+    expect(request).toHaveBeenCalledTimes(1)
   })
 })

@@ -14,7 +14,7 @@ export type ShortcutGroupId = 'everywhere' | 'inbox' | 'message' | 'terminal' | 
 
 export type ShortcutId =
   | 'view-todo' | 'switcher' | 'find' | 'rename' | 'zoom-in' | 'zoom-out' | 'zoom-reset'
-  | 'new-thread' | 'search-threads' | 'go-to-file' | 'focus-message' | 'toggle-sidebar' | 'toggle-terminal' | 'git-graph'
+  | 'new-thread' | 'go-to-file' | 'focus-message' | 'toggle-sidebar' | 'toggle-terminal' | 'git-graph'
   | 'live-view' | 'back' | 'forward' | 'quote' | 'ask-side'
   | 'newline' | 'send-background' | 'save-draft' | 'next-agent' | 'dictate' | 'quote-up' | 'quote-down'
   | 'terminal-fullscreen' | 'terminal-newline'
@@ -76,7 +76,7 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   command('view-todo', 'everywhere', 'Go to To Do', EVERY_PLACE, ['F7'], { main: true, detail: 'In the sidebar; press it again there to hide it', keywords: 'open view show hide tasks todo list' }),
   command('toggle-terminal', 'everywhere', 'Show or hide the terminal', EVERY_PLACE, ['F11'], { main: true, detail: 'In the sidebar, the bottom panel or dropped down', keywords: 'drop-down shell' }),
 
-  command('find', 'everywhere', 'Find', [...IN_INBOX, 'todo'], ['Mod+F'], { detail: 'In the open thread, file, Git graph or To Do', keywords: 'search' }),
+  command('find', 'everywhere', 'Find', [...IN_INBOX, 'todo'], ['Mod+F'], { detail: 'In the open thread, file, Git graph or To Do; in the thread list and with no thread open, all threads', keywords: 'search all threads conversations' }),
   command('rename', 'everywhere', 'Rename', INBOX_AND_TERMINAL, ['F2'], { detail: 'The selected thread or terminal tab' }),
   command('zoom-in', 'everywhere', 'Zoom in', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+Plus'], { main: true, keywords: 'bigger larger' }),
   command('zoom-out', 'everywhere', 'Zoom out', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+Minus'], { main: true, keywords: 'smaller' }),
@@ -84,7 +84,6 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
 
   command('switcher', 'inbox', 'Switch thread', INBOX_AND_TERMINAL, ['Mod+O'], { keywords: 'switcher another go to' }),
   command('new-thread', 'inbox', 'New thread', INBOX_AND_TERMINAL, ['Ctrl+N'], { macKeys: ['Ctrl+N'], keywords: 'start chat' }),
-  command('search-threads', 'inbox', 'Search all threads', INBOX_AND_TERMINAL, ['Mod+Shift+F'], { keywords: 'find text' }),
   command('go-to-file', 'inbox', 'Go to file', IN_INBOX, ['Mod+P'], { keywords: 'open picker' }),
   command('focus-message', 'inbox', 'Focus the message box', WHOLE_INBOX, ['F9'], { main: true, detail: 'Press it again to go to the terminal', keywords: 'keyboard composer' }),
   command('toggle-sidebar', 'inbox', 'Show or hide the sidebar', WHOLE_INBOX, ['F10'], { main: true, detail: 'With files, terminal and browser', keywords: 'right' }),

@@ -32,7 +32,7 @@ export interface TerminalSettings {
    * may open (local ones and the allowed hosts; others still go to the system browser).
    */
   linkClick: BrowserLinkClick
-  /** Whether search over all Inbox threads (Ctrl+Shift+F) also reads parked threads. */
+  /** Whether the thread list's search finds parked threads too, by title and by what is in them. */
   searchParkedThreads: boolean
 }
 

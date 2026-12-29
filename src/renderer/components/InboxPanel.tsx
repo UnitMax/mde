@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ComponentProps, type MouseEvent } from 'react'
 import {
   AlarmClock,
   AlarmClockOff,
@@ -20,7 +20,8 @@ import {
   Trash2,
   X
 } from 'lucide-react'
-import type { InboxThread } from '@shared/types'
+import type { ChatSearchHit, InboxThread } from '@shared/types'
+import type { SearchTerms } from '@shared/text-search'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { InboxChangesBadge } from '@/components/inbox/InboxChanges'
 import { SandboxThreadMark } from '@/components/inbox/SandboxThreadMark'
@@ -30,7 +31,9 @@ import { notifyActionError } from '@/lib/toasts'
 import { refreshSandboxStatus, useRunningSandboxes, useSandboxStatus, useSandboxSummary } from '@/store/sandbox-status'
 import { DeleteThreadsDialog } from '@/components/inbox/DeleteThreadsDialog'
 import { InboxDraftsSection, SECTION_HEADER } from '@/components/inbox/InboxDrafts'
+import { InboxSearchResults, type SearchRow } from '@/components/inbox/InboxSearchResults'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
+import { SearchMarks } from '@/components/inbox/SearchMarks'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
 import { ThreadHoverCard } from '@/components/inbox/ThreadHoverCard'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
@@ -73,13 +76,17 @@ import { inTodo } from '@/lib/todo'
 import { draftProject, draftsInProject, visibleDrafts } from '@/lib/inbox-drafts'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useInboxLock } from '@/lib/inbox-root'
+import { findQuery, rowPassage } from '@/lib/inbox-search'
 import { cn } from '@/lib/utils'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxChanges, threadChangesKey } from '@/store/inbox-changes'
 import { useInboxDrafts } from '@/store/inbox-drafts'
+import { useInboxFind } from '@/store/inbox-find'
+import { useInboxSearch, useInboxSearching } from '@/store/inbox-search'
 import { useInboxView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 import { isShortcut } from '@/store/shortcuts'
+import { getTerminalSettings, subscribeTerminalSettings } from '@/terminal/terminal-settings'
 
 /** Re-renders on an interval so "5m ago" labels stay current. */
 export function useInboxClock(): number {
@@ -224,7 +231,13 @@ const InboxThreadRow = memo(function InboxThreadRow({
   preview,
   onSelect,
   onFork,
-  onDelete
+  onDelete,
+  resultId,
+  active = false,
+  terms = null,
+  hint,
+  hit,
+  hitCount = 0
 }: {
   thread: InboxThread
   selected: boolean
@@ -240,11 +253,26 @@ const InboxThreadRow = memo(function InboxThreadRow({
   showProject: boolean
   /** The row has a second line with the start of the thread's last reply. */
   preview: boolean
-  onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>) => void
+  /** `hit` is the message a search found, to open the thread at. */
+  onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>, hit?: ChatSearchHit) => void
   onFork: (thread: InboxThread) => void
   /** Asks about deleting the thread, or all selected ones when it is one of them. */
   onDelete: (thread: InboxThread) => void
+  /** Set for a result of the search: the element ID of its button. The card beside the results stands in for the hover card. */
+  resultId?: string
+  /** The highlighted result. */
+  active?: boolean
+  terms?: SearchTerms | null
+  /** What a result was found by, when its title does not say it. */
+  hint?: string
+  /** The message a result was found by, shown under the title. */
+  hit?: ChatSearchHit
+  /** How many messages of the thread were found. */
+  hitCount?: number
 }): JSX.Element {
+  const result = resultId !== undefined
+  // A thread can be in both tiers of the results, so the second one's test IDs say which it is.
+  const testId = hit ? `inbox-search-hit-${thread.id}` : `inbox-thread-${thread.id}`
   const setRead = useWorkspace((state) => state.setInboxThreadRead)
   const setArchived = useWorkspace((state) => state.setInboxThreadArchived)
   const setPinned = useWorkspace((state) => state.setInboxThreadPinned)
@@ -305,26 +333,28 @@ const InboxThreadRow = memo(function InboxThreadRow({
               clear border of the same width, so opening one moves nothing. */}
           <div
             ref={setRowElement}
+            data-search-row={result || undefined}
             className={cn(
               'group relative rounded-md border',
               multiSelected
                 ? 'border-transparent bg-active ring-1 ring-inset ring-accent'
-                : selected
+                : (result ? active : selected)
                   ? 'soft-card bg-elevated'
                   : 'border-transparent hover:bg-hover',
             )}
           >
-          {!multiSelected && <ThreadHoverCard thread={thread} anchor={rowElement} project={project} branch={branch} hasDraft={hasDraft} />}
+          {!multiSelected && !result && <ThreadHoverCard thread={thread} anchor={rowElement} project={project} branch={branch} hasDraft={hasDraft} />}
           {/* One line: the title, where it runs when that is not the project's own checkout, and what is going on in it or
               how long ago it last did something. Everything else about the thread is in the hover card. */}
           <button
             type="button"
-            data-testid={`inbox-thread-${thread.id}`}
+            data-testid={testId}
+            {...(result ? { id: resultId, role: 'option', 'aria-selected': active, tabIndex: -1 } : {})}
             data-unread={unread || undefined}
             aria-current={selected || undefined}
             aria-label={multiSelected ? `${title}, selected` : undefined}
-            onClick={(event) => onSelect(thread, event)}
-            className={cn('flex w-full min-w-0 cursor-pointer flex-col justify-center rounded pl-4 pr-2 text-left', preview ? 'gap-px py-1.5' : 'h-[30px]')}
+            onClick={(event) => onSelect(thread, event, hit)}
+            className={cn('flex w-full min-w-0 cursor-pointer flex-col justify-center rounded pl-4 pr-2 text-left', hit ? 'pb-[7px] pt-1' : preview && !result ? 'gap-px py-1.5' : 'h-[30px]')}
           >
             <span
               className={cn(
@@ -351,8 +381,18 @@ const InboxThreadRow = memo(function InboxThreadRow({
                   unread ? 'font-semibold' : 'font-normal'
                 )}
               >
-                {title}
+                {terms ? <SearchMarks text={title} terms={terms} /> : title}
               </span>
+              {hint && (
+                <span className="min-w-0 max-w-[45%] shrink-[2] truncate text-[11.5px] text-fg-subtle" title={hint}>
+                  <SearchMarks text={hint} terms={terms} />
+                </span>
+              )}
+              {hitCount > 1 && (
+                <span title={`${hitCount} messages`} data-testid={`inbox-search-count-${thread.id}`} className="shrink-0 rounded-full bg-fg/7 px-[5px] text-[11px] leading-4 tabular-nums text-fg-subtle">
+                  {hitCount}
+                </span>
+              )}
               <span className="flex shrink-0 items-center gap-1.5 text-fg-subtle empty:hidden" data-testid={`inbox-thread-marks-${thread.id}`}>
                 {thread.sandbox && <SandboxThreadMark thread={thread} />}
                 {thread.worktree && thread.worktreeRemovedAt === undefined && (
@@ -401,7 +441,13 @@ const InboxThreadRow = memo(function InboxThreadRow({
                 </time>
               )}
             </span>
-            {preview && (
+            {hit && (
+              <span data-testid={`inbox-search-text-${thread.id}`} className={cn('search-passage mt-px line-clamp-2 w-full text-[12.5px] leading-[17.5px] [overflow-wrap:anywhere]', showProject && 'pl-6')}>
+                {hit.role === 'user' && <span className="font-medium text-fg-subtle">You: </span>}
+                <SearchMarks text={rowPassage(hit)} terms={terms} />
+              </span>
+            )}
+            {preview && !result && (
               // What the thread last said tells apart threads with the same title; a thread with nothing said yet keeps
               // the line, so every row is as tall as the others.
               <span
@@ -511,10 +557,16 @@ const InboxThreadRow = memo(function InboxThreadRow({
   )
 })
 
+/** The Drafts section; while something is searched for, only with the drafts that have it, and not at all without any. */
+function SearchableDrafts({ drafts, ...section }: ComponentProps<typeof InboxDraftsSection>): JSX.Element | null {
+  const query = useInboxSearch((state) => state.query)
+  const shown = visibleDrafts(drafts, null, section.folders, query)
+  return shown.length > 0 ? <InboxDraftsSection drafts={shown} {...section} /> : null
+}
+
 /** `project` is the name of the project the Inbox is narrowed to, if it is. */
-function emptyMessage(filter: InboxFilter, query: string, project?: string): string {
+function emptyMessage(filter: InboxFilter, project?: string): string {
   const where = project ? ` in ${project}` : ''
-  if (query.trim()) return project ? `No threads in ${project} match your search.` : 'No threads match your search.'
   if (filter === 'unread') return `No unread threads${where}.`
   if (filter === 'archived') return `No parked threads${where}.`
   return project ? `No threads in ${project} yet.` : 'No threads yet.'
@@ -629,7 +681,7 @@ function InboxThreadSection({
  * Snoozed threads, in a section under the list that starts folded up: out of the way until their time comes,
  * when they go back to the list unread. The first to come back is first.
  */
-function InboxSnoozedSection({ searching, ...rows }: ThreadSectionRows & { searching: boolean }): JSX.Element {
+function InboxSnoozedSection(rows: ThreadSectionRows): JSX.Element {
   const open = useInboxView((state) => state.snoozedOpen)
   const setOpen = useInboxView((state) => state.setSnoozedOpen)
   return (
@@ -639,7 +691,7 @@ function InboxSnoozedSection({ searching, ...rows }: ThreadSectionRows & { searc
       label="Snoozed threads"
       open={open}
       onOpenChange={setOpen}
-      empty={searching ? 'No snoozed threads match your search.' : 'No threads are snoozed.'}
+      empty="No threads are snoozed."
       {...rows}
     />
   )
@@ -658,7 +710,9 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   const now = useInboxClock()
   const forkThread = useInboxChat((state) => state.forkThread)
   const [filter, setFilter] = useState<InboxFilter>('all')
-  const [query, setQuery] = useState('')
+  const searching = useInboxSearching()
+  const [searchParked, setSearchParked] = useState(() => getTerminalSettings().searchParkedThreads)
+  useEffect(() => subscribeTerminalSettings(() => setSearchParked(getTerminalSettings().searchParkedThreads)), [])
   const [threadListHovered, setThreadListHovered] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set())
   const [bulkPending, setBulkPending] = useState(false)
@@ -696,6 +750,28 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [lock, selectedId, selectThread, startFresh])
+  // Another search, another list: what was selected in it is let go. With the panel, the search goes too.
+  useEffect(() => useInboxSearch.subscribe((state, previous) => {
+    if (state.query !== previous.query) clearSelection()
+  }), [])
+  useEffect(() => () => useInboxSearch.getState().setQuery(''), [])
+  // Ctrl+F goes to the search field from the thread list, and from the new-thread page, which has nothing else to search.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent): void => {
+      const field = searchRef.current
+      if (!field || lock || event.defaultPrevented || !isShortcut(event, 'find') || document.querySelector('[role="dialog"], [role="alertdialog"]')) return
+      if (useInboxView.getState().threadListHidden && !field.closest('[data-peek]')) return
+      const from = document.activeElement
+      const here = from?.closest('[data-testid="sidebar"]') || (selectedId === null && (!from || from === document.body || from.closest('[data-testid="inbox-new-thread"]')))
+      if (!here) return
+      event.preventDefault()
+      event.stopPropagation()
+      field.focus()
+      field.select()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [lock, selectedId])
   // Read when the panel opens and whenever another thread is opened: the one left may have unsent text in its box.
   useEffect(() => {
     void loadDrafts()
@@ -704,7 +780,6 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   const onNewThread = selectedId === null && !page.opened
   const projectDrafts = draftsInProject(drafts, project, folders)
   const listedDrafts = visibleDrafts(projectDrafts, onNewThread ? page.id : null, folders)
-  const shownDrafts = query.trim() ? visibleDrafts(projectDrafts, onNewThread ? page.id : null, folders, query) : listedDrafts
   const projectThreads = inboxThreadsInProject(threads, project, folders)
   // The project's running sandboxes, and whether the list is narrowed to their threads.
   const allRunning = useRunningSandboxes(!lock)
@@ -719,13 +794,15 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   const inRunning = (thread: InboxThread): boolean => thread.target.kind === 'sandbox' && runningIds.has(thread.target.sandbox)
   // Narrowed, the list has parked and snoozed threads too: their sandbox runs all the same.
   const visible = narrowed
-    ? visibleInboxThreads(projectThreads.filter(inRunning), 'any', query)
-    : visibleInboxThreads(projectThreads, filter, query)
+    ? visibleInboxThreads(projectThreads.filter(inRunning), 'any')
+    : visibleInboxThreads(projectThreads, filter)
   const groups = inboxThreadGroups(visible, now)
+  // What a search can find: the same, and with nothing narrowed the snoozed threads and, if wanted, the parked ones too.
+  const searchable = !searching ? visible : narrowed || filter !== 'all' ? visible : projectThreads.filter((thread) => searchParked || !thread.archived)
   // A project's icon only tells rows apart when more than one project is in view, among the threads and the drafts.
   const showProject = !project && new Set([
-    ...visible.map((thread) => inboxThreadFolder(thread, folders)?.id ?? `gone:${inboxThreadHome(thread)}`),
-    ...shownDrafts.map((draft) => draftProject(draft, folders)?.id ?? `gone:${draft.folderId}`),
+    ...searchable.map((thread) => inboxThreadFolder(thread, folders)?.id ?? `gone:${inboxThreadHome(thread)}`),
+    ...listedDrafts.map((draft) => draftProject(draft, folders)?.id ?? `gone:${draft.folderId}`),
   ]).size > 1
   const previews = useInboxView((state) => state.previews)
   // While the preview line is on, the threads in view that have no preview yet have theirs read, each once per run of
@@ -734,27 +811,29 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   useEffect(() => {
     if (missingPreviews) void window.api.inbox.previews({ enabled: true, ids: missingPreviews.split(' ') }).catch(() => undefined)
   }, [missingPreviews])
-  const snoozed = snoozedInboxThreads(projectThreads, query)
-  // Like the drafts, the section is there while anything in the project is snoozed, whatever the search finds.
-  const anySnoozed = projectThreads.some(isInboxThreadSnoozed)
+  const snoozed = snoozedInboxThreads(projectThreads)
   const selectedThreads = threads.filter((thread) => selectedIds.has(thread.id))
   /** The threads the dialog asks about deleting, or null while it is closed. */
   const [deleting, setDeleting] = useState<InboxThread[] | null>(null)
-  const clearSelection = (): void => { setSelectedIds(new Set()); setBulkError(null) }
-  const selectRow = (thread: InboxThread, event: MouseEvent<HTMLButtonElement>): void => {
+  const clearSelection = (): void => { setSelectedIds((current) => (current.size > 0 ? new Set() : current)); setBulkError(null) }
+  const openThread = (thread: InboxThread, hit?: ChatSearchHit): void => {
+    clearSelection()
+    selectThread(thread.id)
+    if (hit) useInboxFind.getState().ask({ threadId: thread.id, query: findQuery(useInboxSearch.getState().query, hit), messageId: hit.messageId })
+  }
+  const selectRow = (thread: InboxThread, event: MouseEvent<HTMLButtonElement>, hit?: ChatSearchHit): void => {
     if (bulkPending) return
     if (event.ctrlKey || event.metaKey) {
       setSelectedIds((previous) => {
         const next = new Set(previous)
-        if (previous.size === 0 && selectedId && selectedId !== thread.id && [...visible, ...snoozed].some((item) => item.id === selectedId)) next.add(selectedId)
+        if (previous.size === 0 && selectedId && selectedId !== thread.id && (searching ? searchable : [...visible, ...snoozed]).some((item) => item.id === selectedId)) next.add(selectedId)
         if (next.has(thread.id)) next.delete(thread.id)
         else next.add(thread.id)
         return next
       })
       setBulkError(null)
     } else {
-      clearSelection()
-      selectThread(thread.id)
+      openThread(thread, hit)
     }
   }
   const runBulk = (action: BulkAction, value: boolean): Promise<void> => {
@@ -786,12 +865,13 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
 
   // The rows are memoized, so the handlers they get stay the same ones; what they do is always the latest.
   const askDelete = (thread: InboxThread): void => setDeleting(selectedIds.has(thread.id) ? selectedThreads : [thread])
-  const actions = useRef({ runBulk, updateSelected, selectRow, startFork, askDelete })
-  actions.current = { runBulk, updateSelected, selectRow, startFork, askDelete }
+  const actions = useRef({ runBulk, updateSelected, selectRow, openThread, startFork, askDelete })
+  actions.current = { runBulk, updateSelected, selectRow, openThread, startFork, askDelete }
   const rowHandlers = useMemo(() => ({
     onBulk: (action: BulkAction, value: boolean) => void actions.current.runBulk(action, value),
     onBulkSnooze: (until: number | null) => void actions.current.updateSelected((thread) => useWorkspace.getState().setInboxThreadSnoozed(thread.id, until)),
-    onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>) => actions.current.selectRow(thread, event),
+    onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>, hit?: ChatSearchHit) => actions.current.selectRow(thread, event, hit),
+    onOpen: (thread: InboxThread, hit?: ChatSearchHit) => actions.current.openThread(thread, hit),
     onFork: (thread: InboxThread) => actions.current.startFork(thread),
     onDelete: (thread: InboxThread) => actions.current.askDelete(thread),
   }), [])
@@ -806,6 +886,27 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
     preview: previews,
   }
 
+  const renderResult = (thread: InboxThread, { id, ...row }: SearchRow): JSX.Element => (
+    <InboxThreadRow
+      key={id}
+      thread={thread}
+      selected={thread.id === selectedId}
+      multiSelected={selectedIds.has(thread.id)}
+      bulkPending={bulkPending}
+      onBulk={rowHandlers.onBulk}
+      onBulkSnooze={rowHandlers.onBulkSnooze}
+      now={now}
+      forking={fork.pending}
+      showProject={showProject}
+      preview={false}
+      onSelect={rowHandlers.onSelect}
+      onFork={rowHandlers.onFork}
+      onDelete={rowHandlers.onDelete}
+      resultId={id}
+      {...row}
+    />
+  )
+
   if (lock) return <InboxLockedNotice compact />
 
   return (
@@ -814,8 +915,6 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
         newThreadActive={onNewThread}
         // From a thread this opens the blank page; on the page itself it sets aside what is typed there.
         onNewThread={() => (selectedId === null ? void startFresh() : selectThread(null))}
-        query={query}
-        onQueryChange={(value) => { clearSelection(); setQuery(value) }}
         searchRef={searchRef}
         filter={filter}
         onFilterChange={(value) => { clearSelection(); setFilter(value); setOnlyRunning(false) }}
@@ -852,74 +951,90 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
           </button>
         </div>
       )}
-      <div
-        className={cn('inbox-thread-list min-h-16 flex-1 overflow-y-auto', threadListHovered && 'inbox-thread-list-hovered')}
-        data-testid="inbox-thread-list"
-        onPointerEnter={() => setThreadListHovered(true)}
-        onPointerLeave={() => setThreadListHovered(false)}
-      >
-        {visible.length === 0 ? (
-          <div className="px-2 py-1 text-xs text-fg-subtle">
-            <p>{narrowed && !query.trim() ? 'No thread uses a running sandbox.' : emptyMessage(filter, query, project?.name)}</p>
-            {projectThreads.length === 0 && (
-              <p className="mt-1">
-                Start one with New thread.
-              </p>
-            )}
-          </div>
-        ) : (
-          groups.map((group) => (
-            <div key={group.id} role="group" aria-label={group.label} data-testid={`inbox-group-${group.id}`} className="pb-1">
-              <div
-                aria-hidden="true"
-                data-testid={`inbox-group-${group.id}-header`}
-                className={cn(
-                  'flex items-center gap-1.5 pb-1 pl-[17px] pr-2 pt-2.5 text-[11.5px] font-medium',
-                  group.id === 'needs' ? 'text-accent' : 'text-fg-subtle'
-                )}
-              >
-                {group.label}
-                {group.threads.length > 1 && <span className="font-normal opacity-80">{group.threads.length}</span>}
-              </div>
-              <div className="flex flex-col gap-px">
-                {group.threads.map((thread) => (
-                  <InboxThreadRow
-                    key={thread.id}
-                    thread={thread}
-                    selected={thread.id === selectedId}
-                    multiSelected={selectedIds.has(thread.id)}
-                    bulkPending={bulkPending}
-                    onBulk={sectionRows.onBulk}
-                    onBulkSnooze={sectionRows.onBulkSnooze}
-                    now={now}
-                    forking={fork.pending}
-                    showProject={showProject}
-                    preview={previews}
-                    onSelect={sectionRows.onSelect}
-                    onFork={sectionRows.onFork}
-                    onDelete={sectionRows.onDelete}
-                  />
-                ))}
-              </div>
+      {/* The results lie over the list, which stays laid out under them without being drawn: clearing the search brings it
+          back at once and where it was, however many threads it has. */}
+      <div className={cn('relative min-h-16 flex-1', searching && 'last:-mb-2')}>
+        <div
+          aria-hidden={searching || undefined}
+          className={cn('inbox-thread-list h-full overflow-y-auto', searching && '[content-visibility:hidden]', threadListHovered && 'inbox-thread-list-hovered')}
+          data-testid="inbox-thread-list"
+          onPointerEnter={() => setThreadListHovered(true)}
+          onPointerLeave={() => setThreadListHovered(false)}
+        >
+          {visible.length === 0 ? (
+            <div className="px-2 py-1 text-xs text-fg-subtle">
+              <p>{narrowed ? 'No thread uses a running sandbox.' : emptyMessage(filter, project?.name)}</p>
+              {projectThreads.length === 0 && (
+                <p className="mt-1">
+                  Start one with New thread.
+                </p>
+              )}
             </div>
-          ))
-        )}
-        {narrowed && !query.trim() && (
-          <ThreadlessSandboxes sandboxes={runningSandboxes.filter((item) => !threads.some((thread) => thread.target.kind === 'sandbox' && thread.target.sandbox === item.sandboxId))} />
+          ) : (
+            groups.map((group) => (
+              <div key={group.id} role="group" aria-label={group.label} data-testid={`inbox-group-${group.id}`} className="pb-1">
+                <div
+                  aria-hidden="true"
+                  data-testid={`inbox-group-${group.id}-header`}
+                  className={cn(
+                    'flex items-center gap-1.5 pb-1 pl-[17px] pr-2 pt-2.5 text-[11.5px] font-medium',
+                    group.id === 'needs' ? 'text-accent' : 'text-fg-subtle'
+                  )}
+                >
+                  {group.label}
+                  {group.threads.length > 1 && <span className="font-normal opacity-80">{group.threads.length}</span>}
+                </div>
+                <div className="flex flex-col gap-px">
+                  {group.threads.map((thread) => (
+                    <InboxThreadRow
+                      key={thread.id}
+                      thread={thread}
+                      selected={thread.id === selectedId}
+                      multiSelected={selectedIds.has(thread.id)}
+                      bulkPending={bulkPending}
+                      onBulk={sectionRows.onBulk}
+                      onBulkSnooze={sectionRows.onBulkSnooze}
+                      now={now}
+                      forking={fork.pending}
+                      showProject={showProject}
+                      preview={previews}
+                      onSelect={sectionRows.onSelect}
+                      onFork={sectionRows.onFork}
+                      onDelete={sectionRows.onDelete}
+                    />
+                  ))}
+                </div>
+              </div>
+            ))
+          )}
+          {narrowed && (
+            <ThreadlessSandboxes sandboxes={runningSandboxes.filter((item) => !threads.some((thread) => thread.target.kind === 'sandbox' && thread.target.sandbox === item.sandboxId))} />
+          )}
+        </div>
+        {searching && (
+          <InboxSearchResults
+            fieldRef={searchRef}
+            threads={searchable}
+            only={narrowed || filter !== 'all' || project !== null}
+            includeParked={narrowed || filter === 'archived' || searchParked}
+            folders={folders}
+            place={project?.name}
+            renderRow={renderResult}
+            onOpen={rowHandlers.onOpen}
+          />
         )}
       </div>
       {!narrowed && listedDrafts.length > 0 && (
-        <InboxDraftsSection
-          drafts={shownDrafts}
+        <SearchableDrafts
+          drafts={listedDrafts}
           folders={folders}
-          searching={query.trim() !== ''}
           selectedId={selectedId === null && page.opened ? page.id : null}
           now={now}
           showProject={showProject}
           onOpen={openDraft}
         />
       )}
-      {!narrowed && anySnoozed && <InboxSnoozedSection threads={snoozed} searching={query.trim() !== ''} {...sectionRows} />}
+      {!narrowed && !searching && snoozed.length > 0 && <InboxSnoozedSection threads={snoozed} {...sectionRows} />}
       {deleting && <DeleteThreadsDialog threads={deleting} onClose={() => setDeleting(null)} />}
     </div>
   )

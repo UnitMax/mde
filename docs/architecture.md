@@ -250,7 +250,7 @@ nothing else spells a changeable key out: `test/shortcuts.test.ts` fails on a ke
 
 The Settings dialog's Terminal section controls terminal behavior, including whether Escape exits
 the temporary fullscreen view; it is enabled by default. Ctrl+Shift+Enter toggles fullscreen for the
-focused terminal pane (Ctrl+Shift+F is the Inbox's search over all threads, so the two never share a chord). The Sidebar section controls whether terminal pane entries appear
+focused terminal pane. The Sidebar section controls whether terminal pane entries appear
 beneath each session; this preference is global and stored with the local terminal settings. The
 OpenCode section (shown on macOS and Windows only) sets the command that starts OpenCode for the
 Inbox, which is its background service, and opens the OpenCode configuration
@@ -585,7 +585,8 @@ counts its threads from two on: **Needs you** (waiting for an answer or a permis
 been seen; its heading in the accent), **Working** (the run that began last first), **Pinned**, then the rest by the
 local day of their last activity: **Today**, **Yesterday**, **This week** (the rest of the last seven days) and
 **Older**. A thread is in the first group it belongs to, so a pinned thread that is working is under Working; empty
-groups are left out. The groups also apply under the Unread and Parked filters and the search.
+groups are left out. The groups also apply under the Unread and Parked filters; a search shows its results instead (see
+**Searching threads** below).
 
 Each row is one line (`InboxThreadRow` in `InboxPanel.tsx`): the title, and at the end the time since the last
 activity in short ("now", "5m", "3h", "7d"; the exact date as a tooltip) or what is going on instead (see below).
@@ -639,12 +640,12 @@ snoozed thread shows when it comes back there instead. A working thread shows on
 been going ("1m 30s"; with background tasks, those are in its tooltip), as the row has room for no more. A status
 mark is one of: Needs input or Needs permission, Done, Failed, or Working. The mark (`StatusMark`, `.status-mark` in `index.css`, also used in the thread header and for the Draft mark) is a glyph and a label with no box around them, so that a long list stays calm. The glyph tells the states apart without the color: a spinner while working, a beating dot where the person is wanted (still under reduced motion), a check for Done, a cross for Failed. "Needs" is the strongest (the state's color, heavier type), Failed is in its color, Done the quietest (a green check and a muted label) and Working the neutral one with an accent spinner. The label is the state's color mixed toward the text color, so it reads on dark and light themes; `test/status-mark.test.ts` holds every theme to a readable label and a visible glyph. The tab
 shows how many threads have activity you have not opened. The
-list can be searched by title, folder, branch and model, and filtered to All, Unread or Parked (see **Toolbar** below).
+list can be searched (see **Searching threads** below), and filtered to All, Unread or Parked (see **Toolbar** below).
 Unread includes threads waiting for an answer or permission even after they have been opened, until
 they no longer need input. Parked threads stay under Parked. Hovering or focusing a row shows a car icon and a "Park" label; parked threads offer
 "Move to Inbox" instead. The context menu pins or unpins a thread, marks it read or unread, snoozes it (see **Snooze** below), parks
 it, forks it, or deletes it. Pinned threads are under **Pinned**, the most recent activity first. Pins respect the
-search and status filter, so parked pinned threads stay under Parked. The optional `pinned` flag is saved in
+status filter, so parked pinned threads stay under Parked. The optional `pinned` flag is saved in
 the thread's record through `inbox:set-pinned`; older records without it are unpinned.
 
 The button just left of the thread's title (`ThreadListToggle`; in the top-left corner of the new-thread page, which has
@@ -705,7 +706,8 @@ not in the future or more than a year away). It leaves the list (Working include
 counts and the taskbar badge, and sits in a **Snoozed** section at the foot of the sidebar, the first to come back
 first, with its wake time in place of its age ("2:30 PM", "Tomorrow 8:00 AM"). The section is there only while something
 in the project is snoozed, starts folded up (`mde.inbox-snoozed-open`, folded by default) and, like Working, ignores the
-status filter but not the search; a snoozed thread is in it even when pinned or working. On a snoozed thread the menu
+status filter; a snoozed thread is in it even when pinned or working. During a search it gives way to the results, which have
+snoozed threads too. On a snoozed thread the menu
 offers **Unsnooze**, which brings it back as it was. Parking a snoozed thread ends the snooze; snoozing a parked one
 moves it out of Parked. A multi-selection snoozes or unsnoozes every selected thread.
 
@@ -758,7 +760,7 @@ in the list, marked as the open one, while New thread is not; choosing New threa
 open draft aside and shows a blank page. Choosing New thread on a blank page, or one nothing was
 typed on, does nothing. A thread started from a draft removes it. The section takes at most 35% of the
 sidebar's height and folds up like Working (`mde.inbox-drafts-collapsed`); the status filter do not
-apply to it, the search does (text, file name and folder). A draft whose folder was removed from the
+apply to it, the search does (text, file name and folder), and with no draft that matches the section is not there. A draft whose folder was removed from the
 Inbox is kept, labelled "Removed folder", and opens in whichever folder the page shows. A sandbox
 draft stays blocked until the user chooses a destination for the new project. Unsent
 text in an existing thread is not listed here: it stays in that thread's box, as before, but the
@@ -2164,28 +2166,57 @@ terminal keeps its Ctrl+P (the shell's previous command). Nothing is stored.
 cards and the attached files (each removed from the draft as the remove button would). With a selection Ctrl+C
 copies as usual; Cmd+C on a Mac only ever copies.
 
-**Search over all threads.** Ctrl+Shift+F (Cmd+Shift+F on a Mac), in the Inbox view only, opens an overlay like the thread switcher (`InboxSearchDialog`). The
-conversations live in OpenCode, so the main process reads them (`main/inbox/search.ts`, `InboxSearch`):
-every thread that is not parked (parked ones too only with Settings → Inbox → Search parked threads,
-sent as `includeParked`; text read of them is dropped once they are left out again), newest first, three at
-a time, all pages of messages, keeping only the user's text and the agent's text parts in memory. A thread
-holds at most 2,000,000 characters, its newest, and all threads together at most 50,000,000
-(`SEARCH_MAX_TOTAL_CHARS`): the threads with the most recent activity have it first, a thread is given
-only what the newer ones have not used, and older threads past it are not read, or let go again when a
-newer one grows, and are reported as `leftOut` ("N older threads not searched (memory limit)"). Reading
-stops once nobody has asked for 30 s (the overlay closed) and goes on with the next question. A thread is
-read again when it has had activity since, a working one after 5 s, and one that could not be read after
-30 s. `chat:search` answers synchronously with what is read so far plus `indexed` / `total`; the overlay
-asks once when it opens with an empty query (to start the reading) and again, debounced, as the person
-types, and keeps asking every 0.4 s until `indexed` reaches `total`, so results fill in while the threads
-are read. The match is case-insensitive on the written text (`shared/text-search.ts`, shared with the
-find bar), so Markdown markers count: a search for text that only exists in the rendered form can miss.
-Results are messages, at most three per thread (with the count of the rest) and 100 threads, the thread's
-title, project and age as the heading and a snippet with the match marked. Enter or a click opens the
-thread and hands `store/inbox-find.ts` a request that the thread's
-`ChatThreadView` takes: it opens its own find bar with the query, loads earlier messages as needed and
-makes the first match inside that message the current one (`target` of `ChatFindBar`), or the nearest
-match when that message's text is drawn differently.
+**Searching threads.** What is typed in the thread list's search field (`InboxSearchField`, its text in
+`store/inbox-search.ts`) shows results in place of the list (`InboxSearchResults`), in two tiers. The second never
+moves the first:
+
+- **Titles**, found in the window with the key press itself (`titleMatches` in `lib/inbox-search.ts`): threads whose
+  title has every word, then those that have them with the help of the project's name, the branch, the model or OpenCode's own
+  title, which the row then shows. Eight are listed, the rest behind "Show N more", so that the second tier is in sight.
+- **In conversations**, answered by the main process from memory (`chat:search`, `main/inbox/search.ts`): the threads
+  with a message that has every word, each with a passage around the match, whose it is ("You:") and how many messages
+  match. At most 50 are listed, with the count of all.
+
+Words are matched as they are typed, ignoring case, anywhere in a text (`shared/text-search.ts`, whose case folding the find
+bars share). In both tiers the phrase comes before its words apart, a whole word before the start of one and that before
+the inside of one, and of equals the newest activity. What is matched is the written text, Markdown marks included; the
+passages leave the marks out. The search keeps to the project and status filters and to the running sandboxes when the list
+is narrowed (`only`, the threads' IDs); otherwise it finds snoozed threads too, and parked ones with Settings → Inbox →
+Search parked threads. Drafts that match stay in their section.
+
+The keyboard stays in the field: Up and Down go through both tiers, Enter opens, Escape clears. Ctrl+F (Cmd+F) goes to
+the field from the thread list and from the new-thread page. The results' rows are the list's own (`InboxThreadRow`),
+with their menu, Park and Ctrl-click. Beside the highlighted row, moved to with the keys or the pointer, is a card
+(`InboxSearchCard`) with the best three passages in full, which came with the answer; a click on one opens the thread
+there. A thread found only by its title has the hover card's facts instead. Opening a conversation hands
+`store/inbox-find.ts` a request that the thread's `ChatThreadView` takes: it opens its own find bar with the query (or
+the word that matched, when the words stand apart), loads earlier messages as needed and makes the first match inside
+that message the current one (`target` of `ChatFindBar`), or the nearest match when that message's text is drawn
+differently.
+
+It is built to keep up with typing:
+
+- There is no delay before asking. Each key press asks at once; `InboxSearch.search` gives way to the rest of the main
+  process every 4 ms and drops a search that a newer one replaces. When a query was only typed on, just the messages
+  that matched before are looked through. The case of each message is folded once, when it is read.
+- The field is drawn first and the rows follow (`useDeferredValue`); a row's work is given up when the next letter comes
+  sooner. Only a screenful of conversations is drawn, more as the end of the list comes near.
+- The thread list stays laid out under the results without being drawn (`content-visibility: hidden`), so clearing the
+  search brings it back at once, scrolled as it was.
+- The card's place is written to the element, not kept in state.
+
+The conversations live in OpenCode, so they are read from it into memory, newest thread first: the user's text and the agent's
+text parts, not tool calls, reasoning or files. Once MDE is connected to a service (its event stream is open), that service's
+threads are read in the background after 1.5 s, two at a time, and again after each turn and each revert. A thread that was
+read before is asked for its newest 10 messages and then further back only until a known one turns up. Threads of a
+service MDE is not connected to (a stopped sandbox, another distro) are read only while someone searches: from entering
+the field until 30 s after the last question, six at a time. While reading goes on, the results ask again every 0.2 s, and a
+line under the field and "Reading conversations 121 of 263" at the foot say how far it is; "Nothing for …" is only said
+once it is done. A thread that cannot be read is tried again after 30 s of searching or when its service connects again, and
+the foot says how many could not be read. A thread holds at most 2,000,000 characters, its newest, and all together at most
+24,000,000 (`SEARCH_MAX_TOTAL_CHARS`), each held twice (as written and with its case folded): the threads with the most recent
+activity have the room first, and older ones past it are not searched, which the foot says too. Text of parked threads is
+dropped once they are left out again. Nothing is written to disk.
 
 **Steering or queueing a message.** With the agent working and something typed, the round send
 button grows into a pill (`ChatSendButton`): an arrow and **Steer**, and a chevron that opens a menu

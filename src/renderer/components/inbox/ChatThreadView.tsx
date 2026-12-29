@@ -155,7 +155,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
   // The search bar (Ctrl+F). Asking again while it is open gives its field the focus; a selection in the conversation becomes the query.
   const [find, setFind] = useState<{ query: string; signal: number; target?: string } | null>(null)
   useEffect(() => setFind(null), [thread.id])
-  // A result of the search over all threads opens this thread with its search bar on the message that was found.
+  // A message found by the thread list's search opens this thread with its search bar on the message that was found.
   const findRequest = useInboxFind((store) => store.request)
   const clearFindRequest = useInboxFind((store) => store.clear)
   useEffect(() => {

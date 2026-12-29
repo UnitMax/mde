@@ -186,6 +186,7 @@
     "src/renderer/lib/desktop-toasts.ts",
     "src/renderer/components/NotificationSettings.tsx",
     "src/renderer/store/inbox-find.ts",
+    "src/renderer/store/inbox-search.ts",
     "src/renderer/store/inbox-history.ts",
     "src/renderer/lib/duration.ts",
     "src/renderer/lib/diff.ts",

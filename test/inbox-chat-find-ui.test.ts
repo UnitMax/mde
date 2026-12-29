@@ -204,7 +204,7 @@ describe('find in a conversation', () => {
     api.chat.messages.mockImplementation(async () => page)
   })
 
-  it('opens from a result of the search over all threads, on the message that was found', async () => {
+  it('opens from a result of the thread list’s search, on the message that was found', async () => {
     useInboxFind.getState().ask({ threadId: 'ses_one', query: 'redirect', messageId: 'a4' })
     await render()
     await vi.waitFor(() => expect(input()?.value).toBe('redirect'))

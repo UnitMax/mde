@@ -23,7 +23,7 @@ import { SwitchRow } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 import { useInboxChanges } from '@/store/inbox-changes'
 import { useInboxView } from '@/store/inbox-view'
-import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
+import { isShortcut } from '@/store/shortcuts'
 import { useShortcutEditor } from '@/store/shortcut-editor'
 import { useWorkspace, type SettingsSection } from '@/store/workspace'
 import { useInboxTerminal } from '@/store/inbox-terminal'
@@ -113,7 +113,6 @@ function RowSelect({ value, onChange, children, testId }: { value: string; onCha
  */
 export function SettingsDialog(): JSX.Element {
   const open = useWorkspace((state) => state.settingsDialog.open)
-  const searchThreadsKey = useShortcutLabel('search-threads')
   const requestedSection = useWorkspace((state) => state.settingsDialog.section)
   const openSettings = useWorkspace((state) => state.openSettings)
   const closeSettings = useWorkspace((state) => state.closeSettings)
@@ -323,7 +322,8 @@ export function SettingsDialog(): JSX.Element {
           <SwitchRow
             checked={settings.searchParkedThreads}
             label="Search parked threads"
-            description={`Also read parked threads when you search all threads${searchThreadsKey.hint}. They are left out by default, which keeps the search quicker and lighter on memory.`}
+            description="Also find parked threads, by their title and by what was written in them. They are left out by default, which keeps the search quicker and lighter on memory."
+            keywords="archived conversations messages find sidebar"
             testId="inbox-search-parked-setting"
             onClick={() => updateSettings({ searchParkedThreads: !settings.searchParkedThreads })}
           />

@@ -1381,6 +1381,50 @@
   }
 }
 
+/* The words of a search where they stand in a result: a title, a passage under it, the card beside the list. */
+.search-mark {
+  border-radius: 3px;
+  /* The tint reaches a little over the letters without moving the text around them. */
+  margin-inline: -1px;
+  padding-inline: 1px;
+  background: color-mix(in oklab, var(--color-accent) 26%, transparent);
+  color: inherit;
+}
+
+:root[data-mode='light'] .search-mark {
+  background: color-mix(in oklab, var(--color-accent) 17%, transparent);
+}
+
+.search-passage {
+  color: color-mix(in oklab, var(--color-fg) 66%, var(--color-panel));
+}
+
+.search-passage .search-mark {
+  color: var(--color-fg);
+  font-weight: 550;
+}
+
+:root[data-theme^='high-contrast'] .search-passage {
+  color: var(--color-fg);
+}
+
+/* The conversations fade in under the titles the first time, a moment after them. */
+.inbox-search-tier {
+  animation: inbox-search-tier-in 130ms ease-out;
+}
+
+@keyframes inbox-search-tier-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-search-tier {
+    animation: none;
+  }
+}
+
 @keyframes mde-menu-in {
   from {
     opacity: 0;

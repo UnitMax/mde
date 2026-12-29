@@ -31,7 +31,7 @@ export function ChatFindBar({
   scrollRef: RefObject<HTMLElement | null>
   /** Text selected in the conversation when the search was asked for; it becomes the query. Empty keeps the query as it is. */
   seed: string
-  /** A message to go to first, when the search comes from a result in the search over all threads: its first match is the current one. */
+  /** A message to go to first, when the search comes from a result of the thread list's search: its first match is the current one. */
   target?: string
   /** Changes when the search is asked for again while it is open, to take the focus back into the field. */
   focusSignal: number

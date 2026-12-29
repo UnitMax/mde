@@ -162,7 +162,6 @@ function DraftRow({
 export function InboxDraftsSection({
   drafts,
   folders,
-  searching,
   selectedId,
   now,
   showProject,
@@ -170,8 +169,6 @@ export function InboxDraftsSection({
 }: {
   drafts: readonly ChatDraftSummary[]
   folders: readonly InboxFolder[]
-  /** A search is narrowing the drafts. */
-  searching: boolean
   /** The draft the page shows, when it was taken from this list. */
   selectedId: string | null
   now: number
@@ -206,9 +203,7 @@ export function InboxDraftsSection({
       {!collapsed && (
         <div id="inbox-drafts-list" data-testid="inbox-drafts-list" className="mt-0.5 min-h-0 flex-1 overflow-y-auto">
           {drafts.length === 0 ? (
-            <p className="px-2 py-1 text-xs text-fg-subtle">
-              {searching ? 'No drafts match your search.' : 'No drafts.'}
-            </p>
+            <p className="px-2 py-1 text-xs text-fg-subtle">No drafts.</p>
           ) : (
             <div className="flex flex-col gap-px">
               {drafts.map((draft) => (
