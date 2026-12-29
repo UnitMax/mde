@@ -426,8 +426,8 @@ Windows), on a new branch: the name you typed, or `mde/` followed by eight hex d
 left it empty. The folder itself is named from random digits, not from the branch. It holds ordinary
 working files and sits outside MDE's user-data directory, so MDE's own cleanup does not cover it.
 It stays until you remove it: tick **Also remove the worktree** when you delete the conversation,
-delete it from the **Worktrees** tab of the Projects dialog, or run `git worktree remove` yourself.
-The new branch is kept unless you tick **Also delete the branch** in that tab. Deleting a worktree
+delete it in the Projects dialog, on its project's page or under **Tidy up**, or run `git worktree remove` yourself.
+The new branch is kept unless you tick the box there that deletes it too. Deleting a worktree
 there can throw away its uncommitted changes, after a warning that says how many files have them.
 The conversations that ran in it stay in the Inbox to read, marked with the time it was deleted. A worktree you created is also listed in the Inbox's folder menu until you remove it there (which only forgets it) or delete it with a conversation. MDE reads local branch
 names to fill the picker and never contacts a remote.

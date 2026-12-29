@@ -590,7 +590,7 @@ function TerminalAside(): JSX.Element {
  * "Open in Terminal" from the Files tree: a new pane of the Inbox terminal, starting in that folder, and the
  * terminal brought into view. Where the terminal is wide, the pane goes beside the last one; in the narrow sidebar, below it.
  */
-async function openInInboxTerminal(folder: FilesListRequest, where: DirectoryContext): Promise<void> {
+export async function openInInboxTerminal(folder: FilesListRequest, where: DirectoryContext): Promise<void> {
   await useInboxTerminal.getState().openInFolder(folder, where, terminalIsWide() ? 'right' : 'bottom')
   showInboxTerminal(false)
 }

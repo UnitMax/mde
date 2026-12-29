@@ -380,6 +380,7 @@ export const ipcPayloadValidators = {
     sandbox: optional(object({ agent: optional(agentId), model: optional(modelRef) })),
   }),
   [IpcChannels.inboxGitInfo]: object({ folderId: inboxFolderId }),
+  [IpcChannels.inboxFolderStatus]: object({ folderId: inboxFolderId }),
   [IpcChannels.inboxWorktrees]: noPayload,
   [IpcChannels.inboxWorktreeRemove]: object({ target: openCodeTarget, root: path, force: optional(boolean), deleteBranch: optional(boolean) }),
   [IpcChannels.inboxChangeDiff]: object({ threadId: opencodeSessionId, path }),
@@ -525,11 +526,13 @@ export const ipcPayloadValidators = {
     revision: optional((value) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)),
     sessionId: optional(opencodeSessionId),
   }),
-  [IpcChannels.chatSavedPermissions]: chatThread,
-  [IpcChannels.chatSavedPermissionRemove]: object({
-    threadId: opencodeSessionId,
-    id: (value) => typeof value === 'string' && /^psv_[A-Za-z0-9_-]{1,200}$/.test(value),
-  }),
+  [IpcChannels.chatSavedPermissions]: (value) => object({ folderId: optional(inboxFolderId), threadId: optional(opencodeSessionId) })(value) &&
+    exactlyOnePlace(value),
+  [IpcChannels.chatSavedPermissionRemove]: (value) => object({
+    folderId: optional(inboxFolderId),
+    threadId: optional(opencodeSessionId),
+    id: (v) => typeof v === 'string' && /^psv_[A-Za-z0-9_-]{1,200}$/.test(v),
+  })(value) && exactlyOnePlace(value),
   [IpcChannels.chatFormReply]: object({
     threadId: opencodeSessionId,
     formId: (value) => typeof value === 'string' && /^frm_[A-Za-z0-9_-]{1,200}$/.test(value),

@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { ChatSavedPermission } from '@shared/types'
+import type { ChatSavedPermission, ChatSavedPermissionsRequest } from '@shared/types'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 
 export interface SavedPermissionsEntry {
@@ -12,12 +12,12 @@ export interface SavedPermissionsEntry {
 }
 
 interface SavedPermissionsStore {
-  /** Per thread: the approvals OpenCode saved for the project it works in. */
+  /** By thread, or by a project's own folder (`fld_…`): the approvals OpenCode saved for that project. */
   entries: Record<string, SavedPermissionsEntry>
-  load: (threadId: string) => Promise<void>
-  remove: (threadId: string, id: string) => Promise<void>
-  /** Keeps a thread's list fresh while it is open (and when the window comes back into focus). */
-  watch: (threadId: string) => () => void
+  load: (placeId: string) => Promise<void>
+  remove: (placeId: string, id: string) => Promise<void>
+  /** Keeps a list fresh while it is on screen (and when the window comes back into focus). */
+  watch: (placeId: string) => () => void
 }
 
 const EMPTY: SavedPermissionsEntry = { loaded: false, permissions: [], error: null, removing: {} }
@@ -27,64 +27,66 @@ const revisions = new Map<string, number>()
 const watched = new Map<string, number>()
 let focusAttached = false
 
+const placeOf = (id: string): ChatSavedPermissionsRequest => (id.startsWith('fld_') ? { folderId: id } : { threadId: id })
+
 export const useInboxSavedPermissions = create<SavedPermissionsStore>((set, get) => {
-  const patch = (threadId: string, change: (entry: SavedPermissionsEntry) => Partial<SavedPermissionsEntry>): void =>
+  const patch = (placeId: string, change: (entry: SavedPermissionsEntry) => Partial<SavedPermissionsEntry>): void =>
     set((state) => {
-      const entry = state.entries[threadId] ?? EMPTY
-      return { entries: { ...state.entries, [threadId]: { ...entry, ...change(entry) } } }
+      const entry = state.entries[placeId] ?? EMPTY
+      return { entries: { ...state.entries, [placeId]: { ...entry, ...change(entry) } } }
     })
 
   return {
     entries: {},
 
-    load: (threadId) => {
-      const running = inflight.get(threadId)
+    load: (placeId) => {
+      const running = inflight.get(placeId)
       if (running) return running
-      const revision = revisions.get(threadId) ?? 0
+      const revision = revisions.get(placeId) ?? 0
       let again = false
       const reading = (async () => {
         try {
-          const { permissions } = await window.api.chat.savedPermissions({ threadId })
-          if ((revisions.get(threadId) ?? 0) !== revision) {
+          const { permissions } = await window.api.chat.savedPermissions(placeOf(placeId))
+          if ((revisions.get(placeId) ?? 0) !== revision) {
             again = true
             return
           }
-          patch(threadId, (entry) => ({
+          patch(placeId, (entry) => ({
             loaded: true,
             error: null,
             permissions: permissions.filter((item) => !entry.removing[item.id]),
           }))
         } catch (reason) {
-          patch(threadId, () => ({ loaded: true, error: ipcErrorMessage(reason, 'Could not read the saved permissions.') }))
+          patch(placeId, () => ({ loaded: true, error: ipcErrorMessage(reason, 'Could not read the saved permissions.') }))
         }
       })().finally(() => {
-        if (inflight.get(threadId) === reading) inflight.delete(threadId)
+        if (inflight.get(placeId) === reading) inflight.delete(placeId)
         // A removal ran while this was read; its answer may still hold the removed approval, so read once more.
-        if (again) void get().load(threadId)
+        if (again) void get().load(placeId)
       })
-      inflight.set(threadId, reading)
+      inflight.set(placeId, reading)
       return reading
     },
 
-    remove: async (threadId, id) => {
-      revisions.set(threadId, (revisions.get(threadId) ?? 0) + 1)
-      patch(threadId, (entry) => ({ removing: { ...entry.removing, [id]: true }, error: null }))
+    remove: async (placeId, id) => {
+      revisions.set(placeId, (revisions.get(placeId) ?? 0) + 1)
+      patch(placeId, (entry) => ({ removing: { ...entry.removing, [id]: true }, error: null }))
       try {
-        await window.api.chat.removeSavedPermission({ threadId, id })
-        patch(threadId, (entry) => ({ permissions: entry.permissions.filter((item) => item.id !== id) }))
+        await window.api.chat.removeSavedPermission({ ...placeOf(placeId), id })
+        patch(placeId, (entry) => ({ permissions: entry.permissions.filter((item) => item.id !== id) }))
       } catch (reason) {
-        patch(threadId, () => ({ error: ipcErrorMessage(reason, 'Could not remove the saved permission.') }))
+        patch(placeId, () => ({ error: ipcErrorMessage(reason, 'Could not remove the saved permission.') }))
       } finally {
-        patch(threadId, (entry) => {
+        patch(placeId, (entry) => {
           const { [id]: _done, ...removing } = entry.removing
           return { removing }
         })
-        revisions.set(threadId, (revisions.get(threadId) ?? 0) + 1)
+        revisions.set(placeId, (revisions.get(placeId) ?? 0) + 1)
       }
     },
 
-    watch: (threadId) => {
-      watched.set(threadId, (watched.get(threadId) ?? 0) + 1)
+    watch: (placeId) => {
+      watched.set(placeId, (watched.get(placeId) ?? 0) + 1)
       if (!focusAttached) {
         focusAttached = true
         // An OpenCode terminal on the same project can save approvals while MDE is in the background.
@@ -92,11 +94,11 @@ export const useInboxSavedPermissions = create<SavedPermissionsStore>((set, get)
           for (const id of watched.keys()) void get().load(id)
         })
       }
-      void get().load(threadId)
+      void get().load(placeId)
       return () => {
-        const count = (watched.get(threadId) ?? 1) - 1
-        if (count > 0) watched.set(threadId, count)
-        else watched.delete(threadId)
+        const count = (watched.get(placeId) ?? 1) - 1
+        if (count > 0) watched.set(placeId, count)
+        else watched.delete(placeId)
       }
     },
   }

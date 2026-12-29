@@ -5,9 +5,13 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InboxPanel } from '../src/renderer/components/InboxPanel'
 import { InboxProjectsDialog, type ProjectsDialogStart } from '../src/renderer/components/inbox/InboxProjectsDialog'
+import { worktreeFacts, worktreeStanding } from '../src/renderer/lib/inbox-worktrees'
 import { ProjectIcon } from '../src/renderer/components/inbox/ProjectIcon'
 import { InboxSidebarTools } from '../src/renderer/components/inbox/InboxSidebarTools'
 import { useLiveView } from '../src/renderer/store/live-view'
+import { useInboxAutomations } from '../src/renderer/store/inbox-automations'
+import { useInboxSavedPermissions } from '../src/renderer/store/inbox-saved-permissions'
+import { useToasts } from '../src/renderer/store/toasts'
 import { INBOX_FOLDER_SYMBOLS } from '../src/shared/inbox-folder-icons'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
@@ -96,6 +100,9 @@ describe('Inbox project manager', () => {
   const addFolder = vi.fn()
   const updateFolder = vi.fn()
   const removeFolder = vi.fn()
+  const folderStatus = vi.fn()
+  const gitInfo = vi.fn()
+  const savedPermissions = vi.fn(async () => ({ permissions: [] }))
 
   const q = (testId: string): HTMLElement | null => document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
   const all = (testId: string): HTMLElement[] => Array.from(document.body.querySelectorAll<HTMLElement>(`[data-testid="${testId}"]`))
@@ -117,23 +124,39 @@ describe('Inbox project manager', () => {
     if (!found) throw new Error(`No button ${label}`)
     return found
   }
-  const names = (): string[] => all('inbox-project-name').map((item) => item.textContent ?? '')
+  const names = (): string[] => all('inbox-project-row-name').map((item) => item.textContent ?? '')
   const row = (name: string): HTMLElement => {
-    const found = all('inbox-project-row').find((item) => item.querySelector('[data-testid="inbox-project-name"]')?.textContent === name)
+    const found = all('inbox-project-row').find((item) => item.querySelector('[data-testid="inbox-project-row-name"]')?.textContent === name)
     if (!found) throw new Error(`No project ${name}`)
     return found
   }
   const rowIcon = (name: string): string | null | undefined => row(name).querySelector('[data-testid="project-icon"]')?.getAttribute('data-icon')
-  const preview = (): HTMLElement => q('project-icon-picker')!.querySelector<HTMLElement>('[data-testid="project-icon"]')!
-  const nameField = (): HTMLInputElement => document.body.querySelector<HTMLInputElement>('#inbox-project-name')!
+  const nameField = (): HTMLInputElement => q('inbox-project-name-field') as HTMLInputElement
+  const rename = async (value: string): Promise<void> => {
+    await act(async () => nameField().focus())
+    await type(nameField(), value)
+  }
+  const press = async (element: Element, key: string): Promise<void> => {
+    await act(async () => { element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
+  }
+  /** Opens the ⋯ menu, which Radix does on pointerdown. */
+  const menu = async (): Promise<void> => {
+    await act(async () => { q('inbox-project-more')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })) })
+  }
+  const askRemove = async (name: string): Promise<void> => {
+    await click(row(name))
+    await menu()
+    await click(q('inbox-project-remove-button'))
+  }
   const open = async (): Promise<void> => {
     await act(async () => root.render(createElement(InboxProjectsDialog, { open: true, onOpenChange })))
+    await settle()
   }
   const onOpenChange = vi.fn()
 
   beforeEach(() => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
-    vi.stubGlobal('api', { inbox: { addFolder, updateFolder, removeFolder }, paths: { browse: vi.fn(async () => null), resolve: vi.fn() } })
+    vi.stubGlobal('api', { inbox: { addFolder, updateFolder, removeFolder, folderStatus, gitInfo, worktrees: vi.fn(async () => []) }, chat: { savedPermissions }, paths: { browse: vi.fn(async () => null), resolve: vi.fn() } })
     addFolder.mockReset().mockImplementation(async (request: InboxAddFolderRequest) => ({
       ...folder('fld_new', request.name ?? 'new', { directory: request.path }),
       ...(request.icon ? { icon: request.icon } : {}),
@@ -144,6 +167,9 @@ describe('Inbox project manager', () => {
       return { ...rest, ...(request.name ? { name: request.name } : {}), ...(request.icon ? { icon: request.icon } : request.icon === undefined && current.icon ? { icon: current.icon } : {}) }
     })
     removeFolder.mockReset().mockResolvedValue(undefined)
+    folderStatus.mockReset().mockResolvedValue({ repository: true, branch: 'main', changes: 2 })
+    gitInfo.mockReset().mockResolvedValue({ repository: true, branch: 'main', branches: [{ name: 'main', remote: false }] })
+    useToasts.setState({ toasts: [] })
     onOpenChange.mockReset()
     useWorkspace.setState({
       platform: { platform: 'darwin', isWindows: false },
@@ -167,18 +193,17 @@ describe('Inbox project manager', () => {
     vi.unstubAllGlobals()
   })
 
-  it('lists the projects by name with where they are and how many threads each has, and leaves out worktrees', async () => {
+  it('lists the projects by name, opens on the one being worked in, and leaves out worktrees', async () => {
     await open()
     expect(names()).toEqual(['app', 'docs'])
-    expect(row('app').textContent).toContain('/home/me/app · 3 threads')
-    expect(row('docs').textContent).toContain('/home/me/docs · 1 thread')
-    expect(document.body.textContent).not.toContain('ab12cd34 ·')
-    // Worktrees have a tab of their own.
-    expect(q('inbox-projects-tab-worktrees')?.getAttribute('aria-selected')).toBe('false')
-    // The icon each project has; the plain folder for one without.
+    expect(row('app').getAttribute('aria-current')).toBe('page')
+    expect(nameField().value).toBe('app')
+    expect(q('inbox-project-place')?.textContent).toBe('/home/me/app · 3 threads')
     expect(rowIcon('app')).toBe('folder')
     expect(rowIcon('docs')).toBe('book')
     expect(row('docs').querySelector<HTMLElement>('[data-testid="project-icon"]')!.style.color).not.toBe('')
+    await click(row('docs'))
+    expect(q('inbox-project-place')?.textContent).toBe('/home/me/docs · 1 thread')
   })
 
   it('says so when there are no projects, and offers to add one', async () => {
@@ -191,150 +216,196 @@ describe('Inbox project manager', () => {
   it('names the WSL distro of a project that lives in one', async () => {
     useInboxChat.setState({ folders: [folder('fld_wsl', 'api', { directory: '/home/me/api', target: { kind: 'wsl', distro: 'Ubuntu-24.04' } })] })
     await open()
-    expect(row('api').textContent).toContain('/home/me/api · Ubuntu-24.04')
+    expect(q('inbox-project-place')?.textContent).toContain('/home/me/api · Ubuntu-24.04')
   })
 
-  describe('editing', () => {
-    it('shows the name, the folder it cannot change and the icon it has, and saves a new name and icon', async () => {
+  it('shows the branch and changes of its folder, and offers no worktree without Git', async () => {
+    await open()
+    expect(q('inbox-project-folder')?.textContent).toContain('main')
+    expect(q('inbox-project-changes')?.textContent).toBe('2 changed files')
+    expect(q('inbox-project-new-worktree')).not.toBeNull()
+    folderStatus.mockResolvedValue({ repository: false, branch: null, changes: null })
+    await click(row('docs'))
+    await settle()
+    expect(q('inbox-project-changes')).toBeNull()
+    expect(q('inbox-project-new-worktree')).toBeNull()
+  })
+
+  it('starts a thread in the project, and closes', async () => {
+    useWorkspace.setState({ selectedInboxThreadId: 'ses_a' })
+    await open()
+    await click(row('docs'))
+    await click(q('inbox-project-new-thread'))
+    await settle()
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(useWorkspace.getState().selectedInboxThreadId).toBeNull()
+    expect(useInboxChat.getState().composer.folderId).toBe('fld_docs')
+  })
+
+  it('starts a thread in a new worktree cut from the branch the folder is on', async () => {
+    await open()
+    await click(row('docs'))
+    await settle()
+    await click(q('inbox-project-new-worktree'))
+    await settle()
+    expect(gitInfo).toHaveBeenCalledWith({ folderId: 'fld_docs' })
+    expect(useInboxChat.getState().composer.folderId).toBe('fld_docs')
+    expect(useInboxDrafts.getState().page.choice).toEqual({ worktree: { base: 'main' } })
+  })
+
+  it('says so when there is no branch to cut a worktree from', async () => {
+    gitInfo.mockResolvedValue({ repository: true, branch: null, branches: [] })
+    await open()
+    await click(q('inbox-project-new-worktree'))
+    await settle()
+    expect(JSON.stringify(useToasts.getState().toasts)).toContain('no branch to start a worktree from')
+  })
+
+  it('counts the automations of this project only', async () => {
+    useInboxAutomations.setState({ automations: [
+      { id: 'a', folderId: 'fld_app', enabled: true }, { id: 'b', folderId: 'fld_app', enabled: false }, { id: 'c', folderId: 'fld_docs', enabled: true },
+    ] as never })
+    try {
       await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
-      expect(q('inbox-project-edit')).not.toBeNull()
-      expect(nameField().value).toBe('docs')
-      const folderField = document.body.querySelector<HTMLInputElement>('#inbox-project-folder')!
-      expect(folderField.value).toBe('/home/me/docs')
-      expect(folderField.readOnly).toBe(true)
+      expect(q('inbox-project-automations')?.textContent).toContain('1 of 2 on')
+      await click(row('docs'))
+      expect(q('inbox-project-automations')?.textContent).toContain('1 on')
+    } finally {
+      useInboxAutomations.setState({ automations: [] })
+    }
+  })
+
+  it('shows what is always allowed in the project, and Escape goes back to its page', async () => {
+    await open()
+    expect(q('inbox-project-allowed')?.textContent).toContain('Nothing saved')
+    expect(savedPermissions).toHaveBeenCalledWith({ folderId: 'fld_app' })
+    await click(q('inbox-project-allowed'))
+    expect(q('inbox-project-approvals')).not.toBeNull()
+    await press(q('inbox-project-approvals')!, 'Escape')
+    expect(q('inbox-project-approvals')).toBeNull()
+    expect(q('inbox-project-page')).not.toBeNull()
+    expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('finds a project by name or folder, and Escape clears the search before it closes', async () => {
+    await open()
+    const search = q('inbox-projects-search') as HTMLInputElement
+    await type(search, 'DOC')
+    expect(names()).toEqual(['docs'])
+    await press(search, 'Enter')
+    expect(nameField().value).toBe('docs')
+    await type(search, 'nothing like it')
+    expect(names()).toEqual([])
+    expect(document.body.textContent).toContain('Nothing by that name.')
+    await act(async () => search.focus())
+    await press(search, 'Escape')
+    expect(names()).toEqual(['app', 'docs'])
+    expect(onOpenChange).not.toHaveBeenCalled()
+    await press(search, 'Escape')
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  describe('editing in place', () => {
+    it('renames with Enter, trimmed, and keeps the order by name', async () => {
+      await open()
+      await click(row('docs'))
+      await rename('  Documentation ')
+      expect(updateFolder).not.toHaveBeenCalled()
+      await press(nameField(), 'Enter')
+      await settle()
+      expect(updateFolder).toHaveBeenCalledTimes(1)
+      expect(updateFolder).toHaveBeenCalledWith({ id: 'fld_docs', name: 'Documentation' })
+      expect(names()).toEqual(['app', 'Documentation'])
+      expect(rowIcon('Documentation')).toBe('book')
+    })
+
+    it('keeps the old name on Escape, without closing, and when it was emptied', async () => {
+      await open()
+      await rename('Changed')
+      await press(nameField(), 'Escape')
+      expect(nameField().value).toBe('app')
+      expect(onOpenChange).not.toHaveBeenCalled()
+      await rename('   ')
+      await act(async () => nameField().blur())
+      expect(nameField().value).toBe('app')
+      expect(updateFolder).not.toHaveBeenCalled()
+    })
+
+    it('keeps a name that was still being typed when the dialog closes', async () => {
+      await open()
+      await rename('Typed')
+      await act(async () => root.render(createElement(InboxProjectsDialog, { open: false, onOpenChange })))
+      await settle()
+      expect(updateFolder).toHaveBeenCalledTimes(1)
+      expect(updateFolder).toHaveBeenCalledWith({ id: 'fld_app', name: 'Typed' })
+    })
+
+    it('says what went wrong and shows the name it still has', async () => {
+      updateFolder.mockRejectedValueOnce(new Error("Error invoking remote method 'inbox:folders-update': Error: That project is no longer in the Inbox."))
+      await open()
+      await rename('Renamed')
+      await press(nameField(), 'Enter')
+      await settle()
+      expect(nameField().value).toBe('app')
+      expect(JSON.stringify(useToasts.getState().toasts)).toContain('That project is no longer in the Inbox.')
+    })
+
+    it('changes the icon at once, and Escape closes only the picker', async () => {
+      await open()
+      await click(row('docs'))
+      expect(q('inbox-project-icon-panel')).toBeNull()
+      await click(q('inbox-project-icon-button'))
       expect(q('project-symbol-book')?.getAttribute('aria-pressed')).toBe('true')
       expect(q('project-color-teal')?.getAttribute('aria-pressed')).toBe('true')
-
-      await type(nameField(), '  Documentation ')
       await click(q('project-symbol-rocket'))
-      // The tint it had goes with it to the next icon, and can be changed with the icon chosen.
-      expect(preview().getAttribute('data-icon')).toBe('rocket')
-      await click(q('project-color-blue'))
-      await click(button('Save'))
-
-      expect(updateFolder).toHaveBeenCalledTimes(1)
-      expect(updateFolder).toHaveBeenCalledWith({ id: 'fld_docs', name: 'Documentation', icon: { kind: 'symbol', id: 'rocket', color: 'blue' } })
-      // Back at the list, with the change in place and the order by name kept.
-      expect(q('inbox-project-edit')).toBeNull()
-      expect(names()).toEqual(['app', 'Documentation'])
-      expect(rowIcon('Documentation')).toBe('rocket')
-      expect(useInboxChat.getState().folders.map((item) => item.id)).toEqual(['fld_docs', 'fld_tree', 'fld_app'])
+      // The tint goes with it to the next icon.
+      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', icon: { kind: 'symbol', id: 'rocket', color: 'teal' } })
+      expect(rowIcon('docs')).toBe('rocket')
+      await click(q('project-color-none'))
+      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', icon: { kind: 'symbol', id: 'rocket' } })
+      await click(q('project-icon-reset'))
+      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', icon: null })
+      expect(rowIcon('docs')).toBe('folder')
+      await press(q('inbox-project-icon-panel')!, 'Escape')
+      expect(q('inbox-project-icon-panel')).toBeNull()
+      expect(onOpenChange).not.toHaveBeenCalled()
     })
 
-    it('gives a project an emoji, and a single emoji only', async () => {
+    it('takes a single emoji only', async () => {
       await open()
-      await click(row('app').querySelector('[data-testid="inbox-project-edit-button"]'))
+      await click(q('inbox-project-icon-button'))
       await click(q('project-icon-tab-emoji'))
       const input = q('project-emoji-input') as HTMLInputElement
-      await type(input, 'rocket')
-      expect(document.body.textContent).toContain('Use a single emoji.')
-      expect(preview().getAttribute('data-icon')).toBe('folder')
       await type(input, '🚀🚀')
       expect(document.body.textContent).toContain('Use a single emoji.')
+      expect(updateFolder).not.toHaveBeenCalled()
       await type(input, '🛠️')
-      expect(document.body.textContent).not.toContain('Use a single emoji.')
-      expect(preview().getAttribute('data-icon')).toBe('emoji')
-      expect(preview().textContent).toBe('🛠️')
-      await click(button('Save'))
-      expect(updateFolder).toHaveBeenCalledWith({ id: 'fld_app', name: 'app', icon: { kind: 'emoji', emoji: '🛠️' } })
+      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_app', icon: { kind: 'emoji', emoji: '🛠️' } })
       expect(row('app').querySelector('[data-testid="project-icon"]')?.textContent).toBe('🛠️')
-    })
-
-    it('picks an emoji from the suggestions', async () => {
-      await open()
-      await click(row('app').querySelector('[data-testid="inbox-project-edit-button"]'))
-      await click(q('project-icon-tab-emoji'))
       await click(button('Emoji 🚀'))
-      await click(button('Save'))
-      expect(updateFolder).toHaveBeenCalledWith({ id: 'fld_app', name: 'app', icon: { kind: 'emoji', emoji: '🚀' } })
+      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_app', icon: { kind: 'emoji', emoji: '🚀' } })
     })
 
-    it('takes the icon away with the folder icon button, and a tint away with No color', async () => {
+    it('letters a monogram from the name, or takes letters set by hand', async () => {
       await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
-      await click(q('project-color-none'))
-      await click(button('Save'))
-      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', name: 'docs', icon: { kind: 'symbol', id: 'book' } })
-
-      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
-      expect(q('project-icon-reset')?.hasAttribute('disabled')).toBe(false)
-      await click(q('project-icon-reset'))
-      expect(preview().getAttribute('data-icon')).toBe('folder')
-      expect(q('project-icon-reset')?.hasAttribute('disabled')).toBe(true)
-      await click(button('Save'))
-      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', name: 'docs', icon: null })
-      expect(rowIcon('docs')).toBe('folder')
-    })
-
-    it('gives a project a monogram from its name, and takes letters and a tint set by hand', async () => {
-      await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
+      await click(row('docs'))
+      await click(q('inbox-project-icon-button'))
       await click(q('project-icon-tab-monogram'))
-      // Opening the tab chooses the monogram, keeping the tint the icon had.
-      expect(preview().getAttribute('data-icon')).toBe('monogram')
-      expect(preview().textContent).toBe('DO')
-      expect((q('project-monogram-input') as HTMLInputElement).placeholder).toContain('DO')
-      // The automatic letters follow the name as it is typed.
-      await type(nameField(), 'Docs Site')
-      expect(preview().textContent).toBe('DS')
+      expect(row('docs').querySelector('[data-testid="project-icon"]')?.textContent).toBe('DO')
       const input = q('project-monogram-input') as HTMLInputElement
       await type(input, 'ABCD')
       expect(document.body.textContent).toContain('Use up to 3 letters or digits.')
-      expect(preview().textContent).toBe('DS')
       await type(input, 'Dx')
-      expect(preview().textContent).toBe('Dx')
-      await click(q('project-color-green'))
-      await click(button('Save'))
-      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', name: 'Docs Site', icon: { kind: 'monogram', text: 'Dx', color: 'green' } })
-      expect(row('Docs Site').querySelector('[data-testid="project-icon"]')?.textContent).toBe('Dx')
-
-      // Emptying the letters and choosing the automatic colour leaves both to the name again.
-      await click(row('Docs Site').querySelector('[data-testid="inbox-project-edit-button"]'))
-      expect(q('project-icon-tab-monogram')?.getAttribute('aria-selected')).toBe('true')
-      await type(q('project-monogram-input') as HTMLInputElement, '')
-      await click(q('project-color-none'))
-      expect(q('project-color-none')?.getAttribute('aria-label')).toBe('Automatic color, from the name')
-      await click(button('Save'))
-      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', name: 'Docs Site', icon: { kind: 'monogram' } })
+      expect(updateFolder).toHaveBeenLastCalledWith({ id: 'fld_docs', icon: { kind: 'monogram', text: 'Dx', color: 'teal' } })
+      expect(row('docs').querySelector('[data-testid="project-icon"]')?.textContent).toBe('Dx')
     })
 
-    it('cannot be saved without a name, and Cancel and Back save nothing', async () => {
+    it('shows another project when the one shown is removed from under it', async () => {
       await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
-      await type(nameField(), '   ')
-      expect(button('Save').disabled).toBe(true)
-      await type(nameField(), 'Changed')
-      await click(button('Cancel'))
-      expect(q('inbox-project-edit')).toBeNull()
-      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
-      expect(nameField().value).toBe('docs')
-      await click(q('inbox-projects-back'))
-      expect(q('inbox-project-edit')).toBeNull()
-      expect(updateFolder).not.toHaveBeenCalled()
-      expect(names()).toEqual(['app', 'docs'])
-    })
-
-    it('shows what went wrong and stays in the form so it can be tried again', async () => {
-      updateFolder.mockRejectedValueOnce(new Error("Error invoking remote method 'inbox:folders-update': Error: That project is no longer in the Inbox."))
-      await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
-      await type(nameField(), 'Renamed')
-      await click(button('Save'))
-      expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('That project is no longer in the Inbox.')
-      expect(q('inbox-project-edit')).not.toBeNull()
-      expect(nameField().value).toBe('Renamed')
-      await click(button('Save'))
-      expect(q('inbox-project-edit')).toBeNull()
-      expect(names()).toContain('Renamed')
-    })
-
-    it('goes back to the list when the project it was editing is removed from under it', async () => {
-      await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
+      await click(row('docs'))
       await act(async () => useInboxChat.setState({ folders: [app] }))
-      expect(q('inbox-project-edit')).toBeNull()
       expect(names()).toEqual(['app'])
+      expect(nameField().value).toBe('app')
     })
   })
 
@@ -353,13 +424,13 @@ describe('Inbox project manager', () => {
       await type(document.body.querySelector<HTMLInputElement>('#inbox-folder-name')!, 'Website')
       await click(q('project-symbol-web'))
       await click(q('project-color-green'))
-      await click(button('Add project'))
+      await click(document.body.querySelector('form button[type="submit"]'))
 
       expect(addFolder).toHaveBeenCalledWith({
         kind: 'native', path: '/home/me/web', name: 'Website', icon: { kind: 'symbol', id: 'web', color: 'green' },
       })
-      // Back at the list, which now has it.
-      expect(q('inbox-project-list')).not.toBeNull()
+      // On its page, and in the list.
+      expect(nameField().value).toBe('Website')
       expect(names()).toContain('Website')
       expect(rowIcon('Website')).toBe('web')
     })
@@ -367,7 +438,7 @@ describe('Inbox project manager', () => {
     it('sends no name or icon when none was chosen, so the folder keeps its own name', async () => {
       await addForm()
       await type(document.body.querySelector<HTMLInputElement>('#inbox-folder-path')!, '/home/me/plain')
-      await click(button('Add project'))
+      await click(document.body.querySelector('form button[type="submit"]'))
       expect(addFolder).toHaveBeenCalledWith({ kind: 'native', path: '/home/me/plain' })
     })
 
@@ -375,16 +446,16 @@ describe('Inbox project manager', () => {
       addFolder.mockRejectedValueOnce(new Error('That folder does not exist.'))
       await addForm()
       await type(document.body.querySelector<HTMLInputElement>('#inbox-folder-path')!, '/home/me/nowhere')
-      await click(button('Add project'))
+      await click(document.body.querySelector('form button[type="submit"]'))
       expect(document.body.querySelector('[role="alert"]')?.textContent).toBe('That folder does not exist.')
       expect((document.body.querySelector('#inbox-folder-path') as HTMLInputElement).value).toBe('/home/me/nowhere')
-      expect(q('inbox-project-list')).toBeNull()
+      expect(q('inbox-project-page')).toBeNull()
     })
 
-    it('goes back to the list without adding when it is cancelled', async () => {
+    it('goes back to a project without adding when it is cancelled', async () => {
       await addForm()
       await click(button('Cancel'))
-      expect(q('inbox-project-list')).not.toBeNull()
+      expect(q('inbox-project-page')).not.toBeNull()
       expect(addFolder).not.toHaveBeenCalled()
     })
   })
@@ -392,7 +463,7 @@ describe('Inbox project manager', () => {
   describe('removing', () => {
     it('asks first, says what stays, and removes the project once confirmed', async () => {
       await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-remove-button"]'))
+      await askRemove('docs')
       const confirm = document.body.querySelector('[role="alertdialog"]')!
       expect(confirm.textContent).toContain('Remove “docs” from the Inbox?')
       expect(confirm.textContent).toContain('Its threads stay in the Inbox')
@@ -406,7 +477,7 @@ describe('Inbox project manager', () => {
 
     it('keeps the project when it is cancelled', async () => {
       await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-remove-button"]'))
+      await askRemove('docs')
       await click(button('Cancel'))
       await settle()
       expect(removeFolder).not.toHaveBeenCalled()
@@ -416,7 +487,7 @@ describe('Inbox project manager', () => {
     it('shows the reason and keeps asking when the removal fails', async () => {
       removeFolder.mockRejectedValueOnce(new Error('Disk is read-only.'))
       await open()
-      await click(row('docs').querySelector('[data-testid="inbox-project-remove-button"]'))
+      await askRemove('docs')
       await click(q('inbox-project-remove-confirm'))
       await settle()
       expect(document.body.querySelector('[role="alertdialog"] [role="alert"]')?.textContent).toBe('Disk is read-only.')
@@ -424,13 +495,13 @@ describe('Inbox project manager', () => {
     })
   })
 
-  it('starts at the list again each time it is opened', async () => {
+  it('starts at the project being worked in again each time it is opened', async () => {
     await open()
-    await click(row('docs').querySelector('[data-testid="inbox-project-edit-button"]'))
-    expect(q('inbox-project-edit')).not.toBeNull()
+    await click(row('docs'))
+    await type(q('inbox-projects-search') as HTMLInputElement, 'doc')
     await act(async () => root.render(createElement(InboxProjectsDialog, { open: false, onOpenChange })))
     await open()
-    expect(q('inbox-project-edit')).toBeNull()
+    expect(nameField().value).toBe('app')
     expect(names()).toEqual(['app', 'docs'])
   })
 })
@@ -543,7 +614,7 @@ describe('Inbox sidebar with projects', () => {
   })
 })
 
-describe('Inbox worktree manager', () => {
+describe('Worktrees of a project', () => {
   let root: Root
   let container: HTMLDivElement
   const worktrees = vi.fn()
@@ -577,7 +648,8 @@ describe('Inbox worktree manager', () => {
     removeWorktree.mockReset().mockImplementation(async (request: InboxWorktreeRemoveRequest) => ({ threads: request.root === worktree.root ? ['ses_d'] : [] }))
     folders.mockReset().mockResolvedValue({ folders: [app], composer: {} })
     onOpenChange.mockReset()
-    vi.stubGlobal('api', { inbox: { worktrees, removeWorktree, folders }, paths: { browse: vi.fn(async () => null), resolve: vi.fn() } })
+    useToasts.setState({ toasts: [] })
+    vi.stubGlobal('api', { inbox: { worktrees, removeWorktree, folders, folderStatus: vi.fn(async () => ({ repository: true, branch: 'main', changes: 0 })) }, chat: { savedPermissions: vi.fn(async () => ({ permissions: [] })) }, paths: { browse: vi.fn(async () => null), resolve: vi.fn() } })
     useWorkspace.setState({
       platform: { platform: 'darwin', isWindows: false },
       inboxThreads: [
@@ -588,6 +660,7 @@ describe('Inbox worktree manager', () => {
       ],
       selectedInboxThreadId: null,
     })
+    useInboxSavedPermissions.setState({ entries: {} })
     useInboxChat.setState({ folders: [app, tree], composer: {}, foldersLoaded: true })
     container = document.createElement('div')
     document.body.append(container)
@@ -599,86 +672,189 @@ describe('Inbox worktree manager', () => {
     vi.unstubAllGlobals()
   })
 
-  it('lists every worktree under its project, with what is in it and the threads that run in it', async () => {
+  it('draws every worktree under its project, with what is in it and the threads that run in it', async () => {
     await open()
-    await click(q('inbox-projects-tab-worktrees'))
-    await settle()
     expect(worktrees).toHaveBeenCalledTimes(1)
-    expect(document.body.querySelector('section[aria-label="app"]')).not.toBeNull()
-    expect(row('mde/ab12cd34').textContent).toContain('from main')
-    expect(row('mde/ab12cd34').querySelector('[data-testid="inbox-worktree-state"]')?.textContent).toContain('3 changed files')
-    expect(row('mde/ab12cd34').textContent).toContain('4 unmerged commits')
-    expect(row('mde/ab12cd34').querySelectorAll('[data-testid="inbox-worktree-thread"]')).toHaveLength(1)
-    expect(row('mde/ab12cd34').textContent).toContain('Fix the toasts')
-    expect(row('mde/ffff0000').textContent).toContain('No threads use it.')
-    expect(row('mde/ffff0000').textContent).not.toContain('Old one')
-    expect(row('mde/ffff0000').querySelector('[data-testid="inbox-worktree-state"]')?.getAttribute('data-state')).toBe('clean')
-  })
-
-  it('offers to select the unused worktrees only when there are some', async () => {
-    worktrees.mockResolvedValue([used])
-    await open({ tab: 'worktrees' })
-    expect(q('inbox-worktrees-select-unused')).toBeNull()
+    const busy = row('mde/ab12cd34')
+    expect(busy.querySelector('[data-testid="inbox-worktree-state"]')?.textContent).toBe('3 changed files·4 commits only here')
+    expect(busy.querySelector('[data-testid="inbox-worktree-rail"]')?.getAttribute('data-shape')).toBe('out')
+    expect(busy.textContent).toContain('Fix the toasts')
+    const done = row('mde/ffff0000')
+    expect(done.textContent).toContain('No thread uses it')
+    expect(done.textContent).not.toContain('Old one')
+    expect(done.querySelector('[data-testid="inbox-worktree-state"]')?.textContent).toBe('Nothing to lose')
+    expect(done.querySelector('[data-testid="inbox-worktree-rail"]')?.getAttribute('data-shape')).toBe('back')
+    expect(q('inbox-project-folder')?.textContent).toContain('Thread ses_a')
   })
 
   it('opens on a worktree when asked, and opens a thread from it', async () => {
-    await open({ tab: 'worktrees', focus: `native\0${worktree.root}` })
+    await open({ projectId: 'fld_app', worktree: `native\0${worktree.root}` })
     expect(row('mde/ab12cd34').hasAttribute('data-focused')).toBe(true)
     expect(row('mde/ffff0000').hasAttribute('data-focused')).toBe(false)
+    expect(row('mde/ab12cd34').textContent).toContain('Cut from main')
     await click(row('mde/ab12cd34').querySelector('[data-testid="inbox-worktree-thread"]'))
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_d')
     expect(onOpenChange).toHaveBeenCalledWith(false)
   })
 
-  it('names the threads that go with a worktree, warns about changes, and keeps the branch unless asked', async () => {
-    await open({ tab: 'worktrees' })
+  it('finds a worktree by its branch', async () => {
+    await open()
+    const search = q('inbox-projects-search') as HTMLInputElement
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'ffff')
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    expect(all('inbox-project-branch-name').map((item) => item.textContent)).toEqual(['mde/ffff0000'])
+    await click(q('inbox-project-branch'))
+    expect(row('mde/ffff0000').hasAttribute('data-focused')).toBe(true)
+  })
+
+  it('asks in the row, warns about changes, and keeps the branch unless asked', async () => {
+    await open()
     await click(row('mde/ab12cd34').querySelector('[data-testid="inbox-worktree-delete"]'))
-    expect(q('inbox-worktree-delete-threads')?.textContent).toContain('Fix the toasts')
-    expect(q('inbox-worktree-delete-changes')?.textContent).toContain('3 files with uncommitted changes will be lost')
-    expect(q('inbox-worktree-delete-dialog')?.textContent).toContain('4 commits no other branch has would be lost')
-    expect(q('inbox-worktree-delete-confirm')?.textContent).toContain('keep 1 thread read-only')
-    await click(q('inbox-worktree-delete-confirm'))
+    expect(q('inbox-worktree-ask')?.textContent).toContain('Its thread is kept to read')
+    expect(q('inbox-worktree-ask-changes')?.textContent).toContain('3 changed files will be lost')
+    expect(q('inbox-worktree-ask')?.textContent).toContain('loses 4 commits no other branch has')
+    expect(removeWorktree).not.toHaveBeenCalled()
+    await click(q('inbox-worktree-ask-confirm'))
     await settle()
     expect(removeWorktree).toHaveBeenCalledWith({ target: { kind: 'native' }, root: worktree.root, force: true })
-    expect(q('inbox-worktree-delete-dialog')).toBeNull()
+    expect(q('inbox-worktree-ask')).toBeNull()
     // The list and the folder chooser are read again.
     expect(worktrees).toHaveBeenCalledTimes(2)
     expect(folders).toHaveBeenCalled()
   })
 
-  it('deletes the branch when asked, and does not force a clean worktree', async () => {
-    await open({ tab: 'worktrees' })
+  it('deletes the branch when asked, does not force a clean worktree, and says when Git kept the branch', async () => {
+    removeWorktree.mockResolvedValue({ threads: [], branchError: 'Could not delete the branch: not found' })
+    await open()
     await click(row('mde/ffff0000').querySelector('[data-testid="inbox-worktree-delete"]'))
-    expect(q('inbox-worktree-delete-changes')).toBeNull()
-    expect(q('inbox-worktree-delete-dialog')?.textContent).toContain('No thread uses it.')
-    await click(q('inbox-worktree-delete-branch'))
-    await click(q('inbox-worktree-delete-confirm'))
+    expect(q('inbox-worktree-ask-changes')).toBeNull()
+    await click(q('inbox-worktree-ask-branch'))
+    await click(q('inbox-worktree-ask-confirm'))
     await settle()
     expect(removeWorktree).toHaveBeenCalledWith({ target: { kind: 'native' }, root: orphanRoot, deleteBranch: true })
+    expect(q('inbox-worktree-ask')).toBeNull()
+    expect(JSON.stringify(useToasts.getState().toasts)).toContain('not found')
   })
 
-  it('will not delete while a thread in it is running', async () => {
-    useWorkspace.setState({ inboxThreads: [thread('ses_d', { title: 'Fix the toasts', directory: worktree.root, worktree, status: 'working' })] })
-    await open({ tab: 'worktrees' })
-    await click(row('mde/ab12cd34').querySelector('[data-testid="inbox-worktree-delete"]'))
-    expect(q('inbox-worktree-delete-threads')?.textContent).toContain('still running, stop it first')
-    expect((q('inbox-worktree-delete-confirm') as HTMLButtonElement).disabled).toBe(true)
-  })
-
-  it('selects the worktrees no thread uses and deletes them together, showing what Git refused', async () => {
-    removeWorktree.mockImplementation(async () => ({ threads: [], branchError: 'Could not delete the branch mde/ffff0000: not found' }))
-    await open({ tab: 'worktrees' })
-    expect((q('inbox-worktrees-delete-selected') as HTMLButtonElement).disabled).toBe(true)
-    expect(q('inbox-worktrees-delete-selected')?.textContent).toBe('Delete selected')
-    expect(q('inbox-worktrees-select-unused')?.textContent).toBe('Select the one with no threads')
-    await click(q('inbox-worktrees-select-unused'))
-    expect(all('inbox-worktree-select').map((box) => (box as HTMLInputElement).checked)).toEqual([false, true])
-    expect(q('inbox-worktrees-delete-selected')?.textContent).toBe('Delete 1 worktree')
-    await click(q('inbox-worktrees-delete-selected'))
-    await click(q('inbox-worktree-delete-branch'))
-    await click(q('inbox-worktree-delete-confirm'))
+  it('keeps asking, with the reason, when it could not be deleted', async () => {
+    removeWorktree.mockRejectedValue(new Error('It has new changes.'))
+    await open()
+    await click(row('mde/ffff0000').querySelector('[data-testid="inbox-worktree-delete"]'))
+    await click(q('inbox-worktree-ask-confirm'))
     await settle()
-    expect(removeWorktree).toHaveBeenCalledTimes(1)
-    expect(q('inbox-worktree-delete-error')?.textContent).toContain('not found')
+    expect(q('inbox-worktree-ask-error')?.textContent).toBe('mde/ffff0000: It has new changes.')
+  })
+
+  it('will not delete while a thread in it is running, and leads to that thread', async () => {
+    useWorkspace.setState({ inboxThreads: [thread('ses_d', { title: 'Fix the toasts', directory: worktree.root, worktree, status: 'working' })] })
+    await open()
+    await click(row('mde/ab12cd34').querySelector('[data-testid="inbox-worktree-delete"]'))
+    expect(q('inbox-worktree-ask')?.textContent).toContain('An agent is working in it.')
+    expect(q('inbox-worktree-ask-confirm')).toBeNull()
+    await click(all('inbox-worktree-ask')[0]!.querySelectorAll('button')[1])
+    expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_d')
+  })
+
+  describe('tidying up', () => {
+    const ticks = (): boolean[] => all('inbox-tidy-tick').map((box) => (box as HTMLInputElement).checked)
+    const tidy = async (): Promise<void> => {
+      await open()
+      await click(q('inbox-projects-tidy'))
+      await settle()
+    }
+
+    it('ticks what has nothing to lose, and deletes it without asking again', async () => {
+      await tidy()
+      expect(q('inbox-tidy-free')?.textContent).toContain('mde/ffff0000')
+      expect(q('inbox-tidy-look')?.textContent).toContain('mde/ab12cd34')
+      expect(ticks()).toEqual([true, false])
+      expect(q('inbox-tidy-delete')?.textContent).toBe('Delete 1 worktree')
+      expect(removeWorktree).not.toHaveBeenCalled()
+      await click(q('inbox-tidy-delete'))
+      await settle()
+      expect(removeWorktree.mock.calls).toEqual([[{ target: { kind: 'native' }, root: orphanRoot }]])
+      expect(q('inbox-tidy-ask')).toBeNull()
+    })
+
+    it('asks once more when work would be lost, and Cancel deletes nothing', async () => {
+      await tidy()
+      await click(all('inbox-tidy-tick')[1])
+      await click(q('inbox-tidy-branches'))
+      expect(q('inbox-tidy-summary')?.textContent).toBe('Loses 3 changed files and 4 commits')
+      await click(q('inbox-tidy-delete'))
+      expect(q('inbox-tidy-ask')?.textContent).toContain('3 changed files and 4 commits will be lost for good.')
+      await click(all('inbox-tidy-ask')[0]!.querySelector('button'))
+      expect(removeWorktree).not.toHaveBeenCalled()
+      await click(q('inbox-tidy-delete'))
+      await click(q('inbox-tidy-confirm'))
+      await settle()
+      expect(removeWorktree.mock.calls.map(([request]) => request)).toEqual([
+        { target: { kind: 'native' }, root: worktree.root, force: true, deleteBranch: true },
+        { target: { kind: 'native' }, root: orphanRoot, deleteBranch: true },
+      ])
+    })
+
+    it('leaves alone what was unticked, and one an agent works in cannot be ticked', async () => {
+      useWorkspace.setState({ inboxThreads: [thread('ses_d', { title: 'Fix the toasts', directory: worktree.root, worktree, status: 'working' })] })
+      await tidy()
+      expect(q('inbox-tidy-busy')?.textContent).toContain('mde/ab12cd34')
+      expect(ticks()).toEqual([true])
+      await click(q('inbox-tidy-tick'))
+      expect((q('inbox-tidy-delete') as HTMLButtonElement).disabled).toBe(true)
+    })
+
+    it('unticks a worktree that has got work in it since', async () => {
+      await tidy()
+      worktrees.mockResolvedValue([{ ...orphan, changes: 1 }, used])
+      await click(document.body.querySelector('[data-testid="inbox-worktree-tidy"] button[aria-label="Look again"]'))
+      await settle()
+      expect(ticks()).toEqual([false, false])
+      expect(q('inbox-worktrees-tidy')?.textContent).toContain('All tidy')
+    })
+
+    it('shows what Git refused', async () => {
+      removeWorktree.mockResolvedValue({ threads: [], branchError: 'Could not delete the branch mde/ffff0000: not found' })
+      await tidy()
+      await click(q('inbox-tidy-branches'))
+      await click(q('inbox-tidy-delete'))
+      await settle()
+      expect(q('inbox-tidy-error')?.textContent).toContain('not found')
+    })
+
+    it('opens here for a worktree whose project was removed from the Inbox', async () => {
+      useInboxChat.setState({ folders: [] })
+      await open({ worktree: `native\0${orphanRoot}` })
+      expect(all('inbox-tidy-row').map((item) => item.hasAttribute('data-focused'))).toEqual([true, false])
+    })
+  })
+})
+
+describe('worktreeStanding', () => {
+  const entry: InboxWorktreeEntry = { target: { kind: 'native' }, root: worktree.root, repository: '/home/me/app', branch: 'mde/x', missing: false, changes: 0, unmerged: 0 }
+  const inside = (status: InboxThread['status']): InboxThread[] => [thread('ses_d', { directory: worktree.root, worktree, status })]
+
+  it('calls a worktree free only when Git says nothing would be lost', () => {
+    expect(worktreeStanding(entry, [])).toBe('free')
+    expect(worktreeStanding(entry, inside('completed'))).toBe('free')
+    expect(worktreeStanding({ ...entry, missing: true, changes: null, unmerged: null }, [])).toBe('free')
+    for (const unsure of [{ changes: 1 }, { unmerged: 1 }, { changes: null }, { unmerged: null }]) {
+      expect(worktreeStanding({ ...entry, ...unsure }, [])).toBe('look')
+    }
+  })
+
+  it('calls it busy while an agent works in it or waits, whatever is in it', () => {
+    expect(worktreeStanding(entry, inside('working'))).toBe('busy')
+    expect(worktreeStanding(entry, inside('attention'))).toBe('busy')
+  })
+
+  it('says what is in it in a few words', () => {
+    const facts = (over: Partial<InboxWorktreeEntry>): string[] => worktreeFacts({ ...entry, ...over }).map((fact) => fact.text)
+    expect(facts({})).toEqual(['Nothing to lose'])
+    expect(facts({ missing: true, changes: 4 })).toEqual(['Folder is gone'])
+    expect(facts({ changes: 1, unmerged: 2 })).toEqual(['1 changed file', '2 commits only here'])
+    expect(facts({ changes: null, unmerged: null })).toEqual(['Changes unknown', 'Commits unknown'])
+    expect(facts({ branch: undefined, unmerged: null })).toEqual(['Not on a branch'])
   })
 })

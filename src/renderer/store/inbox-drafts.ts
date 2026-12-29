@@ -36,6 +36,8 @@ interface InboxDraftsStore {
   startFresh: () => Promise<boolean>
   /** Opens the new-thread page on a project with one of its sandboxes chosen, setting aside what was typed. */
   openInSandbox: (folderId: string, sandboxId: string) => Promise<void>
+  /** Opens the new-thread page on a project with a new worktree cut from `base` chosen, setting aside what was typed. */
+  openInWorktree: (folderId: string, base: string) => Promise<void>
   /** Opens the new-thread page on a project with `text` in its box, setting aside what was typed; the ID of its draft. */
   openWithText: (folderId: string, text: string) => Promise<string>
   /** Deletes a draft and the files saved with it. A refusal leaves it where it is. */
@@ -92,6 +94,13 @@ export const useInboxDrafts = create<InboxDraftsStore>((set, get) => ({
     useInboxChat.getState().setComposer({ folderId })
     // A blank page can already have a host selection. Always give the sandbox its own page.
     set({ page: { ...fresh(), folderId, choice: { sandbox: { existing: sandboxId } } } })
+    useWorkspace.getState().selectInboxThread(null)
+    await get().load()
+  },
+
+  openInWorktree: async (folderId, base) => {
+    useInboxChat.getState().setComposer({ folderId })
+    set({ page: { ...fresh(), folderId, choice: { worktree: { base } } } })
     useWorkspace.getState().selectInboxThread(null)
     await get().load()
   },

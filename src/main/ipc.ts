@@ -105,6 +105,7 @@ import type {
   InboxGitCommitDetails,
   InboxGitFetchResult,
   InboxGitInfoRequest,
+  InboxFolderStatus,
   InboxWorktreeEntry,
   InboxWorktreeRemoveRequest,
   InboxWorktreeRemoveResult,
@@ -137,6 +138,7 @@ import type {
   ChatOptionsRequest,
   ChatPermissionReplyRequest,
   ChatSavedPermissions,
+  ChatSavedPermissionsRequest,
   ChatSavedPermissionRemoveRequest,
   ChatRequests,
   ChatRevert,
@@ -639,6 +641,7 @@ export function registerIpcHandlers(
   handle<AutomationEnabledRequest, InboxAutomation | null>(IpcChannels.automationsSetEnabled, (req) => automations().setEnabled(req.id, req.enabled))
   handle<AutomationIdRequest, InboxAutomation | null>(IpcChannels.automationsRun, (req) => automations().runNow(req.id))
   handle<InboxGitInfoRequest, InboxGitInfo>(IpcChannels.inboxGitInfo, (req) => chat.gitInfo(req))
+  handle<InboxGitInfoRequest, InboxFolderStatus>(IpcChannels.inboxFolderStatus, (req) => chat.folderStatus(req))
   handle<void, InboxWorktreeEntry[]>(IpcChannels.inboxWorktrees, () => chat.worktreeList())
   handle<InboxWorktreeRemoveRequest, InboxWorktreeRemoveResult>(IpcChannels.inboxWorktreeRemove, async (req) => {
     const result = await chat.removeWorktree(req)
@@ -956,7 +959,7 @@ export function registerIpcHandlers(
   handle<ChatThreadRequest, void>(IpcChannels.chatRegenerateTitle, (req) => chat.regenerateTitle(req.threadId))
   handle<ChatThreadRequest, ChatRequests>(IpcChannels.chatRequests, (req) => chat.requests(req.threadId))
   handle<ChatPermissionReplyRequest, void>(IpcChannels.chatPermissionReply, (req) => chat.replyPermission(req))
-  handle<ChatThreadRequest, ChatSavedPermissions>(IpcChannels.chatSavedPermissions, (req) => chat.savedPermissions(req.threadId))
+  handle<ChatSavedPermissionsRequest, ChatSavedPermissions>(IpcChannels.chatSavedPermissions, (req) => chat.savedPermissions(req))
   handle<ChatSavedPermissionRemoveRequest, void>(IpcChannels.chatSavedPermissionRemove, (req) => chat.removeSavedPermission(req))
   handle<ChatFormReplyRequest, void>(IpcChannels.chatFormReply, (req) => chat.replyForm(req))
   handle<ChatThreadRequest, void>(IpcChannels.chatSubscribe, (req) => chat.subscribe(req.threadId))

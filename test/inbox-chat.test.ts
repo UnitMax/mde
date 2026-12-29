@@ -388,7 +388,7 @@ describe('Inbox worktree mode', () => {
         expect(found).not.toBeNull()
         return found!
       })
-      expect(Array.from(manager.querySelectorAll('[data-testid="inbox-project-name"]')).map((item) => item.textContent)).toEqual(['app', 'docs'])
+      expect(Array.from(manager.querySelectorAll('[data-testid="inbox-project-row-name"]')).map((item) => item.textContent)).toEqual(['app', 'docs'])
     })
 
     it('opens the add dialog from the chooser as before', async () => {

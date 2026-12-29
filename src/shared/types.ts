@@ -160,7 +160,7 @@ export interface InboxThread {
    */
   permissionMode?: Exclude<ThreadPermissionMode, 'default'>
   /**
-   * When the thread's worktree was deleted from the worktree manager. The thread is kept to be read, but its
+   * When the thread's worktree was deleted in the Projects dialog. The thread is kept to be read, but its
    * folder is gone, so nothing can run in it again: no message, fork, undo or terminal.
    */
   worktreeRemovedAt?: number
@@ -206,7 +206,7 @@ export interface InboxGitInfoRequest {
 }
 
 /**
- * One worktree MDE made, as the worktree manager lists it: from the threads and folder entries that record it,
+ * One worktree MDE made, as the Projects dialog lists it: from the threads and folder entries that record it,
  * and from what Git lists for each project, so one no thread uses any more is found too.
  */
 export interface InboxWorktreeEntry {
@@ -243,6 +243,16 @@ export interface InboxWorktreeRemoveResult {
   threads: string[]
   /** Set when the branch was to be deleted and Git refused; the worktree itself is gone. */
   branchError?: string
+}
+
+/** What a project's own folder has in it now, for its page in the Projects dialog. */
+export interface InboxFolderStatus {
+  /** False for a folder that is no Git repository, or where Git could not tell. */
+  repository: boolean
+  /** The branch checked out; null for a detached HEAD. */
+  branch: string | null
+  /** Files with uncommitted changes, untracked ones included; null when Git could not tell. */
+  changes: number | null
 }
 
 /** What the new-thread page needs to offer Git worktree mode for a folder. */
@@ -1143,10 +1153,10 @@ export interface ChatSavedPermissions {
   permissions: ChatSavedPermission[]
 }
 
-export interface ChatSavedPermissionRemoveRequest {
-  threadId: string
-  id: string
-}
+/** The project is named by a thread that works in it, or by its own folder. */
+export type ChatSavedPermissionsRequest = { threadId: string } | { folderId: string }
+
+export type ChatSavedPermissionRemoveRequest = ChatSavedPermissionsRequest & { id: string }
 
 export interface ChatFormReplyRequest {
   threadId: string

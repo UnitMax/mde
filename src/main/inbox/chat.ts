@@ -47,6 +47,7 @@ import type {
   ChatPermissionReplyRequest,
   ChatSavedPermissionRemoveRequest,
   ChatSavedPermissions,
+  ChatSavedPermissionsRequest,
   ChatRequests,
   ChatPermissionDecision,
   ChatReviewedCall,
@@ -61,6 +62,7 @@ import type {
   InboxFolder,
   InboxFolderIcon,
   InboxFoldersState,
+  InboxFolderStatus,
   InboxGitInfo,
   InboxWorktreeEntry,
   InboxWorktreeRemoveRequest,
@@ -202,7 +204,7 @@ export interface InboxChatDependencies {
   /** Where side chats are kept; without it they are not kept. */
   sideChats?: SideChats
   /** Git worktrees for threads; without it, worktree mode is unavailable. */
-  worktrees?: Pick<InboxWorktrees, 'info' | 'create' | 'remove' | 'discard' | 'list' | 'removeRoot' | 'deleteBranch'>
+  worktrees?: Pick<InboxWorktrees, 'status' | 'info' | 'create' | 'remove' | 'discard' | 'list' | 'removeRoot' | 'deleteBranch'>
   thumbnail?(bytes: Buffer): string | undefined
   client: Pick<OpenCodeServiceClient, 'request' | 'openEvents' | 'reset' | 'endpoint'> & Partial<Pick<OpenCodeServiceClient, 'forget'>>
   store: InboxStore
@@ -981,6 +983,12 @@ export class InboxChatService {
     return this.dependencies.worktrees.info(folder)
   }
 
+  async folderStatus(request: InboxGitInfoRequest): Promise<InboxFolderStatus> {
+    this.assertEnabled()
+    const folder = this.folder(request.folderId)
+    return await this.dependencies.worktrees?.status(folder) ?? { repository: false, branch: null, changes: null }
+  }
+
   /**
    * Removes the worktree a thread runs in, unless another thread uses it or Git refuses. Once it is
    * gone, so is its entry in the folder chooser, whose directory no longer exists.
@@ -1014,7 +1022,7 @@ export class InboxChatService {
     return this.dependencies.store.folders().filter((folder) => !folder.worktree).map(({ target, directory }) => ({ target, directory }))
   }
 
-  /** Every worktree MDE made, with what is in it now, for the worktree manager. */
+  /** Every worktree MDE made, with what is in it now, for the Projects dialog. */
   async worktreeList(): Promise<InboxWorktreeEntry[]> {
     this.assertEnabled()
     if (!this.dependencies.worktrees) return []
@@ -1022,7 +1030,7 @@ export class InboxChatService {
   }
 
   /**
-   * Deletes a worktree from the worktree manager. It must be one MDE made, and nothing may be running in it.
+   * Deletes a worktree in the Projects dialog. It must be one MDE made, and nothing may be running in it.
    * Its threads are kept to be read, its folder entry goes, and, when asked, its branch too.
    */
   async removeWorktree(request: InboxWorktreeRemoveRequest): Promise<InboxWorktreeRemoveResult> {
@@ -1964,13 +1972,13 @@ export class InboxChatService {
    * a Git repository and its worktrees being one). A thread whose worktree was deleted has no folder to name the
    * project by, and an OpenCode without the routes has none to list.
    */
-  async savedPermissions(threadId: string): Promise<ChatSavedPermissions> {
+  async savedPermissions(request: ChatSavedPermissionsRequest): Promise<ChatSavedPermissions> {
     this.assertEnabled()
-    const thread = this.thread(threadId)
-    if (thread.worktreeRemovedAt !== undefined) return { supported: true, permissions: [] }
+    const place = this.permissionPlace(request)
+    if (!place) return { supported: true, permissions: [] }
     try {
-      const answer = await this.dependencies.client.request(thread.target, 'permission.saved.list', {
-        query: { 'location[directory]': thread.directory },
+      const answer = await this.dependencies.client.request(place.target, 'permission.saved.list', {
+        query: { 'location[directory]': place.directory },
       })
       return { supported: true, permissions: parseSavedPermissions(answer) }
     } catch (error) {
@@ -1979,17 +1987,24 @@ export class InboxChatService {
     }
   }
 
+  /** Where the approvals are asked for; null for a thread whose worktree was deleted, which has no folder any more. */
+  private permissionPlace(request: ChatSavedPermissionsRequest): { target: OpenCodeTarget; directory: string } | null {
+    if ('folderId' in request) return this.folder(request.folderId)
+    const thread = this.thread(request.threadId)
+    return thread.worktreeRemovedAt === undefined ? thread : null
+  }
+
   /**
-   * Forgets one saved approval, so OpenCode asks again. Only one listed for the thread's project can be named: the
-   * renderer cannot reach another project's approvals through a thread.
+   * Forgets one saved approval, so OpenCode asks again. Only one listed for the thread's or folder's project can be
+   * named: the renderer cannot reach another project's approvals through it.
    */
   async removeSavedPermission(request: ChatSavedPermissionRemoveRequest): Promise<void> {
-    const thread = this.thread(request.threadId)
-    const { permissions } = await this.savedPermissions(request.threadId)
+    const place = this.permissionPlace(request)
+    const { permissions } = await this.savedPermissions(request)
     // Already gone, removed elsewhere: what was asked for is true.
-    if (!permissions.some((entry) => entry.id === request.id)) return
+    if (!place || !permissions.some((entry) => entry.id === request.id)) return
     try {
-      await this.dependencies.client.request(thread.target, 'permission.saved.remove', { params: { savedID: request.id } })
+      await this.dependencies.client.request(place.target, 'permission.saved.remove', { params: { savedID: request.id } })
     } catch (error) {
       if (error instanceof OpenCodeServiceError && error.status === 404 && error.tag === 'PermissionSavedNotFoundError') return
       throw error

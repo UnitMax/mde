@@ -45,6 +45,7 @@ import type {
   InboxFoldersState,
   InboxGitInfo,
   InboxGitInfoRequest,
+  InboxFolderStatus,
   InboxRemoveFolderRequest,
   InboxRemoveRequest,
   InboxSetArchivedRequest,
@@ -85,6 +86,7 @@ import type {
   ChatSearchResponse,
   ChatMcpRequest,
   ChatSavedPermissions,
+  ChatSavedPermissionsRequest,
   ChatSavedPermissionRemoveRequest,
   ChatMcpSetRequest,
   ChatMcpState,
@@ -212,6 +214,7 @@ export const IpcChannels = {
   inboxFoldersUpdate: 'inbox:folders-update',
   inboxComposerSet: 'inbox:composer-set',
   inboxGitInfo: 'inbox:git-info',
+  inboxFolderStatus: 'inbox:folder-status',
   inboxWorktrees: 'inbox:worktrees',
   inboxWorktreeRemove: 'inbox:worktree-remove',
 
@@ -739,6 +742,7 @@ export interface RendererApi {
     removeFolder(req: InboxRemoveFolderRequest): Promise<void>
     setComposer(req: InboxComposerState): Promise<InboxComposerState>
     gitInfo(req: InboxGitInfoRequest): Promise<InboxGitInfo>
+    folderStatus(req: InboxGitInfoRequest): Promise<InboxFolderStatus>
     worktrees(): Promise<InboxWorktreeEntry[]>
     removeWorktree(req: InboxWorktreeRemoveRequest): Promise<InboxWorktreeRemoveResult>
   }
@@ -818,7 +822,7 @@ export interface RendererApi {
     requests(req: ChatThreadRequest): Promise<ChatRequests>
     replyPermission(req: ChatPermissionReplyRequest): Promise<void>
     /** The "Always allow" approvals OpenCode saved for the project the thread works in. */
-    savedPermissions(req: ChatThreadRequest): Promise<ChatSavedPermissions>
+    savedPermissions(req: ChatSavedPermissionsRequest): Promise<ChatSavedPermissions>
     /** Forgets one of them, so OpenCode asks again. */
     removeSavedPermission(req: ChatSavedPermissionRemoveRequest): Promise<void>
     replyForm(req: ChatFormReplyRequest): Promise<void>

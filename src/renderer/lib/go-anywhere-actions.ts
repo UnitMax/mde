@@ -7,13 +7,12 @@ import type { ShortcutId } from '@shared/shortcuts'
 import type { InboxFolder, InboxThread } from '@shared/types'
 import { toggleTerminal } from '@/components/inbox/TerminalOverlay'
 import { inboxProjects, inboxSnoozeOptions, isInboxThreadSnoozed, isInboxThreadUnread } from '@/lib/inbox'
-import { requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
+import { focusComposer, newThread } from '@/lib/inbox-navigation'
 import { useInboxAutomations } from '@/store/inbox-automations'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { inboxChangesKey, toggleInboxSidebar, useInboxChanges } from '@/store/inbox-changes'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxDialogs } from '@/store/inbox-dialogs'
-import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useInboxFind } from '@/store/inbox-find'
 import { useInboxHistory } from '@/store/inbox-history'
 import { panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
@@ -40,31 +39,10 @@ export interface GoAction {
   run: () => void | Promise<unknown>
 }
 
-/** After the page that was opened has been drawn, which is where the message box is. */
-function focusComposer(): void {
-  requestAnimationFrame(() => requestAnimationFrame(requestInboxComposerFocus))
-}
-
-/** Opens a thread to go on with it: nothing lies over it, and the message box has the keyboard. */
-export function goToThread(threadId: string): void {
-  useTerminalPlace.getState().uncover()
-  useWorkspace.getState().selectInboxThread(threadId)
-  focusComposer()
-}
-
 function showSidebar(tab: 'files' | 'browser' | 'changes'): void {
   useTerminalPlace.getState().uncover()
   useInboxChanges.getState().setTab(tab)
   if (useWorkspace.getState().fileTreeCollapsed || panelSqueezedOut(useInboxRoom.getState())) toggleInboxSidebar()
-}
-
-async function newThread(folderId?: string): Promise<void> {
-  useTerminalPlace.getState().uncover()
-  // From a thread this is the blank page; on the page itself what is typed there is set aside first.
-  if (useWorkspace.getState().selectedInboxThreadId === null) await useInboxDrafts.getState().startFresh()
-  else useWorkspace.getState().selectInboxThread(null)
-  if (folderId !== undefined) useInboxChat.getState().setComposer({ folderId })
-  focusComposer()
 }
 
 /** What can be done to the open thread. */

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import type {
   InboxFolder,
+  InboxFolderStatus,
   InboxGitInfo,
   InboxThread,
   InboxWorktree,
@@ -160,6 +161,19 @@ export class InboxWorktrees {
       repository: true,
       branch: terminal.branch,
       branches: refs.map(({ name, remote }) => ({ name, remote })),
+    }
+  }
+
+  /** What the folder's checkout has in it now, in one Git command. */
+  async status(folder: InboxFolder): Promise<InboxFolderStatus> {
+    const result = await this.dependencies.read(folder.target, folder.directory)(['status', '--porcelain=v2', '--branch', '--untracked-files=normal'])
+    if (result.code !== 0) return { repository: false, branch: null, changes: null }
+    const lines = result.stdout.split('\n').filter(Boolean)
+    const head = lines.find((line) => line.startsWith('# branch.head '))?.slice('# branch.head '.length)
+    return {
+      repository: true,
+      branch: head && head !== '(detached)' ? head : null,
+      changes: lines.filter((line) => !line.startsWith('# ')).length,
     }
   }
 

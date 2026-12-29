@@ -623,7 +623,7 @@ describe('Inbox chat service', () => {
       const worktrees = {
         info: vi.fn(), remove: vi.fn(async () => {}), discard: vi.fn(async () => {}),
         create: vi.fn(async () => ({ directory: root, worktree })),
-        list: vi.fn(async () => []), removeRoot: vi.fn(async () => {}), deleteBranch: vi.fn(async () => null),
+        list: vi.fn(async () => []), removeRoot: vi.fn(async () => {}), deleteBranch: vi.fn(async () => null), status: vi.fn(),
       }
       const { service, folder, calls } = setup({ 'session.create': { data: { id: 'ses_new' } }, 'skill.list': skillList('demo') }, undefined, worktrees)
       await service.create({ folderId: folder.id, text: '$demo go', agent: 'build', model, worktree: { base: 'origin/main' } })
@@ -2138,7 +2138,7 @@ describe('Inbox chat service', () => {
       const { service, folder, calls } = setup({ 'session.create': { data: { id: 'ses_new' } }, 'permission.saved.list': saved })
       await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
       calls.length = 0
-      await expect(service.savedPermissions('ses_new')).resolves.toEqual({
+      await expect(service.savedPermissions({ threadId: 'ses_new' })).resolves.toEqual({
         supported: true,
         permissions: [
           { id: 'psv_1', action: 'shell', resource: 'git status *', created: 10 },
@@ -2149,13 +2149,23 @@ describe('Inbox chat service', () => {
       service.stop()
     })
 
+    it('lists and removes them by the project\'s own folder too, with no thread in it', async () => {
+      const { service, folder, calls } = setup({ 'permission.saved.list': saved })
+      await expect(service.savedPermissions({ folderId: folder.id })).resolves.toMatchObject({ permissions: [{ id: 'psv_1' }, { id: 'psv_2' }] })
+      expect(calls).toEqual([{ operation: 'permission.saved.list', request: { query: { 'location[directory]': '/home/me/app' } } }])
+      await service.removeSavedPermission({ folderId: folder.id, id: 'psv_2' })
+      expect(calls.at(-1)).toEqual({ operation: 'permission.saved.remove', request: { params: { savedID: 'psv_2' } } })
+      await expect(service.savedPermissions({ folderId: 'fld_gone' })).rejects.toThrow()
+      service.stop()
+    })
+
     it('says an OpenCode without the routes does not support them', async () => {
       const { service, folder } = setup({
         'session.create': { data: { id: 'ses_new' } },
         'permission.saved.list': new OpenCodeServiceError('Not found', 404),
       })
       await service.create({ folderId: folder.id, text: 'Hi', agent: 'build', model })
-      await expect(service.savedPermissions('ses_new')).resolves.toEqual({ supported: false, permissions: [] })
+      await expect(service.savedPermissions({ threadId: 'ses_new' })).resolves.toEqual({ supported: false, permissions: [] })
       service.stop()
     })
 
@@ -2524,6 +2534,7 @@ describe('Inbox chat service worktrees', () => {
       list: vi.fn(async (): Promise<InboxWorktreeEntry[]> => []),
       removeRoot: vi.fn(async () => {}),
       deleteBranch: vi.fn(async (): Promise<string | null> => null),
+      status: vi.fn(async () => ({ repository: true, branch: 'main', changes: 2 })),
     }
   }
 

@@ -82,6 +82,7 @@ const validPayloads = {
   [IpcChannels.inboxFoldersRemove]: { id: 'fld_1234' },
   [IpcChannels.inboxComposerSet]: { folderId: 'fld_1234', agent: 'plan', model },
   [IpcChannels.inboxGitInfo]: { folderId: 'fld_1234' },
+  [IpcChannels.inboxFolderStatus]: { folderId: 'fld_1234' },
   [IpcChannels.inboxWorktrees]: undefined,
   [IpcChannels.inboxWorktreeRemove]: { target: { kind: 'wsl', distro: 'Ubuntu' }, root: '/home/me/.mde/worktrees/app-1234/abcd1234', force: true, deleteBranch: false },
   [IpcChannels.chatConfigure]: { executable: 'opencode' },
@@ -524,6 +525,11 @@ describe('IPC payload boundary', () => {
     rejects(IpcChannels.chatPermissionReply, { threadId: 'ses_thread', requestId: 'per_1', decision: 'maybe' })
     rejects(IpcChannels.chatPermissionReply, { threadId: 'ses_thread', requestId: 'frm_1', decision: 'once' })
     rejects(IpcChannels.chatSavedPermissionRemove, { threadId: 'ses_thread', id: 'per_1' })
+    expect(() => assertIpcPayload(IpcChannels.chatSavedPermissionRemove, { folderId: 'fld_1234', id: 'psv_1' })).not.toThrow()
+    expect(() => assertIpcPayload(IpcChannels.chatSavedPermissions, { folderId: 'fld_1234' })).not.toThrow()
+    rejects(IpcChannels.chatSavedPermissions, { folderId: 'fld_1234', threadId: 'ses_thread' })
+    rejects(IpcChannels.chatSavedPermissions, {})
+    rejects(IpcChannels.inboxFolderStatus, { folderId: '/home/me/app' })
     rejects(IpcChannels.chatSavedPermissionRemove, { threadId: 'ses_thread', id: 'psv_../x' })
     rejects(IpcChannels.chatFormReply, { threadId: 'ses_thread', formId: 'frm_1', answer: { q0: { nested: true } } })
     rejects(IpcChannels.chatFormReply, { threadId: 'ses_thread', formId: 'frm_1', answer: [] })

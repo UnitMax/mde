@@ -106,6 +106,17 @@ describeGit('Inbox worktrees against real Git', () => {
     expect(await service().info(folderFor(plain))).toEqual({ repository: false, branch: null, branches: [] })
   })
 
+  it('says what branch a folder is on and how many files are changed', async () => {
+    await git(clone, 'checkout', '--quiet', 'main')
+    expect(await service().status(folderFor(clone))).toEqual({ repository: true, branch: 'main', changes: 0 })
+    await writeFile(join(clone, 'extra.txt'), 'new')
+    await git(clone, 'checkout', '--quiet', '--detach')
+    expect(await service().status(folderFor(clone))).toEqual({ repository: true, branch: null, changes: 1 })
+    await rm(join(clone, 'extra.txt'))
+    await git(clone, 'checkout', '--quiet', 'main')
+    expect(await service().status(folderFor(plain))).toEqual({ repository: false, branch: null, changes: null })
+  })
+
   it('creates a worktree on a new, untracked branch cut from a local branch', async () => {
     ids = ['aaaaaaaa']
     const created = await service().create(folderFor(clone), 'feature')

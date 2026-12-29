@@ -1,7 +1,8 @@
 import type { InboxFolder, InboxThread, InboxWorktreeEntry } from '@shared/types'
 import { sameInboxTarget } from '@/lib/inbox'
+import { ipcErrorMessage } from '@/lib/ipc-error'
 
-/** The worktrees of one project, for the worktree manager. */
+/** The worktrees of one project, for the Projects dialog. */
 export interface WorktreeGroup {
   /** The project's folder entry; absent when the project has since been removed from the Inbox. */
   project?: InboxFolder
@@ -56,15 +57,72 @@ export function groupWorktrees(
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
-/** How long ago something happened, in a few words: "today", "yesterday", "5 days ago", "3 weeks ago", "4 months ago". */
-export function worktreeAge(at: number, now = Date.now()): string {
-  const days = Math.floor(Math.max(0, now - at) / 86_400_000)
-  if (days === 0) return 'today'
-  if (days === 1) return 'yesterday'
-  if (days < 14) return `${days} days ago`
-  if (days < 60) return `${Math.floor(days / 7)} weeks ago`
-  if (days < 730) return `${Math.floor(days / 30)} months ago`
-  return `${Math.floor(days / 365)} years ago`
+/** The threads that run in a project's own folder, the newest activity first and parked ones last: not in a worktree of it, nor in a sandbox. */
+export function folderThreads(project: InboxFolder, threads: readonly InboxThread[]): InboxThread[] {
+  return threads
+    .filter((thread) => thread.folderId === project.id && !thread.worktree && thread.target.kind !== 'sandbox')
+    .sort((a, b) => Number(a.archived) - Number(b.archived) || b.lastActivityAt - a.lastActivityAt)
+}
+
+export function threadBusy(thread: InboxThread): boolean {
+  return thread.status === 'working' || thread.status === 'attention'
+}
+
+/**
+ * Whether a worktree can go: `busy` while an agent works in it or waits for the person, `free` when nothing in it
+ * would be lost, and `look` when it has something that is nowhere else, or Git could not tell.
+ */
+export type WorktreeStanding = 'busy' | 'free' | 'look'
+
+export function worktreeStanding(entry: InboxWorktreeEntry, threads: readonly InboxThread[]): WorktreeStanding {
+  if (worktreeThreads(entry, threads).some(threadBusy)) return 'busy'
+  return entry.missing || (entry.changes === 0 && entry.unmerged === 0) ? 'free' : 'look'
+}
+
+export interface WorktreeFact {
+  tone: 'ok' | 'warn' | 'danger' | 'muted'
+  text: string
+}
+
+export function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`
+}
+
+/** What is in a worktree now, in a few words: what to know before deleting it. */
+export function worktreeFacts(entry: InboxWorktreeEntry): WorktreeFact[] {
+  if (entry.missing) return [{ tone: 'danger', text: 'Folder is gone' }]
+  const facts: WorktreeFact[] = []
+  if (entry.changes === null) facts.push({ tone: 'muted', text: 'Changes unknown' })
+  else if (entry.changes > 0) facts.push({ tone: 'warn', text: plural(entry.changes, 'changed file') })
+  if (entry.unmerged === null) facts.push({ tone: 'muted', text: entry.branch ? 'Commits unknown' : 'Not on a branch' })
+  else if (entry.unmerged > 0) facts.push({ tone: 'muted', text: `${plural(entry.unmerged, 'commit')} only here` })
+  return facts.length > 0 ? facts : [{ tone: 'ok', text: 'Nothing to lose' }]
+}
+
+/** Something that went wrong while deleting; `gone` when the worktree itself was deleted and only its branch is left. */
+export interface WorktreeDeleteFailure {
+  message: string
+  gone: boolean
+}
+
+/** Deletes worktrees one after another, their branches too when asked, and says what went wrong with any of them. */
+export async function deleteWorktrees(entries: readonly InboxWorktreeEntry[], branches: boolean): Promise<WorktreeDeleteFailure[]> {
+  const failed: WorktreeDeleteFailure[] = []
+  for (const entry of entries) {
+    try {
+      const result = await window.api.inbox.removeWorktree({
+        target: entry.target,
+        root: entry.root,
+        // Only what the person was warned about is thrown away; Git refuses anything it finds besides.
+        ...(entry.changes ? { force: true } : {}),
+        ...(branches && entry.branch ? { deleteBranch: true } : {}),
+      })
+      if (result.branchError) failed.push({ message: result.branchError, gone: true })
+    } catch (reason) {
+      failed.push({ message: `${entry.branch ?? entry.root}: ${ipcErrorMessage(reason, 'Could not delete the worktree.')}`, gone: false })
+    }
+  }
+  return failed
 }
 
 /** What deleting some worktrees would do: the threads kept read-only, those still running, and what would be lost. */
@@ -85,7 +143,7 @@ export function worktreeDeletion(entries: readonly InboxWorktreeEntry[], threads
   const kept = entries.flatMap((entry) => worktreeThreads(entry, threads))
   return {
     threads: kept,
-    running: kept.filter((thread) => thread.status === 'working' || thread.status === 'attention'),
+    running: kept.filter(threadBusy),
     changes: entries.reduce((sum, entry) => sum + (entry.missing ? 0 : entry.changes ?? 0), 0),
     unmerged: entries.reduce((sum, entry) => sum + (entry.unmerged ?? 0), 0),
     unmergedKnown: entries.every((entry) => !entry.branch || entry.unmerged !== null),

@@ -100,7 +100,8 @@ segments, backslashes or controls. Inbox requests (`inbox:set-read`,
 expected (`inbox:remove` also takes an optional `removeWorktree` boolean); they
 change MDE's own record of threads and never reach OpenCode, except that
 `removeWorktree` also runs `git worktree remove` (see "Inbox worktree boundary").
-`inbox:git-info` accepts only an `fld_` folder ID.
+`inbox:git-info` and `inbox:folder-status` accept only an `fld_` folder ID, and the saved-permission requests exactly one
+thread or `fld_` folder ID.
 Inbox folder requests (`inbox:folders-add`, `inbox:folders-update`,
 `inbox:folders-remove`, `inbox:composer-set`) accept a target and a path, which the handler resolves and
 validates in the selected target (WSL only on Windows, native elsewhere), or an
@@ -515,7 +516,7 @@ object takes no other key, so the renderer cannot name a path, a remote or a com
   `git worktree remove` without `--force` from the recorded repository, so uncommitted changes
   make Git refuse and the refusal is shown; the branch is kept. The renderer can request
   removal only for a thread ID, never for a path.
-- **The worktree manager names a root, which main must find itself.** `inbox:worktrees` takes no
+- **Deleting a worktree names a root, which main must find itself.** `inbox:worktrees` takes no
   payload. `inbox:worktree-remove` takes `{ target, root, force?, deleteBranch? }`: an OpenCode target
   (`native`, or `wsl` with a distro name) and a path, with optional booleans and no other key. Main
   lists the worktrees again from its own records and from `git worktree list` in the projects' folders,

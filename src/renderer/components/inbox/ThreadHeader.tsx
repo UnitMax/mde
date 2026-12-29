@@ -1044,9 +1044,10 @@ function ThreadInspector({
       {managing && <InboxProjectsDialog
         open
         onOpenChange={(next) => { if (!next) setManaging(null) }}
-        start={managing === 'worktrees' && thread.worktree
-          ? { tab: 'worktrees', ...(removed ? {} : { focus: worktreeKey({ target: thread.target, root: thread.worktree.root }) }) }
-          : { tab: 'projects' }}
+        start={{
+          ...(project ? { projectId: project.id } : {}),
+          ...(managing === 'worktrees' && thread.worktree && !removed ? { worktree: worktreeKey({ target: thread.target, root: thread.worktree.root }) } : {}),
+        }}
       />}
     </>
   )

@@ -22,9 +22,10 @@ const KIND_ICONS: Record<SavedPermissionKind, LucideIcon> = {
 
 /**
  * The "Always allow" approvals OpenCode saved for the project the thread works in, grouped by tool, each with the
- * pattern it allows. Removing one makes OpenCode ask again the next time, in every thread of the project.
+ * pattern it allows. Removing one makes OpenCode ask again the next time, in every thread of the project. The project's
+ * own folder can stand in for a thread.
  */
-export function InboxSavedPermissions({ thread }: { thread: InboxThread }): JSX.Element {
+export function InboxSavedPermissions({ thread }: { thread: Pick<InboxThread, 'id' | 'target' | 'directory'> }): JSX.Element {
   const entry = useInboxSavedPermissions((state) => state.entries[thread.id])
   const servers = useInboxMcp((store) => store.entries[mcpKey(thread.target, thread.directory)]?.names) ?? NO_SERVERS
   const groups = useMemo(() => groupSavedPermissions(entry?.permissions ?? [], servers), [entry?.permissions, servers])

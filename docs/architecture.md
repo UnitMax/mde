@@ -1624,14 +1624,22 @@ Linux path.
 
 **Projects.** The project manager is a dialog, opened from **Projects** at the foot of the Inbox's thread list, or
 from "Manage projects…" in the new-thread
-page's project menu (`InboxProjectsDialog`). It lists the projects by name with their folder, the WSL
-distro and how many threads each has (a thread in a worktree counts for the project the worktree was
-cut from), and offers Add project, Edit and Remove. Worktrees MDE made for threads are folders too
-(`InboxFolder.worktree`) but are not projects and are not listed; they have the dialog's second tab,
-**Worktrees** (see "The worktree manager").
+page's project menu (`InboxProjectsDialog`). On the left are the projects by name, with how many worktrees each
+has and a dot while an agent works in it; a search finds projects by name or folder and worktrees by branch. The
+dialog opens on the project being worked in: the open thread's, else the one the thread list is narrowed to, else
+the new-thread page's. Worktrees MDE made for threads are folders too (`InboxFolder.worktree`) but are not
+projects; they are shown on the page of the project they were cut from (see "Worktrees in the Projects dialog").
+
+A project's page (`ProjectPage`) starts a thread in it, starts one in a new worktree cut from the branch its folder
+is on (`newThreadInWorktree`), and opens the folder, a terminal in it or its Git graph. Below come its folder and
+worktrees, then its automations, the approvals OpenCode saved for it ("Always allowed", the same list as in a
+thread, asked for by folder ID) and its sandbox threads. `inbox:folder-status` reads the folder's branch and number
+of changed files with one `git status --porcelain=v2 --branch`. Whatever leads out of the dialog closes it first.
+Escape closes what is open on the page, then clears the search, then closes the dialog.
 Adding uses the same form as the new-thread page's "Add project…", with an optional name and icon.
-Editing changes the name and the icon only: the folder, its target and when it was last used stay as
-they are, so a project keeps its place in the new-thread menu (which is ordered by use) and its
+The name and the icon are changed where they stand on the page and saved at once: the name when its field is left
+or on Enter (Escape puts it back), the icon with each choice. The folder, its target and when it was last used stay
+as they are, so a project keeps its place in the new-thread menu (which is ordered by use) and its
 threads are untouched. Another folder is another project. Removing asks first; the project's threads
 stay in the Inbox (their rows then fall back to the folder's own name and the plain folder picture)
 and the folder on disk is not touched.
@@ -1974,7 +1982,7 @@ stays listed until it is removed from the menu. Threads started in a worktree be
 not listed.
 
 The sidebar and the thread's inspector name the folder the thread was started in rather than the worktree's
-random directory, and the inspector shows the worktree's branch with a worktree icon and its base branch, whose tooltip has the worktree's path, with **Manage** leading to the worktree manager. A fork of a worktree thread shares the worktree, as it shares the directory.
+random directory, and the inspector shows the worktree's branch with a worktree icon and its base branch, whose tooltip has the worktree's path, with **Manage** leading to it in the Projects dialog. A fork of a worktree thread shares the worktree, as it shares the directory.
 
 **Removing a worktree.** The delete dialog for a thread whose worktree no other thread uses has an
 unticked "Also remove the worktree" box. Ticking it runs `git worktree remove` (never `--force`)
@@ -1983,25 +1991,35 @@ place with Git's reason shown, and unticking the box deletes the thread alone. T
 kept. The main process checks again that no other thread shares the worktree and that its root is
 inside `~/.mde/worktrees`, and a worktree already deleted by hand counts as removed.
 
-**The worktree manager.** The **Worktrees** tab of the Projects dialog (`InboxWorktreesPanel`) lists every
-worktree MDE made, by the project it was cut from. It also opens from the worktree marker in a thread's
-header, or "Manage worktrees…" in its menu, with that worktree outlined. `inbox:worktrees` builds the
+**Worktrees in the Projects dialog.** A project's page draws its folder and the worktrees cut from it as branches
+off one line (`ProjectCheckouts`): a dot for each commit only that worktree has (four at most), a dashed ring for
+uncommitted files, a curve back into the line when nothing in it would be lost, and a cross when its folder is gone.
+The words beside it say the same. The worktree marker in a thread's header, or "Manage worktrees…" in its menu,
+opens the dialog with that worktree open and in view. `inbox:worktrees` builds the
 list in main (`InboxWorktrees.list`) from what MDE recorded (the worktree folder entries, and the threads
 that run in one) and from `git worktree list --porcelain` in every project's own folder, keeping only
 the roots inside `~/.mde/worktrees`. That way a worktree whose threads were all deleted is still found,
-and one recorded but gone from disk shows as "Missing on disk". For each one Git is asked what is in it:
+and one recorded but gone from disk shows as "Folder is gone". For each one Git is asked what is in it:
 `git status --porcelain` gives the uncommitted files, untracked ones included. `git rev-list --count
 refs/heads/‹branch› --not --exclude=‹branch› --branches --remotes` gives the commits no other branch has,
 which is what deleting the branch would lose. At most four Git commands run at once. Each row shows the
-branch, its base and age, that state, and the threads that run in it (forks too); a thread opens on
-click. A row with a thread can be opened in the file manager or VS Code through that thread.
+branch, its age, that state, and the threads that run in it (forks too); opened, it lists them with its base and
+path. Pointing at a row, or reaching it with the keyboard, offers a new thread there, the Git graph, the folder and
+deleting.
 
-Deleting asks first, for one row or for the checked rows ("Select the N with no threads" checks the
-unused ones). The dialog names every thread that goes with the worktree. A thread still working or
-waiting for an answer blocks it until it is stopped, and main checks that again. Uncommitted changes
-are shown as a warning, and only then is the removal forced (`git worktree remove --force`); a
+**Tidy up** (`WorktreeTidy`) has the worktrees of every project, by whether they can go (`worktreeStanding`):
+*nothing to lose* (no uncommitted files and no commit only it has, or its folder is gone), *look first* (anything
+else, also when Git could not tell) and *in use* (a thread in it is working or waits for an answer). Those with
+nothing to lose are ticked from the start, and nothing is deleted before the button is pressed. It asks once more
+only when changes, or commits with their branch, would be lost. A tick set by hand counts for the standing the
+worktree had then, so one that got work in it since is not deleted by an old tick. Files Git ignores are not
+counted; the page says that they go with the folder.
+
+Deleting one worktree asks in its row. The question says that its threads are kept to read but cannot continue. A
+thread still working or waiting for an answer blocks it until it is stopped, and main checks that again. Uncommitted
+changes are shown as a warning, and only then is the removal forced (`git worktree remove --force`); a
 worktree shown as clean is removed without force, so Git still refuses what appeared since. The
-branch is kept unless "Also delete the branch" is ticked, which says how many commits only it has, and
+branch is kept unless "Delete the branch too" is ticked, which says how many commits only it has, and
 then runs `git branch -D`; a refusal there is reported but the worktree stays deleted.
 `inbox:worktree-remove { target, root, force?, deleteBranch? }` acts only on a root that the same
 listing finds in `~/.mde/worktrees`. Afterwards its folder entry goes, the threads' unsent drafts go,

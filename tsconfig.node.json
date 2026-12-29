@@ -148,6 +148,7 @@
     "src/renderer/store/inbox-dialogs.ts",
     "src/renderer/lib/inbox-file-picker.ts",
     "src/renderer/lib/inbox-worktrees.ts",
+    "src/renderer/lib/inbox-navigation.ts",
     "src/renderer/components/ElapsedTime.tsx",
     "src/renderer/components/InboxPanel.tsx",
     "src/renderer/components/InboxThreadView.tsx",

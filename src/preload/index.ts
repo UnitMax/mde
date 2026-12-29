@@ -156,6 +156,7 @@ const api: RendererApi = {
     removeFolder: (req) => ipcRenderer.invoke(IpcChannels.inboxFoldersRemove, req),
     setComposer: (req) => ipcRenderer.invoke(IpcChannels.inboxComposerSet, req),
     gitInfo: (req) => ipcRenderer.invoke(IpcChannels.inboxGitInfo, req),
+    folderStatus: (req) => ipcRenderer.invoke(IpcChannels.inboxFolderStatus, req),
     worktrees: () => ipcRenderer.invoke(IpcChannels.inboxWorktrees),
     removeWorktree: (req) => ipcRenderer.invoke(IpcChannels.inboxWorktreeRemove, req)
   },

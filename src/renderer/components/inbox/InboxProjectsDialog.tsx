@@ -1,164 +1,107 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowLeft, FolderPlus, LoaderCircle, Pencil, Trash2 } from 'lucide-react'
-import type { InboxFolder, InboxFolderIcon } from '@shared/types'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { FolderPlus, GitBranch, Search, Sparkles, X } from 'lucide-react'
+import type { InboxFolder, InboxThread, InboxWorktreeEntry } from '@shared/types'
+import { foldCase } from '@shared/text-search'
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogTitle,
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { AddProjectForm, PROJECT_NAME_MAX_LENGTH } from '@/components/inbox/AddInboxFolderDialog'
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { AddProjectForm } from '@/components/inbox/AddInboxFolderDialog'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
-import { ProjectIconPicker } from '@/components/inbox/ProjectIconPicker'
-import { InboxWorktreesPanel } from '@/components/inbox/InboxWorktreesPanel'
-import { inboxThreadFolder } from '@/lib/inbox'
+import { placeOf, ProjectPage } from '@/components/inbox/ProjectPage'
+import { WorktreeTidy } from '@/components/inbox/WorktreeTidy'
+import { inboxProjects, inboxThreadFolder } from '@/lib/inbox'
+import { goToThread } from '@/lib/inbox-navigation'
+import { groupWorktrees, threadBusy, worktreeKey, worktreeStanding } from '@/lib/inbox-worktrees'
 import { ipcErrorMessage } from '@/lib/ipc-error'
+import { notifyActionError } from '@/lib/toasts'
 import { cn } from '@/lib/utils'
+import { isShortcut } from '@/store/shortcuts'
 import { useInboxChat } from '@/store/inbox-chat'
+import { useInboxView } from '@/store/inbox-view'
 import { useWorkspace } from '@/store/workspace'
 
-type View = { kind: 'list' } | { kind: 'add' } | { kind: 'edit'; id: string } | { kind: 'worktrees' }
-
-/** Which list the dialog opens on, and, for the worktrees, the one to show first (by `worktreeKey`). */
-export type ProjectsDialogStart = { tab: 'projects' } | { tab: 'worktrees'; focus?: string }
-
-/** Where a project is, for its row: the folder, and the WSL distro it is in. */
-function placeOf(folder: InboxFolder): string {
-  return `${folder.directory}${folder.target.kind === 'wsl' ? ` · ${folder.target.distro}` : ''}`
+/** The page the dialog opens on: a worktree (by `worktreeKey`), a project, or, with neither, the project being worked in. */
+export interface ProjectsDialogStart {
+  projectId?: string
+  worktree?: string
 }
 
-/** Changes a project's name and icon. The folder stays; another folder is another project. */
-function EditProjectForm({ folder, onClose }: { folder: InboxFolder; onClose: () => void }): JSX.Element {
-  const updateFolder = useInboxChat((state) => state.updateFolder)
-  const [name, setName] = useState(folder.name)
-  const [icon, setIcon] = useState<InboxFolderIcon | undefined>(folder.icon)
-  const [saving, setSaving] = useState(false)
+type View = { kind: 'project'; id: string; focus?: string } | { kind: 'tidy'; focus?: string } | { kind: 'add' }
+
+const byName = (folders: readonly InboxFolder[]): InboxFolder[] => inboxProjects(folders).sort((a, b) => a.name.localeCompare(b.name))
+
+/** The project of the open thread, or the one the thread list is narrowed to, or the one a new thread would start in. */
+function currentProject(): View | null {
+  const { inboxThreads, selectedInboxThreadId } = useWorkspace.getState()
+  const { folders, composer } = useInboxChat.getState()
+  const projects = byName(folders)
+  const thread = inboxThreads.find((item) => item.id === selectedInboxThreadId)
+  const composing = folders.find((item) => item.id === composer.folderId)
+  const candidates = [
+    thread && inboxThreadFolder(thread, folders)?.id,
+    useInboxView.getState().projectFilter,
+    composing && (composing.worktree ? inboxThreadFolder({ folderId: composing.id, worktree: composing.worktree, target: composing.target }, folders)?.id : composing.id),
+  ]
+  const id = candidates.find((candidate) => candidate && projects.some((project) => project.id === candidate)) ?? projects[0]?.id
+  return id ? { kind: 'project', id } : null
+}
+
+/** The worktrees MDE made, read when the dialog opens and again on request; of two readings the later one counts. */
+function useWorktrees(open: boolean): { entries: InboxWorktreeEntry[] | null; reading: boolean; error: string | null; reload: () => void } {
+  const [entries, setEntries] = useState<InboxWorktreeEntry[] | null>(null)
+  const [reading, setReading] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const canSave = name.trim().length > 0 && !saving
-
-  const save = async (): Promise<void> => {
-    if (!canSave) return
-    setSaving(true)
+  const turn = useRef(0)
+  const reload = useCallback(() => {
+    const mine = ++turn.current
+    setReading(true)
     setError(null)
-    try {
-      await updateFolder({ id: folder.id, name: name.trim(), icon: icon ?? null })
-      onClose()
-    } catch (reason) {
-      setError(ipcErrorMessage(reason, 'Could not save the project.'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <form
-      className="flex flex-col gap-3"
-      data-testid="inbox-project-edit"
-      onSubmit={(event) => {
-        event.preventDefault()
-        void save()
-      }}
-    >
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="inbox-project-name">Name</Label>
-        <Input
-          id="inbox-project-name"
-          autoFocus
-          value={name}
-          maxLength={PROJECT_NAME_MAX_LENGTH}
-          onChange={(event) => setName(event.target.value)}
-        />
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="inbox-project-folder">Folder</Label>
-        <Input id="inbox-project-folder" readOnly value={placeOf(folder)} title={placeOf(folder)} className="text-fg-muted" />
-        <p className="text-[11px] text-fg-subtle">The folder stays as it is. To work in another one, add it as a new project.</p>
-      </div>
-      <div className="flex flex-col gap-1.5">
-        <Label>Icon</Label>
-        <ProjectIconPicker value={icon} name={name.trim() || folder.name} onChange={setIcon} />
-      </div>
-      {error && <p role="alert" className="text-xs text-danger">{error}</p>}
-      <DialogFooter>
-        <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-        <Button type="submit" disabled={!canSave}>
-          {saving && <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-          Save
-        </Button>
-      </DialogFooter>
-    </form>
-  )
+    Promise.resolve()
+      .then(() => window.api.inbox.worktrees())
+      .then(
+        (next) => { if (mine === turn.current) setEntries(next) },
+        (reason: unknown) => { if (mine === turn.current) setError(ipcErrorMessage(reason, 'Could not list the worktrees.')) },
+      )
+      .finally(() => { if (mine === turn.current) setReading(false) })
+  }, [])
+  useEffect(() => {
+    if (open) reload()
+    // Closed, an answer still on its way is for nobody.
+    return () => { turn.current++ }
+  }, [open, reload])
+  return { entries, reading, error, reload }
 }
 
-function ProjectRow({
-  folder,
-  threads,
-  onEdit,
-  onRemove,
-}: {
-  folder: InboxFolder
-  threads: number
-  onEdit: () => void
-  onRemove: () => void
+const NAV = 'flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors'
+
+function NavRow({ current = false, icon, label, end, testId, title, onClick }: {
+  current?: boolean
+  icon: ReactNode
+  label: string
+  end?: ReactNode
+  testId: string
+  title?: string
+  onClick: () => void
 }): JSX.Element {
   return (
-    <li
-      data-testid="inbox-project-row"
-      className="group flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-hover"
-    >
-      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-panel text-fg-muted">
-        <ProjectIcon icon={folder.icon} name={folder.name} size="md" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span data-testid="inbox-project-name" className="block truncate text-[13px] text-fg" title={folder.name}>{folder.name}</span>
-        <span className="block truncate text-[11px] text-fg-subtle" title={placeOf(folder)}>
-          {placeOf(folder)}
-          {threads > 0 && ` · ${threads} ${threads === 1 ? 'thread' : 'threads'}`}
-        </span>
-      </span>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        data-testid="inbox-project-edit-button"
-        aria-label={`Edit ${folder.name}`}
-        title="Edit"
-        onClick={onEdit}
-      >
-        <Pencil className="h-3.5 w-3.5" />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        data-testid="inbox-project-remove-button"
-        aria-label={`Remove ${folder.name}`}
-        title="Remove from the Inbox"
-        className="hover:text-danger"
-        onClick={onRemove}
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </Button>
-    </li>
+    <button type="button" data-nav data-testid={testId} aria-current={current ? 'page' : undefined} title={title} onClick={onClick} className={cn(NAV, current ? 'bg-active text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg')}>
+      {icon}
+      <span data-testid={`${testId}-name`} className="min-w-0 flex-1 truncate">{label}</span>
+      {end}
+    </button>
   )
 }
 
 /**
- * The project manager: every folder the Inbox can start threads in, with their icons. A project can be added,
- * renamed, given another icon, or removed. Worktrees MDE made for threads are not projects: they have a tab of
- * their own, the worktree manager.
+ * The projects: a page for each, with its folder and the worktrees cut from it, and one page to tidy up the worktrees
+ * of all of them. Laid out like Settings, with the pages in a list on the left.
  */
 export function InboxProjectsDialog({
   open,
   onOpenChange,
-  start = { tab: 'projects' },
+  start,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
@@ -167,131 +110,206 @@ export function InboxProjectsDialog({
   const folders = useInboxChat((state) => state.folders)
   const removeFolder = useInboxChat((state) => state.removeFolder)
   const threads = useWorkspace((state) => state.inboxThreads)
-  const startView: View = start.tab === 'worktrees' ? { kind: 'worktrees' } : { kind: 'list' }
-  const [view, setView] = useState<View>(startView)
+  const { entries, reading, error, reload } = useWorktrees(open)
+  const [view, setView] = useState<View | null>(null)
+  const [search, setSearch] = useState('')
   const [removing, setRemoving] = useState<InboxFolder | null>(null)
   const [removeBusy, setRemoveBusy] = useState(false)
   const [removeError, setRemoveError] = useState<string | null>(null)
-
-  // Opened, it starts where it was asked to; closed, it forgets where it was.
-  const startTab = start.tab
-  useEffect(() => {
-    if (open) {
-      setView(startTab === 'worktrees' ? { kind: 'worktrees' } : { kind: 'list' })
-      return
-    }
-    setRemoving(null)
-    setRemoveError(null)
-  }, [open, startTab])
+  const searchRef = useRef<HTMLInputElement>(null)
+  const navRef = useRef<HTMLElement>(null)
+  const escape = useRef<(() => boolean) | null>(null)
+  const leaving = useRef(false)
 
   // By name, so a project keeps its place while it is used; the chooser on the new-thread page is by use.
-  const projects = useMemo(
-    () => folders.filter((folder) => !folder.worktree).sort((a, b) => a.name.localeCompare(b.name)),
-    [folders]
-  )
-  const counts = useMemo(() => {
-    const result = new Map<string, number>()
-    for (const thread of threads) {
-      const folder = inboxThreadFolder(thread, folders)
-      if (folder) result.set(folder.id, (result.get(folder.id) ?? 0) + 1)
-    }
-    return result
-  }, [threads, folders])
+  const projects = useMemo(() => byName(folders), [folders])
+  const groups = useMemo(() => (entries ? groupWorktrees(entries, folders, threads) : null), [entries, folders, threads])
+  const free = useMemo(() => (entries ?? []).filter((entry) => worktreeStanding(entry, threads) === 'free').length, [entries, threads])
+  const busy = useMemo(() => new Set(threads.filter(threadBusy).map((thread: InboxThread) => inboxThreadFolder(thread, folders)?.id)), [threads, folders])
 
-  const editing = view.kind === 'edit' ? projects.find((folder) => folder.id === view.id) : undefined
-  // A project that disappeared while it was being edited leaves nothing to edit.
-  const shown: View = view.kind === 'edit' && !editing ? { kind: 'list' } : view
-  const back = (): void => setView({ kind: 'list' })
+  // Opened, it starts where it was asked to; closed, it forgets where it was.
+  const startProject = start?.projectId
+  const startWorktree = start?.worktree
+  useLayoutEffect(() => {
+    if (!open) {
+      setView(null)
+      setSearch('')
+      setRemoving(null)
+      setRemoveError(null)
+      return
+    }
+    leaving.current = false
+    // A worktree whose project was removed from the Inbox has no page of its own to be on.
+    if (startWorktree && !startProject) setView({ kind: 'tidy', focus: startWorktree })
+    else if (startProject) setView({ kind: 'project', id: startProject, ...(startWorktree ? { focus: startWorktree } : {}) })
+    else setView(currentProject())
+  }, [open, startProject, startWorktree])
+
+  // A project that is no longer there leaves the first one that is.
+  const shown: View | null = view?.kind === 'project' && !projects.some((project) => project.id === view.id)
+    ? (projects[0] ? { kind: 'project', id: projects[0].id } : null)
+    : view
+  const project = shown?.kind === 'project' ? projects.find((item) => item.id === shown.id) : undefined
+
+  const query = foldCase(search.trim())
+  const results = projects.flatMap((item) => {
+    const branches = query ? (groups?.find((group) => group.project?.id === item.id)?.worktrees ?? []).filter((entry) => foldCase(entry.branch ?? '').includes(query)) : []
+    return !query || foldCase(`${item.name}\n${item.directory}`).includes(query) || branches.length > 0 ? [{ project: item, branches }] : []
+  })
+
+  const leave = (run: () => void | Promise<unknown>): void => {
+    leaving.current = true
+    onOpenChange(false)
+    const failed = (reason: unknown): void => notifyActionError({ label: 'Not done', title: ipcErrorMessage(reason, 'That did not work.') })
+    try {
+      void Promise.resolve(run()).catch(failed)
+    } catch (reason) {
+      failed(reason)
+    }
+  }
+
+  const onNavKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && !(event.key === 'Enter' && event.target === searchRef.current)) return
+    const rows = Array.from(navRef.current?.querySelectorAll<HTMLElement>('[data-nav]') ?? [])
+    if (event.key === 'Enter') {
+      if (query && results.length > 0) rows[0]?.click()
+      return
+    }
+    event.preventDefault()
+    const at = rows.indexOf(document.activeElement as HTMLElement)
+    const next = at + (event.key === 'ArrowDown' ? 1 : -1)
+    if (next < 0) searchRef.current?.focus()
+    else rows[Math.min(next, rows.length - 1)]?.focus()
+  }
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        {/* The icon picker makes the form tall; in a short window the dialog scrolls instead of running off the screen. */}
-        <DialogContent className={cn('max-h-(--dialog-room) overflow-y-auto', shown.kind === 'worktrees' ? 'max-w-2xl' : 'max-w-lg')} data-testid="inbox-projects">
-          <DialogHeader>
-            {(shown.kind === 'add' || shown.kind === 'edit') && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                data-testid="inbox-projects-back"
-                onClick={back}
-                className="-ml-2 mb-1 text-fg-muted"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                Projects
-              </Button>
-            )}
-            <DialogTitle>
-              {shown.kind === 'add' ? 'Add a project' : shown.kind === 'edit' ? 'Edit project' : shown.kind === 'worktrees' ? 'Worktrees' : 'Projects'}
-            </DialogTitle>
-            <DialogDescription>
-              {shown.kind === 'list'
-                ? 'The folders OpenCode works in. A project’s icon shows beside its threads in the sidebar.'
-                : shown.kind === 'worktrees'
-                  ? 'The Git worktrees MDE made for threads, and the threads in each. Deleting one keeps its threads to read.'
-                  : shown.kind === 'add'
-                  ? 'New threads start OpenCode in this folder.'
-                  : 'Rename the project or give it another icon.'}
-            </DialogDescription>
-          </DialogHeader>
-
-          {(shown.kind === 'list' || shown.kind === 'worktrees') && (
-            <div role="tablist" aria-label="Projects and worktrees" className="-mt-1 flex gap-1 border-b border-line pb-2">
-              {([['list', 'Projects'], ['worktrees', 'Worktrees']] as const).map(([kind, label]) => (
-                <button
-                  key={kind}
-                  type="button"
-                  role="tab"
-                  aria-selected={shown.kind === kind}
-                  tabIndex={shown.kind === kind ? 0 : -1}
-                  data-testid={`inbox-projects-tab-${kind === 'list' ? 'projects' : 'worktrees'}`}
-                  onClick={() => setView({ kind })}
-                  className={cn(
-                    'rounded px-3 py-1 text-[13px] transition-colors',
-                    shown.kind === kind ? 'bg-hover text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg',
-                  )}
-                >
-                  {label}
+        <DialogContent
+          data-testid="inbox-projects"
+          className="flex h-[min(42rem,var(--dialog-room))] w-[calc(100vw-3rem)] max-w-[60rem] overflow-hidden rounded-2xl border-line p-0"
+          onEscapeKeyDown={(event) => {
+            // Escape first closes what is open on the page, then clears the search; the next one closes the dialog.
+            if (document.activeElement?.hasAttribute('data-own-escape') || escape.current?.()) event.preventDefault()
+            else if (search) {
+              event.preventDefault()
+              setSearch('')
+            }
+          }}
+          // What was chosen decides who has the keyboard next.
+          onCloseAutoFocus={(event) => { if (leaving.current) event.preventDefault() }}
+          onKeyDown={(event) => {
+            if (!isShortcut(event.nativeEvent, 'find')) return
+            event.preventDefault()
+            searchRef.current?.focus()
+            searchRef.current?.select()
+          }}
+        >
+          <DialogTitle className="sr-only">Projects</DialogTitle>
+          <DialogDescription className="sr-only">The folders OpenCode works in, and the worktrees MDE made from them.</DialogDescription>
+          <nav ref={navRef} aria-label="Projects" onKeyDown={onNavKey} className="flex w-56 shrink-0 flex-col border-r border-line bg-panel p-3">
+            <label className="relative mb-1 block">
+              <Search aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+              <input
+                ref={searchRef}
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Project or branch"
+                aria-label="Find a project or branch"
+                data-testid="inbox-projects-search"
+                className="h-8 w-full rounded-lg border border-line bg-elevated pl-8 pr-7 text-[13px] text-fg outline-none placeholder:text-fg-subtle focus:border-accent/60 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {search && (
+                <button type="button" aria-label="Clear search" onClick={() => { setSearch(''); searchRef.current?.focus() }} className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-fg-subtle hover:text-fg">
+                  <X aria-hidden className="h-3.5 w-3.5" />
                 </button>
-              ))}
+              )}
+            </label>
+            <div className="px-2.5 pb-1.5 pt-3 text-[11px] font-medium text-fg-subtle">Projects</div>
+            <div data-testid="inbox-project-list" className="-mx-1.5 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-1.5 pb-1">
+              {results.map(({ project: item, branches }) => {
+                const count = groups?.find((group) => group.project?.id === item.id)?.worktrees.length ?? 0
+                return (
+                  <div key={item.id} className="contents">
+                    <NavRow
+                      testId="inbox-project-row"
+                      current={project?.id === item.id}
+                      icon={<ProjectIcon icon={item.icon} name={item.name} size="md" />}
+                      label={item.name}
+                      title={placeOf(item)}
+                      onClick={() => setView({ kind: 'project', id: item.id })}
+                      end={(
+                        <span className="flex shrink-0 items-center gap-1.5 text-[11.5px] tabular-nums text-fg-subtle">
+                          {busy.has(item.id) && <span role="img" aria-label="An agent is at work" title="An agent is at work" className="h-1.5 w-1.5 rounded-full bg-accent" />}
+                          {count > 0 && <span title={count === 1 ? '1 worktree' : `${count} worktrees`}>{count}</span>}
+                        </span>
+                      )}
+                    />
+                    {branches.map((entry) => (
+                      <NavRow
+                        key={worktreeKey(entry)}
+                        testId="inbox-project-branch"
+                        icon={<GitBranch aria-hidden className="ml-4 h-3.5 w-3.5 shrink-0" />}
+                        label={entry.branch ?? ''}
+                        title={entry.root}
+                        onClick={() => setView({ kind: 'project', id: item.id, focus: worktreeKey(entry) })}
+                      />
+                    ))}
+                  </div>
+                )
+              })}
+              {query && results.length === 0 && <p role="status" className="px-2.5 py-1.5 text-[12px] text-fg-subtle">Nothing by that name.</p>}
+              <NavRow testId="inbox-project-add" current={shown?.kind === 'add'} icon={<FolderPlus aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />} label="Add project" onClick={() => setView({ kind: 'add' })} />
+            </div>
+            <NavRow
+              testId="inbox-projects-tidy"
+              current={shown?.kind === 'tidy'}
+              icon={<Sparkles aria-hidden className="h-4 w-4 shrink-0" strokeWidth={1.75} />}
+              label="Tidy up"
+              title={free === 0 ? undefined : `${free === 1 ? '1 worktree has' : `${free} worktrees have`} nothing left to lose`}
+              onClick={() => { setView({ kind: 'tidy' }); reload() }}
+              end={free > 0 && <span className="text-[11.5px] tabular-nums text-ok">{free}</span>}
+            />
+          </nav>
+          {project && shown?.kind === 'project' && (
+            <ProjectPage
+              key={project.id}
+              folder={project}
+              worktrees={groups && (groups.find((group) => group.project?.id === project.id)?.worktrees ?? [])}
+              reading={reading}
+              error={error}
+              focus={shown.focus}
+              escape={escape}
+              onReload={reload}
+              onLeave={leave}
+              onTidy={() => { setView({ kind: 'tidy' }); reload() }}
+              onRemove={() => { setRemoveError(null); setRemoving(project) }}
+            />
+          )}
+          {shown?.kind === 'tidy' && (
+            <WorktreeTidy entries={entries} reading={reading} error={error} focus={shown.focus} onReload={reload} onOpenThread={(id) => leave(() => goToThread(id))} />
+          )}
+          {shown?.kind === 'add' && (
+            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 pb-5 pt-5">
+              <h2 className="text-[16px] font-semibold tracking-[-0.01em] text-fg">Add a project</h2>
+              <p className="pb-4 pt-0.5 text-[13px] text-fg-muted">New threads start OpenCode in this folder.</p>
+              <div className="max-w-md">
+                <AddProjectForm
+                  onAdded={(folder) => setView({ kind: 'project', id: folder.id })}
+                  onClose={() => setView((current) => (current?.kind === 'add' ? currentProject() : current))}
+                />
+              </div>
             </div>
           )}
-          {shown.kind === 'worktrees' && (
-            <InboxWorktreesPanel focus={start.tab === 'worktrees' ? start.focus : undefined} onClose={() => onOpenChange(false)} />
-          )}
-          {shown.kind === 'add' && <AddProjectForm onClose={back} />}
-          {shown.kind === 'edit' && editing && <EditProjectForm key={editing.id} folder={editing} onClose={back} />}
-          {shown.kind === 'list' && (
-            <>
-              {projects.length === 0 ? (
-                <p data-testid="inbox-projects-empty" className="rounded-md border border-dashed border-line px-3 py-6 text-center text-[13px] text-fg-muted">
-                  No projects yet. Add a folder for OpenCode to work in.
-                </p>
-              ) : (
-                <ul data-testid="inbox-project-list" className="-mx-2 flex max-h-[min(24rem,50vh)] flex-col gap-0.5 overflow-y-auto">
-                  {projects.map((folder) => (
-                    <ProjectRow
-                      key={folder.id}
-                      folder={folder}
-                      threads={counts.get(folder.id) ?? 0}
-                      onEdit={() => setView({ kind: 'edit', id: folder.id })}
-                      onRemove={() => {
-                        setRemoveError(null)
-                        setRemoving(folder)
-                      }}
-                    />
-                  ))}
-                </ul>
-              )}
-              <DialogFooter>
-                <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>Close</Button>
-                <Button type="button" data-testid="inbox-project-add" onClick={() => setView({ kind: 'add' })}>
-                  <FolderPlus className="h-3.5 w-3.5" />
-                  Add project
-                </Button>
-              </DialogFooter>
-            </>
+          {shown === null && projects.length === 0 && (
+            <div data-testid="inbox-projects-empty" className="flex min-w-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center text-[13px] text-fg-muted">
+              No projects yet. Add a folder for OpenCode to work in.
+              <Button type="button" onClick={() => setView({ kind: 'add' })}>
+                <FolderPlus aria-hidden className="h-3.5 w-3.5" />
+                Add a folder
+              </Button>
+            </div>
           )}
         </DialogContent>
       </Dialog>
