@@ -252,7 +252,7 @@ function Group({ title, description, keywords, children }: { title: string; desc
   const query = useContext(SettingsQueryContext)
   const whole = query !== '' && settingsMatch(query, [title, keywords])
   return (
-    <div data-setting-match={whole ? '' : undefined} className="space-y-2 rounded-xl border border-line bg-elevated p-4 [&:not(:has([data-setting-match]))]:hidden">
+    <div data-setting={title} data-setting-match={whole ? '' : undefined} className="space-y-2 rounded-xl border border-line bg-elevated p-4 [&:not(:has([data-setting-match]))]:hidden">
       <div>
         <h4 className="text-[13px] font-semibold text-fg"><Highlight text={title} /></h4>
         {description && <p className="mt-0.5 text-[11px] text-fg-subtle">{description}</p>}

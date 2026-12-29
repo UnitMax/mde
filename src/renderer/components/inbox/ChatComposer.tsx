@@ -456,8 +456,6 @@ export const ChatComposer = forwardRef(function ChatComposer({
   const [delivery, setDelivery] = useState<ChatDelivery>('steer')
   useEffect(() => { if (!running) setDelivery('steer') }, [running])
   const messageRef = useRef<ChatInputHandle>(null)
-  // F9, from anywhere in the Inbox: the caret comes back where it was left.
-  useEffect(() => onInboxComposerFocusRequest(() => messageRef.current?.focus()), [])
   // An Inbox terminal pane dropped on the box (Ctrl+Shift+drag): it goes into the text as a terminal the agent can read.
   const composerRef = useRef<HTMLDivElement>(null)
   // Sending while dictating stops the recording, and the message goes out with its words.
@@ -622,6 +620,21 @@ export const ChatComposer = forwardRef(function ChatComposer({
   // A quote is attached once the draft is in the box and no send is under way: a send empties the box when it
   // ends, and a quote attached before then would go with it.
   const boxReady = loaded && !sending && !disabled
+  // Asked for the keyboard (F9, or a thread gone to with Go anywhere), the caret comes back where it was left. A box
+  // that is still off, as while its draft loads, takes it once it is on, unless the keyboard has moved on by then.
+  const boxReadyNow = useRef(boxReady)
+  boxReadyNow.current = boxReady
+  const focusWanted = useRef<{ from: Element | null } | null>(null)
+  useEffect(() => onInboxComposerFocusRequest(() => {
+    if (boxReadyNow.current) messageRef.current?.focus()
+    else focusWanted.current = { from: document.activeElement }
+  }), [])
+  useEffect(() => {
+    const wanted = focusWanted.current
+    if (!boxReady || !wanted) return
+    focusWanted.current = null
+    if (document.activeElement === wanted.from || document.activeElement === document.body) messageRef.current?.focus()
+  }, [boxReady])
   const waitingQuotes = useRef<{ text: string; source?: QuoteSource }[]>([])
   // Each new quote goes at the end, and the caret goes to the line for its answer; a quote attached already is not
   // attached again, and the caret goes to its answer instead.

@@ -134,6 +134,7 @@ export function SettingRow({
   return (
     <div
       data-setting-match=""
+      data-setting={title}
       data-testid={testId}
       className={cn(
         'flex gap-x-6 gap-y-2.5 px-4 py-3',
@@ -172,7 +173,7 @@ export function SettingsBlock({
   const query = useContext(SettingsQueryContext)
   if (!settingsMatch(query, [title, keywords])) return null
   return (
-    <div data-setting-match="">
+    <div data-setting-match="" data-setting={title} className="rounded-xl">
       {/* Inside, every row shows: the block matched as a whole. */}
       <SettingsQueryContext.Provider value="">
         <SettingsCardContext.Provider value={false}>{children}</SettingsCardContext.Provider>

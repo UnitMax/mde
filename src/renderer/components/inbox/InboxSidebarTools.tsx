@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Activity, Box, CalendarClock, ChartColumn, FolderCog } from 'lucide-react'
 import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
 import { InboxUsageDialog } from '@/components/inbox/InboxUsageDialog'
 import { SandboxOverviewDialog } from '@/components/inbox/SandboxOverview'
 import { inboxProjects } from '@/lib/inbox'
 import { useInboxAutomations } from '@/store/inbox-automations'
+import { useInboxDialogs } from '@/store/inbox-dialogs'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxView } from '@/store/inbox-view'
 import { useLiveView } from '@/store/live-view'
@@ -24,8 +25,9 @@ export function InboxSidebarTools(): JSX.Element {
   // Usage opens on the project the Inbox is narrowed to, if it is.
   const projectId = useInboxView((state) => state.projectFilter)
   const project = useInboxChat((state) => (projectId && inboxProjects(state.folders).find((folder) => folder.id === projectId)) || null)
-  const [projectsOpen, setProjectsOpen] = useState(false)
-  const [usageOpen, setUsageOpen] = useState(false)
+  const projectsOpen = useInboxDialogs((state) => state.projects)
+  const usageOpen = useInboxDialogs((state) => state.usage)
+  const { setProjects: setProjectsOpen, setUsage: setUsageOpen } = useInboxDialogs.getState()
   const showLive = useLiveView((state) => state.show)
   const liveKey = useShortcutLabel('live-view')
   const showSandboxes = useSandboxOverview((state) => state.show)

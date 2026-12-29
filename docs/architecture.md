@@ -652,7 +652,7 @@ The button just left of the thread's title (`ThreadListToggle`; in the top-left 
 no header) hides the left-hand sidebar with the thread list so the conversation gets the full width, and shows it
 again. The sidebar is only hidden with CSS, not unmounted, because the Inbox panel also handles Ctrl+N and reads the
 drafts. The choice is kept in the window's settings (`mde.inbox-thread-list-hidden`), off by default, and only applies in the
-Inbox. Ctrl+O still switches threads while the list is hidden.
+Inbox. Ctrl+O still goes to any thread while the list is hidden.
 
 Dragging the thread list's right edge makes it wider or narrower (`components/inbox/ThreadListResize.tsx`): never under
 220 px, never over 640 px or 40% of the window, and never so wide that the conversation beside it gets narrower than
@@ -686,7 +686,8 @@ Before the box gets the keyboard, a file, diff, Git graph or terminal lying over
 the keyboard. Pressed in the message box, F9 goes to the terminal instead while it is on screen (the sidebar's open
 Terminal tab, the bottom panel or over the window), to the pane last used (`useInboxTerminal.focusShown`,
 which checks that a pane's screen is on the page and not hidden); with no terminal to be seen it stays in the box. So
-F9 switches between the box and a visible terminal. The box on screen listens through `lib/inbox-composer-focus.ts`.
+F9 switches between the box and a visible terminal. The box on screen listens through `lib/inbox-composer-focus.ts`. A box that
+is still off, as while its draft loads, takes the keyboard once it is on, unless it has moved elsewhere by then.
 
 F10 shows or hides the right-hand sidebar (`toggleInboxSidebar`, shared with the activity bar button), caught the same
 way and under the same `inbox-composer-key:active` flag (sent to the renderer as `inbox-sidebar:toggle`), so a
@@ -2147,11 +2148,30 @@ there is a query the earlier messages that are not loaded yet are loaded, so tha
 is searched, and the matches are found again as messages stream in. Text selected in the
 conversation when the bar is opened becomes the query. Nothing is stored.
 
-**Thread switcher.** Ctrl+O (Cmd+O on a Mac) opens, in the Inbox, an
-overlay for switching threads (`InboxThreadSwitcher`, `lib/inbox-thread-switcher.ts`). With nothing
-typed it lists the threads of the sidebar list in its order, with the open thread highlighted; typed words search
-the title, the project and the branch of every thread, archived and snoozed ones too (those after the listed
-threads that match as well). Nothing is stored.
+**Go anywhere.** Ctrl+O (Cmd+O on a Mac) opens one box for threads, actions, settings, themes, files and what was
+written in the conversations (`GoAnywhere`; the matching in `lib/go-anywhere.ts`, the actions in
+`lib/go-anywhere-actions.ts`). It works from a terminal too, but not over an open dialog.
+
+- **Before anything is typed** it lists up to five recent threads: those that were open last (`recent` in
+  `store/inbox-history.ts`, memory only), filled up with the newest. The open thread is left out and the first row is
+  highlighted, so Ctrl+O Enter goes back to the thread opened before. Below are threads that wait for the person and
+  are not among them, what can be done to the open thread, and what can be done from everywhere, each with its key.
+- **Typed words** must all be in a title; words an entry only has as keywords count from their beginning. Threads (as
+  the thread list's title search finds them, parked and snoozed ones last), actions, settings and themes are found
+  in the window with the key press, the kind with the best match first. An action comes before a setting that
+  matches as well, and the theme in use after the others. Files (the picker's search below) and
+  conversations (the thread list's search, below) are asked for, and their rows only ever come under the others, so the
+  highlighted row does not move. Enter does not take a row that still answers an earlier query. When there is more than
+  the box lists, its last row shows the search in the thread list.
+- **Choosing** closes the box, gives the keyboard back to where it was and then does the thing, which may move it on: a
+  thread and the new-thread page put it in the message box. A dropped-down or full terminal is put away for what opens
+  under it. An action that fails says so in a toast.
+- **Settings** are found through a list of their titles (`lib/settings-index.ts`), as the dialog is not drawn while it
+  is closed; `test/settings-index.test.ts` compares the list with the dialog. A chosen setting is scrolled to and marked
+  for a moment (`setting` of `openSettings`).
+
+A new command worth finding by name gets an entry in `lib/go-anywhere-actions.ts`. Nothing is stored. Where the Inbox
+cannot be used, the box has the terminal, To Do, settings and themes.
 
 **Go to file.** Ctrl+P (Cmd+P on a Mac) in the Inbox opens a picker over the files of what the file tree shows: the
 open thread's project, or on the new-thread page the folder the thread starts in (`InboxFilePicker`,

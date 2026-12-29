@@ -13,6 +13,8 @@ const LIMIT = 50
  * just gone back from, before either walks to another thread.
  */
 interface InboxHistoryState {
+  /** The threads that were open, the one left last first, each once: where someone may want to go back to. */
+  recent: string[]
   back: string[]
   forward: string[]
   goBack: () => void
@@ -51,6 +53,7 @@ function walk(direction: 'back' | 'forward'): void {
 }
 
 export const useInboxHistory = create<InboxHistoryState>(() => ({
+  recent: [],
   back: [],
   forward: [],
   goBack: () => {
@@ -72,8 +75,9 @@ useWorkspace.subscribe((state, previous) => {
   if (state.selectedInboxThreadId === previous.selectedInboxThreadId) return
   // A subagent gone back from belongs to the thread it was in; Forward does not reopen it from another.
   useSubagentNav.getState().forgetAhead()
-  if (walking) return
   const left = previous.selectedInboxThreadId
+  if (left) useInboxHistory.setState(({ recent }) => ({ recent: [left, ...recent.filter((id) => id !== left)].slice(0, LIMIT) }))
+  if (walking) return
   useInboxHistory.setState((history) => ({
     back: left && history.back[history.back.length - 1] !== left ? [...history.back, left].slice(-LIMIT) : history.back,
     forward: [],

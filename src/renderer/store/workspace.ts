@@ -35,6 +35,8 @@ export type SettingsSection =
 export interface SettingsDialogState {
   open: boolean
   section: SettingsSection
+  /** The title of a setting to bring into view there. */
+  setting?: string
 }
 
 /** Newest activity first, matching the main process order. */
@@ -118,7 +120,8 @@ interface WorkspaceState {
   setTerminalDirectory: (update: PtyDirectoryUpdate) => void
   noteExit: (info: PtyExitInfo) => void
   clearExit: (id: string) => void
-  openSettings: (section?: SettingsSection) => void
+  /** `setting`: the title of a setting of that section, which is brought into view and marked for a moment. */
+  openSettings: (section?: SettingsSection, setting?: string) => void
   closeSettings: () => void
   openOpenCodeConfig: (returnTo?: SettingsSection) => void
   closeOpenCodeConfig: () => void
@@ -378,7 +381,8 @@ export const useWorkspace = create<WorkspaceState>((set, get) => ({
       return { exits }
     }),
 
-  openSettings: (section = 'appearance') => set({ settingsDialog: { open: true, section } }),
+  openSettings: (section = 'appearance', setting) =>
+    set({ settingsDialog: { open: true, section, ...(setting === undefined ? {} : { setting }) } }),
 
   closeSettings: () =>
     set((state) => ({ settingsDialog: { ...state.settingsDialog, open: false } })),

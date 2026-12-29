@@ -82,7 +82,9 @@ export const SHORTCUT_COMMANDS: readonly ShortcutCommand[] = [
   command('zoom-out', 'everywhere', 'Zoom out', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+Minus'], { main: true, keywords: 'smaller' }),
   command('zoom-reset', 'everywhere', 'Reset zoom', EVERY_PLACE.filter((place) => place !== 'browser'), ['Mod+0'], { main: true }),
 
-  command('switcher', 'inbox', 'Switch thread', INBOX_AND_TERMINAL, ['Mod+O'], { keywords: 'switcher another go to' }),
+  command('switcher', 'inbox', 'Go anywhere', INBOX_AND_TERMINAL, ['Mod+O'], {
+    detail: 'To a thread, a file or a setting, or do something; Enter at once goes to the thread opened before', keywords: 'switch thread switcher command palette search actions',
+  }),
   command('new-thread', 'inbox', 'New thread', INBOX_AND_TERMINAL, ['Ctrl+N'], { macKeys: ['Ctrl+N'], keywords: 'start chat' }),
   command('go-to-file', 'inbox', 'Go to file', IN_INBOX, ['Mod+P'], { keywords: 'open picker' }),
   command('focus-message', 'inbox', 'Focus the message box', WHOLE_INBOX, ['F9'], { main: true, detail: 'Press it again to go to the terminal', keywords: 'keyboard composer' }),

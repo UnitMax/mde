@@ -26,19 +26,16 @@ import { useInboxView } from '@/store/inbox-view'
 import { isShortcut } from '@/store/shortcuts'
 import { useShortcutEditor } from '@/store/shortcut-editor'
 import { useWorkspace, type SettingsSection } from '@/store/workspace'
-import { useInboxTerminal } from '@/store/inbox-terminal'
-import { applyTerminalSettings, fitSession, getSession } from '@/terminal/sessions'
 import { isOsc52Policy, OSC52_POLICIES, type Osc52Policy } from '@/terminal/osc52'
 import {
   getTerminalSettings,
   listTerminalFonts,
-  saveTerminalSettings,
+  subscribeTerminalSettings,
   TERMINAL_LINE_HEIGHTS,
   TERMINAL_FONT_SIZES,
   type TerminalSettings
 } from '@/terminal/terminal-settings'
-import { applyApplicationTheme } from '@/theme/themes'
-import { syncWindowChrome } from '@/lib/window-chrome'
+import { applySettings } from '@/lib/apply-settings'
 
 const OSC52_POLICY_LABELS: Record<Osc52Policy, string> = {
   notify: 'Allow and notify me',
@@ -86,6 +83,9 @@ const ABOUT: SectionInfo = { id: 'about', label: 'About MDE', Icon: Info }
 /** The sections that only make sense where the Inbox's OpenCode runs: macOS, and Windows through WSL. */
 const OPENCODE_SECTIONS: readonly SettingsSection[] = ['opencode', 'mcp']
 
+/** How long a setting that was asked for by name is marked; as long as its animation in index.css. */
+const SETTING_MARK_MS = 1800
+
 /** Why the OpenCode command cannot be used, or null. */
 function openCodeExecutableError(value: string): string | null {
   const executable = value.trim()
@@ -114,6 +114,7 @@ function RowSelect({ value, onChange, children, testId }: { value: string; onCha
 export function SettingsDialog(): JSX.Element {
   const open = useWorkspace((state) => state.settingsDialog.open)
   const requestedSection = useWorkspace((state) => state.settingsDialog.section)
+  const requestedSetting = useWorkspace((state) => state.settingsDialog.setting)
   const openSettings = useWorkspace((state) => state.openSettings)
   const closeSettings = useWorkspace((state) => state.closeSettings)
   const openOpenCodeConfig = useWorkspace((state) => state.openOpenCodeConfig)
@@ -128,6 +129,11 @@ export function SettingsDialog(): JSX.Element {
   const sectionButtonRefs = useRef<Map<SettingsSection, HTMLButtonElement | null>>(new Map())
   const [settings, setSettings] = useState<TerminalSettings>(() => getTerminalSettings())
   const [availableFonts] = useState(() => listTerminalFonts())
+  // The theme can be changed from Go anywhere too.
+  useEffect(() => subscribeTerminalSettings(() => {
+    const { theme } = getTerminalSettings()
+    setSettings((current) => (current.theme === theme ? current : { ...current, theme }))
+  }), [])
   const executableError = openCodeExecutableError(settings.openCodeExecutable)
   const platform = useWorkspace((state) => state.platform)
   // OpenCode, and so its settings, is only used on macOS and (inside WSL) on Windows.
@@ -150,6 +156,33 @@ export function SettingsDialog(): JSX.Element {
   const shownSection = sections.some((section) => section.id === activeSection) ? activeSection : 'appearance'
   const query = search.trim().toLowerCase()
   const searching = query !== ''
+  // A setting that was asked for by name is brought into view and marked for a moment.
+  useEffect(() => {
+    if (!open || requestedSetting === undefined || shownSection !== requestedSection) return
+    const panel = panelRef.current
+    if (!panel) return
+    let row: HTMLElement | undefined
+    const mark = (): void => {
+      row = Array.from(panel.querySelectorAll<HTMLElement>('[data-setting]')).find((element) => element.dataset.setting === requestedSetting)
+      if (!row) return
+      late.disconnect()
+      row.scrollIntoView({ block: 'center' })
+      row.dataset.settingAsked = ''
+    }
+    // Some pages read their data first, so the row can come a little later.
+    const late = new MutationObserver(mark)
+    late.observe(panel, { childList: true, subtree: true })
+    mark()
+    const timer = window.setTimeout(() => {
+      late.disconnect()
+      if (row) delete row.dataset.settingAsked
+    }, SETTING_MARK_MS)
+    return () => {
+      window.clearTimeout(timer)
+      late.disconnect()
+      if (row) delete row.dataset.settingAsked
+    }
+  }, [open, requestedSection, requestedSetting, shownSection])
 
   const selectSection = (section: SettingsSection): void => {
     setActiveSection(section)
@@ -183,17 +216,7 @@ export function SettingsDialog(): JSX.Element {
   const updateSettings = (patch: Partial<TerminalSettings>): void => {
     const next = { ...settings, ...patch }
     setSettings(next)
-    saveTerminalSettings(next)
-    applyApplicationTheme(next.theme)
-    if (patch.theme) syncWindowChrome(next.theme)
-    applyTerminalSettings(next)
-
-    // Terminals that are not on screen are fitted when they are shown again.
-    useInboxTerminal.getState().layout.panes.forEach(({ terminalId }) => {
-      const terminal = getSession(terminalId)
-      const size = terminal ? fitSession(terminal) : null
-      if (size) void window.api.pty.resize({ terminalId, size })
-    })
+    applySettings(next, patch.theme !== undefined)
   }
 
   const fontItems = availableFonts.map((font) => (

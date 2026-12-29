@@ -78,6 +78,7 @@ export function SwitchRow({
       disabled={disabled}
       data-testid={testId}
       data-setting-match=""
+      data-setting={label}
       onClick={onClick}
       className={cn(
         'flex w-full items-center gap-6 px-4 py-3 text-left transition-colors hover:bg-hover/60 disabled:cursor-not-allowed disabled:opacity-60',

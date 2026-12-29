@@ -49,7 +49,7 @@ interface Conversations {
  * What the conversations have for the query, asked for with every key press: the main process has the text in memory
  * and drops a search that a newer one replaces. The answer before stays until the next one is there.
  */
-function useConversations(query: string, includeParked: boolean, only: string | null): Conversations {
+export function useConversations(query: string, includeParked: boolean, only: string | null): Conversations {
   const [state, setState] = useState<Conversations>({ query: '', answer: null, error: null })
   useEffect(() => {
     let stopped = false

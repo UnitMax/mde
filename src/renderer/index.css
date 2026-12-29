@@ -1440,6 +1440,17 @@
   }
 }
 
+/* A setting opened by its name (Go anywhere): marked for a moment, so the eye finds it on the page. */
+[data-setting-asked] {
+  animation: setting-asked 1800ms ease-out;
+}
+
+@keyframes setting-asked {
+  0%, 45% {
+    background-color: color-mix(in oklab, var(--color-accent) 16%, transparent);
+  }
+}
+
 @keyframes mde-menu-in {
   from {
     opacity: 0;

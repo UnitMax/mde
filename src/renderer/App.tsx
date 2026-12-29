@@ -9,7 +9,7 @@ import { InboxChangeViewer, InboxSidebar } from '@/components/inbox/InboxChanges
 import { GitGraphView } from '@/components/inbox/GitGraphView'
 import { InboxTerminalGitGraph } from '@/components/inbox/InboxTerminalGitGraph'
 import { Sidebar } from '@/components/Sidebar'
-import { InboxThreadSwitcher } from '@/components/inbox/InboxThreadSwitcher'
+import { GoAnywhere } from '@/components/inbox/GoAnywhere'
 import { InboxFilePicker } from '@/components/inbox/InboxFilePicker'
 import { inTerminal } from '@/lib/inbox-file-picker'
 import { InboxThreadView } from '@/components/InboxThreadView'
@@ -45,7 +45,7 @@ export function App(): JSX.Element {
   const platform = useWorkspace((state) => state.platform?.platform)
   // Where a Mac's traffic lights are is known to the style sheet (`--window-lights`).
   useLayoutEffect(() => { if (platform) document.documentElement.dataset.platform = platform }, [platform])
-  const [threadSwitcherOpen, setThreadSwitcherOpen] = useState(false)
+  const [goAnywhereOpen, setGoAnywhereOpen] = useState(false)
   const [filePickerOpen, setFilePickerOpen] = useState(false)
   useEffect(() => useInboxChat.getState().init(), [])
   // The main process keeps the thread list's previews only while their line is on; it is told at start and on each
@@ -63,12 +63,12 @@ export function App(): JSX.Element {
     void init()
   }, [init])
 
-  // Ctrl+O switches between threads.
+  // Ctrl+O goes anywhere: to a thread, a file or a setting, or does something.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         !isShortcut(event, 'switcher') ||
-        threadSwitcherOpen ||
+        goAnywhereOpen ||
         filePickerOpen ||
         opencodeConfigOpen ||
         document.querySelector('[role="dialog"], [role="alertdialog"]')
@@ -78,12 +78,12 @@ export function App(): JSX.Element {
 
       event.preventDefault()
       event.stopPropagation()
-      setThreadSwitcherOpen(true)
+      setGoAnywhereOpen(true)
     }
 
     window.addEventListener('keydown', onKeyDown, true)
     return () => window.removeEventListener('keydown', onKeyDown, true)
-  }, [filePickerOpen, threadSwitcherOpen, opencodeConfigOpen])
+  }, [filePickerOpen, goAnywhereOpen, opencodeConfigOpen])
 
   // The Inbox shows the files of the open thread's folder, or of the folder the new thread starts in.
   // The MDE browser's allowed hosts decide where a clicked link opens, so they are read up front.
@@ -273,7 +273,12 @@ export function App(): JSX.Element {
         <SettingsDialog />
         <OpenCodeConfigDialog />
 
-        <InboxThreadSwitcher open={threadSwitcherOpen} onOpenChange={setThreadSwitcherOpen} />
+        <GoAnywhere
+          open={goAnywhereOpen}
+          onOpenChange={setGoAnywhereOpen}
+          files={inboxRoot && inboxFilePlace ? { place: inboxFilePlace, rootId: inboxRoot.id } : null}
+          onGoToFile={() => setFilePickerOpen(true)}
+        />
         {inboxRoot && inboxFilePlace && (
           <InboxFilePicker
             open={filePickerOpen}
