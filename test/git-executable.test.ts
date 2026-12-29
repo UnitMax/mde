@@ -124,6 +124,19 @@ describe('trusted Windows Git executable resolution', () => {
     expect(runWhere).toHaveBeenCalledTimes(2)
   })
 
+  it('looks again after a lookup that failed', async () => {
+    const runWhere = vi.fn(async (_whereExecutable: string, name: string) => (
+      name === 'git.exe' ? `${trustedGit}\r\n` : ''
+    ))
+    runWhere.mockRejectedValueOnce(new Error('where.exe timed out'))
+    const resolveGit = createWindowsGitExecutableResolver(dependencies({ runWhere }))
+
+    await expect(resolveGit(workspace)).rejects.toThrow('where.exe timed out')
+    await expect(resolveGit(workspace)).resolves.toBe(trustedGit)
+    await expect(resolveGit(workspace)).resolves.toBe(trustedGit)
+    expect(runWhere).toHaveBeenCalledTimes(4)
+  })
+
   it('rejects untrusted lookup configuration without invoking a helper', async () => {
     const runWhere = vi.fn()
     const resolveGit = createWindowsGitExecutableResolver(dependencies({

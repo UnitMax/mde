@@ -2,7 +2,8 @@ import { execFile } from 'node:child_process'
 import { realpath, stat } from 'node:fs/promises'
 import { win32 } from 'node:path'
 
-const GIT_LOOKUP_TIMEOUT_MS = 5_000
+// where.exe normally answers at once, but a busy Windows machine has taken more than 5 s to run it.
+const GIT_LOOKUP_TIMEOUT_MS = 15_000
 const GIT_LOOKUP_MAX_BUFFER = 64 * 1024
 const gitExecutableNames = ['git.exe', 'git.com']
 
@@ -135,8 +136,12 @@ export function createWindowsGitExecutableResolver(
       await canonicalize(workspace),
       'Native workspace'
     )
-    candidatesPromise ??= discoverWindowsGitExecutables(dependencies)
-    const candidates = await candidatesPromise
+    // Only a successful lookup is remembered: after a failed one, the next call looks again.
+    const lookup = candidatesPromise ??= discoverWindowsGitExecutables(dependencies)
+    const candidates = await lookup.catch((error: unknown) => {
+      if (candidatesPromise === lookup) candidatesPromise = null
+      throw error
+    })
     const candidate = candidates.find((value) => (
       !sameOrDescendant(workspace, value.discoveredPath)
       && !sameOrDescendant(canonicalWorkspace, value.executablePath)
