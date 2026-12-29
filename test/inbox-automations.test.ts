@@ -6,6 +6,9 @@ import {
   followingAutomationRun,
   isAutomationSchedule,
   nextAutomationRun,
+  upcomingAutomationRuns,
+  withAutomationRun,
+  type AutomationRun,
   type AutomationSaveRequest,
   type InboxAutomation,
 } from '../src/shared/automations'
@@ -61,6 +64,29 @@ describe('automation schedules', () => {
     // Three days late: the next run is the first one after now, not three days of runs.
     expect(followingAutomationRun(hourly, 10 * HOUR, 10 * HOUR + 3 * DAY + 20 * MINUTE)).toBe(11 * HOUR + 3 * DAY)
     expect(followingAutomationRun({ kind: 'daily', time: 540 }, at(2026, 11, 10, 9), at(2026, 11, 16, 14))).toBe(at(2026, 11, 17, 9))
+  })
+})
+
+describe('automation runs', () => {
+  it('lists the runs that come up, from now on and up to a limit', () => {
+    const now = at(2026, 11, 16, 8)
+    const every = (patch: object) => ({ enabled: true, nextRunAt: now + 10 * MINUTE, schedule: { kind: 'interval' as const, minutes: 30 }, ...patch })
+    expect(upcomingAutomationRuns(every({}), now, now + HOUR, 10)).toEqual([now + 10 * MINUTE, now + 40 * MINUTE])
+    expect(upcomingAutomationRuns(every({}), now, now + DAY, 3)).toHaveLength(3)
+    // One that is due and not dealt with yet runs now.
+    expect(upcomingAutomationRuns(every({ nextRunAt: now - MINUTE }), now, now + 30 * MINUTE, 10)).toEqual([now, now + 30 * MINUTE])
+    expect(upcomingAutomationRuns(every({ enabled: false }), now, now + DAY, 10)).toEqual([])
+    expect(upcomingAutomationRuns({ enabled: true, nextRunAt: at(2026, 11, 16, 9), schedule: { kind: 'daily', time: 540, days: [1, 3] } }, now, now + 7 * DAY, 10))
+      .toEqual([at(2026, 11, 16, 9), at(2026, 11, 18, 9)])
+  })
+
+  it('keeps the newest 30, and runs left out in a row as one', () => {
+    let history: AutomationRun[] | undefined
+    for (let run = 1; run <= 32; run += 1) history = withAutomationRun(history, { at: run, threadId: `ses_${run}` })
+    expect(history!.map((run) => run.at)).toEqual(Array.from({ length: 30 }, (_, index) => 32 - index))
+    for (let run = 40; run <= 90; run += 1) history = withAutomationRun(history, { at: run, skipped: 1 })
+    expect(history).toHaveLength(30)
+    expect(history!.slice(0, 2)).toEqual([{ at: 90, skipped: 51 }, { at: 32, threadId: 'ses_32' }])
   })
 })
 
@@ -283,6 +309,51 @@ describe('InboxAutomations', () => {
     expect(automations.list()[0]).toMatchObject({ enabled: false, runs: 1 })
     expect(automations.list()[0]!.lastError).toContain('project')
     expect(() => automations.setEnabled(saved.id, true)).toThrow(/project/)
+  })
+
+  it('remembers its runs: the threads, what failed and what was left out, also after a restart', async () => {
+    const { world, open, db } = setup()
+    const { automations, tick } = open()
+    automations.load()
+    automations.start()
+    const saved = automations.save(request({ name: '  Watch CI ' }))
+    expect(saved.name).toBe('Watch CI')
+    expect(saved.history).toBeUndefined()
+    const times: number[] = []
+    const next = async () => { world.now += HOUR; times.unshift(world.now); await tick() }
+    await next()
+    world.busy.add('ses_run1')
+    await next()
+    await next()
+    world.busy.clear()
+    world.fail = 'OpenCode is not running.'
+    await next()
+    world.fail = null
+    world.sendError = true
+    await next()
+    const history = [
+      { at: times[0], threadId: 'ses_run2', error: 'Could not send the first message.' },
+      { at: times[1], error: 'OpenCode is not running.' },
+      { at: times[2], skipped: 2 },
+      { at: times[4], threadId: 'ses_run1' },
+    ]
+    expect(automations.list()[0]!.history).toEqual(history)
+    // A change keeps the runs; without a name it goes by its message again.
+    const edited = automations.save({ ...request({ text: 'Another' }), id: saved.id })
+    expect(edited.name).toBeUndefined()
+    expect(edited.history).toEqual(history)
+    // The thread that left the Inbox is no longer named, but its run stays.
+    world.threads.delete('ses_run1')
+    expect(automations.list()[0]!.history![3]).toEqual({ at: times[4] })
+
+    const broken = { ...edited, history: [null, 'text', { at: 'x' }, { at: -1 }, { at: 5, threadId: 7, error: '' }, { at: 4, skipped: 0 }, ...history] }
+    db.run('UPDATE automation SET data = ? WHERE id = ?', JSON.stringify(broken), saved.id)
+    const again = open().automations
+    again.load()
+    expect(again.list()[0]!.history).toEqual([{ at: 5 }, { at: 4 }, ...history.slice(0, 3), { at: times[4] }])
+    again.remove(saved.id)
+    again.flush()
+    expect(db.all('SELECT id FROM automation')).toEqual([])
   })
 
   it('pulls a run back when the clock was set back', async () => {

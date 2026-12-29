@@ -12,6 +12,7 @@ import { PROJECT_NAME_MAX_LENGTH } from '@/components/inbox/AddInboxFolderDialog
 import { openInInboxTerminal } from '@/components/inbox/InboxChanges'
 import { InboxSavedPermissions } from '@/components/inbox/InboxSavedPermissions'
 import { CheckoutAction, CheckoutRow, DeleteWorktree, FolderRail, WorktreeFacts, WorktreeRail } from '@/components/inbox/ProjectCheckouts'
+import { InlineName } from '@/components/inbox/InlineName'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { ProjectIconPicker } from '@/components/inbox/ProjectIconPicker'
 import { inboxFileRoot, inboxThreadsInProject, sameInboxTarget, shortAge } from '@/lib/inbox'
@@ -33,45 +34,21 @@ export function placeOf(folder: InboxFolder): string {
   return `${folder.directory}${folder.target.kind === 'wsl' ? ` · ${folder.target.distro}` : ''}`
 }
 
-/** The project's name, changed where it stands: leaving the field or Enter keeps it, Escape puts the old one back. */
+/** The project's name, changed where it stands. */
 function ProjectName({ folder }: { folder: InboxFolder }): JSX.Element {
   const updateFolder = useInboxChat((state) => state.updateFolder)
-  const [draft, setDraft] = useState<string | null>(null)
-  const now = useRef({ draft, name: folder.name })
-  now.current = { draft, name: folder.name }
-
-  const keep = (): void => {
-    const name = now.current.draft?.trim()
-    now.current.draft = null
-    if (!name || name === now.current.name) return
-    updateFolder({ id: folder.id, name }).catch((reason: unknown) =>
-      notifyActionError({ label: 'Not renamed', title: ipcErrorMessage(reason, 'Could not rename the project.') }))
-  }
-  // The dialog can close with the field still being typed in, which then never loses the keyboard.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => () => keep(), [])
-
   return (
-    <input
+    <InlineName
       id="inbox-project-name"
-      aria-label="Project name"
-      data-testid="inbox-project-name-field"
-      data-own-escape
-      title="Rename"
-      spellCheck={false}
+      label="Project name"
+      testId="inbox-project-name-field"
+      value={folder.name}
       maxLength={PROJECT_NAME_MAX_LENGTH}
-      value={draft ?? folder.name}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={() => { keep(); setDraft(null) }}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return
-        if (event.key === 'Escape') {
-          now.current.draft = null
-          setDraft(null)
-        }
-        if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+      onKeep={(name) => {
+        if (!name) return
+        updateFolder({ id: folder.id, name }).catch((reason: unknown) =>
+          notifyActionError({ label: 'Not renamed', title: ipcErrorMessage(reason, 'Could not rename the project.') }))
       }}
-      className="-ml-1.5 h-7 w-full max-w-md truncate rounded-md bg-transparent px-1.5 text-[17px] font-semibold tracking-[-0.01em] text-fg outline-none transition-colors hover:bg-hover focus:bg-bg focus:ring-2 focus:ring-accent/70"
     />
   )
 }

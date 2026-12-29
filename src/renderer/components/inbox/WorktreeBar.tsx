@@ -171,7 +171,7 @@ function SandboxChoice({
 /** Where the picker's Fetch button is: running, or what went wrong last time. */
 type FetchState = { busy: boolean; error?: string }
 
-function BranchPicker({
+export function BranchPicker({
   branches,
   current,
   value,
@@ -179,6 +179,7 @@ function BranchPicker({
   folderId,
   onFetched,
   disabled,
+  className,
 }: {
   branches: InboxGitBranch[]
   current: string | null
@@ -189,6 +190,7 @@ function BranchPicker({
   /** A fetch finished: read the branches again. */
   onFetched?: () => void
   disabled?: boolean
+  className?: string
 }): JSX.Element {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -217,7 +219,7 @@ function BranchPicker({
   return (
     <DropdownMenu open={open} onOpenChange={(next) => { setOpen(next); if (!next) setQuery('') }}>
       <DropdownMenuTrigger asChild disabled={disabled}>
-        <button type="button" className={trigger} aria-label="Branch to start from" data-testid="worktree-branch-picker">
+        <button type="button" className={cn(trigger, className)} aria-label="Branch to start from" data-testid="worktree-branch-picker">
           <GitBranch className="h-3.5 w-3.5 shrink-0" />
           <span className="max-w-[14rem] truncate">From {value ?? 'a branch'}</span>
           <ChevronDown className="h-3 w-3 shrink-0 opacity-70" />

@@ -70,11 +70,12 @@ The database holds:
   command, file contents or messages. The call itself stays in OpenCode's conversation. The newest 500 decisions per
   thread are kept, so a call's row still says who let it through after a restart. They are history only: nothing reads
   them to approve an action.
-- **Automations**. For each, the
+- **Automations**. For each, its name if you gave it one, the
   message every run sends, the project folder's ID, the agent and model, the permission mode and
   worktree base branch if chosen, the schedule, whether it is on, when it was made, when it runs next and
   last ran, when a run was last left out, how many runs it has made, the ID of the thread the last run started, and
-  the reason the last run failed if it did. A run sends its message to OpenCode exactly as
+  the reason the last run failed if it did. Its latest 30 runs are kept too: when each was, and the ID of the thread it
+  started, the reason it failed, or how many runs were left out. Deleting the automation deletes them. A run sends its message to OpenCode exactly as
   starting a thread by hand does, on its schedule and without asking again, while MDE is open.
 - **To Do**: projects with their task titles and
   descriptions, when each was created, changed and finished, and the ID of the Inbox thread or draft started from it.

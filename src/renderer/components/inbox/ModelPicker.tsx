@@ -26,6 +26,7 @@ export function ModelPicker({
   onChange,
   onMenuClosed,
   disabled,
+  className,
 }: {
   models: ChatModel[]
   value: OpenCodeModelRef | null
@@ -33,6 +34,7 @@ export function ModelPicker({
   /** After a selection or Escape closes the menu, return focus to the message input. */
   onMenuClosed?: () => void
   disabled?: boolean
+  className?: string
 }): JSX.Element {
   const size = useComposerSize()
   const [open, setOpen] = useState(false)
@@ -114,7 +116,7 @@ export function ModelPicker({
       <DropdownMenuTrigger asChild disabled={disabled}>
         <button
           type="button"
-          className={cn(toolbarChip, 'shrink cursor-pointer', atLeast(size, 'medium') && 'pr-1.5')}
+          className={cn(toolbarChip, 'shrink cursor-pointer', atLeast(size, 'medium') && 'pr-1.5', className)}
           aria-label="Model"
           data-testid="chat-model-picker"
           title={value ? `${provider} / ${name}${effort ? ` · ${effort}` : ''}` : undefined}

@@ -1,13 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import type { InboxThread, OpenCodeModelRef } from '@shared/types'
 import {
+  AUTOMATION_HISTORY_LIMIT,
   AUTOMATION_LIMIT,
+  AUTOMATION_NAME_LIMIT,
   followingAutomationRun,
   isAutomationId,
   isAutomationSchedule,
   nextAutomationRun,
   normalizeAutomationSchedule,
   sameAutomationSchedule,
+  withAutomationRun,
+  type AutomationRun,
   type AutomationSaveRequest,
   type InboxAutomation,
 } from '@shared/automations'
@@ -63,14 +67,16 @@ function moment(value: unknown): value is number {
 }
 
 /** What is run, checked the same whether it comes from the window or from the database. Null when it cannot be run. */
-function runnable(record: Record<string, unknown>): Pick<InboxAutomation, 'folderId' | 'text' | 'agent' | 'model' | 'permissionMode' | 'worktree' | 'schedule'> | null {
+function runnable(record: Record<string, unknown>): Pick<InboxAutomation, 'name' | 'folderId' | 'text' | 'agent' | 'model' | 'permissionMode' | 'worktree' | 'schedule'> | null {
   const model = modelRef(record.model)
   if (!isInboxFolderId(record.folderId) || !promptText(record.text) || !isChatAgentId(record.agent) || !model) return null
   if (!isAutomationSchedule(record.schedule)) return null
   const worktree = record.worktree as { base?: unknown } | undefined
   if (worktree !== undefined && (!worktree || typeof worktree !== 'object' || !shortText(worktree.base))) return null
   const permissionMode = isThreadPermissionMode(record.permissionMode) && record.permissionMode !== 'default' ? record.permissionMode : undefined
+  const name = typeof record.name === 'string' ? record.name.trim() : ''
   return {
+    ...(shortText(name) && name.length <= AUTOMATION_NAME_LIMIT ? { name } : {}),
     folderId: record.folderId,
     text: record.text,
     agent: record.agent,
@@ -78,6 +84,19 @@ function runnable(record: Record<string, unknown>): Pick<InboxAutomation, 'folde
     ...(permissionMode ? { permissionMode } : {}),
     ...(worktree ? { worktree: { base: worktree.base as string } } : {}),
     schedule: normalizeAutomationSchedule(record.schedule),
+  }
+}
+
+/** One remembered run, or null for what is not one. */
+function storedRun(value: unknown): AutomationRun | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const { at, threadId, error, skipped } = value as Record<string, unknown>
+  if (!moment(at)) return null
+  if (typeof skipped === 'number' && Number.isInteger(skipped) && skipped > 0) return { at, skipped }
+  return {
+    at,
+    ...(isInboxThreadId(threadId) ? { threadId } : {}),
+    ...(typeof error === 'string' && error ? { error: error.slice(0, ERROR_LIMIT) } : {}),
   }
 }
 
@@ -97,6 +116,7 @@ function stored(value: unknown): InboxAutomation | null {
     ...(typeof record.lastError === 'string' && record.lastError ? { lastError: record.lastError.slice(0, ERROR_LIMIT) } : {}),
     ...(moment(record.skippedAt) ? { skippedAt: record.skippedAt } : {}),
     runs: typeof record.runs === 'number' && Number.isInteger(record.runs) && record.runs >= 0 ? record.runs : 0,
+    ...(Array.isArray(record.history) ? { history: record.history.flatMap((run) => storedRun(run) ?? []).slice(0, AUTOMATION_HISTORY_LIMIT) } : {}),
   }
 }
 
@@ -140,12 +160,13 @@ export class InboxAutomations {
   }
 
   list(): InboxAutomation[] {
-    // The pointer to the last thread is only good while that thread is in the Inbox.
-    return this.automations.map((automation) => {
-      if (!automation.lastThreadId || this.dependencies.threadExists(automation.lastThreadId)) return automation
-      const { lastThreadId: _gone, ...rest } = automation
-      return rest
-    })
+    // The pointers to threads are only good while those threads are in the Inbox.
+    const gone = (id: string | undefined): boolean => id !== undefined && !this.dependencies.threadExists(id)
+    return this.automations.map(({ lastThreadId, history, ...rest }) => ({
+      ...rest,
+      ...(lastThreadId && !gone(lastThreadId) ? { lastThreadId } : {}),
+      ...(history ? { history: history.map(({ threadId, ...run }) => (threadId && !gone(threadId) ? { ...run, threadId } : run)) } : {}),
+    }))
   }
 
   /** Starts running what is due: a first look shortly after the start, then on time. */
@@ -176,7 +197,7 @@ export class InboxAutomations {
       const existing = this.automations.find((item) => item.id === request.id)
       if (!existing) throw new Error('That automation no longer exists.')
       const rescheduled = !sameAutomationSchedule(existing.schedule, base.schedule)
-      const { permissionMode: _permission, worktree: _worktree, ...kept } = existing
+      const { name: _name, permissionMode: _permission, worktree: _worktree, ...kept } = existing
       saved = { ...kept, ...base, ...(rescheduled ? { nextRunAt: nextAutomationRun(base.schedule, now) } : {}) }
       this.automations = this.automations.map((item) => (item.id === saved.id ? saved : item))
     } else {
@@ -241,7 +262,7 @@ export class InboxAutomations {
       const moved = { ...automation, nextRunAt: followingAutomationRun(automation.schedule, automation.nextRunAt, now) }
       if (this.running.has(automation.id)) return moved
       // The run before it is still at work: starting another would pile them up, so this one is left out.
-      if (automation.lastThreadId && this.dependencies.busy(automation.lastThreadId)) return { ...moved, skippedAt: now }
+      if (automation.lastThreadId && this.dependencies.busy(automation.lastThreadId)) return { ...moved, skippedAt: now, history: withAutomationRun(moved.history, { at: now, skipped: 1 }) }
       due.push(moved)
       return moved
     })
@@ -272,10 +293,16 @@ export class InboxAutomations {
     // Deleted while its thread was starting.
     if (!current) return
     const { lastError: _error, skippedAt: _skipped, ...rest } = current
+    const now = this.dependencies.now()
     const saved: InboxAutomation = {
       ...rest,
       ...(pause ? { enabled: false } : {}),
-      lastRunAt: this.dependencies.now(),
+      history: withAutomationRun(current.history, {
+        at: now,
+        ...(patch.lastThreadId ? { threadId: patch.lastThreadId } : {}),
+        ...(patch.lastError ? { error: patch.lastError } : {}),
+      }),
+      lastRunAt: now,
       runs: current.runs + (patch.lastThreadId ? 1 : 0),
       ...(patch.lastThreadId ? { lastThreadId: patch.lastThreadId } : {}),
       ...(patch.lastError ? { lastError: patch.lastError } : {}),

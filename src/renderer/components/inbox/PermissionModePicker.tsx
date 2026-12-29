@@ -43,6 +43,7 @@ export function PermissionModePicker({
   running = false,
   disabled = false,
   unavailable,
+  className,
 }: {
   value: ThreadPermissionMode
   /** A promise that rejects keeps the menu open with the reason, and the mode as it was. */
@@ -52,6 +53,7 @@ export function PermissionModePicker({
   disabled?: boolean
   /** Modes that cannot be chosen here, with the reason the menu shows in their place. */
   unavailable?: Partial<Record<ThreadPermissionMode, string>>
+  className?: string
 }): JSX.Element {
   const size = useComposerSize()
   const [open, setOpen] = useState(false)
@@ -105,7 +107,7 @@ export function PermissionModePicker({
           title={description}
           data-testid="permission-mode-picker"
           data-mode={value}
-          className={cn(chip, 'shrink-0', label ? (place === 'status' ? 'px-1.5' : 'px-2') : place === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0')}
+          className={cn(chip, 'shrink-0', label ? (place === 'status' ? 'px-1.5' : 'px-2') : place === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0', className)}
         >
           <Icon aria-hidden className={cn(place === 'status' ? 'h-3.5 w-3.5 shrink-0' : 'h-4 w-4 shrink-0', tone)} />
           {label && <span className="truncate">{active.label}</span>}

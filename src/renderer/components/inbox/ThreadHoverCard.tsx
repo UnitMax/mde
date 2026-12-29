@@ -24,7 +24,7 @@ import { ElapsedTime } from '@/components/ElapsedTime'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { PERMISSION_MODE_ICONS, permissionModeTone } from '@/components/inbox/PermissionModePicker'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
-import { automationScheduleInSentence, automationTitle } from '@/lib/automations'
+import { automationScheduleInSentence, automationName } from '@/lib/automations'
 import {
   inboxFolderLabel,
   inboxSnoozeTime,
@@ -239,7 +239,7 @@ export function ThreadHoverCardBody({
       icon: CalendarClock,
       testId: 'automation',
       text: automation
-        ? <>Started by the automation <Quoted>{automationTitle(automation.text, 48)}</Quoted>, {automationScheduleInSentence(automation.schedule)}</>
+        ? <>Started by the automation <Quoted>{automationName(automation, 48)}</Quoted>, {automationScheduleInSentence(automation.schedule)}</>
         : 'Started by an automation that has since been deleted',
     })
   }

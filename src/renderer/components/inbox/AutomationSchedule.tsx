@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CalendarClock, Check, ChevronDown, Play, Settings2, SlidersHorizontal } from 'lucide-react'
-import { AUTOMATION_DAY_ORDER, AUTOMATION_PRESETS, automationDayName, nextAutomationRun, type AutomationSchedule } from '@shared/automations'
+import { AUTOMATION_DAY_ORDER, AUTOMATION_PRESETS, automationDayName, nextAutomationRun, sameAutomationSchedule, type AutomationSchedule, type InboxAutomation } from '@shared/automations'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
@@ -49,15 +49,21 @@ export function useNow(everyMs = 30_000): number {
 export function ScheduleEditor({
   form,
   onChange,
-  existing = false,
+  automation,
 }: {
   form: ScheduleForm
   onChange: (form: ScheduleForm) => void
-  /** The schedule belongs to an automation that has been running: its run is the next one, not the first. */
-  existing?: boolean
+  /** The automation the schedule belongs to: the run named is then its next one, not a first. */
+  automation?: Pick<InboxAutomation, 'schedule' | 'nextRunAt' | 'enabled'>
 }): JSX.Element {
   const now = useNow()
   const result = formSchedule(form)
+  const runLine = (schedule: AutomationSchedule): string => {
+    if (automation && !automation.enabled) return ' · paused'
+    // Unchanged, it runs when it was going to; a new schedule is counted from now.
+    const at = automation && sameAutomationSchedule(automation.schedule, schedule) ? Math.max(automation.nextRunAt, now) : nextAutomationRun(schedule, now)
+    return `${automation ? ' · next run ' : ' · first run '}${automationTimeLabel(at, now)}`
+  }
   const toggleDay = (day: number): void =>
     onChange({ ...form, days: form.days.includes(day) ? form.days.filter((item) => item !== day) : [...form.days, day] })
   const everyDay = form.days.length === 0 || form.days.length === 7
@@ -148,8 +154,7 @@ export function ScheduleEditor({
           <CalendarClock aria-hidden className="h-3.5 w-3.5 shrink-0 text-accent" />
           <span>
             <span className="text-fg">{automationScheduleLabel(result.schedule)}</span>
-            {existing ? ' · next run ' : ' · first run '}
-            {automationTimeLabel(nextAutomationRun(result.schedule, now), now)}
+            {runLine(result.schedule)}
           </span>
         </p>
       )}

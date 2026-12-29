@@ -7,6 +7,10 @@ export const AUTOMATION_MIN_INTERVAL_MINUTES = 5
 export const AUTOMATION_MAX_INTERVAL_MINUTES = 28 * 24 * 60
 /** How many automations MDE keeps. */
 export const AUTOMATION_LIMIT = 100
+/** The longest name an automation can be given. */
+export const AUTOMATION_NAME_LIMIT = 80
+/** How many runs MDE remembers of each automation. */
+export const AUTOMATION_HISTORY_LIMIT = 30
 
 const DAY_MINUTES = 24 * 60
 
@@ -19,10 +23,24 @@ export type AutomationSchedule =
   | { kind: 'interval'; minutes: number }
   | { kind: 'daily'; time: number; days?: number[] }
 
+/**
+ * One remembered run. It started a thread, or has the reason it did not (or that its message was not sent), or stands
+ * for runs left out because the thread before them was still at work. With none of these its thread has left the Inbox.
+ */
+export interface AutomationRun {
+  at: number
+  threadId?: string
+  error?: string
+  /** How many runs in a row were left out; `at` is the last of them. */
+  skipped?: number
+}
+
 /** A prompt that starts a new Inbox thread on a schedule. */
 export interface InboxAutomation {
   /** `aut_…` */
   id: string
+  /** What the person calls it. Without one it goes by the first line of its message. */
+  name?: string
   folderId: string
   /** The message every run starts its thread with. */
   text: string
@@ -45,11 +63,14 @@ export interface InboxAutomation {
   /** When a run was last left out because the thread of the one before it was still working. */
   skippedAt?: number
   runs: number
+  /** The latest runs, newest first. Absent until the first run since MDE began to remember them. */
+  history?: AutomationRun[]
 }
 
 /** What the window sends to make an automation (no `id`) or to change one. */
 export interface AutomationSaveRequest {
   id?: string
+  name?: string
   folderId: string
   text: string
   agent: string
@@ -70,6 +91,13 @@ export interface AutomationEnabledRequest {
 
 export function isAutomationId(value: unknown): value is string {
   return typeof value === 'string' && /^aut_[A-Za-z0-9-]{1,64}$/.test(value)
+}
+
+/** The history with one more run at its head. Runs left out one after another are one entry, so they cannot push out the rest. */
+export function withAutomationRun(history: readonly AutomationRun[] | undefined, run: AutomationRun): AutomationRun[] {
+  const [last, ...rest] = history ?? []
+  if (run.skipped && last?.skipped) return [{ at: run.at, skipped: last.skipped + run.skipped }, ...rest]
+  return [run, ...(history ?? [])].slice(0, AUTOMATION_HISTORY_LIMIT)
 }
 
 function isDayList(value: unknown): value is number[] {
@@ -130,6 +158,18 @@ export function followingAutomationRun(schedule: AutomationSchedule, due: number
   const step = schedule.minutes * 60_000
   if (due > now) return due
   return due + (Math.floor((now - due) / step) + 1) * step
+}
+
+/** When an automation runs from `now` until `until`, as far as its schedule says, at most `limit` times. A paused one does not. */
+export function upcomingAutomationRuns(automation: Pick<InboxAutomation, 'enabled' | 'nextRunAt' | 'schedule'>, now: number, until: number, limit: number): number[] {
+  const runs: number[] = []
+  if (!automation.enabled) return runs
+  let at = Math.max(automation.nextRunAt, now)
+  while (at <= until && runs.length < limit) {
+    runs.push(at)
+    at = followingAutomationRun(automation.schedule, at, at)
+  }
+  return runs
 }
 
 /** `9:00`, `14:05`. */

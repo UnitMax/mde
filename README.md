@@ -12,7 +12,8 @@ done. The clapperboard button changes the scene; click a thread's name to open i
 To run something again and again, pick a schedule from the **Run once** menu under the new-thread message box
 (every hour, every day at 9:00, weekdays, or your own): sending then saves an automation that starts a new
 thread each time, while MDE is open; a run missed while it was closed is made up once. The calendar-clock
-button in the Inbox toolbar lists, pauses, edits and deletes them.
+button under the thread list shows what runs when and how each run went, and is where you make, change, pause and
+delete them.
 Add, rename, remove and give icons to the folders threads start in from Projects (the folder button
 beside the Inbox settings); the icon shows beside each project's threads. On macOS and in WSL,
 Settings → OpenCode → Edit configuration changes OpenCode's own configuration file: permission rules,

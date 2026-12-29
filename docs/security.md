@@ -630,7 +630,7 @@ symbolic links, modes, conflicts, WSL paths), `test/ipc-opencode-config.test.ts`
 ### Inbox automations
 
 An automation starts a thread without a person at the box, so what it can hold is kept to what the New thread
-page can send. `automations:save` is validated like `chat:create` (folder ID, agent ID, model reference,
+page can send. `automations:save` is validated like `chat:create` (a name of at most 80 characters, folder ID, agent ID, model reference,
 prompt text, permission mode, worktree base), takes no attachments and no branch name, and its schedule must
 pass `isAutomationSchedule` (an interval of 5 minutes to 28 days, or a time of day with distinct days of the
 week); the other channels take only an `aut_…` ID. The main process checks the same fields again when it

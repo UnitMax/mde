@@ -3,6 +3,13 @@ const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 const clock = (date: Date): string => `${date.getHours()}:${String(date.getMinutes()).padStart(2, '0')}`
 
+/** A time of day: "9:05". */
+export const clockLabel = (at: number): string => clock(new Date(at))
+/** A day of the week: "Fri". */
+export const weekdayLabel = (at: number): string => DAYS[new Date(at).getDay()]!
+/** A day of the year: "9 Jan". */
+export const dateLabel = (at: number): string => `${new Date(at).getDate()} ${MONTHS[new Date(at).getMonth()]!}`
+
 function dayStart(time: number): number {
   const date = new Date(time)
   date.setHours(0, 0, 0, 0)

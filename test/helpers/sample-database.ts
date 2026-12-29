@@ -27,7 +27,7 @@ const threads = ['ses_one', 'ses_two']
 
 const automations = (db: Database): InboxAutomations => new InboxAutomations(db, {
   now: () => 1_000, folderExists: () => true, threadExists: () => true, busy: () => false,
-  run: async () => { throw new Error('Not in this test.') }, onChanged: () => undefined,
+  run: async () => ({ id: 'ses_one' }) as InboxThread, onChanged: () => undefined,
 })
 
 /**
@@ -61,7 +61,10 @@ export async function fillSample(db: Database): Promise<void> {
   const reviews = new ReviewHistory(db)
   reviews.add('ses_one', { callId: 'prt_1', by: 'model', decision: 'once', reason: 'Only reads', model: 'reviewer', at: 5, ms: 20 })
   reviews.add('ses_one', { callId: 'prt_2', by: 'you', decision: 'reject', at: 6 })
-  automations(db).save({ folderId: 'fld_app', text: 'Check the build', agent: 'build', model: { id: 'model', providerId: 'provider' }, worktree: { base: 'main' }, schedule: { kind: 'daily', time: 540, days: [1, 5] } })
+  const scheduled = automations(db)
+  const automation = scheduled.save({ name: 'Morning check', folderId: 'fld_app', text: 'Check the build', agent: 'build', model: { id: 'model', providerId: 'provider' }, worktree: { base: 'main' }, schedule: { kind: 'daily', time: 540, days: [1, 5] } })
+  // A run, for the history.
+  await scheduled.runNow(automation.id)
 
   initWorkspaceStore(db)
   const project = await createTodoProject({ name: 'Roadmap' })

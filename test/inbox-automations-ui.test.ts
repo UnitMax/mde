@@ -7,6 +7,7 @@ import type { ChatOptions, InboxThread } from '../src/shared/types'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
 import { InboxSidebarTools } from '../src/renderer/components/inbox/InboxSidebarTools'
 import { automationScheduleInSentence, automationTimeLabel, automationTitle, formSchedule, scheduleForm } from '../src/renderer/lib/automations'
+import { automationRunViews, runToLookAt } from '../src/renderer/lib/automation-runs'
 import { automationThreadToast } from '../src/renderer/lib/toasts'
 import { resetInboxAutomationsFollowing, useInboxAutomations } from '../src/renderer/store/inbox-automations'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
@@ -80,6 +81,8 @@ beforeEach(() => {
   attachments = []
   resetInboxAutomationsFollowing()
   api.automations.list.mockResolvedValue([])
+  api.automations.save.mockImplementation(async (request) => automation({ ...request, id: request.id ?? 'aut_new', permissionMode: undefined }))
+  api.inbox.gitInfo.mockImplementation(async () => ({ repository: false, branch: null, branches: [] }))
   api.automations.run.mockImplementation(async ({ id }: { id: string }) => automation({ id, runs: 1, lastRunAt: NOW, lastThreadId: 'ses_one' }))
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
   vi.stubGlobal('ResizeObserver', class { observe(): void {} disconnect(): void {} })
@@ -221,95 +224,257 @@ describe('making an automation on the New thread page', () => {
   })
 })
 
+describe('the runs of an automation', () => {
+  const views = (patch: Partial<InboxAutomation>, threads: InboxThread[] = []) => automationRunViews(automation(patch), threads)
+
+  it('shows how the threads of its runs are now, newest first', () => {
+    const runs = views({
+      history: [
+        { at: 60, skipped: 3 },
+        { at: 50, threadId: 'ses_ask' },
+        { at: 40, error: 'OpenCode is not running.' },
+        { at: 30, threadId: 'ses_gone' },
+        { at: 20, threadId: 'ses_done' },
+      ],
+    }, [
+      thread({ id: 'ses_done', title: 'All green', lastActivityAt: 2 }),
+      thread({ id: 'ses_ask', title: 'Which fix?', status: 'attention' }),
+      // From before runs were remembered, and one that is not its own.
+      thread({ id: 'ses_old', title: 'Older', automationId: 'aut_one', createdAt: 10 }),
+      thread({ id: 'ses_other', automationId: 'aut_two', createdAt: 15 }),
+    ])
+    expect(runs.map((run) => [run.state, run.title, run.word, run.threadId])).toEqual([
+      ['skipped', 'Skipped 3 times: the run before was still going', undefined, undefined],
+      ['attention', 'Which fix?', 'Needs input', 'ses_ask'],
+      ['failed', 'OpenCode is not running.', 'Failed', undefined],
+      ['gone', 'Its thread is no longer in the Inbox', undefined, undefined],
+      ['done', 'All green', undefined, 'ses_done'],
+      ['done', 'Older', undefined, 'ses_old'],
+    ])
+    expect(runs[4]!.unread).toBe(true)
+    // The run that was left out hides nothing: the one before it waits for an answer.
+    expect(runToLookAt(runs)?.threadId).toBe('ses_ask')
+  })
+
+  it('wants a look at a failure until it was seen, or the thread went on', () => {
+    expect(runToLookAt(views({ history: [{ at: 9, error: 'No.' }] }))?.title).toBe('No.')
+    expect(runToLookAt(views({ lastRunAt: 9, lastError: 'Old.' }))?.title).toBe('Old.')
+    const unsent = { history: [{ at: 9, threadId: 'ses_one', error: 'Not sent.' }] }
+    expect(runToLookAt(views(unsent, [thread({ status: 'idle', lastActivityAt: 2 })]))?.threadId).toBe('ses_one')
+    expect(runToLookAt(views(unsent, [thread({ status: 'idle' })]))).toBeUndefined()
+    expect(views(unsent, [thread({ status: 'completed' })])[0]).toMatchObject({ state: 'done', title: 'Check the build' })
+    expect(runToLookAt(views({}))).toBeUndefined()
+  })
+})
+
 describe('the automations dialog', () => {
-  it('opens from the toolbar, empty at first', async () => {
+  /** Opens a menu of the sentence and picks something in it. */
+  const pick = async (trigger: string, item: string) => {
+    await act(async () => { q(`[data-testid="automation-editor"] [data-testid="${trigger}"]`)!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await click(`[data-testid="${item}"]`)
+  }
+  const leaveField = (selector: string) => act(async () => {
+    q(selector)!.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+  })
+  const escape = () => act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+  const openPage = async (item: InboxAutomation) => {
+    api.automations.list.mockResolvedValue([item])
+    await render()
+    await openAutomations()
+    await click('[data-testid="automation-row"]')
+  }
+  const same = { id: 'aut_one', folderId: folder.id, text: 'Check the build\nand say what broke', agent: 'build', model, schedule: { kind: 'daily', time: 540 } }
+
+  it('makes one, starting from an idea, when there is none yet', async () => {
     await render()
     await openAutomations()
     expect(q('[data-testid="inbox-automations-empty"]')).not.toBeNull()
+    expect(q<HTMLButtonElement>('[data-testid="automation-create"]')!.disabled).toBe(true)
+    await click('[data-testid="automation-idea"]')
+    // The idea only fills in the form.
+    expect(api.automations.save).not.toHaveBeenCalled()
+    expect(text('[data-testid="automation-schedule"]')).toBe('Weekdays at 9:00')
+    await type('[data-testid="automation-new-text"]', 'Read the new issues')
+    // Closed and opened again, what was written is still there.
+    await act(async () => useInboxAutomations.getState().closeManager())
+    await openAutomations()
+    expect(q<HTMLTextAreaElement>('[data-testid="automation-new-text"]')!.value).toBe('Read the new issues')
+    await click('[data-testid="automation-create"]')
+    expect(api.automations.save).toHaveBeenCalledWith({ name: 'Morning triage', folderId: folder.id, text: 'Read the new issues', agent: 'build', model, schedule: { kind: 'daily', time: 540, days: [1, 2, 3, 4, 5] } })
+    expect(q('[data-testid="automation-editor"]')).not.toBeNull()
+    expect(q<HTMLInputElement>('[data-testid="automation-name"]')!.value).toBe('Morning triage')
   })
 
-  it('lists them with their schedule and next run, and follows what the main process says', async () => {
-    api.automations.list.mockResolvedValue([automation(), automation({ id: 'aut_two', text: 'Tidy the branches', enabled: false, schedule: { kind: 'interval', minutes: 240 }, lastError: 'OpenCode is not running.' })])
+  it('opens on what comes up and what wants a look, and follows what the main process says', async () => {
+    api.automations.list.mockResolvedValue([
+      automation({ name: 'Watch CI', history: [{ at: NOW - 60_000, threadId: 'ses_one' }] }),
+      automation({ id: 'aut_two', text: 'Tidy the branches', enabled: false, schedule: { kind: 'interval', minutes: 240 } }),
+    ])
+    useWorkspace.setState({ inboxThreads: [thread({ status: 'attention', title: 'Which fix?' })] })
     await render()
     // The button says how many are on, with a dot.
     expect(q('[data-testid="inbox-automations-button"]')!.getAttribute('aria-label')).toBe('Automations (1 on)')
     await click('[data-testid="inbox-automations-button"]')
-    const rows = all('[data-testid="automation-row"]')
-    expect(rows.map((row) => row.querySelector('[data-testid="automation-row-open"]')!.textContent!.replace(/\s+/g, ' ').trim())).toEqual([
-      'Check the buildapp · Every day at 9:00 · Next run today at 9:00',
-      'Tidy the branchesapp · Every 4 hours · Paused',
-    ])
-    expect(rows[1]!.querySelector('[data-testid="automation-error"]')!.textContent).toBe('OpenCode is not running.')
-    expect(text('[data-testid="inbox-automations-count"]')).toContain('1 on, 1 paused')
-    // The default permissions are not named; a chosen mode is, once the list brings one.
-    expect(q('[data-testid="automation-permission"]')).toBeNull()
-    await act(async () => listeners[0]!([automation({ permissionMode: 'read-only' })]))
-    expect(text('[data-testid="automation-permission"]')).toBe('Read-only')
-    expect(q('[data-testid="automation-row-open"]')!.textContent).toContain('Next run today at 9:00')
+    expect(all('[data-testid="automation-row-name"]').map((row) => row.textContent)).toEqual(['Watch CI', 'Tidy the branches'])
+    expect(all('[data-testid="inbox-automation-list"] [role="group"]').map((group) => group.getAttribute('aria-label'))).toEqual(['On', 'Paused'])
+    expect(text('[data-testid="automation-overview-next"]')).toBe('Watch CI runs today at 9:00. Automations run while MDE is open.')
+    expect(all('[data-testid="automation-lane"]').map((lane) => lane.getAttribute('aria-label'))).toEqual(['Watch CI, next run today at 9:00'])
+    expect(text('[data-testid="automation-look"]')).toBe('Which fix?Watch CI · 1 minute agoNeeds input')
+    expect(text('[data-testid="automation-axis"]')).toBe('Now12:0018:000:006:00')
+    await click('[data-testid="automation-span-week"]')
+    expect(text('[data-testid="automation-axis"]')).toBe('NowTueWedThuFriSatSun')
     // A run in the main process arrives as a new list.
-    await act(async () => listeners[0]!([automation({ runs: 1, lastRunAt: NOW, lastThreadId: 'ses_one', nextRunAt: new Date(2026, 10, 17, 9, 0).getTime() })]))
+    await act(async () => listeners[0]!([automation({ name: 'Watch CI', nextRunAt: new Date(2026, 10, 17, 9, 0).getTime() })]))
     expect(all('[data-testid="automation-row"]')).toHaveLength(1)
-    expect(text('[data-testid="automation-next"]')).toBe('Next run tomorrow at 9:00')
-    expect(q('[data-testid="automation-row"]')!.textContent).toContain('Last run just now · 1 run')
+    expect(q('[data-testid="automation-look"]')).toBeNull()
+    expect(text('[data-testid="automation-overview-next"]')).toContain('Watch CI runs tomorrow at 9:00.')
+    await click('[data-testid="automation-lane"]')
+    expect(q('[data-testid="automation-editor"]')).not.toBeNull()
+  })
+
+  it('goes from a run that wants a look to its thread', async () => {
+    api.automations.list.mockResolvedValue([automation({ history: [{ at: NOW, threadId: 'ses_one' }] })])
+    useWorkspace.setState({ inboxThreads: [thread({ status: 'attention' })] })
+    await render()
+    await openAutomations()
+    await click('[data-testid="automation-look"]')
+    expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
+    expect(q('[data-testid="inbox-automations"]')).toBeNull()
   })
 
   it('pauses, runs now and opens the thread a run started', async () => {
-    api.automations.list.mockResolvedValue([automation()])
     useWorkspace.setState({ inboxThreads: [thread()] })
-    await render()
-    await openAutomations()
+    await openPage(automation())
     await click('[data-testid="automation-enabled"]')
     expect(api.automations.setEnabled).toHaveBeenCalledWith({ id: 'aut_one', enabled: false })
     expect(text('[data-testid="automation-next"]')).toBe('Paused')
+    api.automations.run.mockResolvedValueOnce(automation({ runs: 1, history: [{ at: NOW, threadId: 'ses_one' }] }))
     await click('[data-testid="automation-run"]')
     expect(api.automations.run).toHaveBeenCalledWith({ id: 'aut_one' })
-    await click('[data-testid="automation-open-thread-aut_one"]')
+    await click('[data-testid="automation-run-row"]')
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
     expect(q('[data-testid="inbox-automations"]')).toBeNull()
   })
 
   it('shows why a run could not be started', async () => {
-    api.automations.list.mockResolvedValue([automation()])
     api.automations.run.mockRejectedValueOnce(new Error('OpenCode is not running.'))
-    await render()
-    await openAutomations()
+    await openPage(automation())
     await click('[data-testid="automation-run"]')
     expect(text('[data-testid="automation-error"]')).toContain('OpenCode is not running.')
   })
 
-  it('edits the message and the schedule and keeps how it runs', async () => {
-    api.automations.list.mockResolvedValue([automation({ permissionMode: 'read-only', worktree: { base: 'main' } })])
-    await render()
-    await openAutomations()
-    await click('[data-testid="automation-edit"]')
-    expect(text('[data-testid="automation-runs-with"]')).toBe('app · build · model-1 · Read-only · new worktree from main')
+  it('lists the runs, the first eight at first', async () => {
+    await openPage(automation({ runs: 12, history: Array.from({ length: 12 }, (_, index) => ({ at: NOW - index * 60_000, error: `Problem ${index}` })) }))
+    expect(all('[data-testid="automation-run-row"]')).toHaveLength(8)
+    await click('[data-testid="automation-runs-more"]')
+    expect(all('[data-testid="automation-run-row"]')).toHaveLength(12)
+    expect(q('[data-testid="automation-rhythm"]')!.getAttribute('aria-label')).toMatch(/^The last 10 runs: failed, .*Next today at 9:00\.$/)
+  })
+
+  it('saves the message when the field is left, before a run, and keeps how it runs', async () => {
+    await openPage(automation({ permissionMode: 'read-only', worktree: { base: 'main' } }))
     await type('[data-testid="automation-text"]', 'Check the build and the tests')
-    await click('[data-testid="automation-days-weekdays"]')
-    await click('[data-testid="automation-save"]')
-    expect(api.automations.save).toHaveBeenCalledWith({
-      id: 'aut_one', folderId: folder.id, text: 'Check the build and the tests', agent: 'build', model, permissionMode: 'read-only', worktree: { base: 'main' },
-      schedule: { kind: 'daily', time: 540, days: [1, 2, 3, 4, 5] },
+    expect(api.automations.save).not.toHaveBeenCalled()
+    await leaveField('[data-testid="automation-text"]')
+    await click('[data-testid="automation-run"]')
+    expect(api.automations.save).toHaveBeenCalledExactlyOnceWith({ ...same, text: 'Check the build and the tests', permissionMode: 'read-only', worktree: { base: 'main' } })
+    expect(api.automations.save.mock.invocationCallOrder[0]!).toBeLessThan(api.automations.run.mock.invocationCallOrder[0]!)
+  })
+
+  it('does not run what could not be saved', async () => {
+    api.automations.save.mockRejectedValueOnce(new Error('The disk is full.'))
+    await openPage(automation())
+    await act(async () => {
+      const { change, run } = useInboxAutomations.getState()
+      await Promise.allSettled([change('aut_one', { text: 'New' }), run('aut_one')])
     })
-    // Back at the list.
-    expect(q('[data-testid="automation-editor"]')).toBeNull()
-    expect(q('[data-testid="inbox-automation-list"]')).not.toBeNull()
+    expect(api.automations.run).not.toHaveBeenCalled()
+    await click('[data-testid="automation-run"]')
+    expect(api.automations.run).toHaveBeenCalledOnce()
   })
 
-  it('will not save an empty message', async () => {
-    api.automations.list.mockResolvedValue([automation()])
-    await render()
-    await openAutomations()
-    await click('[data-testid="automation-row-open"]')
+  it('saves what is still in the message when the dialog closes, but never an empty one', async () => {
+    await openPage(automation())
     await type('[data-testid="automation-text"]', '   ')
-    expect(q<HTMLButtonElement>('[data-testid="automation-save"]')!.disabled).toBe(true)
+    expect(q('[data-testid="automation-text-empty"]')).not.toBeNull()
+    await leaveField('[data-testid="automation-text"]')
+    expect(q<HTMLTextAreaElement>('[data-testid="automation-text"]')!.value).toBe('Check the build\nand say what broke')
+    expect(api.automations.save).not.toHaveBeenCalled()
+    await type('[data-testid="automation-text"]', 'Later')
+    await act(async () => useInboxAutomations.getState().closeManager())
+    expect(api.automations.save).toHaveBeenCalledExactlyOnceWith({ ...same, text: 'Later' })
   })
 
-  it('deletes after asking', async () => {
-    api.automations.list.mockResolvedValue([automation()])
-    await render()
-    await openAutomations()
+  it('gives it a name, and its message\'s first line again when that is cleared', async () => {
+    await openPage(automation())
+    const field = '[data-testid="automation-name"]'
+    expect(q<HTMLInputElement>(field)!.value).toBe('Check the build')
+    await type(field, ' Watch CI ')
+    await leaveField(field)
+    expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, name: 'Watch CI' })
+    expect(text('[data-testid="automation-row-name"]')).toBe('Watch CI')
+    await type(field, '')
+    await leaveField(field)
+    expect(api.automations.save).toHaveBeenLastCalledWith(same)
+    expect(q<HTMLInputElement>(field)!.value).toBe('Check the build')
+  })
+
+  it('changes the schedule in place, and saves it at the latest when the editor closes', async () => {
+    await openPage(automation())
+    expect(text('[data-testid="automation-schedule"]')).toBe('Every day at 9:00')
+    await click('[data-testid="automation-schedule"]')
+    expect(text('[data-testid="automation-schedule-summary"]')).toBe('Every day at 9:00 · next run today at 9:00')
+    await click('[data-testid="automation-days-weekdays"]')
+    await click('[data-testid="automation-schedule"]')
+    expect(q('[data-testid="automation-schedule-editor"]')).toBeNull()
+    expect(api.automations.save).toHaveBeenCalledExactlyOnceWith({ ...same, schedule: { kind: 'daily', time: 540, days: [1, 2, 3, 4, 5] } })
+    expect(text('[data-testid="automation-schedule"]')).toBe('Weekdays at 9:00')
+    // Half a schedule is not one.
+    await click('[data-testid="automation-schedule"]')
+    await click('[data-testid="automation-kind-interval"]')
+    await type('[data-testid="automation-amount"]', '')
+    await click('[data-testid="automation-schedule"]')
+    expect(api.automations.save).toHaveBeenCalledOnce()
+  })
+
+  it('changes where and with what it runs, and takes the other project\'s branch with it', async () => {
+    const other = { ...folder, id: 'fld_docs', name: 'docs', directory: '/home/me/docs' }
+    useInboxChat.setState({ folders: [folder, other] })
+    api.inbox.gitInfo.mockImplementation((async ({ folderId }: { folderId: string }) => ({ repository: true, branch: folderId === 'fld_docs' ? 'trunk' : 'main', branches: [{ name: folderId === 'fld_docs' ? 'trunk' : 'main', remote: false }] })) as never)
+    api.automations.save.mockImplementation(async (request) => ({ ...automation(), worktree: undefined, ...request }) as InboxAutomation)
+    await openPage(automation())
+    await pick('automation-place', 'automation-place-worktree')
+    expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, worktree: { base: 'main' } })
+    await pick('automation-project', 'automation-project-fld_docs')
+    expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, folderId: 'fld_docs', worktree: { base: 'trunk' } })
+    await pick('permission-mode-picker', 'permission-mode-read-only')
+    expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, folderId: 'fld_docs', worktree: { base: 'trunk' }, permissionMode: 'read-only' })
+    await pick('automation-place', 'automation-place-folder')
+    expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, folderId: 'fld_docs', permissionMode: 'read-only' })
+  })
+
+  it('says when the agent or the model is not there any more, or the project', async () => {
+    await openPage(automation({ agent: 'gone', model: { id: 'old', providerId: 'provider-1' } }))
+    expect(text('[data-testid="automation-missing"]')).toBe('The agent and the model are not offered in this project. Choose another.')
+    await act(async () => useInboxChat.setState({ folders: [] }))
+    expect(text('[data-testid="automation-project"]')).toBe('Removed project')
+  })
+
+  it('deletes after asking, and Escape takes one step back at a time', async () => {
+    await openPage(automation())
+    await click('[data-testid="automation-schedule"]')
     await click('[data-testid="automation-remove"]')
     expect(api.automations.remove).not.toHaveBeenCalled()
+    await escape()
+    expect(q('[data-testid="automation-remove-ask"]')).toBeNull()
+    expect(q('[data-testid="automation-schedule-editor"]')).not.toBeNull()
+    await escape()
+    expect(q('[data-testid="automation-schedule-editor"]')).toBeNull()
+    await escape()
+    expect(q('[data-testid="inbox-automations"]')).toBeNull()
+    await openAutomations()
+    await click('[data-testid="automation-row"]')
+    await click('[data-testid="automation-remove"]')
     await click('[data-testid="automation-remove-confirm"]')
     expect(api.automations.remove).toHaveBeenCalledWith({ id: 'aut_one' })
     expect(q('[data-testid="inbox-automations-empty"]')).not.toBeNull()

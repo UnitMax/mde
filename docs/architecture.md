@@ -1413,13 +1413,31 @@ that could not be sent becomes the thread's draft.
 
 The **Automations** dialog (`InboxAutomationsDialog`, mounted in `InboxThreadView`, state in
 `store/inbox-automations.ts`) opens from **Automations** at the foot of the Inbox's thread list (a dot when any are
-on), from the chip's menu, from the saved line and from a thread's header. Each row has a switch (on or
-paused), the first line of the message, the project, the schedule and the next run, the permission mode when one
-other than the default was chosen, the last run with a link to
-its thread, any error, and on hover Run now (starts a thread and leaves the schedule alone), Edit and Delete
-(asked first). Editing changes the message and the schedule; where and with what it runs is fixed when it is
-made. The main process sends the whole list on `automations:changed` whenever one is saved, removed, paused
-or run.
+on), from the chip's menu, from the saved line, from a project's page, from Go anywhere and from a thread's header.
+It is laid out like the Projects dialog, with its pages in a list on the left (`DialogNav.tsx`): **Coming up**, the
+automations that are on, the paused ones, and **New automation**. A dot in the list marks one that is working, needs
+the person or failed.
+
+- **Coming up** (`AutomationOverview`) lists the runs that want a look (`runToLookAt`: the latest run waits for the
+  person, or failed and was not seen yet) and draws the runs of the next 24 hours or 7 days on a line per automation
+  (`upcomingAutomationRuns`): dots, ticks when there are many, a band when there are more than 60.
+- **An automation's page** (`AutomationPage`) has its switch and name, and its settings as a sentence of chips
+  (`AutomationSentence`): the schedule, the project, the agent, the model, the permission mode, and the project's
+  folder or a new worktree from a branch. Changes are saved as they are made, one after another and each on what the
+  one before left (`change` in the store); the message when its field is left, never while it is typed, since a run
+  could then start with half of it. Run now waits for them, and does not run when the last one could not be saved.
+  Another project brings its own branch, or the project folder when it has none. Without a name (`name`) an automation
+  goes by the first line of its message. Below are its runs.
+- **New automation** (`NewAutomation`) has the same sentence, and ideas that fill in the form. What is written there
+  is kept while the dialog is closed, in memory only.
+
+**Runs.** Each automation keeps its latest 30 runs (`history`, newest first): when, and the thread it started, the reason
+it failed, or how many runs in a row were left out (`withAutomationRun` counts those in one entry, so they cannot push out the
+rest). `automationRunViews` joins that with the threads as they are now, so a run's title and state are its thread's
+and are not stored again. Threads from before there was a history are found by their `automationId`. The history goes
+with the automation, and the ID of a thread that left the Inbox is not sent to the window.
+
+The main process sends the whole list on `automations:changed` whenever one is saved, removed, paused or run.
 
 ### Inbox tool calls
 

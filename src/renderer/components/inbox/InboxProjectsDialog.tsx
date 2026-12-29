@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { FolderPlus, GitBranch, Search, Sparkles, X } from 'lucide-react'
 import type { InboxFolder, InboxThread, InboxWorktreeEntry } from '@shared/types'
 import { foldCase } from '@shared/text-search'
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { AddProjectForm } from '@/components/inbox/AddInboxFolderDialog'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
+import { NavRow } from '@/components/inbox/DialogNav'
 import { placeOf, ProjectPage } from '@/components/inbox/ProjectPage'
 import { WorktreeTidy } from '@/components/inbox/WorktreeTidy'
 import { inboxProjects, inboxThreadFolder } from '@/lib/inbox'
@@ -16,7 +17,6 @@ import { goToThread } from '@/lib/inbox-navigation'
 import { groupWorktrees, threadBusy, worktreeKey, worktreeStanding } from '@/lib/inbox-worktrees'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notifyActionError } from '@/lib/toasts'
-import { cn } from '@/lib/utils'
 import { isShortcut } from '@/store/shortcuts'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxView } from '@/store/inbox-view'
@@ -72,26 +72,6 @@ function useWorktrees(open: boolean): { entries: InboxWorktreeEntry[] | null; re
     return () => { turn.current++ }
   }, [open, reload])
   return { entries, reading, error, reload }
-}
-
-const NAV = 'flex h-8 w-full shrink-0 items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] transition-colors'
-
-function NavRow({ current = false, icon, label, end, testId, title, onClick }: {
-  current?: boolean
-  icon: ReactNode
-  label: string
-  end?: ReactNode
-  testId: string
-  title?: string
-  onClick: () => void
-}): JSX.Element {
-  return (
-    <button type="button" data-nav data-testid={testId} aria-current={current ? 'page' : undefined} title={title} onClick={onClick} className={cn(NAV, current ? 'bg-active text-fg' : 'text-fg-muted hover:bg-hover hover:text-fg')}>
-      {icon}
-      <span data-testid={`${testId}-name`} className="min-w-0 flex-1 truncate">{label}</span>
-      {end}
-    </button>
-  )
 }
 
 /**

@@ -8,12 +8,17 @@ import {
   type AutomationSchedule,
   type InboxAutomation,
 } from '@shared/automations'
-import { dayTimeLabel } from '@/lib/time-label'
+import { clockLabel, dateLabel, dayTimeLabel, weekdayLabel } from '@/lib/time-label'
 
 /** What an automation is called in a list: the first line of its message, without quote marks, cut short. */
 export function automationTitle(text: string, limit = 80): string {
   const line = text.split('\n').map((entry) => entry.replace(/^\s*>+\s?/, '').trim()).find(Boolean) ?? ''
   return line.length > limit ? `${line.slice(0, limit - 1).trimEnd()}…` : line
+}
+
+/** What an automation is called: the name it was given, else the first line of its message. */
+export function automationName(automation: Pick<InboxAutomation, 'name' | 'text'>, limit = 80): string {
+  return automationTitle(automation.name ?? automation.text, limit)
 }
 
 /**
@@ -33,6 +38,14 @@ export function automationTimeLabel(at: number, now: number, past = false): stri
 export function automationStatusLine(automation: InboxAutomation, now: number): string {
   if (!automation.enabled) return 'Paused'
   return `Next run ${automationTimeLabel(Math.max(automation.nextRunAt, now), now)}`
+}
+
+/** The next run in as few letters as there are: "12m", "14:05" within a day, "Fri" within a week, else "9 Jan". */
+export function automationShortTime(at: number, now: number): string {
+  const minutes = Math.max(1, Math.round((at - now) / 60_000))
+  if (minutes < 60) return `${minutes}m`
+  if (minutes < 24 * 60) return clockLabel(at)
+  return at - now < 6 * 86_400_000 ? weekdayLabel(at) : dateLabel(at)
 }
 
 /** The preset a schedule is, if it is one. */
