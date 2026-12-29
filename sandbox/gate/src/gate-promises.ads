@@ -90,12 +90,12 @@ package Gate.Promises with SPARK_Mode, Ghost, Pure is
              and then (Is_Local (S.Connections (C).To) or else S.Connections (C).Found.Some_Local),
      Post => May_Be_Local (R, S.Connections (C).Request);
 
-   --  With an upstream proxy, connections go to its port and pass nothing on before it has opened the tunnel.
+   --  13. With an upstream proxy, connections go to its port and pass nothing on before it has opened the tunnel.
    procedure The_Proxy_Has_To_Agree (R : Rule_Set; S : Gate_State; C : Slot; Count : Unsigned_64) with
      Pre  => May_Send (R, S, C, Count) and then Goes_Upstream (R, S.Connections (C).Request.Host),
      Post => S.Connections (C).Is_Granted and then S.Connections (C).To_Port = R.Upstream.Server.Port;
 
-   --  And what it is asked for is this request's host and port.
+   --  13. And what it is asked for is this request's host and port.
    procedure The_Proxy_Is_Asked_For_That_Host (R : Rule_Set; S : Gate_State; C : Slot; Data : Bytes) with
      Pre  => Data'Length > 0 and then May_Ask_Proxy (R, S, C, Data),
      Post => Is_Part_Of

@@ -674,18 +674,20 @@ container isolation itself is Docker's. What MDE adds:
   in `sandbox/gate/compiler.Dockerfile`, separately from npm advisories. Local builds use Go on PATH when available.
 - **The gate decides.** Only the gate's container has a network (SPARK, `FROM scratch`, uid 65534, read-only, no
   capabilities), and it listens on none of its addresses. That it keeps the rules in this list is proved for every
-  input, except for the few functions that make the system calls (see **The proof** in `docs/architecture.md`). Linux,
-  Docker, the compiler, the DNS server and MDE itself are trusted. The helpers and the control link reach it through
-  one socket file each, in volumes the agent's container does not have. Deny rules win, also for model endpoints, then
-  allow rules, and anything else is held until the person answers or the time runs out (then refused). A name is
-  looked up only once the connection is allowed, since the lookup already sends it out. The gate refuses loopback,
-  private, link-local, CGNAT, multicast and other special ranges unless the rule says `private`, IPv6 forms that carry
-  such an IPv4 address (NAT64, 6to4) included. It refuses a name with any such answer, and dials exactly the address
-  it checked. It asks the DNS server for exactly the allowed name; a short name is not completed with a search domain.
-  HTTPS is tunnelled, not decrypted, so a rule is a host and port. With an upstream proxy the gate writes the tunnel
-  request itself, for `http://` as well, so a faulty helper cannot name another host; that proxy then looks the name
-  up, and its answer is not checked. An optional upload limit counts everything sent, headers, TLS and proxy setup
-  included, and nothing is sent beyond it. Restarting the gate resets the total.
+  input, except for the few functions that make the system calls (see
+  [sandbox-verification.md](sandbox-verification.md)). Linux, Docker, the compiler, the DNS server and MDE itself are
+  trusted. The helpers and the control link reach it through one socket file each, in volumes the agent's container
+  does not have. Deny rules win, also for model endpoints, then allow rules, and anything else is held until the
+  person answers or the time runs out (then refused). A name is looked up only once the connection is allowed, since
+  the lookup already sends it out. The gate refuses loopback, private, link-local, CGNAT, multicast and other special
+  ranges unless the rule says `private`, IPv6 forms that carry such an IPv4 address (NAT64, 6to4) included. A few old
+  IPv6 ranges, such as `fec0::/10`, count as public. It refuses a name with any local answer, and dials exactly the
+  address it checked. Rules go by the name asked for: denying a host does not deny its IP address, which still needs
+  its own permission. It asks the DNS server for exactly the allowed name; a short name is not completed with a search
+  domain. HTTPS is tunnelled, not decrypted, so a rule is a host and port. With an upstream proxy the gate writes the
+  tunnel request itself, for `http://` as well, so a faulty helper cannot name another host; that proxy then looks the
+  name up, and its answer is not checked. An optional upload limit counts everything sent, headers, TLS and proxy
+  setup included, and nothing is sent beyond it. Restarting the gate resets the total.
 - **Network warnings.** Both allow-list editors and the approval cards remind users that any allowed
   destination can receive sandbox data. They highlight known upload services and flag broad wildcard
   rules separately. The list is advisory. Unlisted hosts can also receive data, and the warnings do

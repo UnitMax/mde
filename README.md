@@ -118,11 +118,11 @@ the helpers and the live sandbox in separate Linux jobs. To repeat them locally,
 `MDE_SANDBOX_LIVE=1 npx --no-install vitest run test/sandbox-live.test.ts` with Docker Engine and Linux
 OpenCode available. The live tests use a local model fixture.
 
-The sandbox's gate, the only part with a network, is written in SPARK (`sandbox/gate`), so that its rules are proved
-and not only tested. `npm run gate` repeats the proof, tests the gate from outside and checks that the proof notices
-mistakes made on purpose. It needs Docker on x86-64 Linux, downloads about 1 GB of tools the first time and takes
-about 8 minutes on 20 cores; `npm run gate -- test` runs only the tests, in under a minute. The promises are in `sandbox/gate/src/gate-promises.ads`, and what is assumed
-about the network in `gate-net.ads`.
+The sandbox's gate, the only part with a network, is written in SPARK (`sandbox/gate`), so that its rules are
+proved and not only tested. `npm run gate` repeats the proof, tests the gate from outside and checks that the
+proof notices mistakes made on purpose. It needs Docker on x86-64 Linux, downloads about 1 GB of tools the first
+time and takes about 8 minutes on 20 cores; `npm run gate -- test` runs only the tests, in under a minute. What
+is promised, and how it is checked, is in [`docs/sandbox-verification.md`](docs/sandbox-verification.md).
 
 New sandboxes use the model list in Settings. When you join an existing sandbox, the picker shows its own
 configured models for providers still available through the broker. To replace that list for all its threads,
@@ -274,6 +274,7 @@ bundled or relicensed by MDE.
 - [`docs/architecture.md`](docs/architecture.md) — process boundaries, terminals, WSL, Git, OpenCode
   integration, and upgrade notes
 - [`docs/security.md`](docs/security.md) — IPC boundary and dependency security maintenance
+- [`docs/sandbox-verification.md`](docs/sandbox-verification.md) — what is promised about a sandbox's network traffic, and how it is proved and tested
 - [`docs/windows-release.md`](docs/windows-release.md) — Windows build, verification and publishing
 - [`PRIVACY.md`](PRIVACY.md) — local data and network behavior
 - [`AGENTS.md`](AGENTS.md) — repository guidelines for contributors and coding agents

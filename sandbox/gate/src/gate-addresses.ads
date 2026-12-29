@@ -26,6 +26,8 @@ package Gate.Addresses with SPARK_Mode, Pure is
       or else B1 >= 224);                                 --  224.0.0.0/3     multicast, reserved, broadcast
 
    --  Some IPv6 addresses carry an IPv4 address that a translator sends the traffic on to. That one counts.
+   --  Old ranges that are not on this list, such as fec0::/10, are public on purpose: they need a permission, but no
+   --  rule that says "private".
    function Is_Local (A : Address) return Boolean is
      (if Is_IPv4 (A)
         or else Is_Zero (A, 0, 11)                        --  ::/96           IPv4-compatible, also :: and ::1

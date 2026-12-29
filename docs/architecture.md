@@ -1212,6 +1212,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   memory while it runs and has room for 272 connections. `npm run gate` repeats the proof, breaks the code on
   purpose in ways the proof has to notice, and tests the gate from outside. CI does the same when the gate changes and
   before a release (`.github/workflows/gate.yml`), and runs the tests on ARM too.
+  [sandbox-verification.md](sandbox-verification.md) lists every promise and what is only tested or trusted.
 - **What the proof cannot say** is whether a definition means the right thing, such as which addresses are local. For
   that `sandbox/proxy/rules_test.go` has the rules a second time, in Go and written differently, and random questions
   have to get the same answer from both. The other `gate_*_test.go` files start the gate and use it the way MDE and the

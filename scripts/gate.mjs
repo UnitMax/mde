@@ -54,7 +54,7 @@ const gnatprove = (jobs, ...more) => ['nice', 'timeout', '3600', 'gnatprove', '-
   '--steps=8000', '--timeout=0', '--memlimit=2000', ...more]
 
 // What would let something through unproved is only in the trusted edge: this file and gate_net.c. Its contracts, in
-// gate-net.ads, are the list of what is assumed. Anything else needs Max's approval.
+// gate-net.ads, are the list of what is assumed. Anything else needs the maintainer's approval.
 const TRUSTED = ['gate-net.adb']
 const LOOPHOLES = /\bpragma\s+Assume\b|\bAnnotate\b(?!\s*\(GNATprove, (?:Unhide|Hide)_Info,)|SPARK_Mode\s*(=>|\()\s*Off|\bSuppress\b|\bImport\b|\bUnchecked_|\bAddress\s*=>/i
 
