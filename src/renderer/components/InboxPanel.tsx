@@ -22,6 +22,7 @@ import {
 } from 'lucide-react'
 import type { ChatSearchHit, InboxThread } from '@shared/types'
 import type { SearchTerms } from '@shared/text-search'
+import { AutomationThreadMark } from '@/components/inbox/AutomationThreadMark'
 import { ElapsedTime } from '@/components/ElapsedTime'
 import { InboxChangesBadge } from '@/components/inbox/InboxChanges'
 import { SandboxThreadMark } from '@/components/inbox/SandboxThreadMark'
@@ -394,6 +395,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
                 </span>
               )}
               <span className="flex shrink-0 items-center gap-1.5 text-fg-subtle empty:hidden" data-testid={`inbox-thread-marks-${thread.id}`}>
+                {thread.automationId && <AutomationThreadMark threadId={thread.id} automationId={thread.automationId} />}
                 {thread.sandbox && <SandboxThreadMark thread={thread} />}
                 {thread.worktree && thread.worktreeRemovedAt === undefined && (
                   <span title={`In a worktree on ${branch ?? thread.worktree.branch}`} data-testid={`inbox-thread-worktree-mark-${thread.id}`}>

@@ -593,11 +593,11 @@ activity in short ("now", "5m", "3h", "7d"; the exact date as a tooltip) or what
 The project's icon stands in front of the title only while more than one project is in view among the listed threads
 and drafts (none with a project filter), with the project's name as its tooltip; with one project it would say the
 same thing on every row. Between the title and the time are at most a few small glyphs for what a row must not
-hide: a box for a sandbox thread (`SandboxThreadMark`: a green tile while the sandbox runs, a faint outline while it
+hide: a calendar with a clock for a thread an automation started (`AutomationThreadMark`, named in its tooltip), a box for a sandbox thread (`SandboxThreadMark`: a green tile while the sandbox runs, a faint outline while it
 does not, amber with a count while connections wait for an answer, which
 hold the agent up; its tooltip has the sandbox, its stack and its state), a branch for a thread in a worktree (named
 in its tooltip), a crossed folder for one whose worktree was deleted, and a pen for an unsent message in its box.
-Everything else (the folder and branch, the model, the permission mode, a fork, who started it, pinned) is in the
+Everything else (the folder and branch, the model, the permission mode, a fork, the agent that started it, pinned) is in the
 hover card, which says each in words. Unread is a dot in the left margin, a semibold title and a semibold time, with
 no tint on the row, so that what needs you stands out more than what is merely new. The open thread is a raised card
 (`.soft-card`, the message box's hairline and soft lift); every row has a clear border of the same width, so opening
@@ -1407,7 +1407,7 @@ counts from now and makes nothing up. A clock set back pulls `nextRunAt` back to
 from now.
 
 A thread an automation started is an ordinary thread: working and read at first, unread when it finishes,
-fails or needs input. It carries `automationId`, shown as a calendar-clock mark on the header's project icon and in the list's hover card, and as **Started by an automation** in the thread's inspector (a button to the automation while it exists), and a toast says that it started.
+fails or needs input. It carries `automationId`, shown as a calendar-clock mark on the header's project icon and on its row in the list, in words in the hover card, and as **Started by an automation** in the thread's inspector (a button to the automation while it exists), and a toast says that it started.
 Like an agent-started thread it does not change the remembered folder, agent and model, and a first message
 that could not be sent becomes the thread's draft.
 

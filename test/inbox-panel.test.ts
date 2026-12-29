@@ -644,9 +644,9 @@ describe('Inbox thread fork', () => {
 })
 
 describe('Inbox row marks', () => {
-  it('leaves a thread’s permissions, a fork and who started it to the hover card, keeping the row to one line', async () => {
+  it('leaves a thread’s permissions, a fork and the agent that started it to the hover card, keeping the row to one line', async () => {
     useWorkspace.setState({ inboxThreads: [
-      thread({ id: 'ses_ro', title: 'Looking', permissionMode: 'read-only', forkedFrom: 'ses_plain', spawnedBy: {}, automationId: 'aut_1', pinned: true }),
+      thread({ id: 'ses_ro', title: 'Looking', permissionMode: 'read-only', forkedFrom: 'ses_plain', spawnedBy: {}, pinned: true }),
     ] })
     const panel = await render(createElement(InboxPanel))
     const row = panel.querySelector('[data-testid="inbox-thread-ses_ro"]')!

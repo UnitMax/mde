@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InboxPanel } from '../src/renderer/components/InboxPanel'
 import { getInboxPreviews, INBOX_PREVIEWS_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
+import { useInboxAutomations } from '../src/renderer/store/inbox-automations'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxDrafts } from '../src/renderer/store/inbox-drafts'
@@ -114,6 +115,20 @@ describe('Inbox thread list in groups', () => {
     expect(q('inbox-thread-worktree-mark-ses_tree')).not.toBeNull()
     expect(q('inbox-thread-worktree-mark-ses_tree')?.getAttribute('title')).toBe('In a worktree on mde/ab12cd34')
     expect(q('inbox-thread-worktree-mark-ses_done')).toBeNull()
+  })
+
+  it('marks a thread an automation started, by the automation\'s name while it exists', async () => {
+    useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_auto', automationId: 'aut_one' }), thread({ id: 'ses_mine' })] })
+    await render()
+    const mark = (): HTMLElement | null => q('inbox-thread-automation-mark-ses_auto')
+    expect(mark()?.title).toBe('Started by an automation')
+    expect(mark()?.querySelector('[role="img"]')?.getAttribute('aria-label')).toBe('Started by an automation')
+    expect(q('inbox-thread-automation-mark-ses_mine')).toBeNull()
+    await act(async () => useInboxAutomations.setState({
+      automations: [{ id: 'aut_one', name: 'Watch CI', folderId: 'fld_app', text: 'Check it', agent: 'build', model: { id: 'm', providerId: 'p' }, schedule: { kind: 'interval', minutes: 60 }, enabled: true, createdAt: 1, nextRunAt: 1, runs: 1 }],
+    }))
+    expect(mark()?.title).toBe('Started by the automation “Watch CI”')
+    useInboxAutomations.setState({ automations: [] })
   })
 
   it('marks unread with a dot and a heavier title only', async () => {
