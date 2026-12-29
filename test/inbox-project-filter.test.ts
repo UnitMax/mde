@@ -128,7 +128,7 @@ describe('the drafts of a project', () => {
 
 describe('the project the Inbox is narrowed to, as stored', () => {
   beforeEach(() => localStorage.clear())
-  afterEach(() => vi.restoreAllMocks())
+  afterEach(() => vi.unstubAllGlobals())
 
   it('is none until one is picked, and is forgotten when none is picked again', () => {
     expect(getInboxProjectFilter()).toBeNull()
@@ -141,9 +141,8 @@ describe('the project the Inbox is narrowed to, as stored', () => {
   })
 
   it('reads as none, and can still be set for the session, when storage is unreadable', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked') })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked') })
-    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('blocked') })
+    const blocked = () => { throw new Error('blocked') }
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked })
     expect(getInboxProjectFilter()).toBeNull()
     expect(() => saveInboxProjectFilter('fld_app')).not.toThrow()
     expect(() => saveInboxProjectFilter(null)).not.toThrow()

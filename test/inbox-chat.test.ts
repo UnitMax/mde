@@ -154,6 +154,7 @@ afterEach(async () => {
   api.chat.compact.mockImplementation(async () => undefined)
   await act(async () => roots.splice(0).forEach((root) => root.unmount()))
   document.body.innerHTML = ''
+  vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
@@ -1849,14 +1850,18 @@ describe('Inbox conversation', () => {
     expect(card.querySelector('[data-testid="chat-permission-changed"]')).toBeNull()
     expect(button(card, 'Allow once').disabled).toBe(false)
     requests = { permissions: [{ id: 'per_1', revision: 'rev-new', action: 'read', resources: ['notes.txt'], save: ['*'] }], forms: [] }
-    const changedAt = Date.now()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     await act(async () => { await useInboxChat.getState().refreshRequests('ses_one') })
-    await vi.waitFor(() => expect(card.querySelector('[data-testid="chat-permission-changed"]')).not.toBeNull())
+    expect(card.querySelector('[data-testid="chat-permission-changed"]')).not.toBeNull()
     expect(button(card, 'Allow once').disabled).toBe(true)
     expect(button(card, 'Always allow').disabled).toBe(true)
     expect(button(card, 'Reject').disabled).toBe(false)
-    await vi.waitFor(() => expect(button(card, 'Allow once').disabled).toBe(false), { timeout: PERMISSION_CHANGE_HOLD_MS + 1500 })
-    expect(Date.now() - changedAt).toBeGreaterThanOrEqual(PERMISSION_CHANGE_HOLD_MS - 50)
+    await act(async () => { await vi.advanceTimersByTimeAsync(PERMISSION_CHANGE_HOLD_MS - 1) })
+    expect(button(card, 'Allow once').disabled).toBe(true)
+    expect(button(card, 'Always allow').disabled).toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+    expect(button(card, 'Allow once').disabled).toBe(false)
+    vi.useRealTimers()
     expect(button(card, 'Always allow').disabled).toBe(false)
     // The approve buttons come back; the notice stays.
     expect(card.querySelector('[data-testid="chat-permission-changed"]')?.textContent).toContain('Check it again')
@@ -2788,18 +2793,21 @@ describe('Inbox draft reload', () => {
     draftStore('Existing text')
     // The first read, which the box needs before it can be used, is the slow one.
     const answer = api.chat.draft.getMockImplementation()! as unknown as (request: ChatDraftRequest) => Promise<ChatDraft>
+    let release!: () => void
+    const firstLoad = new Promise<void>((resolve) => { release = resolve })
     let loads = 0
     api.chat.draft.mockImplementation((async (request: ChatDraftRequest) => {
-      if (request.action === 'load' && loads++ === 0) await new Promise((resolve) => setTimeout(resolve, 120))
+      if (request.action === 'load' && loads++ === 0) await firstLoad
       return answer(request)
     }) as never)
     useInboxChat.setState({ draftReloads: { ses_one: { id: 1, caret: 4 } } })
     const view = await render()
     const input = messageInput(view)
     // Until then the box is switched off, and a box that is off cannot take focus.
-    await new Promise((resolve) => setTimeout(resolve, 40))
+    expect(loads).toBeGreaterThan(0)
     expect(input.state.readOnly).toBe(true)
     expect(document.activeElement).not.toBe(input.contentDOM)
+    await act(async () => release())
     await vi.waitFor(() => expect(document.activeElement).toBe(input.contentDOM))
     expect(input.state.readOnly).toBe(false)
     expect(input.state.doc.toString()).toBe('Existing text')

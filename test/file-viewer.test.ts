@@ -97,6 +97,8 @@ async function choose(label: string): Promise<void> {
 }
 
 describe('file viewer helpers', () => {
+  beforeEach(() => localStorage.clear())
+  afterEach(() => vi.unstubAllGlobals())
 
   it('resolves relative Markdown links inside the session only', () => {
     expect(resolveRelativeLink('docs/guide.md', 'setup.md')).toBe('docs/setup.md')
@@ -139,12 +141,8 @@ describe('file viewer helpers', () => {
   })
 
   it('treats unavailable storage as the centered default without throwing', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('storage blocked')
-    })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('storage blocked')
-    })
+    const blocked = () => { throw new Error('storage blocked') }
+    vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked })
 
     expect(getMarkdownPreviewWidth()).toBe('centered')
     expect(() => saveMarkdownPreviewWidth('full')).not.toThrow()

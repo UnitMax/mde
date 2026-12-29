@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { createGitCommandRunner, createGitFetchRunner, repositoryFetchPrograms } from '../src/main/git'
 import {
   fetchErrorMessage,
@@ -139,9 +139,7 @@ describe.skipIf(!hasPosixGit)('Git graph against a real repository', () => {
   beforeAll(async () => {
     // Git names checkouts by their real path, and the Mac's temporary folder is behind a symlink (/var -> /private/var).
     root = await realpath(await mkdtemp(join(tmpdir(), 'mde-git-graph.')))
-    origin = join(root, 'origin.git')
     const seed = join(root, 'seed')
-    clone = join(root, 'clone')
     await mkdir(seed)
     await git(seed, 'init', '--quiet', '--initial-branch=main')
     await commit(seed, 'a.txt', 'First')
@@ -152,7 +150,14 @@ describe.skipIf(!hasPosixGit)('Git graph against a real repository', () => {
     await commit(seed, 'd.txt', 'Main work')
     await git(seed, 'merge', '--quiet', '--no-ff', '-m', 'Merge feature', 'feature')
     await git(seed, 'tag', '-a', 'v1', '-m', 'Version one')
-    await git(root, 'clone', '--quiet', '--bare', seed, origin)
+  })
+
+  beforeEach(async () => {
+    // Branches, fetched refs and pushes must be private to each test.
+    const directory = await mkdtemp(join(root, 'repository-'))
+    origin = join(directory, 'origin.git')
+    clone = join(directory, 'clone')
+    await git(root, 'clone', '--quiet', '--bare', join(root, 'seed'), origin)
     await git(root, 'clone', '--quiet', `file://${origin}`, clone)
     session = { id: 'graph', name: 'clone', kind: 'native', path: clone, createdAt: '' }
   })

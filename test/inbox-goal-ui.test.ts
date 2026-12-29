@@ -7,7 +7,7 @@ import type { ChatGoal, ChatGoalRequest, ChatMessage, ChatMessagesPage, ChatOpti
 import { GOAL_REVIEW_DELAY_MS, GOAL_WAIT_DELAY_MS } from '../src/renderer/components/inbox/ChatGoalCard'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
 import { useSideChats } from '../src/renderer/store/side-chats'
-import { useInboxChat } from '../src/renderer/store/inbox-chat'
+import { cancelScheduledRefreshes, CHAT_REFRESH_DELAY_MS, useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { messageInput, pressMessageKey, setMessageText } from './helpers/chat-input'
 
@@ -70,8 +70,9 @@ async function render(): Promise<HTMLElement> {
   const root = createRoot(container)
   roots.push(root)
   await act(async () => root.render(createElement(InboxThreadView)))
-  await vi.waitFor(() => expect(container.querySelector('[data-testid="chat-transcript"]')).not.toBeNull())
-  await vi.waitFor(() => expect(container.textContent).not.toContain('Loading conversation'))
+  // The fake service answers inside act. Polling with vi.waitFor would advance the phase timers.
+  expect(container.querySelector('[data-testid="chat-transcript"]')).not.toBeNull()
+  expect(container.textContent).not.toContain('Loading conversation')
   return container
 }
 
@@ -125,6 +126,8 @@ beforeEach(() => {
 })
 afterEach(async () => {
   for (const root of roots.splice(0)) await act(async () => root.unmount())
+  cancelScheduledRefreshes()
+  vi.useRealTimers()
   restoreLayout?.()
   restoreLayout = undefined
   document.body.innerHTML = ''
@@ -360,15 +363,23 @@ describe('the goal card', () => {
 })
 
 describe('what the goal is doing, as the card says it', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+  })
+
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
   it('says the agent is working while a step goes, then that the reviewer is checking, once that has lasted a moment', async () => {
     current = goal()
     page = { messages: conversation, older: null, running: true, pending: [] }
     await render()
-    await vi.waitFor(() => expect(card()).not.toBeNull())
     // The last step is done and the thread is still busy: the reviewer reads the conversation. Not for a blink, though.
     expect(card()!.dataset.phase).toBe('working')
     expect(text('chat-goal-status')).toBe('Working toward the goal')
-    await vi.waitFor(() => expect(card()!.dataset.phase).toBe('reviewing'), { timeout: GOAL_REVIEW_DELAY_MS * 4 })
+    await advance(GOAL_REVIEW_DELAY_MS - 1)
+    expect(card()!.dataset.phase).toBe('working')
+    await advance(1)
+    expect(card()!.dataset.phase).toBe('reviewing')
     expect(text('chat-goal-status')).toBe('Checking whether the goal is met…')
     expect(byId('chat-goal-sweep')).not.toBeNull()
   })
@@ -377,13 +388,15 @@ describe('what the goal is doing, as the card says it', () => {
     current = goal()
     page = { messages: conversation, older: null, running: true, pending: [] }
     await render()
-    await vi.waitFor(() => expect(card()!.dataset.phase).toBe('reviewing'), { timeout: GOAL_REVIEW_DELAY_MS * 4 })
+    await advance(GOAL_REVIEW_DELAY_MS)
+    expect(card()!.dataset.phase).toBe('reviewing')
     page = {
       ...page,
       messages: [...conversation, { kind: 'assistant', id: 'msg_3', time: 3, agent: 'build', model, completed: false, parts: [] }],
     }
     await act(async () => { useInboxChat.getState().applyEvent({ type: 'messages', threadId: 'ses_one' }) })
-    await vi.waitFor(() => expect(card()!.dataset.phase).toBe('working'))
+    await advance(CHAT_REFRESH_DELAY_MS)
+    expect(card()!.dataset.phase).toBe('working')
   })
 
   it('says the agent waits for an answer when a permission or a question is open', async () => {
@@ -391,18 +404,20 @@ describe('what the goal is doing, as the card says it', () => {
     page = { messages: conversation, older: null, running: true, pending: [] }
     requests = { permissions: [{ id: 'per_1', revision: 'rev-per_1', action: 'bash', resources: ['npm test'] }], forms: [] }
     await render()
-    await vi.waitFor(() => expect(card()!.dataset.phase).toBe('attention'))
+    expect(card()!.dataset.phase).toBe('attention')
     expect(text('chat-goal-status')).toBe('Waiting for your answer')
   })
 
   it('says it waits for background work when nothing has run for a while, and not before', async () => {
     current = goal()
     await render()
-    await vi.waitFor(() => expect(card()).not.toBeNull())
     // Just opened, or just set: the thread has not said it is running yet, which is not waiting.
     expect(card()!.dataset.phase).toBe('working')
     expect(text('chat-goal-status')).toBe('Working toward the goal')
-    await vi.waitFor(() => expect(card()!.dataset.phase).toBe('waiting'), { timeout: GOAL_WAIT_DELAY_MS * 3 })
+    await advance(GOAL_WAIT_DELAY_MS - 1)
+    expect(card()!.dataset.phase).toBe('working')
+    await advance(1)
+    expect(card()!.dataset.phase).toBe('waiting')
     expect(text('chat-goal-status')).toBe('Waiting for background work')
     expect(byId('chat-goal-sweep')).toBeNull()
   })
@@ -410,11 +425,10 @@ describe('what the goal is doing, as the card says it', () => {
   it('does not say it waits when the thread starts running before the moment is up', async () => {
     current = goal()
     await render()
-    await vi.waitFor(() => expect(card()).not.toBeNull())
     // The service says so, in its events and in the next read.
     page = { ...page, running: true }
     await act(async () => { useInboxChat.getState().applyEvent({ type: 'running', threadId: 'ses_one', running: true }) })
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, GOAL_WAIT_DELAY_MS + 200)) })
+    await advance(GOAL_WAIT_DELAY_MS)
     // Busy with a finished step is the reviewer's turn; either way it is not waiting.
     expect(card()!.dataset.phase).not.toBe('waiting')
   })
@@ -511,6 +525,15 @@ describe('/goal in the message box', () => {
 })
 
 describe('the goal in the chat store', () => {
+  it('accepts a read started in the same millisecond as the preceding goal event', async () => {
+    await render()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    await tell(goal({ rounds: 1 }))
+    current = goal({ rounds: 2 })
+    await act(async () => { await useInboxChat.getState().refreshGoal('ses_one') })
+    expect(text('chat-goal-round')).toBe('Round 3')
+  })
+
   it('ignores an old read that finishes after a newer event', async () => {
     let finish!: (value: ChatGoal | null) => void
     readGoal.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))

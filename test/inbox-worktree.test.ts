@@ -3,7 +3,7 @@ import { access, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InboxWorktrees } from '../src/main/inbox/worktree'
 import type { GitCommandResult, GitCommandRunner } from '../src/main/git'
 import type { InboxFolder, InboxThread, InboxWorktree } from '../src/shared/types'
@@ -61,11 +61,8 @@ describeGit('Inbox worktrees against real Git', () => {
   beforeAll(async () => {
     // Git names worktrees by their real path, so the test folder must not sit behind a symlink (macOS /var).
     root = await realpath(await mkdtemp(join(tmpdir(), 'mde-inbox-worktree.')))
-    home = join(root, 'home')
     origin = join(root, 'origin')
-    clone = join(root, 'clone')
     plain = join(root, 'plain')
-    await mkdir(home)
     await mkdir(plain)
     await mkdir(origin)
     await git(origin, 'init', '--quiet', '--initial-branch=main')
@@ -77,6 +74,14 @@ describeGit('Inbox worktrees against real Git', () => {
     await writeFile(join(origin, 'packages', 'app', 'index.ts'), 'export {}\n')
     await git(origin, 'add', '.')
     await git(origin, 'commit', '--quiet', '-m', 'Add the app package')
+  })
+
+  beforeEach(async () => {
+    ids = []
+    const directory = await mkdtemp(join(root, 'case-'))
+    home = join(directory, 'home')
+    clone = join(directory, 'clone')
+    await mkdir(home)
     await git(root, 'clone', '--quiet', origin, clone)
     await git(clone, 'branch', 'feature')
   })
@@ -180,10 +185,11 @@ describeGit('Inbox worktrees against real Git', () => {
   it('explains a name that would sit inside, or on top of, an existing branch, and creates nothing', async () => {
     const tip = await git(clone, 'rev-parse', 'refs/heads/feature')
     const before = await git(clone, 'worktree', 'list')
+    await git(clone, 'branch', 'topic/dark-mode')
     ids = ['14141414']
     // `feature` is a branch, so `feature/sub` cannot be one.
     await expect(service().create(folderFor(clone), 'main', 'feature/sub')).rejects.toThrow('A branch named feature already exists, so feature/sub cannot be created. Choose another name.')
-    // `topic/dark-mode` exists from an earlier test, so `topic` cannot be a branch.
+    // `topic/dark-mode` exists, so `topic` cannot be a branch.
     await expect(service().create(folderFor(clone), 'main', 'topic')).rejects.toThrow('Branches under topic/ already exist, so topic cannot be a branch. Choose another name.')
     expect(await git(clone, 'rev-parse', 'refs/heads/feature')).toBe(tip)
     expect(await git(clone, 'worktree', 'list')).toBe(before)
@@ -191,6 +197,7 @@ describeGit('Inbox worktrees against real Git', () => {
   })
 
   it('retries with a new id when the branch already exists', async () => {
+    await git(clone, 'branch', 'mde/aaaaaaaa')
     ids = ['aaaaaaaa', 'eeeeeeee']
     const created = await service().create(folderFor(clone), 'main')
     expect(created.worktree.branch).toBe('mde/eeeeeeee')

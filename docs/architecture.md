@@ -2227,8 +2227,8 @@ service did not say and the thread keeps what it had; `pending: []` means none. 
 `session.inbox.enqueued`, `.delivery.changed`, `.cancelled` and `.delivered` events make the thread
 refetch. A message sent to a busy thread is shown at once from the prompt's own answer (`chat:send` returns
 the held message, `parsePromptAnswer`), not after the next refetch; one sent to an idle thread is not set
-aside, since it goes straight into the conversation. The store notes when it last changed what is held
-(`pendingChangedAt`), and a refetch that began before that is not allowed to undo the change, so a message
+aside, since it goes straight into the conversation. Each local change to held messages replaces the thread's
+`pendingRevision` marker. A refetch can update them only if its marker is still current, so a message
 neither blinks out when a read from just before the send comes back, nor returns after being removed, nor
 switches back after being switched.
 
@@ -2470,8 +2470,8 @@ the plugin's `rpc.opencode.goal.changed` event, which `onEvent` forwards as a `g
 without the plugin answers 404 or an RPC error, which means "no goal". A goal is `{ id, objective, status
 (active, paused or complete), reason?, rounds, maxRounds (50), stalls?, updatedAt }`; `reason` is the
 reviewer's last finding while it runs, the evidence when it is met, and why it stopped when paused. A read
-that was started before a newer event arrived is dropped (`goalChangedAt`), so a slow answer cannot put an
-old state back.
+keeps the thread's `goalRevision` marker and drops its answer if an event replaced that marker during
+the read. This preserves event order even when two changes happen in the same millisecond.
 
 While a goal exists the thread shows **`ChatGoalCard`** above the message box. It has a target mark and the word GOAL, a status line, the round, the
 objective, the reviewer's reason under its own heading (Last check, Evidence or Why), and the

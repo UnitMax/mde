@@ -5,7 +5,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChatMessage, ChatMessagesPage, ChatPendingMessage, InboxFolder, InboxThread } from '../src/shared/types'
 import { InboxThreadView } from '../src/renderer/components/InboxThreadView'
-import { CHAT_REFRESH_DELAY_MS, useInboxChat } from '../src/renderer/store/inbox-chat'
+import { cancelScheduledRefreshes, CHAT_REFRESH_DELAY_MS, useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import { messageInput, setMessageText } from './helpers/chat-input'
 
@@ -116,6 +116,8 @@ beforeEach(() => {
 })
 afterEach(async () => {
   for (const root of roots.splice(0)) await act(async () => root.unmount())
+  cancelScheduledRefreshes()
+  vi.useRealTimers()
   document.body.innerHTML = ''
   vi.unstubAllGlobals()
 })
@@ -430,14 +432,27 @@ describe('switching how a held message is delivered', () => {
     let answer!: (page: ChatMessagesPage) => void
     messages.mockImplementationOnce(() => new Promise<ChatMessagesPage>((resolve) => { answer = resolve }))
     const stale = store().refresh('ses_one')
+    // Only the outstanding read should return the old delivery mode.
+    setDelivery.mockImplementationOnce(async () => {
+      page = { ...page, pending: [held('msg_p1', 'Steered', 'queue')] }
+    })
     await act(async () => byId('chat-pending-switch-msg_p1')!.click())
     // The late answer still says steer.
     await act(async () => { answer(before); await stale })
     expect(status('msg_p1')).toMatch(/Queued/)
-    // The refetch that follows the switch is after it, and says queue.
-    page = { ...page, pending: [held('msg_p1', 'Steered', 'queue')] }
     await refetched()
     expect(status('msg_p1')).toMatch(/Queued/)
+  })
+
+  it('accepts a read started in the same millisecond as a delivery change', async () => {
+    page = { ...page, pending: [held('msg_p1', 'Steered')] }
+    await render()
+    vi.useFakeTimers({ toFake: ['Date'] })
+    await act(async () => byId('chat-pending-switch-msg_p1')!.click())
+    expect(status('msg_p1')).toMatch(/Queued/)
+    page = { ...page, pending: [] }
+    await act(async () => { await store().refresh('ses_one') })
+    expect(shownPending()).toEqual([])
   })
 
   it('follows a switch made elsewhere, through the next refetch', async () => {

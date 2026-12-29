@@ -249,15 +249,12 @@ const staleOptions = new Set<string>()
 /** The newest read whose answer was taken, per options key: a slower, older read does not undo it. */
 const optionsTaken = new Map<string, number>()
 let optionsReads = 0
-/**
- * When this app last changed the messages held for a thread's agent (sent one, took one back). A read
- * of the service that began before then cannot know of the change, so it does not get to undo it.
- */
-const pendingChangedAt = new Map<string, number>()
-/** Held messages whose way of delivery is being changed; a second change waits for the first to be answered. */
+// A read is stale only if a change arrived while it was in flight. Two operations can share a
+// millisecond, and the system clock can move backwards, so compare revision identities.
+const pendingRevision = new Map<string, symbol>()
+const goalRevision = new Map<string, symbol>()
+// A second delivery change for the same message waits for the first answer.
 const switchingDelivery = new Set<string>()
-/** When a thread's goal was last told by an event or changed from here: a read that began earlier cannot know of it. */
-const goalChangedAt = new Map<string, number>()
 
 export const useInboxChat = create<InboxChatStore>((set, get) => {
   const patchThread = (threadId: string, patch: Partial<ChatThreadState> | ((thread: ChatThreadState) => Partial<ChatThreadState>)): void => {
@@ -485,11 +482,11 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
         return pending
       }
       const run = (async () => {
-        const startedAt = Date.now()
+        const revision = pendingRevision.get(threadId)
         try {
           const page = await window.api.chat.messages({ threadId })
           // What was held when this read began is old news if this app changed it since.
-          const read = (pendingChangedAt.get(threadId) ?? 0) >= startedAt ? undefined : page.pending
+          const read = pendingRevision.get(threadId) !== revision ? undefined : page.pending
           chatOpenAnswered(threadId, page.messages.length, page.timing)
           patchThread(threadId, (thread) => {
             const messages = thread.cut ? [...page.messages] : mergeNewest(thread.messages, page.messages)
@@ -560,7 +557,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
         set((state) => ({ composer: rememberChoice(state.composer, sandboxed(threadId), choice) }))
       }
       // Shown at once, so it does not vanish from the box and reappear when the next refetch finds it.
-      if (busy && held) pendingChangedAt.set(threadId, Date.now())
+      if (busy && held) pendingRevision.set(threadId, Symbol())
       patchThread(threadId, (thread) => ({
         running: true,
         notice: null,
@@ -575,12 +572,12 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
       const at = get().threads[threadId]?.pending.findIndex((entry) => entry.id === messageId) ?? -1
       const entry = at >= 0 ? get().threads[threadId]!.pending[at]! : undefined
       if (!entry) return
-      pendingChangedAt.set(threadId, Date.now())
+      pendingRevision.set(threadId, Symbol())
       patchThread(threadId, (thread) => ({ pending: thread.pending.filter((item) => item.id !== messageId) }))
       try {
         await window.api.chat.discardPending({ threadId, messageId })
       } catch (error) {
-        pendingChangedAt.set(threadId, Date.now())
+        pendingRevision.set(threadId, Symbol())
         patchThread(threadId, (thread) => ({
           pending: thread.pending.some((item) => item.id === messageId)
             ? thread.pending
@@ -600,12 +597,12 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
         pending: thread.pending.map((item) => (item.id === messageId ? { ...item, delivery: value } : item)),
       })
       switchingDelivery.add(messageId)
-      pendingChangedAt.set(threadId, Date.now())
+      pendingRevision.set(threadId, Symbol())
       patchThread(threadId, withDelivery(delivery))
       try {
         await window.api.chat.setDelivery({ threadId, messageId, delivery })
       } catch (error) {
-        pendingChangedAt.set(threadId, Date.now())
+        pendingRevision.set(threadId, Symbol())
         patchThread(threadId, (thread) => ({
           ...withDelivery(before)(thread),
           notice: `The message could not be switched to ${delivery === 'queue' ? 'queued' : 'steering'}: ${ipcErrorMessage(error, 'OpenCode did not answer.')}`,
@@ -701,11 +698,11 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
     },
 
     refreshGoal: async (threadId) => {
-      const startedAt = Date.now()
+      const revision = goalRevision.get(threadId)
       try {
         const goal = await window.api.chat.goal({ threadId })
         // An event, or a change made from here, since this read began is newer than what it found.
-        if ((goalChangedAt.get(threadId) ?? 0) >= startedAt) return
+        if (goalRevision.get(threadId) !== revision) return
         patchThread(threadId, { goal })
       } catch {
         // The card on screen stays; the next event or the next time the thread is opened reads it again.
@@ -786,7 +783,7 @@ export const useInboxChat = create<InboxChatStore>((set, get) => {
           if (!event.running) void get().refreshRequests(event.threadId)
           return
         case 'goal':
-          goalChangedAt.set(event.threadId, Date.now())
+          goalRevision.set(event.threadId, Symbol())
           patchThread(event.threadId, { goal: event.goal })
           return
         case 'reconnected':

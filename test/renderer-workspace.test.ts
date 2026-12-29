@@ -11,6 +11,7 @@ import { getWorkspaceNavigation, WORKSPACE_NAVIGATION_STORAGE_KEY } from '../src
 
 describe('renderer workspace event bridge', () => {
   const navigationStorage = new Map<string, string>()
+  // Keep the listeners and registration counts for the lifetime of the store, across init calls.
   const directoryListeners: Array<(update: { terminalId: string; directory: string | null }) => void> = []
   const inboxListeners: Array<(thread: InboxThread) => void> = []
   const api = {
@@ -73,7 +74,6 @@ describe('renderer workspace event bridge', () => {
   }
 
   beforeEach(() => {
-    directoryListeners.length = 0
     vi.stubGlobal('window', { api })
     navigationStorage.clear()
     vi.stubGlobal('localStorage', {
@@ -94,7 +94,6 @@ describe('renderer workspace event bridge', () => {
     api.inbox.setRead.mockClear()
     api.inbox.setArchived.mockClear()
     api.inbox.remove.mockClear()
-    api.pty.onExit.mockClear()
     api.todoProjects.create.mockReset()
     api.todoProjects.update.mockReset()
     api.todoProjects.remove.mockReset()
