@@ -377,6 +377,20 @@ describe('OpenCode service client', () => {
     await expect(small.request(wsl, 'agent.list')).rejects.toThrow('more data than MDE accepts')
   })
 
+  it('passes on why a service cannot be reached, for requests and the event stream', async () => {
+    const closed = await serve(() => {})
+    servers.pop()!.close()
+    const explainUnreachable = vi.fn(async (): Promise<string | undefined> => 'The port is reserved.')
+    const client = new OpenCodeServiceClient({ discover: async () => ({ url: closed, password: 'p' }), executable: () => 'opencode', explainUnreachable })
+    await expect(client.request(wsl, 'agent.list')).rejects.toThrow('The port is reserved.')
+    await expect(client.openEvents(wsl, new AbortController().signal)).rejects.toThrow('The port is reserved.')
+    // Only once a request has failed for good, not before its second try.
+    expect(explainUnreachable).toHaveBeenCalledTimes(2)
+    expect(explainUnreachable).toHaveBeenCalledWith(wsl, closed, 'opencode')
+    explainUnreachable.mockResolvedValue(undefined)
+    await expect(client.request(wsl, 'agent.list')).rejects.toThrow(SERVICE_UNREACHABLE)
+  })
+
   it('times out a silent service', async () => {
     const url = await serve(() => {})
     const client = new OpenCodeServiceClient({ discover: async () => ({ url, password: 'p' }), executable: () => 'opencode', timeoutMs: 50 })
@@ -430,6 +444,27 @@ describe('OpenCode service events', () => {
     const created = lines.find((event) => event?.type === 'form.created')!
     expect(serviceEventSessionId(created)).toMatch(/^ses_/)
     expect(serviceEventSessionId({ type: 'x', data: {} })).toBeNull()
+  })
+
+  it('counts the first connection after failures as a reconnect, also after giving up', async () => {
+    let down = true
+    const connected: boolean[] = []
+    const streams = new ServiceEventStreams({
+      openEvents: async () => {
+        if (down) throw new Error('down')
+        return new ReadableStream<Uint8Array>()
+      },
+    }, { onEvent: () => {}, onConnected: (_target, reconnected) => connected.push(reconnected), backoffMs: () => 1, maxFailures: 2 })
+    streams.ensure(wsl)
+    await vi.waitFor(() => expect(streams.isOpen(wsl)).toBe(false))
+    down = false
+    streams.ensure(wsl)
+    await vi.waitFor(() => expect(connected).toEqual([true]))
+    streams.stop(wsl)
+    // Stopped on purpose: the next connection is a first one again.
+    streams.ensure(wsl)
+    await vi.waitFor(() => expect(connected).toEqual([true, false]))
+    streams.stop(wsl)
   })
 
   it('streams events, reconnects after a drop, and stops after repeated failures', async () => {

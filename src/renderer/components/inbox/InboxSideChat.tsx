@@ -296,7 +296,7 @@ function Turns({ thread, chat, readOnly, onCopy }: { thread: InboxThread; chat: 
             <div role="alert" data-testid="side-chat-failed" className="flex items-start gap-2 text-[13px] text-danger">
               <AlertTriangle aria-hidden className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span className="min-w-0 flex-1 break-words">{ask.error}</span>
-              <button type="button" data-testid="side-chat-retry" onClick={() => useSideChats.getState().retry(thread.id, chat.id)} className="flex shrink-0 items-center gap-1 text-accent hover:underline">
+              <button type="button" data-testid="side-chat-retry" onClick={() => useSideChats.getState().retry(thread.id, chat.id)} className="flex shrink-0 cursor-pointer items-center gap-1 text-accent hover:underline">
                 <RefreshCw aria-hidden className="h-3 w-3" />
                 Retry
               </button>

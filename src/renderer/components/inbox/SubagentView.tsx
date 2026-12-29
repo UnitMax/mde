@@ -1,12 +1,13 @@
 import { ChatImagesProvider, useChatImages } from '@/components/inbox/ChatImages'
 import type { ChatImageScope } from '@/lib/chat-images'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { AlertTriangle, ChevronRight, LoaderCircle, Lock, RefreshCw, Search, Split } from 'lucide-react'
+import { AlertTriangle, ChevronRight, LoaderCircle, Lock, Search, Split } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { ChatMessageView } from '@/components/inbox/ChatMessageView'
 import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
 import { FileChangesOpenContext } from '@/components/inbox/chat-ui'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
+import { RetryButton } from '@/components/inbox/RetryButton'
 import { ThreadListToggle } from '@/components/inbox/ThreadListToggle'
 import { ChatViewMenu } from '@/components/inbox/ChatViewMenu'
 import { HistoryButtons, OpenButton, THREAD_HEADER_SPACE } from '@/components/inbox/ThreadHeader'
@@ -268,13 +269,10 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
           </FileChangesOpenContext.Provider>
           {running && turns.openStart === null && <WorkingFor since={turns.openSince} />}
           {conversation.error && (
-            <div role="alert" className="flex items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+            <div role="alert" className="flex items-center select-text gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 flex-1">{conversation.error}</span>
-              <button type="button" className="flex items-center gap-1 text-accent hover:underline" onClick={refresh}>
-                <RefreshCw className="h-3 w-3" />
-                Retry
-              </button>
+              <span className="min-w-0 flex-1 break-words">{conversation.error}</span>
+              <RetryButton onRetry={refresh} />
             </div>
           )}
         </div>

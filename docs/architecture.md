@@ -3177,7 +3177,12 @@ output. The file's `url` must be plain HTTP on a loopback address with a port, a
 1–256 printable characters. The endpoint is cached in memory per target and rediscovered once
 when a request gets a 401 or cannot connect, or when the OpenCode executable in Settings changes.
 On Windows, MDE reaches the WSL service at `127.0.0.1`, which needs WSL's localhost forwarding
-(on by default); the error says so when it is off.
+(on by default); the error says so. Windows can also reserve the service's port: Hyper-V sets
+blocks of ports aside, which can be others after a restart, and WSL cannot forward one of them. So after a failed
+connection to a WSL service, `reserved-port.ts` reads the reserved ranges with
+`netsh int ipv4 show excludedportrange protocol=tcp`, and when the port is in one, the error names it
+and gives the command that moves OpenCode to a free one. MDE does not run that command itself, because
+it changes OpenCode's configuration and stops running agents.
 
 `src/main/opencode/service/client.ts` sends requests with Electron's `fetch` and HTTP Basic auth
 (user `opencode`). Only a fixed list of OpenCode operations can be called, path parameters must
@@ -3187,7 +3192,7 @@ match OpenCode's ID patterns, requests time out after 30 seconds and responses a
 thread, from the first request until MDE quits; at launch, streams reopen for threads that were
 still working. A dropped
 stream reconnects with backoff and gives up after five failures in a row until the next request;
-after a reconnect, open threads refetch. Events are matched to threads by session ID: text and
+after a reconnect, also the first connection after failed ones, open threads and their models refetch. Events are matched to threads by session ID: text and
 reasoning deltas, message and request changes, and run state go to the renderer for threads that
 are open (`chat:subscribe`), and run starts, finishes, failures, renames and pending permissions
 or questions update the thread's status in the Inbox. Events for sessions the Inbox does not

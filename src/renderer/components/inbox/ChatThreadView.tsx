@@ -2,7 +2,7 @@ import { CallRequestsContext, ReviewAnswersContext, type CallRequest } from '@/c
 import { ChatImagesProvider, useChatImages } from '@/components/inbox/ChatImages'
 import { registerChatReveal, type ChatImageScope } from '@/lib/chat-images'
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { AlertTriangle, FoldVertical, LoaderCircle, RefreshCw } from 'lucide-react'
+import { AlertTriangle, FoldVertical, LoaderCircle } from 'lucide-react'
 import type { ChatMessage, ChatPermission, InboxThread, OpenCodeModelRef } from '@shared/types'
 import { ChatFindBar } from '@/components/inbox/ChatFindBar'
 import { ChatBackgroundTasks } from '@/components/inbox/ChatBackgroundTasks'
@@ -31,6 +31,7 @@ import { ChatTranscriptMenu } from '@/components/inbox/ChatTranscriptMenu'
 import { FileChangesOpenContext } from '@/components/inbox/chat-ui'
 import { ChatTurnChanges } from '@/components/inbox/ChatTurnChanges'
 import { ReadOnlyThreadNotice } from '@/components/inbox/ReadOnlyThreadNotice'
+import { RetryButton } from '@/components/inbox/RetryButton'
 import { SandboxChip, SandboxQuestions } from '@/components/inbox/SandboxChip'
 import { SandboxStoppedState, useSandboxGate } from '@/components/inbox/SandboxStopped'
 import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
@@ -118,6 +119,11 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     void refresh(thread.id)
     void loadOptions({ threadId: thread.id }, true)
   })
+  // One Retry for all that failed: when OpenCode cannot be reached, the models failed with the conversation.
+  const retry = useCallback(() => Promise.all([
+    refresh(thread.id),
+    ...(options?.status === 'error' ? [loadOptions({ threadId: thread.id }, true)] : []),
+  ]), [loadOptions, options?.status, refresh, thread.id])
   const send = useInboxChat((store) => store.send)
   const interrupt = useInboxChat((store) => store.interrupt)
   const discardPending = useInboxChat((store) => store.discardPending)
@@ -860,13 +866,10 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           {compactError && <p role="alert" className="text-xs text-danger" data-testid="chat-compact-error">{compactError}</p>}
           {copyError && <p role="alert" className="text-xs text-danger" data-testid="chat-copy-error">{copyError}</p>}
           {gate.shut && (state?.error || shown.length === 0) ? <SandboxStoppedState thread={thread} gate={gate} /> : state?.error && (
-            <div role="alert" className="flex items-center gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
+            <div role="alert" className="flex items-center select-text gap-2 rounded-md border border-danger/40 bg-danger/10 px-3 py-2 text-xs text-danger">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-              <span className="min-w-0 flex-1">{state.error}</span>
-              <button type="button" className="flex items-center gap-1 text-accent hover:underline" onClick={() => void refresh(thread.id)}>
-                <RefreshCw className="h-3 w-3" />
-                Retry
-              </button>
+              <span className="min-w-0 flex-1 break-words">{state.error}</span>
+              <RetryButton onRetry={retry} />
             </div>
           )}
         </div>
@@ -912,6 +915,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           model={model}
           onAgentChange={setAgent}
           onModelChange={setModel}
+          optionsErrorShown={!gate.shut && options?.status === 'error' && options.error === state?.error}
           onRetryOptions={() => void loadOptions({ threadId: thread.id }, true)}
           {...(gate.shut && options?.status !== 'ready' ? {
             unavailable: gate.starting ? { text: 'Starting the sandbox…', busy: true } : { text: 'Sandbox stopped' },

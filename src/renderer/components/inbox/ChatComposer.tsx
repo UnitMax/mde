@@ -232,6 +232,8 @@ export interface ChatComposerProps {
   running?: boolean
   onStop?: () => void
   onRetryOptions?: () => void
+  /** The conversation shows the same error with a Retry for both, so the box only says that OpenCode is unavailable. */
+  optionsErrorShown?: boolean
   /** How full the model's context window is; the meter is left out when there is nothing to show. */
   context?: ContextUsage | null
   /** Offers compacting in the context meter's menu; without it the menu only shows the breakdown. */
@@ -312,6 +314,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
   running = false,
   onStop,
   onRetryOptions,
+  optionsErrorShown = false,
   context = null,
   compact,
   placeholder = 'Ask for changes or send follow-ups',
@@ -1232,11 +1235,16 @@ export const ChatComposer = forwardRef(function ChatComposer({
                 <>
                   <ModelPicker models={options.value.models} value={model} onChange={onModelChange} onMenuClosed={() => messageRef.current?.focus()} disabled={disabled} />
                 </>
+              ) : options?.status === 'error' && optionsErrorShown ? (
+                <span data-testid="chat-composer-offline" className="flex min-w-0 items-center gap-2 px-2 text-[12.5px] text-fg-muted">
+                  <span aria-hidden className="h-1.5 w-1.5 shrink-0 rounded-full bg-fg-subtle" />
+                  <span className="truncate">OpenCode unavailable</span>
+                </span>
               ) : options?.status === 'error' ? (
                 <span className="flex min-w-0 items-center gap-2 px-2 text-[12px] text-danger">
                   <span className="min-w-0 truncate" title={options.error}>{options.error}</span>
                   {onRetryOptions && (
-                    <button type="button" className="shrink-0 text-accent hover:underline" onClick={onRetryOptions}>
+                    <button type="button" className="shrink-0 cursor-pointer text-accent hover:underline" onClick={onRetryOptions}>
                       Retry
                     </button>
                   )}
@@ -1317,7 +1325,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
       )}
       {error && <p role="alert" className="px-2 text-xs text-danger">
         {error}
-        {!loaded && draftKey && <button type="button" className="ml-2 text-accent hover:underline" onClick={() => {
+        {!loaded && draftKey && <button type="button" className="ml-2 cursor-pointer text-accent hover:underline" onClick={() => {
           void mutate({ key: draftKey, action: 'load' }).then((value) => {
             applyDraft(value)
             setLoaded(true)

@@ -533,8 +533,9 @@ not added to the saved workspace. File browsing
 uses the selected thread's or project's folder.
 
 MDE reads files and invokes commands to support terminal sessions and file actions: Git for
-repository status/diffs and worktree creation/removal, `wsl.exe` on Windows, and the configured
-OpenCode executable to find the background service. These helpers are relevant to network behavior:
+repository status/diffs and worktree creation/removal, `wsl.exe` on Windows, the configured
+OpenCode executable to find the background service, and on Windows `netsh.exe` to list the ports Windows has
+reserved when that service cannot be reached (this uses no network). These helpers are relevant to network behavior:
 
 - Git normally can fetch missing objects during apparently local operations and execute configured
   clean/smudge/process filters, including Git LFS downloads. MDE's Git calls deny all transport

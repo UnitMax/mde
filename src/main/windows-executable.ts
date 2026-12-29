@@ -88,6 +88,9 @@ export function createWindowsExecutableResolver(dependencies: WindowsExecutableD
     powershell(): string {
       return systemExecutable('System32\\WindowsPowerShell\\v1.0\\powershell.exe', 'Windows PowerShell')
     },
+    netsh(): string {
+      return systemExecutable('System32\\netsh.exe', 'Windows netsh')
+    },
   }
 }
 
@@ -101,4 +104,9 @@ export function resolveWslExecutable(platform: NodeJS.Platform = process.platfor
 /** For MDE's own reads of Windows files (`files/windows-read.ts`); terminals run in WSL. */
 export function resolveWindowsPowerShell(): string {
   return windowsExecutables.powershell()
+}
+
+/** Only lists the ports Windows has reserved (`opencode/service/reserved-port.ts`). */
+export function resolveWindowsNetsh(): string {
+  return windowsExecutables.netsh()
 }

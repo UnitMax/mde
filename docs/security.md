@@ -1036,7 +1036,8 @@ WSL commands, WSL PTYs and OpenCode service discovery use the canonical absolute
 `SystemRoot\System32\wsl.exe` path and an explicit host working directory.
 Terminals on Windows run in WSL only: MDE starts no Windows shell, and there is no setting that names one.
 The system PowerShell is resolved the same way for the fixed file-reading helper (see **Windows ancestor
-containment**). Drive-relative paths, UNC/device paths, dot segments, controls and alternate streams are
+containment**), and so is the system `netsh.exe`, which MDE runs with one fixed set of arguments to list the TCP ports
+Windows has reserved, after a WSL OpenCode service could not be reached. Drive-relative paths, UNC/device paths, dot segments, controls and alternate streams are
 rejected, and the application's startup directory and `PATH` are never searched.
 
 The resolver reads `SystemRoot` case-insensitively, canonicalizes paths, checks

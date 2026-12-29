@@ -89,7 +89,7 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
           </p>
           {/* The ways out sit together under the reason, lined up with its text. */}
           <div className="-ml-1.5 mt-1.5 flex items-center gap-1">
-            <button type="button" onClick={refresh} className="flex h-6 items-center gap-1 rounded-md px-1.5 text-accent transition-colors hover:bg-hover">
+            <button type="button" onClick={refresh} className="flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-accent transition-colors hover:bg-hover">
               <RefreshCw aria-hidden className="h-3 w-3" />Retry
             </button>
             {tasks.length === 0 && <button

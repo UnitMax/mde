@@ -207,6 +207,8 @@ export interface OpenCodeServiceClientOptions {
   executable(): string
   /** Told of every directory a request names, which OpenCode loads to answer it. */
   onDirectory?(target: OpenCodeTarget, directory: string): void
+  /** Says why a service that was found cannot be reached, when that can be told. */
+  explainUnreachable?(target: OpenCodeTarget, url: string, executable: string): Promise<string | undefined>
   fetch?: typeof fetch
   timeoutMs?: number
   maxResponseBytes?: number
@@ -265,11 +267,17 @@ export class OpenCodeServiceClient {
           this.forget(target, pending)
           continue
         }
-        if (isConnectionFailure(error)) throw new Error(endpoint.fetch ? SANDBOX_UNREACHABLE : SERVICE_UNREACHABLE)
+        if (isConnectionFailure(error)) throw await this.unreachable(target, endpoint)
         if (error instanceof Error && error.name === 'TimeoutError') throw new Error('The OpenCode service did not answer in time.')
         throw error
       }
     }
+  }
+
+  private async unreachable(target: OpenCodeTarget, endpoint: OpenCodeServiceEndpoint): Promise<Error> {
+    if (endpoint.fetch) return new Error(SANDBOX_UNREACHABLE)
+    const reason = await this.options.explainUnreachable?.(target, endpoint.url, this.options.executable())
+    return new Error(reason ?? SERVICE_UNREACHABLE)
   }
 
   private async send(endpoint: OpenCodeServiceEndpoint, operation: ServiceOperation, request: ServiceRequest): Promise<unknown> {
@@ -325,7 +333,7 @@ export class OpenCodeServiceClient {
           this.forget(target, pending)
           continue
         }
-        throw isConnectionFailure(error) ? new Error(endpoint.fetch ? SANDBOX_UNREACHABLE : SERVICE_UNREACHABLE) : error
+        throw isConnectionFailure(error) ? await this.unreachable(target, endpoint) : error
       }
       if (response.status === 401 && attempt === 0) {
         await response.body?.cancel().catch(() => {})

@@ -41,6 +41,7 @@ import { InboxChatService } from './inbox/chat'
 import { InboxWorktrees } from './inbox/worktree'
 import { OpenCodeServiceClient } from './opencode/service/client'
 import { createOpenCodeConfigService } from './opencode/config'
+import { explainReservedPort } from './opencode/service/reserved-port'
 import { discoverOpenCodeService, hostTarget, nativeOpenCodeServiceRunning, stopNativeOpenCodeService, targetSession } from './opencode/service/discovery'
 import { decideOpenCodeQuit, type OpenCodeQuitDecision } from './quit/opencode'
 import { QuitSettingsStore } from './quit/settings'
@@ -537,6 +538,7 @@ if (bridgeLaunch) {
         return discoverOpenCodeService(hostTarget(target), executable)
       },
       executable: () => inboxChat?.executable() ?? 'opencode',
+      explainUnreachable: explainReservedPort,
       onDirectory: (target, directory) => bridgeStandby?.use(target, directory)
     })
     previewClient = serviceClient

@@ -32,7 +32,7 @@ export function useSubagentConversation(threadId: string, sessionId: string) {
   const [state, setState] = useState<SubagentConversation>(EMPTY)
   const current = useRef(state)
   current.current = state
-  const control = useRef<{ refresh(): void; loadOlder(): Promise<void> }>()
+  const control = useRef<{ refresh(): Promise<void>; loadOlder(): Promise<void> }>()
 
   useEffect(() => {
     setState(EMPTY)
@@ -42,9 +42,9 @@ export function useSubagentConversation(threadId: string, sessionId: string) {
     const patch = (change: Partial<SubagentConversation>): void => {
       if (!disposed) setState((now) => ({ ...now, ...change }))
     }
-    const refresh = (): void => {
+    const refresh = (): Promise<void> => {
       again = true
-      if (pending) return
+      if (pending) return pending
       pending = (async () => {
         while (again && !disposed) {
           again = false
@@ -66,6 +66,7 @@ export function useSubagentConversation(threadId: string, sessionId: string) {
           }
         }
       })().finally(() => { pending = null })
+      return pending
     }
     const loadOlder = async (): Promise<void> => {
       const cursor = current.current.older
@@ -85,8 +86,8 @@ export function useSubagentConversation(threadId: string, sessionId: string) {
     }
     control.current = { refresh, loadOlder }
     const unsubscribe = window.api.chat.onEvent?.((event) => {
-      if (event.type === 'subagent' && event.threadId === threadId && event.sessionId === sessionId) refresh()
-      else if (event.type === 'reconnected' && event.threadId === threadId) refresh()
+      if (event.type === 'subagent' && event.threadId === threadId && event.sessionId === sessionId) void refresh()
+      else if (event.type === 'reconnected' && event.threadId === threadId) void refresh()
     })
     // Its changes are passed on only once the main process has checked it belongs to the thread; a refusal is told.
     let watching = false
@@ -96,7 +97,7 @@ export function useSubagentConversation(threadId: string, sessionId: string) {
         else watching = true
       })
       .catch(() => { /* The read below fails the same way and says why. */ })
-    refresh()
+    void refresh()
     return () => {
       disposed = true
       control.current = undefined
@@ -107,7 +108,7 @@ export function useSubagentConversation(threadId: string, sessionId: string) {
 
   return {
     ...state,
-    refresh: useCallback(() => control.current?.refresh(), []),
+    refresh: useCallback(() => control.current?.refresh() ?? Promise.resolve(), []),
     loadOlder: useCallback(() => control.current?.loadOlder() ?? Promise.resolve(), []),
   }
 }

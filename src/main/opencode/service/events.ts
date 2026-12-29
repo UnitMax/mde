@@ -81,7 +81,7 @@ export function serviceEventSessionId(event: ServiceEvent): string | null {
 
 export interface ServiceEventStreamsOptions {
   onEvent(target: OpenCodeTarget, event: ServiceEvent): void
-  /** Called on every successful (re)connect; `reconnected` is false for the first one. */
+  /** Called on every successful connect; `reconnected` is false for a first one that nothing failed before. */
   onConnected?(target: OpenCodeTarget, reconnected: boolean): void
   onFailure?(target: OpenCodeTarget, error: unknown): void
   /** Delay before the next attempt after `failures` consecutive failures. */
@@ -107,6 +107,8 @@ interface StreamState {
  */
 export class ServiceEventStreams {
   private readonly streams = new Map<string, StreamState>()
+  /** Targets whose last attempt failed, also after giving up: what was read meanwhile failed too or is out of date. */
+  private readonly behind = new Set<string>()
 
   constructor(
     private readonly client: Pick<OpenCodeServiceClient, 'openEvents'>,
@@ -136,6 +138,7 @@ export class ServiceEventStreams {
     const state = this.streams.get(key)
     if (!state) return
     this.streams.delete(key)
+    this.behind.delete(key)
     state.controller.abort()
     if (state.timer) clearTimeout(state.timer)
   }
@@ -149,8 +152,9 @@ export class ServiceEventStreams {
       let received = false
       try {
         const body = await this.client.openEvents(state.target, state.controller.signal)
-        this.options.onConnected?.(state.target, state.connectedBefore)
+        const reconnected = state.connectedBefore || this.behind.delete(key)
         state.connectedBefore = true
+        this.options.onConnected?.(state.target, reconnected)
         const parser = new SseParser()
         const decoder = new TextDecoder()
         const reader = body.getReader()
@@ -178,6 +182,7 @@ export class ServiceEventStreams {
           if (this.streams.get(key) === state) this.streams.delete(key)
           return
         }
+        this.behind.add(key)
       }
       if (this.streams.get(key) !== state) return
       if (!received) state.failures += 1

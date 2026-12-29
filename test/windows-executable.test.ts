@@ -23,6 +23,10 @@ describe('Windows executable resolution', () => {
     expect(deps.readStats.mock.calls.flat()).not.toContain('C:\\Projects\\Hostile\\wsl.exe')
   })
 
+  it('takes netsh from the Windows installation too', () => {
+    expect(createWindowsExecutableResolver(dependencies()).netsh()).toBe(`${systemRoot}\\System32\\netsh.exe`)
+  })
+
   it('only checks requested executables and caches successful resolutions', () => {
     const deps = dependencies()
     const resolver = createWindowsExecutableResolver(deps)
