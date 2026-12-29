@@ -109,5 +109,21 @@ func (f *Forwarder) plain(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(response.StatusCode)
-	_, _ = io.Copy(w, response.Body)
+	stream := flusher{w, http.NewResponseController(w)}
+	_ = stream.control.Flush()
+	_, _ = io.Copy(stream, response.Body)
+}
+
+// flusher passes every piece of an answer on as it comes. Without it a slow stream would wait until 4 KB are there.
+type flusher struct {
+	to      io.Writer
+	control *http.ResponseController
+}
+
+func (f flusher) Write(p []byte) (int, error) {
+	n, err := f.to.Write(p)
+	if err == nil {
+		err = f.control.Flush()
+	}
+	return n, err
 }

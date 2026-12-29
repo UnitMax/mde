@@ -1,12 +1,14 @@
 // Checks the SPARK gate (sandbox/gate), in three parts that run at the same time:
 //   prove     every promise and contract, with nothing left unproved
-//   compare   it against the Go gate: the rules on random input, and both programs with real connections
+//   test      it from outside: the rules on random input against a second version of them (sandbox/proxy/rules_test.go),
+//             and the program itself with real connections and MDE's helpers
 //   breaks    mistakes made on purpose (sandbox/gate/breaks.mjs), each of which the proof must notice
 //
 //   npm run gate            all of them
 //   npm run gate -- prove   only the named ones
 //
-// The proof is the slowest: about 8 minutes with 20 cores.
+// The proof is the slowest: about 8 minutes with 20 cores, 12 with 4. CI runs all of it when the gate changes
+// (.github/workflows/gate.yml).
 //
 // Needs Docker on x86-64 Linux. The first run downloads about 1 GB of tools (sandbox/gate/Dockerfile).
 import { execFile } from 'node:child_process'
@@ -14,7 +16,7 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writ
 import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { compileGate, gateImage } from './sandbox-gate-compiler.mjs'
+import { compileForTests, gateImage } from './sandbox-gate-compiler.mjs'
 import { breaks } from '../sandbox/gate/breaks.mjs'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -22,7 +24,7 @@ const gate = join(root, 'sandbox', 'gate')
 const proxy = join(root, 'sandbox', 'proxy')
 // The same image as in build-sandbox-proxy.mjs.
 const GO_IMAGE = readFileSync(join(root, 'scripts', 'build-sandbox-proxy.mjs'), 'utf8').match(/golang@sha256:[0-9a-f]{64}/)[0]
-const PARTS = ['prove', 'compare', 'breaks']
+const PARTS = ['prove', 'test', 'breaks']
 const wanted = process.argv.slice(2).length ? process.argv.slice(2) : PARTS
 if (wanted.some((part) => !PARTS.includes(part))) {
   console.error(`usage: npm run gate -- [${PARTS.join('|')}]...`)
@@ -47,8 +49,8 @@ function inTools(source, out, command) {
 }
 
 // Steps and not seconds, so that the result does not depend on how busy the computer is: a slow run must not look like a
-// mistake in the code, nor like one made on purpose that was noticed.
-const gnatprove = (jobs, ...more) => ['nice', 'timeout', '900', 'gnatprove', '-P', 'gate.gpr', `-j${jobs}`, '--output=oneline',
+// mistake in the code, nor like one made on purpose that was noticed. The hour only ends one that hangs.
+const gnatprove = (jobs, ...more) => ['nice', 'timeout', '3600', 'gnatprove', '-P', 'gate.gpr', `-j${jobs}`, '--output=oneline',
   '--steps=8000', '--timeout=0', '--memlimit=2000', ...more]
 
 // What would let something through unproved is only in the trusted edge: this file and gate_net.c. Its contracts, in
@@ -78,23 +80,23 @@ async function prove(jobs) {
   return { ok: true, text: `${checks} checks, all proved, assuming only gate-net.ads; ${promises.length} promises about the rules` }
 }
 
-async function compare() {
+async function test() {
   const out = join(work, 'build')
   // The same compiler and switches as for the gate MDE ships.
   try {
-    await compileGate(out, ['gate_check', 'gate_main'].map((main) => ({ arch: 'amd64', main, name: main })))
+    await compileForTests('amd64', out)
   } catch (error) {
     return { ok: false, text: error.message }
   }
   const { ok, output } = await run('docker', ['run', '--rm', '--network', 'none', '-v', `${proxy}:/src:ro`, '-v', `${out}:/gate:ro`,
     '-w', '/src', '-e', 'CGO_ENABLED=0', '-e', 'GOFLAGS=-mod=readonly', '-e', 'GATE_CHECK=/gate/gate_check', '-e', 'GATE_MAIN=/gate/gate_main',
-    GO_IMAGE, 'go', 'test', '-count=1', '-run', '^Test(Spark|Both)', '-v', '.'])
+    GO_IMAGE, 'go', 'test', '-count=1', '-run', '^Test(Gate|Rules)', '-v', '.'])
   const questions = [...output.matchAll(/(\d+) questions/g)].reduce((sum, match) => sum + Number(match[1]), 0)
   if (!ok || output.includes('--- SKIP') || !questions) {
     return { ok: false, text: output.split('\n').filter((line) => !/^=== |^ *--- PASS/.test(line)).join('\n') }
   }
-  const scenarios = output.match(/^    --- PASS: TestBoth\w+\/spark /gm)?.length ?? 0
-  return { ok: true, text: `the same as the Go gate in ${questions.toLocaleString('en')} random questions and ${scenarios} scenarios with real connections` }
+  const scenarios = output.match(/^--- PASS: TestGate\w+ /gm)?.length ?? 0
+  return { ok: true, text: `${questions.toLocaleString('en')} random questions answered right, ${scenarios} scenarios with real connections` }
 }
 
 /** The subprogram a line of a file belongs to. */
@@ -160,8 +162,8 @@ async function tryBreaks(atOnce, jobs) {
 const cores = availableParallelism()
 const parts = {
   prove: () => prove(Math.max(2, Math.floor(cores / 2))),
-  compare,
-  breaks: () => tryBreaks(Math.max(1, Math.floor(cores / 3)), 2),
+  test,
+  breaks: () => tryBreaks(Math.max(2, Math.floor(cores / 3)), 2),
 }
 const start = Date.now()
 const results = await Promise.all(wanted.map(async (part) => {

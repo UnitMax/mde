@@ -1,7 +1,8 @@
 name: Build release draft
 
 # Run from the default branch with "Run workflow". The commit that is built is that branch's head at that moment; the
-# version comes from package.json, and the tag v<version> is created on that commit only after both builds pass.
+# version comes from package.json, and the tag v<version> is created on that commit only after both builds and the proof
+# of the sandbox's gate pass.
 on:
   workflow_dispatch:
 
@@ -69,6 +70,16 @@ jobs:
           NODE
           # Fails now, before any build, when this version was already published or its tag is on another commit.
           node scripts/draft-release.mjs check "v$(node -p "require('./package.json').version")" "$GITHUB_SHA"
+
+  # Proves the sandbox's gate while the builds run; without it there is no draft.
+  gate:
+    needs: prepare
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/gate.yml
+    with:
+      ref: ${{ needs.prepare.outputs.sha }}
 
   # The programs of a sandbox run on Linux and need Docker to build, which the other two runners do not have for it.
   sandbox:
@@ -374,7 +385,7 @@ jobs:
           compression-level: 0
 
   draft-release:
-    needs: [prepare, macos, windows]
+    needs: [prepare, gate, macos, windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

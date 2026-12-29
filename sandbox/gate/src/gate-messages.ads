@@ -1,7 +1,7 @@
 with Interfaces; use Interfaces;
 
 --  The bytes the parts of a sandbox send each other: a two-byte length, then that many bytes, of which the first is
---  the message's type. Numbers have their highest byte first. sandbox/proxy/wire.go describes every message.
+--  the message's type. Numbers have their highest byte first. sandbox/proxy/testdata/wire.json has examples.
 package Gate.Messages with SPARK_Mode, Pure is
 
    Max_Message : constant := 16_384;

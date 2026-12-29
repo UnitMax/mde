@@ -1091,14 +1091,16 @@ macOS jobs before uploading ZIP/DMG artifacts and checksums. Build jobs have rea
 repository permissions, pinned official actions, no persisted checkout credentials or
 signing secrets, and package without publishing. A separate job has limited release-write
 permission to tag the built commit and create or update a draft release after both builds
-succeed; it never moves an existing tag or touches a published release. Build artifacts
+and the proof of the sandbox's gate succeed; it never moves an existing tag or touches a published release. Build artifacts
 expire after three days; publication of the draft remains manual. The CI workflow runs the
 tests on Linux and Windows, the license and typecheck gates, and this audit on every push
 and pull request, with read-only permissions. Two separate hosted Linux jobs check the
-sandbox. One runs Go vet and the gate's and helpers' tests with race detection. The other builds
-them and runs live Docker tests with a checksum-verified OpenCode binary and a local
+sandbox. One runs Go vet and the helpers' tests with race detection. The other builds the
+gate and the helpers and runs live Docker tests with a checksum-verified OpenCode binary and a local
 model fixture. The tests try to get out of the agent's container (DNS, direct IPv4 and IPv6,
-the host bridge, sockets that need no network, another sandbox's gate). Packaged Windows/WSL checks remain separate.
+the host bridge, sockets that need no network, another sandbox's gate). When the gate
+changes, and before every release, a workflow of its own repeats the proof, makes mistakes on purpose that the proof has
+to notice, and tests the gate on x86-64 and ARM (`.github/workflows/gate.yml`). Packaged Windows/WSL checks remain separate.
 
 Runtime and packaging platform validation are separate gates; npm audit does not
 inventory all native CVEs. Audit results describe the lockfile at the time of the

@@ -13,17 +13,17 @@ import (
 	"time"
 )
 
-// These tests put the same questions to the rules here and to the ones in SPARK (sandbox/gate), which are going to
-// replace them, and want the same answers. `npm run gate` builds the SPARK side and sets GATE_CHECK to it.
+// These tests put the same questions to the rules in rules_test.go and to the gate's, and want the same answers.
+// `npm run gate` builds the gate's side (sandbox/gate/check) and sets GATE_CHECK to it.
 
-type sparkGate struct {
+type ruleCheck struct {
 	t     *testing.T
 	in    *bufio.Writer
 	out   *bufio.Reader
 	calls int
 }
 
-func newSparkGate(t *testing.T) *sparkGate {
+func newRuleCheck(t *testing.T) *ruleCheck {
 	t.Helper()
 	t.Parallel()
 	path := os.Getenv("GATE_CHECK")
@@ -43,18 +43,18 @@ func newSparkGate(t *testing.T) *sparkGate {
 	if err := command.Start(); err != nil {
 		t.Fatal(err)
 	}
-	gate := &sparkGate{t: t, in: bufio.NewWriter(in), out: bufio.NewReader(out)}
+	gate := &ruleCheck{t: t, in: bufio.NewWriter(in), out: bufio.NewReader(out)}
 	t.Cleanup(func() {
 		in.Close()
 		if err := command.Wait(); err != nil {
-			t.Errorf("the SPARK side ended with %v", err)
+			t.Errorf("gate_check ended with %v", err)
 		}
 		t.Logf("%d questions", gate.calls)
 	})
 	return gate
 }
 
-func (g *sparkGate) ask(w *writer) []byte {
+func (g *ruleCheck) ask(w *writer) []byte {
 	g.t.Helper()
 	g.calls++
 	raw, err := w.done()
@@ -64,7 +64,7 @@ func (g *sparkGate) ask(w *writer) []byte {
 	return g.askRaw(raw)
 }
 
-func (g *sparkGate) askRaw(raw []byte) []byte {
+func (g *ruleCheck) askRaw(raw []byte) []byte {
 	g.t.Helper()
 	g.in.Write(raw)
 	if err := g.in.Flush(); err != nil {
@@ -117,7 +117,7 @@ func ruleMessages(r *Rules) []*writer {
 }
 
 // send passes rules on and reports whether they were taken.
-func (g *sparkGate) send(r *Rules) bool {
+func (g *ruleCheck) send(r *Rules) bool {
 	g.t.Helper()
 	all := ruleMessages(r)
 	for i, w := range all {
@@ -136,7 +136,7 @@ func (g *sparkGate) send(r *Rules) bool {
 	return false
 }
 
-func (g *sparkGate) decide(source Source, host string, port uint16, ask, answered bool) (Decision, bool, bool) {
+func (g *ruleCheck) decide(source Source, host string, port uint16, ask, answered bool) (Decision, bool, bool) {
 	flags := uint8(0)
 	if ask {
 		flags |= 1
@@ -297,8 +297,8 @@ func (m maker) changed(r *Rules) *Rules {
 
 const compareFor = 12 * time.Second
 
-func TestSparkDecidesTheSame(t *testing.T) {
-	gate := newSparkGate(t)
+func TestRulesDecideTheSame(t *testing.T) {
+	gate := newRuleCheck(t)
 	m := newMaker(t)
 	seen := map[string]int{}
 	var before *Rules
@@ -347,8 +347,8 @@ func TestSparkDecidesTheSame(t *testing.T) {
 	}
 }
 
-func TestSparkAddressesAreTheSame(t *testing.T) {
-	gate := newSparkGate(t)
+func TestRulesHaveTheSameAddresses(t *testing.T) {
+	gate := newRuleCheck(t)
 	m := newMaker(t)
 	local := 0
 	for end := time.Now().Add(compareFor); time.Now().Before(end); {
@@ -376,8 +376,8 @@ func TestSparkAddressesAreTheSame(t *testing.T) {
 	}
 }
 
-func TestSparkTakesTheSameHosts(t *testing.T) {
-	gate := newSparkGate(t)
+func TestRulesTakeTheSameHosts(t *testing.T) {
+	gate := newRuleCheck(t)
 	m := newMaker(t)
 	check := func(host string) bool {
 		if len(host) > 253 {
@@ -425,8 +425,8 @@ func TestSparkTakesTheSameHosts(t *testing.T) {
 }
 
 // Damaged messages must never end the program. That it reads what they say is proved.
-func TestSparkSurvivesDamagedMessages(t *testing.T) {
-	gate := newSparkGate(t)
+func TestRulesSurviveDamagedMessages(t *testing.T) {
+	gate := newRuleCheck(t)
 	m := newMaker(t)
 	counts := [4]int{}
 	for end := time.Now().Add(compareFor); time.Now().Before(end); {
@@ -462,8 +462,8 @@ func TestSparkSurvivesDamagedMessages(t *testing.T) {
 }
 
 // The most rules there can be are taken, and one more of any kind is not.
-func TestSparkHoldsAllTheRules(t *testing.T) {
-	gate := newSparkGate(t)
+func TestRulesHoldAsManyAsTheyShould(t *testing.T) {
+	gate := newRuleCheck(t)
 	full := func(allow, deny, models, bypass int) *Rules {
 		r := &Rules{Revision: 1}
 		long := strings.Repeat("a.", 120)

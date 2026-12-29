@@ -4,15 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -32,7 +32,7 @@ func newBroker(t *testing.T, open Open, config modelConfig) *Broker {
 
 // brokerHarness runs a broker in front of an endpoint that records every request it gets.
 type brokerHarness struct {
-	state    *State
+	gate     *fakeGate
 	broker   *httptest.Server
 	helper   *Broker
 	endpoint *httptest.Server
@@ -40,19 +40,18 @@ type brokerHarness struct {
 	hits     []string
 }
 
-func newBrokerHarness(t *testing.T, askSeconds uint16) *brokerHarness {
+func newBrokerHarness(t *testing.T, decide func(OpenRequest) Reason) *brokerHarness {
 	t.Helper()
-	h := &brokerHarness{state: NewState()}
+	h := &brokerHarness{gate: newFakeGate(t, decide)}
 	h.endpoint = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
 		h.mu.Lock()
 		h.hits = append(h.hits, r.Method+" "+r.URL.RequestURI()+" "+r.Header.Get("Authorization")+r.Header.Get("X-Api-Key")+r.Header.Get("X-Team"))
 		h.mu.Unlock()
 		w.Write([]byte("ok"))
 	}))
 	t.Cleanup(h.endpoint.Close)
-	h.state.SetPolicy(&Rules{AskSeconds: askSeconds, Models: []Endpoint{{"127.0.0.1", portOf(h.endpoint.URL)}}})
-	_, model := testGate(t, &Gate{State: h.state, Resolve: toLoopback, Dial: dialTCP})
-	h.helper = newBroker(t, model, modelConfig{Providers: []Provider{{ID: "models", BaseURL: h.endpoint.URL + "/v1", APIKey: "real-key", Headers: map[string]string{"X-Team": "+team"}}}})
+	h.helper = newBroker(t, h.gate.open, modelConfig{Providers: []Provider{{ID: "models", BaseURL: h.endpoint.URL + "/v1", APIKey: "real-key", Headers: map[string]string{"X-Team": "+team"}}}})
 	h.broker = httptest.NewServer(h.helper)
 	t.Cleanup(h.broker.Close)
 	return h
@@ -78,7 +77,7 @@ func (h *brokerHarness) reached() []string {
 }
 
 func TestBrokerPassesInferenceWithoutAskingAndReplacesCredentials(t *testing.T) {
-	h := newBrokerHarness(t, 0)
+	h := newBrokerHarness(t, allowAll)
 	calls := [][2]string{{"POST", "chat/completions?x=1"}, {"POST", "completions"}, {"POST", "responses"}, {"POST", "embeddings"}, {"GET", "models"}, {"GET", "models/coder"}}
 	for i, call := range calls {
 		if status := h.call(t, call[0], call[1]); status != 200 {
@@ -87,6 +86,9 @@ func TestBrokerPassesInferenceWithoutAskingAndReplacesCredentials(t *testing.T) 
 		if got, want := h.reached()[i], call[0]+" /v1/"+call[1]+" Bearer real-key+team"; got != want {
 			t.Fatalf("the endpoint saw %q, not %q", got, want)
 		}
+		if got := h.gate.asked(); len(got) != 1 || got[0] != (OpenRequest{Via: viaBroker, Host: "127.0.0.1", Port: portOf(h.endpoint.URL), Provider: "models"}) {
+			t.Fatalf("the gate was asked %+v", got)
+		}
 	}
 	unknown, _ := http.Get(h.broker.URL + "/other/chat/completions")
 	if unknown.StatusCode != http.StatusNotFound {
@@ -94,37 +96,30 @@ func TestBrokerPassesInferenceWithoutAskingAndReplacesCredentials(t *testing.T) 
 	}
 }
 
-func TestBrokerRefusesOtherCallsWithoutQuestions(t *testing.T) {
-	h := newBrokerHarness(t, 0)
+func TestBrokerAsksBeforeOtherCallsAndSendsTheKeyOnlyWhenAllowed(t *testing.T) {
+	answer := reasonDenied
+	h := newBrokerHarness(t, func(request OpenRequest) Reason {
+		if request.Ask {
+			return answer
+		}
+		return reasonNone
+	})
 	// Another path, or an inference path with another method, is not inference.
 	for _, call := range [][2]string{{"GET", "files"}, {"POST", "keys"}, {"DELETE", "models"}, {"GET", "chat/completions"}, {"DELETE", "models/coder"}, {"GET", "models/a/b"}, {"POST", ""}} {
 		if status := h.call(t, call[0], call[1]); status != 403 {
 			t.Fatalf("%s %q answered %d", call[0], call[1], status)
 		}
+		want := OpenRequest{Via: viaBroker, Ask: true, Host: "127.0.0.1", Port: portOf(h.endpoint.URL), Provider: "models", Method: call[0], Path: "/" + call[1]}
+		if got := h.gate.asked(); len(got) != 1 || got[0] != want {
+			t.Fatalf("the gate was asked %+v", got)
+		}
 	}
 	if hits := h.reached(); len(hits) != 0 {
 		t.Fatalf("the endpoint was reached: %v", hits)
 	}
-	if block := lastBlock(h.state); block.Reason != reasonNotInference || block.Method != "POST" || block.Path != "/" || block.Provider != "models" {
-		t.Fatalf("block event %+v", block)
-	}
-}
-
-func TestBrokerAsksBeforeOtherCallsAndSendsTheKeyOnlyWhenAllowed(t *testing.T) {
-	h := newBrokerHarness(t, 5)
-	asked := answerNext(t, h.state, false)
-	if status := h.call(t, "POST", "keys"); status != 403 {
-		t.Fatalf("refused call answered %d", status)
-	}
-	if q := <-asked; q.Method != "POST" || q.Path != "/keys" || q.Via != viaBroker || q.Provider != "models" || q.Model {
-		t.Fatalf("question %+v", q)
-	}
-	asked = answerNext(t, h.state, true)
+	answer = reasonNone
 	if status := h.call(t, "GET", "files"); status != 200 {
 		t.Fatalf("allowed call answered %d", status)
-	}
-	if q := <-asked; q.Path != "/files" {
-		t.Fatalf("question %+v", q)
 	}
 	if hits := h.reached(); len(hits) != 1 || !strings.HasPrefix(hits[0], "GET /v1/files Bearer real-key") {
 		t.Fatalf("endpoint saw %v", hits)
@@ -132,7 +127,7 @@ func TestBrokerAsksBeforeOtherCallsAndSendsTheKeyOnlyWhenAllowed(t *testing.T) {
 }
 
 func TestBrokerRefusesPathTricks(t *testing.T) {
-	h := newBrokerHarness(t, 5)
+	h := newBrokerHarness(t, allowAll)
 	for _, path := range []string{"chat/completions/../../keys", "chat/completions/%2e%2e/%2e%2e/keys", "./chat/completions", "chat//completions", "chat%5ccompletions", "chat/completions%0a"} {
 		request, _ := http.NewRequest("POST", h.broker.URL+"/models/"+path, strings.NewReader("{}"))
 		request.URL.Opaque = "/models/" + path // keep the client from cleaning the path
@@ -146,19 +141,19 @@ func TestBrokerRefusesPathTricks(t *testing.T) {
 			t.Fatalf("%q answered %d %s", path, response.StatusCode, body)
 		}
 	}
-	if events, _, _ := h.state.EventsAfter(0); len(h.reached()) != 0 || len(events) != 0 {
-		t.Fatalf("the gate was asked: %v", events)
+	if asked := h.gate.asked(); len(h.reached()) != 0 || len(asked) != 0 {
+		t.Fatalf("the gate was asked: %v", asked)
 	}
 }
 
-func TestDenyRuleStopsTheModel(t *testing.T) {
-	h := newBrokerHarness(t, 0)
-	h.state.SetPolicy(&Rules{Models: []Endpoint{{"127.0.0.1", portOf(h.endpoint.URL)}}, Deny: []Rule{{Host: "127.0.0.1"}}})
-	if status := h.call(t, "POST", "chat/completions"); status != 403 || len(h.reached()) != 0 {
-		t.Fatalf("answered %d, endpoint saw %v", status, h.reached())
-	}
-	if block := lastBlock(h.state); block.Reason != reasonDenyRule {
-		t.Fatalf("block %+v", block)
+func TestBrokerPassesTheGatesNoOn(t *testing.T) {
+	var reason Reason
+	h := newBrokerHarness(t, func(OpenRequest) Reason { return reason })
+	for want, status := range map[Reason]int{reasonDenyRule: 403, reasonPaused: 403, reasonLookup: 502, reasonConnect: 502} {
+		reason = want
+		if got := h.call(t, "POST", "chat/completions"); got != status || len(h.reached()) != 0 {
+			t.Fatalf("%s answered %d, endpoint saw %v", want.text(0), got, h.reached())
+		}
 	}
 }
 
@@ -211,88 +206,32 @@ func TestConfigSocket(t *testing.T) {
 	}
 }
 
-func TestBrokerThroughUpstreamAndTLS(t *testing.T) {
-	for _, tc := range []struct {
-		name        string
-		tls, bypass bool
-	}{
-		{"HTTP", false, false}, {"HTTPS", true, false}, {"direct HTTP", false, true}, {"direct HTTPS", true, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			origin := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Header.Get("Authorization") != "Bearer model-key" || r.Header.Get("Proxy-Authorization") != "" {
-					t.Error("model endpoint received incorrect credentials")
-				}
-				io.WriteString(w, strings.Repeat("x", 32000))
-			}))
-			defer origin.Close()
-			var ca string
-			if tc.tls {
-				origin.StartTLS()
-				ca = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: origin.Certificate().Raw}))
-			} else {
-				origin.Start()
-			}
-			target, _ := url.Parse(origin.URL)
-			var contacted atomic.Bool
-			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				contacted.Store(true)
-				if r.Method != "CONNECT" || r.Host != target.Host || r.Header.Get("Authorization") != "" || r.Header.Get("Proxy-Authorization") != "Basic dTpw" {
-					t.Error("unexpected tunnel request")
-					w.WriteHeader(http.StatusBadRequest)
-					return
-				}
-				remote, err := net.Dial("tcp", target.Host)
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				client, buf, err := w.(http.Hijacker).Hijack()
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				io.WriteString(client, "HTTP/1.1 200 OK\r\n\r\n")
-				pipe(client, buf.Reader, remote)
-			}))
-			defer upstream.Close()
-			rules := &Rules{Models: []Endpoint{{"127.0.0.1", portOf(origin.URL)}}, Upstream: &Upstream{Endpoint: Endpoint{"127.0.0.1", portOf(upstream.URL)}, Auth: "Basic dTpw"}}
-			if tc.bypass {
-				rules.Bypass = []string{"127.0.0.1"}
-			}
-			s := NewState()
-			s.SetPolicy(rules)
-			// Observe the socket independently of the gate's counters, below TLS.
-			var written atomic.Uint64
-			_, model := testGate(t, &Gate{State: s, Resolve: toLoopback, Dial: func(ctx context.Context, network, address string) (net.Conn, error) {
-				conn, err := dialTCP(ctx, network, address)
-				return observedConn{conn, &written}, err
-			}})
-			broker := newBroker(t, model, modelConfig{Providers: []Provider{{ID: "models", BaseURL: origin.URL, APIKey: "model-key"}}, CA: ca})
-			req := httptest.NewRequest("GET", "/models/models", nil)
-			req.Header.Set("Proxy-Authorization", "Basic untrusted")
-			w := httptest.NewRecorder()
-			broker.ServeHTTP(w, req)
-			if w.Code != 200 || w.Body.Len() != 32000 || contacted.Load() == tc.bypass {
-				t.Fatalf("status %d, contacted upstream %v", w.Code, contacted.Load())
-			}
-			end := s.wait(t, 2)[1]
-			if end.Kind != eventEnd || end.Sent != written.Load() || end.Sent != s.sent() || end.Sent < 100 || end.Received < 32000 {
-				t.Fatalf("end %+v, socket %d, total %d", end, written.Load(), s.sent())
-			}
-		})
+func TestBrokerChecksCertificatesAndCredentials(t *testing.T) {
+	origin := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer model-key" || r.Header.Get("Proxy-Authorization") != "" {
+			t.Error("the endpoint received the wrong credentials")
+		}
+		io.WriteString(w, strings.Repeat("x", 32000))
+	}))
+	origin.Config.ErrorLog = log.New(io.Discard, "", 0) // the refused certificate
+	origin.StartTLS()
+	defer origin.Close()
+	gate := newFakeGate(t, allowAll)
+	call := func(ca string) *httptest.ResponseRecorder {
+		broker := newBroker(t, gate.open, modelConfig{Providers: []Provider{{ID: "models", BaseURL: origin.URL, APIKey: "model-key"}}, CA: ca})
+		request := httptest.NewRequest("GET", "/models/models", nil)
+		request.Header.Set("Proxy-Authorization", "Basic untrusted")
+		w := httptest.NewRecorder()
+		broker.ServeHTTP(w, request)
+		return w
 	}
-}
-
-type observedConn struct {
-	net.Conn
-	written *atomic.Uint64
-}
-
-func (c observedConn) Write(p []byte) (int, error) {
-	n, err := c.Conn.Write(p)
-	c.written.Add(uint64(n))
-	return n, err
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: origin.Certificate().Raw}))
+	if w := call(ca); w.Code != 200 || w.Body.Len() != 32000 {
+		t.Fatalf("answered %d with %d bytes", w.Code, w.Body.Len())
+	}
+	if w := call(""); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "certificate") {
+		t.Fatalf("an unknown certificate: %d %s", w.Code, w.Body)
+	}
 }
 
 func TestChatPassesRequestsAndSaysWhenHelpersAreReady(t *testing.T) {
@@ -335,7 +274,7 @@ func TestChatPassesRequestsAndSaysWhenHelpersAreReady(t *testing.T) {
 
 func TestStreamsArriveAsTheyAreSent(t *testing.T) {
 	release := make(chan struct{})
-	h := newBrokerHarness(t, 0)
+	h := newBrokerHarness(t, allowAll)
 	h.endpoint.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, "data: first\n\n")
 		w.(http.Flusher).Flush()
@@ -350,5 +289,10 @@ func TestStreamsArriveAsTheyAreSent(t *testing.T) {
 	got := make([]byte, 13)
 	if _, err := io.ReadFull(response.Body, got); err != nil || string(got) != "data: first\n\n" {
 		t.Fatalf("got %q, %v", got, err)
+	}
+	// What the gate ends has ended for the agent.
+	h.gate.cut()
+	if _, err := io.ReadAll(response.Body); err == nil || errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the stream went on: %v", err)
 	}
 }

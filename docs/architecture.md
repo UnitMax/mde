@@ -1201,7 +1201,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   connection to its socket file per outgoing connection, sends one message (host, port, and for the model helper
   whether to ask first) and gets "opened" or a reason. After that the socket carries the connection's bytes. The gate
   knows who asks by the socket file, which is mounted only into that helper's container. The messages are short and
-  binary (`sandbox/proxy/wire.go`, `src/main/sandbox/gate-wire.ts`; `testdata/wire.json` holds both to the same bytes),
+  binary (`sandbox/proxy/wire.go`, `src/main/sandbox/gate-wire.ts`; `sandbox/proxy/testdata/wire.json` has examples),
   so that the gate has little to read.
 - **The proof.** The gate (`sandbox/gate/src/`) is written in SPARK, a part of Ada whose tools prove statements about
   the code for every input. `gate-rules.ads` says what the rules mean and `gate-state.ads` when the network may be used.
@@ -1209,8 +1209,14 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   All network calls are in `gate-net.adb` and `gate_net.c`. They are not proved; `gate-net.ads` says what is assumed
   about them, and what the rest of the gate has to prove before each call. `gate-service.adb` is the one loop: it waits,
   looks at the clock, handles MDE's messages and then the connections, one thing at a time. It has no threads, takes no
-  memory while it runs and has room for 272 connections. `npm run gate` repeats the proof, compares the gate with an
-  older one in Go (still in `sandbox/proxy`, only for that) and breaks the code on purpose in ways the proof has to notice.
+  memory while it runs and has room for 272 connections. `npm run gate` repeats the proof, breaks the code on
+  purpose in ways the proof has to notice, and tests the gate from outside. CI does the same when the gate changes and
+  before a release (`.github/workflows/gate.yml`), and runs the tests on ARM too.
+- **What the proof cannot say** is whether a definition means the right thing, such as which addresses are local. For
+  that `sandbox/proxy/rules_test.go` has the rules a second time, in Go and written differently, and random questions
+  have to get the same answer from both. The other `gate_*_test.go` files start the gate and use it the way MDE and the
+  helpers do, with real connections, a DNS server and an upstream proxy of the test's own. The helpers' own tests use a
+  stand-in for the gate, so they need neither Docker nor the compiler.
 - **Pipes instead of ports.** Nothing of a sandbox listens on this computer. `SandboxHost.open` keeps a Docker command
   running (through `wsl.exe` on Windows) and uses its input and output. `GateLink` speaks the gate's messages over
   the control link, whose container is made with the others and runs only while MDE is connected. `ChatPipe` is a

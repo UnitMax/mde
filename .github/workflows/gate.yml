@@ -1,0 +1,131 @@
+name: Sandbox gate
+
+# Proves the sandbox's gate again, on every change to it and before every release (build-release.yml calls this). The
+# proof takes much longer than the other checks, so CI (ci.yml) does not run it for changes elsewhere.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - 'sandbox/**'
+      - 'scripts/gate.mjs'
+      - 'scripts/sandbox-gate-compiler.mjs'
+      - 'scripts/build-sandbox-proxy.mjs'
+      - '.github/workflows/gate.yml'
+  pull_request:
+    paths:
+      - 'sandbox/**'
+      - 'scripts/gate.mjs'
+      - 'scripts/sandbox-gate-compiler.mjs'
+      - 'scripts/build-sandbox-proxy.mjs'
+      - '.github/workflows/gate.yml'
+  workflow_call:
+    inputs:
+      ref:
+        description: The commit to check
+        type: string
+        required: true
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # "prove" is the proof itself. "breaks" makes mistakes on purpose, each of which the proof has to notice.
+  proof:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [prove, breaks]
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+
+      - name: Run it
+        env:
+          PART: ${{ matrix.part }}
+        run: node scripts/gate.mjs "$PART"
+
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24.21.0'
+          package-manager-cache: false
+
+      - name: Test the gate from outside
+        run: node scripts/gate.mjs test
+
+      - name: Compile the gate for ARM
+        run: node scripts/sandbox-gate-compiler.mjs arm64 "$RUNNER_TEMP/gate-arm64"
+
+      - name: Upload it for the ARM computer
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-tests-arm64
+          path: ${{ runner.temp }}/gate-arm64
+          if-no-files-found: error
+          retention-days: 1
+
+  # The compiler only runs on x86-64, so this tests what the job before compiled.
+  test-arm:
+    needs: test
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read # for the compiled gate
+    steps:
+      - name: Check out the commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.25.14'
+          cache: false
+
+      - name: Fetch the gate compiled for ARM
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name gate-tests-arm64 --dir "$RUNNER_TEMP/gate"
+          chmod +x "$RUNNER_TEMP"/gate/gate_*
+
+      - name: Test it
+        working-directory: sandbox/proxy
+        run: |
+          export GATE_CHECK="$RUNNER_TEMP/gate/gate_check" GATE_MAIN="$RUNNER_TEMP/gate/gate_main"
+          go test -count=1 -v -run '^Test(Gate|Rules)' . | tee "$RUNNER_TEMP/output"
+          ! grep -e '--- SKIP' "$RUNNER_TEMP/output"

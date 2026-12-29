@@ -1,8 +1,8 @@
 import type { SandboxNetworkEvent } from '@shared/sandbox'
 
 /**
- * The messages between MDE and a sandbox's gate; sandbox/proxy/wire.go is the other end and describes the format.
- * sandbox/proxy/testdata/wire.json holds both to the same bytes.
+ * The messages between MDE and a sandbox's gate. sandbox/gate/src/gate-messages.ads has the gate's side and describes
+ * the format. This and the gate's tests are checked with the examples in sandbox/proxy/testdata/wire.json.
  */
 export const GATE_PROTOCOL = 1
 const MAX_MESSAGE = 16_384

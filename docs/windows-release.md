@@ -27,13 +27,14 @@ The [Build release draft workflow](../.github/workflows/build-release.yml) build
 Windows x64 natively on `windows-2025` alongside the macOS ARM64 DMG when it is run by
 hand on the default branch. The version in `package.json` and both root version fields in
 `package-lock.json` must agree; the tag `v<version>` is made by the workflow, on the
-built commit, once both builds pass.
+built commit, once both builds and the proof of the sandbox's gate pass.
 
-Both platform jobs use the same pinned Go toolchain as CI to build the Linux sandbox proxy for amd64 and arm64.
+A job on Linux builds the sandbox's gate and helpers for amd64 and arm64, and both platform jobs package those.
+Another repeats the proof of the gate ([gate.yml](../.github/workflows/gate.yml)).
 Both platform jobs run tests, the dependency audit, license checks, typechecking,
 and the package audit with publishing explicitly disabled. The Windows job extracts
 the ZIP and checks all files against the audited `win-unpacked` tree, including
-both proxy binaries and the required ConPTY files. After both builds succeed, a final job verifies their
+the gate, the helpers and the required ConPTY files. After both builds and the proof succeed, a final job verifies their
 checksums and attaches the ZIP, DMG, SHA-256 checksum files, `LICENSE`, and
 `THIRD_PARTY_NOTICES.md` to one draft GitHub Release for that tag. It never publishes
 it. Review the draft and complete the Windows behavior checks below before manually

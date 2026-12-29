@@ -1,9 +1,13 @@
 // Compiles programs of the SPARK gate (sandbox/gate) with a pinned compiler in Docker, the same way for the gate MDE
 // ships and for the one `npm run gate` tests.
+//
+//   node scripts/sandbox-gate-compiler.mjs arm64 <folder>
+//
+// compiles what the tests in sandbox/proxy need, for a computer that cannot run the compiler itself (CI's ARM one).
 import { execFile, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const gate = join(dirname(dirname(fileURLToPath(import.meta.url))), 'sandbox', 'gate')
@@ -38,4 +42,17 @@ export async function compileGate(output, programs) {
   ])))
   const failed = results.filter((result) => !result.ok)
   if (failed.length) throw new Error(failed.map((result) => result.output).join('\n'))
+}
+
+/** The gate and the program that answers questions about its rules, as the tests in sandbox/proxy use them. */
+export const compileForTests = (arch, output) =>
+  compileGate(output, ['gate_check', 'gate_main'].map((main) => ({ arch, main, name: main })))
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const [arch, output] = process.argv.slice(2)
+  if (!output) {
+    console.error('usage: node scripts/sandbox-gate-compiler.mjs amd64|arm64 <folder>')
+    process.exit(2)
+  }
+  await compileForTests(arch, resolve(output))
 }

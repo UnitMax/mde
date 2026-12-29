@@ -113,15 +113,15 @@ Sandbox threads run only in WSL on Windows for now (not on macOS). They need Doc
 with your user in the `docker` group, and a Linux OpenCode there. Building MDE builds the sandbox's gate and
 helpers (`npm run sandbox-proxy`), which needs Docker on the building computer; set `MDE_SKIP_SANDBOX_PROXY=1`
 to build without them (this also deletes binaries left from an earlier build, so none are packaged). CI checks
-the proxy and the live sandbox in separate Linux jobs. To repeat them locally, run `go vet ./...` and `go test
+the helpers and the live sandbox in separate Linux jobs. To repeat them locally, run `go vet ./...` and `go test
 -race -count=1 ./...` in `sandbox/proxy`. From the repository root, run `npm run sandbox-proxy` and then
 `MDE_SANDBOX_LIVE=1 npx --no-install vitest run test/sandbox-live.test.ts` with Docker Engine and Linux
 OpenCode available. The live tests use a local model fixture.
 
 The sandbox's gate, the only part with a network, is written in SPARK (`sandbox/gate`), so that its rules are proved
-and not only tested. `npm run gate` repeats the proof, compares the gate with an older one in Go and checks that the
-proof notices mistakes made on purpose. It needs Docker on x86-64 Linux, downloads about 1 GB of tools the first time
-and takes about 8 minutes on 20 cores. The promises are in `sandbox/gate/src/gate-promises.ads`, and what is assumed
+and not only tested. `npm run gate` repeats the proof, tests the gate from outside and checks that the proof notices
+mistakes made on purpose. It needs Docker on x86-64 Linux, downloads about 1 GB of tools the first time and takes
+about 8 minutes on 20 cores; `npm run gate -- test` runs only the tests, in under a minute. The promises are in `sandbox/gate/src/gate-promises.ads`, and what is assumed
 about the network in `gate-net.ads`.
 
 New sandboxes use the model list in Settings. When you join an existing sandbox, the picker shows its own
@@ -187,11 +187,14 @@ The [CI workflow](.github/workflows/ci.yml) runs on every push and pull request:
 notices, typecheck and the test suite on Linux, the test suite on native Windows, and the
 dependency audit as its own job. It builds nothing.
 
+The [Sandbox gate workflow](.github/workflows/gate.yml) runs `npm run gate` when something under `sandbox/` or its
+scripts changed, and before every release. It also tests the gate on an ARM computer.
+
 The [Build release draft workflow](.github/workflows/build-release.yml) is started by hand
 and builds a release from the head of the default branch. It reads the version from
 `package.json`, checks that `package-lock.json` (both fields) agrees and that the tag
 `v<version>` is free, then builds Windows x64 on `windows-2025` and macOS ARM64 on `macos-15`
-in parallel, using Node 24.21.0 and locked dependencies. Both jobs run the full test suite,
+in parallel, using Node 24.21.0 and locked dependencies, while the proof of the sandbox's gate runs. Both jobs run the full test suite,
 dependency audit, license checks, typechecking, compilation, packaging, and packaged-output
 audit. Windows uses the existing `node-pty` prebuilds; macOS rebuilds the native module.
 Packaging explicitly disables publishing.

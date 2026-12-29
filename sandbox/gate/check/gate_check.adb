@@ -1,5 +1,5 @@
 --  Lets tests ask the gate's rules questions over standard input and output, framed like the gate's messages.
---  sandbox/proxy/spark_test.go is the other end. It is not part of the gate.
+--  sandbox/proxy/gate_rules_test.go is the other end. It is not part of the gate.
 with Ada.Streams;               use Ada.Streams;
 with Ada.Streams.Stream_IO;     use Ada.Streams.Stream_IO;
 with Interfaces;                use Interfaces;

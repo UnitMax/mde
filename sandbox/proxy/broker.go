@@ -240,6 +240,9 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "The inference endpoint could not be reached: "+err.Error(), http.StatusBadGateway)
 		},
 	}
+	// Otherwise Go closes the request's body when the answer begins. The transport may still be about to look for the
+	// body's end then, and would take a good answer for a failed request.
+	_ = http.NewResponseController(w).EnableFullDuplex()
 	proxy.ServeHTTP(w, r.WithContext(ctx))
 }
 

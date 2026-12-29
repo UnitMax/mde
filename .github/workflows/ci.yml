@@ -87,6 +87,7 @@ jobs:
       - name: Audit dependencies against the lockfile
         run: npm run audit:deps
 
+  # The sandbox's helpers. The gate itself has a workflow of its own (gate.yml).
   sandbox-proxy:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -102,7 +103,7 @@ jobs:
           go-version: '1.25.14'
           cache: false
 
-      - name: Check the proxy and run its tests with the race detector
+      - name: Check the helpers and run their tests with the race detector
         working-directory: sandbox/proxy
         run: |
           go vet ./...
@@ -140,7 +141,7 @@ jobs:
           tar -xzf opencode.tar.gz -C "$HOME/.local/bin" opencode
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Install dependencies and build the proxy
+      - name: Install dependencies and build the gate and its helpers
         run: |
           npm ci --no-audit
           npm run sandbox-proxy
