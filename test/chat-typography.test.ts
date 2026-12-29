@@ -33,10 +33,15 @@ describe('Inbox chat typography', () => {
   })
 
   it('keeps list items close and sizes headings apart', () => {
-    expect(rule('.chat-markdown li > p,\n  .chat-markdown li > ul,\n  .chat-markdown li > ol')).toContain('margin: 0.2em 0')
+    expect(rule('.chat-markdown :is(li, li > div) > :is(p, ul, ol)')).toContain('margin: 0.2em 0')
     // In rem: 16px each, against the 14px words of a reply.
     const sizes = ['h1', 'h2', 'h3'].map((tag) => 16 * Number(/font-size: ([\d.]+)rem/.exec(rule(`.chat-markdown ${tag}`))![1]))
     expect(sizes[0]! > sizes[1]! && sizes[1]! > sizes[2]! && sizes[2]! > 14).toBe(true)
+  })
+
+  it('lines a task up with its checkbox', () => {
+    expect(rule(".markdown-prose ul[data-type='taskList'] > li > label")).toContain('height: 1lh')
+    expect(rule(".markdown-prose ul[data-type='taskList'] > li > div > :first-child")).toContain('margin-top: 0')
   })
 
   it('dims the words of a reply and brightens its headings and bold, leaving inline code in the text color', () => {

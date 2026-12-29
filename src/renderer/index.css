@@ -430,17 +430,12 @@
     padding-left: 0;
   }
 
-  .todo-description ul[data-type='taskList'] li {
+  .todo-description .markdown-prose ul[data-type='taskList'] > li {
     margin: 0.125rem 0;
   }
 
   .todo-description .markdown-prose li p {
     margin: 0;
-  }
-
-  .todo-description .markdown-prose ul[data-type='taskList'] li > label {
-    margin-top: 0.1875rem;
-    line-height: 0;
   }
 
   .todo-description ul[data-type='taskList'] input {
@@ -843,9 +838,8 @@
     }
   }
 
-  .chat-markdown li > p,
-  .chat-markdown li > ul,
-  .chat-markdown li > ol {
+  /* The text of a task is in a div beside its checkbox. */
+  .chat-markdown :is(li, li > div) > :is(p, ul, ol) {
     margin: 0.2em 0;
   }
 
@@ -904,7 +898,7 @@
     margin: 0.4rem 0;
   }
 
-  .chat-quote-markdown .chat-markdown li > :is(p, ul, ol) {
+  .chat-quote-markdown .chat-markdown :is(li, li > div) > :is(p, ul, ol) {
     margin: 0.1em 0;
   }
 
@@ -1195,20 +1189,41 @@
     padding-left: 0.25rem;
   }
 
-  .markdown-prose ul[data-type='taskList'] li {
+  /* Only the tasks themselves: a plain list inside a task keeps its bullets. */
+  .markdown-prose ul[data-type='taskList'] > li {
     display: flex;
     gap: 0.5rem;
     align-items: flex-start;
   }
 
-  .markdown-prose ul[data-type='taskList'] li > label {
-    margin-top: 0.2rem;
+  .markdown-prose ul[data-type='taskList'] > li + li {
+    margin-top: 0.5rem;
+  }
+
+  .chat-markdown ul[data-type='taskList'] > li + li {
+    margin-top: 0.3em;
+  }
+
+  /* As tall as a line of the text, so the checkbox is centered on the first one at any text size. */
+  .markdown-prose ul[data-type='taskList'] > li > label {
+    display: flex;
+    align-items: center;
+    height: 1lh;
     flex-shrink: 0;
   }
 
-  .markdown-prose ul[data-type='taskList'] li > div {
+  .markdown-prose ul[data-type='taskList'] > li > div {
     flex: 1;
     min-width: 0;
+  }
+
+  /* Margins do not collapse out of a flex item: left in, they would push the text below its checkbox. */
+  .markdown-prose ul[data-type='taskList'] > li > div > :first-child {
+    margin-top: 0;
+  }
+
+  .markdown-prose ul[data-type='taskList'] > li > div > :last-child {
+    margin-bottom: 0;
   }
 
   .markdown-preview .mermaid-diagram {
