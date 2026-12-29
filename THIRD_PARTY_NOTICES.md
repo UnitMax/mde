@@ -198,7 +198,8 @@ The other themes adapt the color palettes of the projects below, which publish t
 | Dracula | Dracula | https://github.com/dracula/dracula-theme | MIT |
 | Nord | Nord | https://github.com/nordtheme/nord | MIT |
 | One Dark | One Dark (Atom) | https://github.com/atom/one-dark-syntax | MIT |
-| T3 Light | T3 Code | https://github.com/pingdotgg/t3code | MIT |
+| Neutral Light | T3 Code | https://github.com/pingdotgg/t3code | MIT |
+| Neutral Dark | T3 Code | https://github.com/pingdotgg/t3code | MIT |
 | VS Code Light | Visual Studio Code | https://github.com/microsoft/vscode | MIT |
 | One Light | One Light (Atom) | https://github.com/atom/one-light-syntax | MIT |
 | Vitesse Light | Vitesse | https://github.com/antfu/vscode-theme-vitesse | MIT |
@@ -459,11 +460,11 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### T3 Code
 
-Themes: T3 Light
+Themes: Neutral Light and Neutral Dark
 
 Source: https://github.com/pingdotgg/t3code
 
-What MDE changed: The default light appearance of T3 Code: its zinc grays, blue primary and status colors (Tailwind CSS shades). The terminal colors are derived from the same Tailwind shades, and the muted and faint text grays are darkened slightly so they reach MDE's contrast floors.
+What MDE changed: Both themes started from the default light and dark appearances of T3 Code and have been redesigned since: MDE chose new grays, a petrol accent in place of the blue, and its own status, terminal and code colors. What remains is the general approach of quiet, neutral surfaces.
 
 ~~~text
 MIT License

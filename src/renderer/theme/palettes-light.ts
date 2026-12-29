@@ -300,54 +300,67 @@ export const GRUVBOX_LIGHT: ApplicationThemeOption = {
   }
 }
 
-export const T3_LIGHT: ApplicationThemeOption = {
-  id: 't3-light',
-  label: 'T3 Light',
+/*
+ * Neutral Light and its sibling Neutral Dark share one idea: the conversation is a lit sheet and the panels around it
+ * step back, in a soft gray. The hues are the same in both, and the colors of code are equally light, so
+ * none stands out by accident.
+ */
+export const NEUTRAL_LIGHT: ApplicationThemeOption = {
+  id: 'neutral-light',
+  label: 'Neutral Light',
   mode: 'light',
   source: 't3-code',
   minimumContrastRatio: LIGHT_MINIMUM_CONTRAST,
   application: {
-    bg: '#fcfcfc',
-    panel: '#fafafa',
+    bg: '#ffffff',
+    panel: '#f3f4f5',
     elevated: '#ffffff',
-    hover: '#f4f4f5',
-    active: '#e4e4e7',
-    line: '#e4e4e7',
-    lineStrong: '#d4d4d8',
-    fg: '#18181b',
-    fgMuted: '#6f6f79',
-    fgSubtle: '#8d8d96',
-    accent: '#1b4ed8',
-    accentHover: '#193cb8',
+    hover: '#ebeced',
+    active: '#e0e1e1',
+    line: '#e2e3e4',
+    lineStrong: '#cdcecf',
+    fg: '#1b1c1d',
+    fgMuted: '#666869',
+    fgSubtle: '#808283',
+    accent: '#026a8b',
+    accentHover: '#025873',
     accentFg: '#ffffff',
-    ok: '#007a55',
-    warn: '#bb4d00',
-    danger: '#c10007',
-    scrollbarHover: '#9f9fa9',
-    shade: '#18181b'
+    ok: '#187c49',
+    warn: '#aa5f04',
+    danger: '#c2272d',
+    scrollbarHover: '#9d9ea0',
+    shade: '#1b1c1d'
   },
   terminal: {
-    background: '#fcfcfc',
-    foreground: '#18181b',
-    cursor: '#26384e',
-    cursorAccent: '#fcfcfc',
-    selectionBackground: '#c9d6ea',
-    black: '#18181b',
-    red: '#c10007',
-    green: '#007a55',
-    yellow: '#bb4d00',
-    blue: '#1447e6',
-    magenta: '#8200db',
-    cyan: '#007595',
-    white: '#52525c',
-    brightBlack: '#71717b',
-    brightRed: '#9f0712',
-    brightGreen: '#006045',
-    brightYellow: '#973c00',
-    brightBlue: '#193cb8',
-    brightMagenta: '#6e11b0',
-    brightCyan: '#005f78',
-    brightWhite: '#3f3f46'
+    background: '#ffffff',
+    foreground: '#1b1c1d',
+    cursor: '#026a8b',
+    cursorAccent: '#ffffff',
+    selectionBackground: '#c4e4f3',
+    black: '#1b1c1d',
+    red: '#ab413e',
+    green: '#027e47',
+    yellow: '#8d5e05',
+    blue: '#2769b7',
+    magenta: '#814ea4',
+    cyan: '#047781',
+    white: '#545557',
+    brightBlack: '#707273',
+    brightRed: '#932b2a',
+    brightGreen: '#036639',
+    brightYellow: '#734c02',
+    brightBlue: '#0c54a0',
+    brightMagenta: '#6d398e',
+    brightCyan: '#036169',
+    brightWhite: '#3c3d3f'
+  },
+  syntax: {
+    keyword: '#774897',
+    string: '#037441',
+    number: '#8a5100',
+    function: '#2460a8',
+    type: '#076d76',
+    property: '#384352'
   }
 }
 

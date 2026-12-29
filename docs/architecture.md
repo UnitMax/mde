@@ -728,7 +728,7 @@ for each filter that is on (Unread, Parked, the project) sits under the row with
 (`InboxMoreMenu`) holds the display switches **Preview line** and **Git changes**, and **Suggest next message** for
 the message box. Settings → Inbox has the same switches.
 
-**Sidebar foot.** Under the thread list, as T3 Code has it, are the tools used now and then (`InboxSidebarTools`):
+**Sidebar foot.** Under the thread list are the tools used now and then (`InboxSidebarTools`):
 **Projects** (the project manager), **Sandboxes**, **Automations** (a dot while any are on), **Usage** and **Live view**,
 and at the right end MDE's **Settings** (`SettingsButton`), which the left sidebar has at its foot in every view.
 
@@ -3247,12 +3247,17 @@ button keeps its fixed red.
 
 ### Themes
 
-There are nineteen application themes in two groups, which the Appearance setting lists as Dark and Light with a
-small swatch of each (panel, working area, accent). Dark: Slate, Ember, Frost, High contrast, Catppuccin Mocha,
-Tokyo Night, Dracula, Nord, One Dark and Gruvbox Dark. Light: T3 Light, VS Code Light, One Light, Vitesse Light,
+There are twenty application themes in two groups, which the Appearance setting lists as Dark and Light with a
+small swatch of each (panel, working area, accent). Dark: Slate, Ember, Frost, High contrast, Neutral Dark, Catppuccin Mocha,
+Tokyo Night, Dracula, Nord, One Dark and Gruvbox Dark. Light: Neutral Light, VS Code Light, One Light, Vitesse Light,
 GitHub Light, Solarized Light, Catppuccin Latte, Gruvbox Light and High contrast light. The first four are neutral
 white and gray grounds; Solarized, Catppuccin Latte and Gruvbox Light are warmer. The choice is saved with the terminal settings; an id that is no longer
 known falls back to Slate.
+
+Neutral Light and Neutral Dark are a pair built on one idea: the conversation is a lit sheet (`bg`) and the panels
+around it step back, to a soft gray on the light theme and a deeper one on the dark. Both use the same hues, with a
+petrol accent that is neither a status color nor a code keyword's, and their code colors are equally light, so none
+stands out by accident. The dark ground is a dark gray rather than black, so that shadows and code blocks show.
 
 A theme (`src/renderer/theme/`) is a `mode` (`dark` or `light`), 18 application colors, a 16-color terminal
 palette with foreground, background, cursor and selection, and optionally its own syntax colors. Applying it sets
@@ -3358,7 +3363,7 @@ Notifications → Toasts turns them off (on by default). There is no history: a 
   over the loaded conversation, so a match across pages is recognized once both records are loaded.
 
   **Notices at the end of a turn** (`ChatNotice`): an assistant response's error and the run-ending notes ("Stopped",
-  a failed run) are one line each, as T3 Code draws them, not boxes: an icon and the text, coloured by how serious it
+  a failed run) are one line each, not boxes: an icon and the text, coloured by how serious it
   is, never by who said it. Grey is what the person did (OpenCode's `aborted` "Step interrupted", MDE's "Stopped"),
   amber what passes (an OpenCode `provider.*-limit` or `provider.quota` error), red a failure (anything else, or an
   error with no type; `errorTone` in `service/parse.ts`). Who said it ("OpenCode" or "MDE") sits quietly at the end,

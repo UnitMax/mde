@@ -549,3 +549,66 @@ export const GRUVBOX_DARK: ApplicationThemeOption = {
     property: '#8ec07c'
   }
 }
+
+/*
+ * Neutral Dark and its sibling Neutral Light share one idea: the conversation is a lit sheet and the panels around it
+ * step back, in a deeper gray. The hues are the same in both, and the colors of code are equally light, so
+ * none stands out by accident.
+ */
+export const NEUTRAL_DARK: ApplicationThemeOption = {
+  id: 'neutral-dark',
+  label: 'Neutral Dark',
+  mode: 'dark',
+  source: 't3-code',
+  application: {
+    bg: '#111213',
+    panel: '#0b0c0d',
+    elevated: '#1a1b1c',
+    hover: '#222324',
+    active: '#2d2e2f',
+    line: '#28292a',
+    lineStrong: '#393b3c',
+    fg: '#ecedee',
+    fgMuted: '#a6a8a9',
+    fgSubtle: '#7c7d7f',
+    accent: '#64c1e9',
+    accentHover: '#87d3f5',
+    accentFg: '#0a0b0c',
+    ok: '#6cd092',
+    warn: '#f0ba59',
+    danger: '#f47b74',
+    scrollbarHover: '#545557',
+    shade: '#000000'
+  },
+  terminal: {
+    background: '#111213',
+    foreground: '#ecedee',
+    cursor: '#64c1e9',
+    cursorAccent: '#111213',
+    selectionBackground: '#1d4252',
+    black: '#2d2e2f',
+    red: '#f28881',
+    green: '#5ec386',
+    yellow: '#da9e3f',
+    blue: '#70adfb',
+    magenta: '#c493e8',
+    cyan: '#04c1d0',
+    white: '#cdcecf',
+    brightBlack: '#7c7d7f',
+    brightRed: '#ffb0a9',
+    brightGreen: '#91dbab',
+    brightYellow: '#eebe7c',
+    brightBlue: '#a2caff',
+    brightMagenta: '#dbb5f8',
+    brightCyan: '#6fdae6',
+    brightWhite: '#f9fafb'
+  },
+  syntax: {
+    keyword: '#d3b1ed',
+    string: '#91d3a8',
+    number: '#eab583',
+    function: '#9ac4fb',
+    type: '#75d2dd',
+    property: '#c7d6e8'
+  }
+}

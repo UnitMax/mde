@@ -38,6 +38,12 @@ afterEach(() => {
 describe('terminal settings', () => {
   const available = listTerminalFonts((family) => family === 'JetBrains Mono')
 
+  it('falls back to Slate for a theme id it no longer knows, and keeps every other setting', () => {
+    const fonts = [{ label: 'System monospace', family: 'monospace' }]
+    const saved = { ...defaultTerminalSettings(fonts), size: 16, terminalCards: true, linkClick: 'mde', searchParkedThreads: true }
+    expect(resolveTerminalSettings({ ...saved, theme: 'no-longer-known' }, fonts)).toEqual({ ...saved, theme: 'slate' })
+  })
+
   it('keeps the curated list limited to installed fonts and includes the system fallback', () => {
     expect(available.map((option) => option.family)).toEqual(['JetBrains Mono', 'monospace'])
   })

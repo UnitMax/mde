@@ -56,12 +56,12 @@ describe('theme registry', () => {
   it('lists every theme once, dark ones and light ones apart', () => {
     const ids = APPLICATION_THEMES.map((theme) => theme.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(ids).toHaveLength(19)
+    expect(ids).toHaveLength(20)
     expect(DARK_THEMES.every((theme) => theme.mode === 'dark')).toBe(true)
     expect(LIGHT_THEMES.every((theme) => theme.mode === 'light')).toBe(true)
     expect(DARK_THEMES.length + LIGHT_THEMES.length).toBe(APPLICATION_THEMES.length)
     expect(LIGHT_THEMES.map((theme) => theme.id)).toEqual([
-      't3-light',
+      'neutral-light',
       'vscode-light',
       'one-light',
       'vitesse-light',
@@ -96,7 +96,8 @@ describe('theme registry', () => {
       'gruvbox-light': 'gruvbox',
       'github-light': 'github',
       'solarized-light': 'solarized',
-      't3-light': 't3-code',
+      'neutral-light': 't3-code',
+      'neutral-dark': 't3-code',
       'vscode-light': 'vscode',
       'one-light': 'one-light',
       'vitesse-light': 'vitesse'
@@ -222,6 +223,29 @@ describe('legibility', () => {
   })
 })
 
+describe('the Neutral pair', () => {
+  const pair = [getApplicationTheme('neutral-light'), getApplicationTheme('neutral-dark')]
+
+  it('lights the conversation more than the panels around it', () => {
+    for (const { application } of pair) {
+      expect(luminance(application.bg)).toBeGreaterThan(luminance(application.panel))
+      expect(contrast(application.bg, application.panel)).toBeGreaterThan(1.04)
+    }
+  })
+
+  it('keeps the code colors about equally strong against the ground', () => {
+    for (const theme of pair) {
+      const { property: _quiet, ...colors } = getSyntaxPalette(theme)
+      const ratios = Object.values(colors).map((color) => contrast(color, theme.application.bg))
+      expect(Math.max(...ratios) / Math.min(...ratios)).toBeLessThan(1.25)
+    }
+  })
+
+  it('reads its links as text', () => {
+    for (const { application } of pair) expect(contrast(application.accent, application.bg)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
 describe('light themes in the terminal', () => {
   it('lift faint text, and dark themes lift only the colors their ground would swallow', () => {
     for (const theme of LIGHT_THEMES) expect(getTerminalMinimumContrastRatio(theme.id)).toBeGreaterThanOrEqual(4.5)
@@ -255,7 +279,7 @@ describe('chat text', () => {
   it('dims a bright theme as before and a soft one less', () => {
     expect(getChatTextMix(getApplicationTheme('ember')).text).toBe(82)
     expect(getChatTextMix(getApplicationTheme('one-dark')).text).toBe(100)
-    expect(getChatTextMix(getApplicationTheme('t3-light')).text).toBe(90)
+    expect(getChatTextMix(getApplicationTheme('neutral-light')).text).toBe(90)
   })
 
   it('hands the shares to the page', () => {

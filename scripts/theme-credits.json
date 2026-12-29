@@ -109,13 +109,14 @@
       "key": "t3-code",
       "name": "T3 Code",
       "themes": [
-        { "id": "t3-light", "label": "T3 Light" }
+        { "id": "neutral-light", "label": "Neutral Light" },
+        { "id": "neutral-dark", "label": "Neutral Dark" }
       ],
       "url": "https://github.com/pingdotgg/t3code",
       "license": "MIT",
       "copyright": "Copyright (c) 2026 T3 Tools Inc.",
       "licenseFile": "themes/t3-code-LICENSE",
-      "changes": "The default light appearance of T3 Code: its zinc grays, blue primary and status colors (Tailwind CSS shades). The terminal colors are derived from the same Tailwind shades, and the muted and faint text grays are darkened slightly so they reach MDE's contrast floors."
+      "changes": "Both themes started from the default light and dark appearances of T3 Code and have been redesigned since: MDE chose new grays, a petrol accent in place of the blue, and its own status, terminal and code colors. What remains is the general approach of quiet, neutral surfaces."
     },
     {
       "key": "vscode",

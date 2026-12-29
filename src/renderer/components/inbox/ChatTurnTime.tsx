@@ -24,7 +24,7 @@ function Dot(): JSX.Element {
 }
 
 /**
- * The line that opens a finished turn, as Codex and T3 Code show it: how long the agent worked on it and, when
+ * The line that opens a finished turn: how long the agent worked on it and, when
  * OpenCode's numbers allow it, how fast the model generated, over a hairline that sets the answer apart. It also
  * counts the tool calls, and opens and shuts the work it folds away (`onToggle`): shut, only the answer stays under it.
  */

@@ -63,7 +63,7 @@ export function Sidebar(): JSX.Element {
         <div className="flex shrink-0 border-t border-line px-2 py-1 empty:hidden"><WslResourceMeter /></div>
       )}
 
-      {/* The Inbox's tools on the left, MDE's settings on the right, as T3 Code has them. */}
+      {/* The Inbox's tools on the left, MDE's settings on the right. */}
       <div data-testid="inbox-sidebar-footer" className="flex shrink-0 items-center gap-0.5 border-t border-line px-2 py-1.5">
         <InboxSidebarTools />
         <SettingsButton className="ml-auto" />

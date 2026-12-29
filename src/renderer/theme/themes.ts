@@ -7,6 +7,7 @@ import {
   FROST,
   GRUVBOX_DARK,
   HIGH_CONTRAST,
+  NEUTRAL_DARK,
   NORD,
   ONE_DARK,
   SLATE,
@@ -17,9 +18,9 @@ import {
   GITHUB_LIGHT,
   GRUVBOX_LIGHT,
   HIGH_CONTRAST_LIGHT,
+  NEUTRAL_LIGHT,
   ONE_LIGHT,
   SOLARIZED_LIGHT,
-  T3_LIGHT,
   VITESSE_LIGHT,
   VSCODE_LIGHT
 } from './palettes-light'
@@ -48,6 +49,7 @@ export const DARK_THEMES: readonly ApplicationThemeOption[] = [
   EMBER,
   FROST,
   HIGH_CONTRAST,
+  NEUTRAL_DARK,
   CATPPUCCIN_MOCHA,
   TOKYO_NIGHT,
   DRACULA,
@@ -58,7 +60,7 @@ export const DARK_THEMES: readonly ApplicationThemeOption[] = [
 
 /** The light themes in the order the settings list them. */
 export const LIGHT_THEMES: readonly ApplicationThemeOption[] = [
-  T3_LIGHT,
+  NEUTRAL_LIGHT,
   VSCODE_LIGHT,
   ONE_LIGHT,
   VITESSE_LIGHT,

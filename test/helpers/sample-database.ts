@@ -93,7 +93,7 @@ export async function fillSample(db: Database): Promise<void> {
   db.saveSetting(ZOOM_SETTING, 1.2)
   const window = new WindowSettingsStore(db)
   window.save('mde.inbox-previews', 'on')
-  window.save('mde.terminal-settings', '{"theme":"t3-light"}')
+  window.save('mde.terminal-settings', '{"theme":"neutral-light"}')
 }
 
 /** All that the stores find in a database, as plain JSON. */

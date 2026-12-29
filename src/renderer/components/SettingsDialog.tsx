@@ -205,7 +205,7 @@ export function SettingsDialog(): JSX.Element {
     appearance: () => (
       <SettingsPage title="Appearance" description="How MDE looks. Changes apply at once." searching={searching} icon={<Palette aria-hidden className="h-3.5 w-3.5" />}>
         <SettingsGroup title="Theme">
-          <SettingsBlock title="Application theme" keywords="theme light dark colours colors mode t3 vs code one vitesse github solarized catppuccin gruvbox nord dracula tokyo night slate ember frost high contrast">
+          <SettingsBlock title="Application theme" keywords="theme light dark colours colors mode neutral vs code one vitesse github solarized catppuccin gruvbox nord dracula tokyo night slate ember frost high contrast">
             <div className="p-4"><ThemePicker value={settings.theme} onChange={(theme) => updateSettings({ theme })} /></div>
           </SettingsBlock>
         </SettingsGroup>
