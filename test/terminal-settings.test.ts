@@ -303,21 +303,21 @@ describe('terminal settings', () => {
     expect(values.get('color-scheme')).toBe('dark')
     expect(root.dataset.mode).toBe('dark')
     // 18 palette colors, 6 syntax colors, the color scheme and 4 chat text shares.
-    expect(values.size).toBe(29)
+    expect(values.size).toBe(30)
 
     applyApplicationTheme('frost', root)
     expect(root.dataset.theme).toBe('frost')
     expect(values.get('--color-bg')).toBe('#101923')
     expect(values.get('--color-accent')).toBe('#67d5ff')
     expect(values.get('--color-syntax-keyword')).toBe('#dfc8ff')
-    expect(values.size).toBe(29)
+    expect(values.size).toBe(30)
 
     applyApplicationTheme('github-light', root)
     expect(root.dataset.theme).toBe('github-light')
     expect(root.dataset.mode).toBe('light')
     expect(values.get('color-scheme')).toBe('light')
     expect(values.get('--color-bg')).toBe('#f6f8fa')
-    expect(values.size).toBe(29)
+    expect(values.size).toBe(30)
   })
 
   it('builds an xterm family with a monospace fallback', () => {

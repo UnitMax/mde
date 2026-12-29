@@ -189,7 +189,6 @@ describe('the Inbox panel narrowed to a project', () => {
       .filter((id) => !/-(park|cue|fork-mark|project|draft|title-icon)-/.test(id))
       .map((id) => id.replace('inbox-thread-', ''))
   const listIds = (): string[] => rowIds(q('inbox-thread-list'))
-  const workingIds = (): string[] => rowIds(q('inbox-group-working'))
   const draftIds = (): string[] =>
     Array.from(container.querySelectorAll('[data-testid^="inbox-draft-drf_"]')).map((row) => row.getAttribute('data-testid')!.replace('inbox-draft-', ''))
   /** The button that opens the filter menu, and the chip that says a project is picked. */
@@ -246,7 +245,7 @@ describe('the Inbox panel narrowed to a project', () => {
     expect(chip()).toBeNull()
     expect(filterButton().getAttribute('data-active')).toBeNull()
     expect(q('inbox-project-filter-clear')).toBeNull()
-    // What is working first, then newest first; the parked thread waits under Parked.
+    // By the last action, a run that just began included; the parked thread waits under Parked.
     expect(listIds()).toEqual(['ses_appwork', 'ses_webwork', 'ses_app1', 'ses_app2', 'ses_appwt', 'ses_web1'])
     expect(draftIds()).toEqual(['drf_app', 'drf_web'])
   })
@@ -316,18 +315,6 @@ describe('the Inbox panel narrowed to a project', () => {
     const order = Array.from(document.body.querySelectorAll('[role="menuitemradio"]')).map((item) => item.getAttribute('data-testid'))
       .filter((id) => id!.startsWith('inbox-project-option'))
     expect(order).toEqual(['inbox-project-option-all', 'inbox-project-option-fld_app', 'inbox-project-option-fld_web'])
-  })
-
-  it('narrows the Working group too, which goes when nothing in the project is working', async () => {
-    await render()
-    expect(workingIds()).toEqual(['ses_appwork', 'ses_webwork'])
-
-    await choose('fld_web')
-    expect(workingIds()).toEqual(['ses_webwork'])
-
-    await act(async () => useWorkspace.setState({ inboxThreads: threads.filter((item) => item.id !== 'ses_webwork') }))
-    expect(q('inbox-group-working')).toBeNull()
-    expect(q('inbox-thread-list')!.textContent).toContain('Web one')
   })
 
   it('works with the status tabs and the search', async () => {

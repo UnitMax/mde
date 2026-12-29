@@ -63,7 +63,7 @@ beforeEach(async () => {
     platform: { platform: 'darwin', isWindows: false }, selectedInboxThreadId: null, inboxCues: {},
     inboxThreads: [thread('plain', undefined, { lastActivityAt: Date.now() }), thread('old', 'sbx_a'), thread('parked', 'sbx_a', { archived: true }), thread('asleep', 'sbx_b')],
   })
-  useInboxView.setState({ previews: false, snoozedOpen: false, projectFilter: null })
+  useInboxView.setState({ previews: false, snoozedOpen: false, olderOpen: true, projectFilter: null })
   useInboxDrafts.setState({ drafts: [], threadDrafts: [], page: { id: 'drf_page', opened: false } })
   useInboxChat.setState({ foldersLoaded: true, folders: ['app', 'web'].map((name) => ({
     id: `fld_${name}`, name, directory: `/home/me/${name}`, target: { kind: 'native' as const }, createdAt: 1, lastUsedAt: 1,

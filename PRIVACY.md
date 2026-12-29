@@ -146,10 +146,10 @@ These are short texts under the following names:
 - `mde.inbox-project-filter`: the project the Inbox's thread list is
   narrowed to, as that project's folder ID (`fld_…`), or absent when it shows all projects.
 - `mde.inbox-sidebar-width`, `mde.inbox-thread-list-width`, `mde.inbox-beside-file-share`, `mde.inbox-pinned-views`,
-  `mde.inbox-thread-list-hidden`, `mde.inbox-drafts-collapsed` and `mde.inbox-snoozed-open`: how wide the Inbox's two
+  `mde.inbox-thread-list-hidden`, `mde.inbox-drafts-collapsed`, `mde.inbox-snoozed-open` and `mde.inbox-older-open`: how wide the Inbox's two
   sidebars are, the share of the conversation's room a file opened beside it takes, which views are pinned into the
   right-hand sidebar, whether the thread list is hidden, whether its Drafts section is folded and whether its
-  Snoozed section is open.
+  Snoozed section and its Older group are open.
 - `mde.inbox-sidebar-changes`, `mde.inbox-previews`, `mde.inbox-turn-changes`, `mde.inbox-command-names`,
   `mde.inbox-group-steps`, `mde.inbox-expand-file-changes`, `mde.inbox-full-file-paths`, `mde.inbox-tool-turns` and
   `mde.inbox-next-suggestion`: switches (the word `on` or `off`) for what the Inbox shows: Git changes and the preview
@@ -262,7 +262,7 @@ MDE quits.
 
 While the thread list's **Preview line** is on, the main process reads a conversation's newest 20 messages (3 when
 those are too large) from the same service after each turn ends, fails, is stopped or asks something, and once per
-run of MDE for a conversation in the list that has no preview yet. It keeps only the start of the last reply (see
+run of MDE for a conversation of the last week or a pinned one that has no preview yet. It keeps only the start of the last reply (see
 **Inbox conversations** above) and drops the rest of what it read. Nothing is read for it while the line is off.
 
 Subagent cards also read the selected model and variant from their child sessions through the same

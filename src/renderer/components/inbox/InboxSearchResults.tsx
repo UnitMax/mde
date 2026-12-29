@@ -75,7 +75,7 @@ export function useConversations(query: string, includeParked: boolean, only: st
 
 function Heading({ label, count }: { label: string; count: number }): JSX.Element {
   return (
-    <div className="flex items-center gap-1.5 pb-1 pl-[17px] pr-2 pt-2.5 text-[11.5px] font-medium text-fg-subtle">
+    <div className="flex items-center gap-1.5 px-[11px] pb-1 pt-2.5 text-[11.5px] font-medium text-fg-subtle">
       {label}
       <span className="font-normal tabular-nums opacity-80">{count}</span>
     </div>
@@ -253,7 +253,7 @@ export function InboxSearchResults({
             <Heading label="Titles" count={titles.length} />
             <div className="flex flex-col gap-px">{results.slice(0, listed.length).map(rowOf)}</div>
             {titles.length > listed.length && (
-              <button type="button" tabIndex={-1} onClick={() => setAllTitles(phrase)} className="ml-[15px] mt-0.5 rounded px-1 py-0.5 text-[11.5px] text-fg-subtle hover:text-fg">
+              <button type="button" tabIndex={-1} onClick={() => setAllTitles(phrase)} className="ml-[7px] mt-0.5 rounded px-1 py-0.5 text-[11.5px] text-fg-subtle hover:text-fg">
                 Show {titles.length - listed.length} more
               </button>
             )}
@@ -264,11 +264,11 @@ export function InboxSearchResults({
             <Heading label="In conversations" count={answer!.matched} />
             <div className="flex flex-col gap-px">{results.slice(listed.length, rowCount).map(rowOf)}</div>
             {rowCount >= results.length && answer!.matched > answer!.results.length && (
-              <p className="py-1 pl-[19px] text-[11.5px] text-fg-subtle">The best {answer!.results.length} are shown.</p>
+              <p className="py-1 pl-[11px] text-[11.5px] text-fg-subtle">The best {answer!.results.length} are shown.</p>
             )}
           </div>
         )}
-        {error && <p role="alert" className="px-[17px] py-3 text-xs text-danger">{error}</p>}
+        {error && <p role="alert" className="px-[11px] py-3 text-xs text-danger">{error}</p>}
         {!error && settled && results.length === 0 && (
           <div data-testid="inbox-search-empty" className="px-6 py-7 text-center text-[12.5px] leading-normal text-fg-muted">
             <p className="mb-0.5 text-[13px] font-medium text-fg [overflow-wrap:anywhere]">Nothing for “{phrase}”</p>
@@ -277,7 +277,7 @@ export function InboxSearchResults({
         )}
       </div>
       {(reading || incomplete || results.length > 0) && (
-        <div data-testid="inbox-search-status" className="-mx-2 flex h-[30px] shrink-0 items-center gap-2.5 overflow-hidden whitespace-nowrap border-t border-line pl-[25px] pr-3 text-[11.5px] text-fg-subtle">
+        <div data-testid="inbox-search-status" className="-mx-2 flex h-[30px] shrink-0 items-center gap-2.5 overflow-hidden whitespace-nowrap border-t border-line pl-[19px] pr-3 text-[11.5px] text-fg-subtle">
           {reading ? (
             <>
               <span className="min-w-0 truncate">Reading conversations</span>

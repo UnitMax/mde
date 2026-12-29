@@ -247,7 +247,15 @@ function matchesFilter(thread: InboxThread, filter: InboxFilter | 'any'): boolea
 }
 
 /**
- * The threads the filter lets through ('any' filters nothing: parked and snoozed threads too); pinned threads first, then newest activity within each.
+ * When something last happened in a thread, which is what the list goes by: the agent finished, failed or asked, or a
+ * run began. It does not change while a run goes on or when the thread is read, so neither moves its row.
+ */
+export function inboxLastAction(thread: InboxThread): number {
+  return Math.max(thread.lastActivityAt, thread.workingSince ?? 0)
+}
+
+/**
+ * The threads the filter lets through ('any' filters nothing: parked and snoozed threads too); pinned threads first, then by the last action, the newest first. Nothing else about a thread moves it.
  */
 export function visibleInboxThreads(
   threads: readonly InboxThread[],
@@ -256,7 +264,7 @@ export function visibleInboxThreads(
   return threads
     .filter((thread) => matchesFilter(thread, filter))
     .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
-      b.lastActivityAt - a.lastActivityAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+      inboxLastAction(b) - inboxLastAction(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
 }
 
 /**
@@ -268,7 +276,7 @@ export function inboxThreadNeedsYou(thread: InboxThread): boolean {
   return thread.status === 'attention' || (thread.status === 'error' && isInboxThreadUnread(thread))
 }
 
-export type InboxThreadGroupId = 'needs' | 'working' | 'pinned' | 'today' | 'yesterday' | 'week' | 'older'
+export type InboxThreadGroupId = 'pinned' | 'today' | 'yesterday' | 'week' | 'older'
 
 export interface InboxThreadGroup {
   id: InboxThreadGroupId
@@ -277,8 +285,6 @@ export interface InboxThreadGroup {
 }
 
 const GROUP_LABELS: Record<InboxThreadGroupId, string> = {
-  needs: 'Needs you',
-  working: 'Working',
   pinned: 'Pinned',
   today: 'Today',
   yesterday: 'Yesterday',
@@ -287,10 +293,10 @@ const GROUP_LABELS: Record<InboxThreadGroupId, string> = {
 }
 
 /**
- * The thread list in groups, in this order, leaving out the empty ones: what waits for the person, what is working
- * (the newest run first), what is pinned, then the rest by the day of its last activity: today, yesterday, the rest
- * of the last seven days, and older. A thread is in the first group it belongs to; within a group the order of
- * `threads` is kept. Days are the local calendar's.
+ * The thread list in groups, leaving out the empty ones: what is pinned, then the rest by the day of its last action:
+ * today, yesterday, the rest of the last week, and older. The order of `threads` is kept, and what state a thread is in
+ * plays no part, so a row only moves when something happened in its thread. Days are the local calendar's; the week
+ * begins seven days ago, so nothing younger than a week is ever under Older.
  */
 export function inboxThreadGroups(threads: readonly InboxThread[], now = Date.now()): InboxThreadGroup[] {
   const midnight = new Date(now)
@@ -302,20 +308,12 @@ export function inboxThreadGroups(threads: readonly InboxThread[], now = Date.no
   }
   const today = midnight.getTime()
   const yesterday = dayStart(1)
-  const week = dayStart(6)
+  const week = dayStart(7)
   const groups = new Map<InboxThreadGroupId, InboxThread[]>(Object.keys(GROUP_LABELS).map((id) => [id as InboxThreadGroupId, []]))
   for (const thread of threads) {
-    const id: InboxThreadGroupId = inboxThreadNeedsYou(thread) ? 'needs'
-      : inboxThreadWorking(thread) ? 'working'
-        : thread.pinned ? 'pinned'
-          : thread.lastActivityAt >= today ? 'today'
-            : thread.lastActivityAt >= yesterday ? 'yesterday'
-              : thread.lastActivityAt >= week ? 'week'
-                : 'older'
-    groups.get(id)!.push(thread)
+    const last = inboxLastAction(thread)
+    groups.get(thread.pinned ? 'pinned' : last >= today ? 'today' : last >= yesterday ? 'yesterday' : last >= week ? 'week' : 'older')!.push(thread)
   }
-  const started = (thread: InboxThread): number => thread.workingSince ?? thread.lastActivityAt
-  groups.get('working')!.sort((a, b) => started(b) - started(a) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
   return [...groups].filter(([, items]) => items.length > 0).map(([id, items]) => ({ id, label: GROUP_LABELS[id], threads: items }))
 }
 

@@ -152,62 +152,38 @@ describe('inboxThreadGroups', () => {
     ].map(inboxThreadNeedsYou)).toEqual([true, true, true, false, false, false, false])
   })
 
-  it('puts what needs you first, then what is working, what is pinned, and the rest by day', () => {
+  it('puts pinned threads first and the rest by the day of the last action, whatever state they are in', () => {
     expect(groups([
-      thread({ id: 'ses_today', lastActivityAt: at(16) }),
-      thread({ id: 'ses_ask', status: 'attention', attentionReason: 'question', lastActivityAt: at(16, 8) }),
-      thread({ id: 'ses_run', status: 'working', lastActivityAt: at(1) }),
       thread({ id: 'ses_pin', pinned: true, lastActivityAt: at(2) }),
-      thread({ id: 'ses_yesterday', lastActivityAt: at(15, 23) }),
-      thread({ id: 'ses_week', lastActivityAt: at(10, 0) }),
-      thread({ id: 'ses_older', lastActivityAt: at(9, 23) }),
-      thread({ id: 'ses_failed', status: 'error', readAt: 0, lastActivityAt: at(3) }),
+      thread({ id: 'ses_ask', status: 'attention', attentionReason: 'question', lastActivityAt: at(16, 8) }),
+      thread({ id: 'ses_yesterday', readAt: 0, lastActivityAt: at(15, 23) }),
+      // Seven days ago is still the week; what is older than that is not.
+      thread({ id: 'ses_week', lastActivityAt: at(9, 0) }),
+      thread({ id: 'ses_failed', status: 'error', readAt: 0, lastActivityAt: at(8, 23) }),
     ])).toEqual([
-      ['Needs you', ['ses_ask', 'ses_failed']],
-      ['Working', ['ses_run']],
       ['Pinned', ['ses_pin']],
-      ['Today', ['ses_today']],
+      ['Today', ['ses_ask']],
       ['Yesterday', ['ses_yesterday']],
       ['This week', ['ses_week']],
-      ['Older', ['ses_older']],
+      ['Older', ['ses_failed']],
     ])
   })
 
-  it('puts a pinned thread that is working or waiting in that group, and a seen failure back in its day', () => {
-    expect(groups([
-      thread({ id: 'ses_pinned_run', pinned: true, status: 'working', lastActivityAt: at(16) }),
-      thread({ id: 'ses_pinned_ask', pinned: true, status: 'attention', attentionReason: 'permission', lastActivityAt: at(16) }),
-      thread({ id: 'ses_seen_failure', status: 'error', readAt: at(16, 11), lastActivityAt: at(16, 10) }),
-    ])).toEqual([
-      ['Needs you', ['ses_pinned_ask']],
-      ['Working', ['ses_pinned_run']],
-      ['Today', ['ses_seen_failure']],
-    ])
-  })
-
-  it('puts the run that began last first, and keeps the order it was given everywhere else', () => {
-    expect(groups([
-      thread({ id: 'ses_old_run', status: 'working', workingSince: 100, lastActivityAt: at(16, 11) }),
-      thread({ id: 'ses_new_run', status: 'working', workingSince: 300, lastActivityAt: at(1) }),
-      thread({ id: 'ses_unknown', status: 'working', lastActivityAt: 200 }),
-      thread({ id: 'ses_b', lastActivityAt: at(16, 10) }),
-      thread({ id: 'ses_a', lastActivityAt: at(16, 11) }),
-    ])).toEqual([
-      ['Working', ['ses_new_run', 'ses_unknown', 'ses_old_run']],
-      ['Today', ['ses_b', 'ses_a']],
-    ])
+  it('moves a thread when a run begins or ends in it, and not when it is read or marked unread', () => {
+    const order = (item: Partial<InboxThread>): string[] =>
+      visibleInboxThreads([thread({ id: 'ses_a', lastActivityAt: at(16, 10) }), thread({ id: 'ses_b', lastActivityAt: at(16, 9), ...item })], 'all').map((entry) => entry.id)
+    for (const still of [{ readAt: 0 }, { readAt: at(16, 11) }, { status: 'error' }, { status: 'attention' }] as const) {
+      expect(order(still)).toEqual(['ses_a', 'ses_b'])
+    }
+    expect(order({ status: 'working', workingSince: at(16, 11) })).toEqual(['ses_b', 'ses_a'])
+    expect(order({ lastActivityAt: at(16, 11) })).toEqual(['ses_b', 'ses_a'])
+    // A run that began in an old thread brings it to today.
+    expect(groups([thread({ id: 'ses_old', status: 'working', lastActivityAt: at(1), workingSince: at(16, 11) })])).toEqual([['Today', ['ses_old']]])
   })
 
   it('leaves out the groups with nothing in them, and has none for no threads', () => {
     expect(groups([thread({ id: 'ses_older', lastActivityAt: at(1) })])).toEqual([['Older', ['ses_older']]])
     expect(inboxThreadGroups([], now)).toEqual([])
-  })
-
-  it('does not count a parked thread as working or waiting', () => {
-    expect(groups([
-      thread({ id: 'ses_parked_run', status: 'working', archived: true, lastActivityAt: at(16) }),
-      thread({ id: 'ses_parked_ask', status: 'attention', archived: true, lastActivityAt: at(16) }),
-    ])).toEqual([['Today', ['ses_parked_run', 'ses_parked_ask']]])
   })
 
   it('says which threads are working', () => {

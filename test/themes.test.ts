@@ -8,6 +8,7 @@ import {
   applyApplicationTheme,
   getApplicationTheme,
   getChatTextMix,
+  getRestingTitleMix,
   getSyntaxPalette,
   getTerminalMinimumContrastRatio,
   getTerminalPalette,
@@ -282,10 +283,18 @@ describe('chat text', () => {
     expect(getChatTextMix(getApplicationTheme('neutral-light')).text).toBe(90)
   })
 
+  it.each(APPLICATION_THEMES.map((theme) => [theme.id, theme] as const))('%s: keeps a resting thread title readable and over the project name', (_id, theme) => {
+    const { fg, fgMuted, panel } = theme.application
+    const title = contrastRatio(mixOklab(fg, getRestingTitleMix(theme), panel), panel)
+    expect(title).toBeGreaterThanOrEqual(5.5 - 0.01)
+    expect(title).toBeGreaterThan(contrastRatio(fgMuted, panel))
+  })
+
   it('hands the shares to the page', () => {
     const properties = new Map<string, string>()
     applyApplicationTheme('one-dark', { dataset: {}, style: { setProperty: (name: string, value: string) => void properties.set(name, value) } })
     expect(properties.get('--chat-text-mix')).toBe('100%')
     expect(properties.get('--chat-aside-faint-mix')).toMatch(/^\d+%$/)
+    expect(properties.get('--title-rest-mix')).toMatch(/^\d+%$/)
   })
 })

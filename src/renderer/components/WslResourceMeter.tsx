@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react'
-import { Cpu, MemoryStick } from 'lucide-react'
 import type { WslResourceSample } from '@shared/ipc'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -67,27 +66,10 @@ function Track({ share, className }: { share: number | null; className?: string 
   )
 }
 
-/** One number of the meter: an icon, the value, and a hairline bar under both. */
-function Gauge({
-  icon,
-  value,
-  share,
-  testId,
-}: {
-  icon: JSX.Element
-  value: string
-  share: number | null
-  testId: string
-}): JSX.Element {
-  return (
-    <span className="flex min-w-0 flex-1 flex-col gap-[3px]" data-testid={testId}>
-      <span className="flex items-center gap-1 leading-none">
-        {icon}
-        <span className="flex-1 whitespace-nowrap text-right">{value}</span>
-      </span>
-      <Track share={share} className="h-[2px] w-full" />
-    </span>
-  )
+/** One number of the meter, in the color of its level once that is high. */
+function Reading({ value, share, testId }: { value: string; share: number | null; testId: string }): JSX.Element {
+  const level = resourceLevel(share ?? 0)
+  return <span className={level === 'normal' ? undefined : LEVEL_STROKE[level]} data-testid={testId}>{value}</span>
 }
 
 function Details({ sample, history }: { sample: RunningSample; history: number[] }): JSX.Element {
@@ -193,23 +175,24 @@ function Details({ sample, history }: { sample: RunningSample; history: number[]
 }
 
 /**
- * WSL's CPU and memory in a row under the thread list, with the details in a panel. Mounting it starts the
+ * WSL's CPU and memory at the foot of the thread list, beside its tools, with the details in a panel. The two numbers
+ * stand one over the other where there is little room and side by side where there is more, or on the row of their own
+ * they get in a very narrow list (see `Sidebar`, whose foot is the container asked here). Mounting it starts the
  * readings in the main process and unmounting stops them, so it costs nothing while switched off.
  */
 export function WslResourceMeter(): JSX.Element | null {
   const { sample, history } = useWslResources()
   if (sample?.state === 'unavailable') return null
 
-  const chip = 'flex h-7 min-w-0 flex-1 items-center gap-3 whitespace-nowrap rounded-md px-1.5 text-[11px] tabular-nums text-fg-muted transition-colors'
+  const chip = 'flex h-7 min-w-0 shrink-0 flex-col items-end justify-center whitespace-nowrap rounded-md px-1.5 text-[10.5px] leading-[13px] tabular-nums text-fg-subtle transition-colors @max-[232px]:ml-auto @max-[232px]:flex-row @max-[232px]:items-center @max-[232px]:gap-2 @min-[272px]:flex-row @min-[272px]:items-center @min-[272px]:gap-2 @min-[272px]:text-[11px]'
 
   if (!sample || sample.state === 'stopped') {
     return (
       <span
-        className={cn(chip, 'text-fg-subtle')}
+        className={chip}
         data-testid="wsl-resource-meter"
         title={sample ? 'No WSL distro is running. The meter starts when one does.' : 'Reading WSL resources…'}
       >
-        <Cpu className="h-3 w-3" />
         {sample ? 'WSL idle' : '…'}
       </span>
     )
@@ -228,21 +211,11 @@ export function WslResourceMeter(): JSX.Element | null {
           aria-label={label}
           title="WSL resources"
         >
-          <Gauge
-            testId="wsl-resource-cpu"
-            icon={<Cpu className="h-3 w-3 shrink-0" />}
-            value={sample.cpu === null ? '…' : formatShare(sample.cpu)}
-            share={sample.cpu}
-          />
-          <Gauge
-            testId="wsl-resource-memory"
-            icon={<MemoryStick className="h-3 w-3 shrink-0" />}
-            value={formatMemory(sample.memoryUsed)}
-            share={memoryShare}
-          />
+          <Reading testId="wsl-resource-cpu" value={sample.cpu === null ? '…' : formatShare(sample.cpu)} share={sample.cpu} />
+          <Reading testId="wsl-resource-memory" value={formatMemory(sample.memoryUsed)} share={memoryShare} />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="p-1">
+      <DropdownMenuContent side="top" align="end" className="p-1">
         <Details sample={sample} history={history} />
       </DropdownMenuContent>
     </DropdownMenu>

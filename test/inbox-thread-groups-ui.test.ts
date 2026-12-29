@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InboxPanel } from '../src/renderer/components/InboxPanel'
-import { getInboxPreviews, INBOX_PREVIEWS_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
+import { getInboxPreviews, INBOX_OLDER_OPEN_STORAGE_KEY, INBOX_PREVIEWS_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
 import { useInboxAutomations } from '../src/renderer/store/inbox-automations'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
@@ -77,7 +77,7 @@ describe('Inbox thread list in groups', () => {
       inboxCues: {},
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
-    useInboxView.setState({ previews: false, draftsCollapsed: false, snoozedOpen: false, projectFilter: null })
+    useInboxView.setState({ previews: false, draftsCollapsed: false, snoozedOpen: false, olderOpen: true, projectFilter: null })
     useInboxDrafts.setState({ drafts: [], threadDrafts: [], page: { id: 'drf_page', opened: false } })
     useInboxChat.setState({ folders: [folder('fld_app', 'app'), folder('fld_web', 'web')], foldersLoaded: true })
     container = document.createElement('div')
@@ -90,22 +90,96 @@ describe('Inbox thread list in groups', () => {
     vi.unstubAllGlobals()
   })
 
-  it('puts what needs you first, then what is working, what is pinned, and the rest by day, each under its heading', async () => {
+  it('puts pinned threads first and the rest by the last action, whatever state they are in', async () => {
     await render()
-    expect(groupIds()).toEqual(['Needs you', 'Working', 'Pinned', 'Today', 'Older'])
-    expect(idsIn('inbox-group-needs')).toEqual(['ses_ask', 'ses_failed'])
-    expect(idsIn('inbox-group-working')).toEqual(['ses_run'])
+    expect(groupIds()).toEqual(['Pinned', 'Today', 'Older'])
     expect(idsIn('inbox-group-pinned')).toEqual(['ses_pin'])
-    expect(idsIn('inbox-group-today')).toEqual(['ses_done'])
+    expect(idsIn('inbox-group-today')).toEqual(['ses_run', 'ses_ask', 'ses_failed', 'ses_done'])
     expect(idsIn('inbox-group-older')).toEqual(['ses_tree'])
-    // A heading counts its threads when there is more than one.
-    expect(q('inbox-group-needs-header')?.textContent).toBe('Needs you2')
-    expect(q('inbox-group-working-header')?.textContent).toBe('Working')
+    for (const id of ['pinned', 'today']) expect(q(`inbox-group-${id}-header`)).toBeNull()
+    expect(q('inbox-group-older-header')?.textContent).toBe('Older1')
     // A parked thread is under Parked only.
     expect(container.textContent).not.toContain('Parked run')
   })
 
-  it('draws each thread on one line: no project name, branch or marks beyond where it runs', async () => {
+  it('gives the threads of the last week a line for the project over the title, and the older ones one quiet line', async () => {
+    useWorkspace.setState({ inboxThreads: [
+      thread({ id: 'ses_now' }),
+      thread({ id: 'ses_past', folderId: 'fld_web', directory: '/home/me/web', lastActivityAt: Date.now() - 9 * 24 * HOUR }),
+      thread({ id: 'ses_week', lastActivityAt: Date.now() - 6 * 24 * HOUR }),
+    ] })
+    await render()
+    const now = q('inbox-thread-ses_now')!
+    expect(now.querySelectorAll(':scope > span')).toHaveLength(2)
+    expect(now.children[0]!.textContent).toBe('app1m')
+    // The title has its line to itself.
+    expect(now.children[1]!.textContent).toBe('Fix login')
+    expect(q('inbox-group-week-header')?.textContent).toBe('This week')
+    expect(q('inbox-thread-ses_week')!.querySelectorAll(':scope > span')).toHaveLength(2)
+    const past = q('inbox-thread-ses_past')!
+    expect(past.querySelectorAll(':scope > span')).toHaveLength(1)
+    expect(past.textContent).toBe('Fix login9d')
+    expect(q('inbox-thread-project-icon-ses_past')?.getAttribute('class')).toContain('grayscale')
+    expect(q('inbox-thread-project-icon-ses_now')?.getAttribute('class')).not.toContain('grayscale')
+  })
+
+  it('folds Older up to its heading, which keeps the open and the selected threads in sight', async () => {
+    useInboxView.setState({ olderOpen: false })
+    const old = (id: string, days: number): InboxThread => thread({ id, title: id, lastActivityAt: Date.now() - days * 24 * HOUR })
+    useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_now' }), old('ses_x', 20), old('ses_y', 30), old('ses_z', 40)] })
+    await render()
+    const heading = q('inbox-group-older-header')!
+    expect(heading.tagName).toBe('BUTTON')
+    expect(heading.textContent).toBe('Older3')
+    expect(heading.getAttribute('aria-expanded')).toBe('false')
+    expect(idsIn('inbox-group-older')).toEqual([])
+    await act(async () => useWorkspace.setState({ selectedInboxThreadId: 'ses_y' }))
+    expect(idsIn('inbox-group-older')).toEqual(['ses_y'])
+    await act(async () => heading.click())
+    expect(idsIn('inbox-group-older')).toEqual(['ses_x', 'ses_y', 'ses_z'])
+    expect(localStorage.getItem(INBOX_OLDER_OPEN_STORAGE_KEY)).toBe('on')
+    await act(async () => q('inbox-thread-ses_z')!.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
+    await act(async () => q('inbox-group-older-header')!.click())
+    expect(idsIn('inbox-group-older')).toEqual(['ses_y', 'ses_z'])
+    expect(localStorage.getItem(INBOX_OLDER_OPEN_STORAGE_KEY)).toBe('off')
+  })
+
+  it('does not fold Older when there is nothing else to show', async () => {
+    useInboxView.setState({ olderOpen: false })
+    useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_x', lastActivityAt: Date.now() - 20 * 24 * HOUR })] })
+    await render()
+    expect(q('inbox-group-older-header')?.tagName).toBe('DIV')
+    expect(idsIn('inbox-group-older')).toEqual(['ses_x'])
+  })
+
+  it('moves no row, and changes none in height, when a thread is marked unread, opened or read', async () => {
+    useInboxView.setState({ previews: true })
+    const list = ['ses_a', 'ses_b', 'ses_c', 'ses_d'].map((id, index) => thread({ id, preview: id === 'ses_c' ? undefined : 'Said this.', lastActivityAt: Date.now() - (index + 1) * 60_000 }))
+    const show = (readAt: number, selected: string | null) => act(async () => useWorkspace.setState({
+      selectedInboxThreadId: selected, inboxThreads: list.map((item) => item.id === 'ses_c' ? { ...item, readAt } : item),
+    }))
+    const layout = (): string[] => idsIn('inbox-thread-list').map((id) => `${id} ${q(`inbox-thread-${id}`)!.querySelectorAll(':scope > span').length}`)
+    await show(Date.now(), null)
+    await render()
+    const before = layout()
+    expect(before.map((row) => row.split(' ')[0])).toEqual(['ses_a', 'ses_b', 'ses_c', 'ses_d'])
+    for (const [readAt, selected] of [[0, null], [0, 'ses_c'], [Date.now(), 'ses_c'], [Date.now(), 'ses_a']] as const) {
+      await show(readAt, selected)
+      expect(layout()).toEqual(before)
+    }
+  })
+
+  it('keeps old threads that are unread or need you in sight while Older is folded', async () => {
+    useInboxView.setState({ olderOpen: false })
+    const old = (id: string, overrides: Partial<InboxThread>): InboxThread => thread({ id, lastActivityAt: Date.now() - 20 * 24 * HOUR, ...overrides })
+    useWorkspace.setState({ inboxThreads: [
+      thread({ id: 'ses_now' }), old('ses_ask', { status: 'attention', attentionReason: 'question' }), old('ses_news', { readAt: 0 }), old('ses_quiet', {}),
+    ] })
+    await render()
+    expect(idsIn('inbox-group-older').sort()).toEqual(['ses_ask', 'ses_news'])
+  })
+
+  it('leaves the project, the branch and other marks out while one project is in view', async () => {
     await render()
     const row = q('inbox-thread-ses_done')!
     expect(row.querySelectorAll(':scope > span')).toHaveLength(1)
@@ -131,12 +205,15 @@ describe('Inbox thread list in groups', () => {
     useInboxAutomations.setState({ automations: [] })
   })
 
-  it('marks unread with a dot and a heavier title only', async () => {
-    useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_new', readAt: 0 }), thread({ id: 'ses_old', lastActivityAt: Date.now() - 120_000 })] })
+  it('marks unread with Done and a heavier title, or with a dot when there is no state to name', async () => {
+    useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_new', readAt: 0 }), thread({ id: 'ses_idle', readAt: 0, status: 'idle' }), thread({ id: 'ses_old', lastActivityAt: Date.now() - 120_000 })] })
     await render()
     const unread = q('inbox-thread-ses_new')!
-    expect(unread.querySelector('[aria-label="Unread"]')).not.toBeNull()
-    expect(q('inbox-thread-title-ses_new')?.className).toContain('font-semibold')
+    expect(unread.textContent).toContain('Unread')
+    expect(unread.querySelector('[data-testid="inbox-status-chip"]')?.textContent).toBe('Done')
+    expect(unread.querySelector('[aria-label="Unread"]')).toBeNull()
+    expect(q('inbox-thread-ses_idle')!.querySelector('[aria-label="Unread"]')).not.toBeNull()
+    expect(q('inbox-thread-title-ses_new')?.className).toContain('font-[550]')
     expect(unread.parentElement?.className).not.toContain('bg-accent')
     expect(q('inbox-thread-ses_old')!.querySelector('[aria-label="Unread"]')).toBeNull()
     expect(q('inbox-thread-title-ses_old')?.className).toContain('font-normal')
@@ -152,16 +229,20 @@ describe('Inbox thread list in groups', () => {
     expect(q('inbox-thread-ses_bg')?.querySelector('[data-testid="inbox-status-chip"]')?.getAttribute('title')).toBe('Working; waits for 2 in background')
   })
 
-  it('moves a thread between groups as it starts, asks and finishes', async () => {
-    useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_a' })] })
+  it('brings an old thread up when a run begins in it, and leaves it there as it asks and finishes', async () => {
+    const old = thread({ id: 'ses_a', lastActivityAt: Date.now() - 20 * 24 * HOUR })
+    const newer = thread({ id: 'ses_b' })
+    const show = (item: InboxThread) => act(async () => useWorkspace.setState({ inboxThreads: [newer, item] }))
+    await show(old)
     await render()
-    expect(groupIds()).toEqual(['Today'])
-    await act(async () => useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_a', status: 'working', workingSince: Date.now() })] }))
-    expect(groupIds()).toEqual(['Working'])
-    await act(async () => useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_a', status: 'attention', attentionReason: 'permission' })] }))
-    expect(groupIds()).toEqual(['Needs you'])
-    await act(async () => useWorkspace.setState({ inboxThreads: [thread({ id: 'ses_a' })] }))
-    expect(groupIds()).toEqual(['Today'])
+    expect(idsIn('inbox-thread-list')).toEqual(['ses_b', 'ses_a'])
+    const now = Date.now()
+    await show({ ...old, status: 'working', workingSince: now })
+    expect(idsIn('inbox-group-today')).toEqual(['ses_a', 'ses_b'])
+    await show({ ...old, status: 'attention', attentionReason: 'permission', workingSince: now, lastActivityAt: now + 1 })
+    expect(idsIn('inbox-group-today')).toEqual(['ses_a', 'ses_b'])
+    await show({ ...old, lastActivityAt: now + 2 })
+    expect(idsIn('inbox-group-today')).toEqual(['ses_a', 'ses_b'])
   })
 
   it('shows project icons only while more than one project is in view', async () => {
@@ -207,7 +288,8 @@ describe('Inbox thread list in groups', () => {
   it('keeps the groups under the Unread and Parked filters', async () => {
     await render()
     await showInboxThreads(container, 'Unread')
-    expect(groupIds()).toEqual(['Needs you'])
+    expect(groupIds()).toEqual(['Today'])
+    expect(idsIn('inbox-group-today')).toEqual(['ses_ask', 'ses_failed'])
     await showInboxThreads(container, 'Parked')
     expect(groupIds()).toEqual(['Today'])
     expect(idsIn('inbox-group-today')).toEqual(['ses_parked'])
@@ -272,7 +354,12 @@ describe('Inbox preview line', () => {
     loadPreviews.mockClear()
     useWorkspace.setState({
       platform: { platform: 'darwin', isWindows: false },
-      inboxThreads: [thread({ id: 'ses_said', preview: 'Added left-pad and committed it.' }), thread({ id: 'ses_new', lastActivityAt: Date.now() - 120_000 })],
+      inboxThreads: [
+        thread({ id: 'ses_said', readAt: 0, preview: 'Added left-pad and committed it.' }),
+        thread({ id: 'ses_new', readAt: 0, lastActivityAt: Date.now() - 120_000 }),
+        thread({ id: 'ses_read', preview: 'Nothing new here.' }),
+        thread({ id: 'ses_read_new' }),
+      ],
       selectedInboxThreadId: null,
       inboxCues: {},
     })
@@ -303,9 +390,10 @@ describe('Inbox preview line', () => {
     expect(localStorage.getItem(INBOX_PREVIEWS_STORAGE_KEY)).toBe('on')
     await render()
     expect(q('inbox-thread-preview-ses_said')?.textContent).toBe('Added left-pad and committed it.')
-    // A thread with nothing yet keeps an empty line, so the rows stay the same height.
+    // One with nothing yet keeps the line, so that no row grows later.
     expect(q('inbox-thread-preview-ses_new')?.textContent).toBe('\u00a0')
-    expect(loadPreviews).toHaveBeenCalledWith({ enabled: true, ids: ['ses_new'] })
+    expect(q('inbox-thread-preview-ses_read')?.textContent).toBe('Nothing new here.')
+    expect(loadPreviews).toHaveBeenCalledWith({ enabled: true, ids: ['ses_read_new', 'ses_new'] })
     // Once it arrives, nothing more is asked.
     loadPreviews.mockClear()
     await act(async () => useWorkspace.setState({ inboxThreads: useWorkspace.getState().inboxThreads.map((item) => ({ ...item, preview: item.preview ?? 'Hello.' })) }))
@@ -314,7 +402,7 @@ describe('Inbox preview line', () => {
   })
 
   it('says to start a stopped sandbox to see its last reply, and reads it once the sandbox runs', async () => {
-    const sandboxed = thread({
+    const sandboxed = thread({ readAt: 0,
       id: 'ses_box', target: { kind: 'sandbox', sandbox: 'sbx0123456789ab' }, branch: 'mde/sandbox-01234567',
       sandbox: { stack: 'node', branch: 'mde/sandbox-01234567', base: 'main' },
     })
@@ -327,7 +415,6 @@ describe('Inbox preview line', () => {
     useInboxView.setState({ previews: true })
     await render()
     expect(q('inbox-thread-preview-ses_box')?.textContent).toBe('Start the sandbox to see its last reply')
-    // A thread outside a sandbox with nothing yet keeps an empty line.
     expect(q('inbox-thread-preview-sandbox-ses_new')).toBeNull()
     loadPreviews.mockClear()
     await act(async () => useSandboxStatus.setState({ summaries: [summary('running')] }))

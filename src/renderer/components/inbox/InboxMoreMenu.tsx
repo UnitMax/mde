@@ -62,7 +62,7 @@ export function InboxMoreMenu(): JSX.Element {
             checked={previews}
             onChange={setPreviews}
             label="Preview line"
-            description="A second line under each thread with the start of its last reply, which tells threads with the same title apart."
+            description="The start of the last reply under each thread of the last week and each pinned one."
           />
           <Switch
             testId="inbox-setting-changes"

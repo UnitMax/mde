@@ -24,7 +24,7 @@ import {
   VITESSE_LIGHT,
   VSCODE_LIGHT
 } from './palettes-light'
-import { mixStrengthForContrast } from './color'
+import { contrastRatio, mixStrengthForContrast } from './color'
 import type {
   ApplicationPalette,
   ApplicationThemeId,
@@ -170,6 +170,15 @@ export function getChatTextMix(theme: ApplicationThemeOption): ChatTextMix {
 }
 
 /**
+ * How strongly the title of a thread at rest (read, with nothing going on) mixes the text color into the panel, in
+ * percent. It steps back from the titles with news, but stays readable and never fainter than the project's name over it.
+ */
+export function getRestingTitleMix(theme: ApplicationThemeOption): number {
+  const { fg, fgMuted, panel } = theme.application
+  return mixStrengthForContrast(fg, panel, 75, Math.max(5.5, contrastRatio(fgMuted, panel) * 1.1))
+}
+
+/**
  * Code viewer syntax colors. A theme without its own come from its ANSI colors, so the viewer matches the
  * terminals without a second palette: the bright ones on a dark ground, where they stand out, and the normal ones
  * on a light ground, where the bright ones fade.
@@ -210,4 +219,5 @@ export function applyApplicationTheme(
   root.style.setProperty('--chat-step-mix', `${mix.step}%`)
   root.style.setProperty('--chat-aside-mix', `${mix.aside}%`)
   root.style.setProperty('--chat-aside-faint-mix', `${mix.asideFaint}%`)
+  root.style.setProperty('--title-rest-mix', `${getRestingTitleMix(theme)}%`)
 }

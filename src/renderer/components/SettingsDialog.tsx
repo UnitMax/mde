@@ -293,7 +293,7 @@ export function SettingsDialog(): JSX.Element {
           <SwitchRow
             checked={inboxView.previews}
             label="Preview line"
-            description="A second line under each thread with the start of its last reply, which tells threads with the same title apart."
+            description="The start of the last reply under each thread of the last week and each pinned one."
             keywords="last message reply snippet two lines thread row"
             testId="settings-inbox-previews"
             onClick={() => inboxView.setPreviews(!inboxView.previews)}

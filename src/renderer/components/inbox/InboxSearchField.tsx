@@ -45,7 +45,7 @@ export function InboxSearchField({ fieldRef }: { fieldRef: RefObject<HTMLInputEl
           if (query) setQuery('')
           else event.currentTarget.blur()
         }}
-        className="h-7 w-full min-w-0 rounded-md border border-transparent bg-hover pl-8 pr-7 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-subtle focus:border-line-strong focus:bg-elevated"
+        className="h-7 w-full min-w-0 rounded-md border border-transparent bg-transparent pl-8 pr-7 text-[13px] text-fg outline-none transition-colors placeholder:text-fg-muted hover:bg-hover focus:border-line-strong focus:bg-elevated"
       />
       {query.length > 0 && (
         <button

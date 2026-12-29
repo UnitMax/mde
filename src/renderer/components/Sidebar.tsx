@@ -58,15 +58,17 @@ export function Sidebar(): JSX.Element {
         <InboxPanel />
       </div>
 
-      {/* Out of sight it takes no readings. */}
-      {resourceMeter && isWindows && (!threadListHidden || peek.shown) && (
-        <div className="flex shrink-0 border-t border-line px-2 py-1 empty:hidden"><WslResourceMeter /></div>
-      )}
-
-      {/* The Inbox's tools on the left, MDE's settings on the right. */}
-      <div data-testid="inbox-sidebar-footer" className="flex shrink-0 items-center gap-0.5 border-t border-line px-2 py-1.5">
-        <InboxSidebarTools />
-        <SettingsButton className="ml-auto" />
+      {/* The Inbox's tools on the left, WSL's readings and MDE's settings on the right. */}
+      <div data-testid="inbox-sidebar-footer" className="@container shrink-0 px-2 py-1.5">
+        <div className="flex flex-wrap items-center gap-0.5">
+          <InboxSidebarTools />
+          <span aria-hidden className="flex-1" />
+          {/* Out of sight it takes no readings. In a very narrow list it has a row of its own over the tools. */}
+          {resourceMeter && isWindows && (!threadListHidden || peek.shown) && (
+            <div className="flex empty:hidden @max-[232px]:order-first @max-[232px]:basis-full"><WslResourceMeter /></div>
+          )}
+          <SettingsButton />
+        </div>
       </div>
       {resize.handle}
     </aside>

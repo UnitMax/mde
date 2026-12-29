@@ -122,7 +122,7 @@ export function InboxToolbar({
   const filterLabel = INBOX_FILTERS.find((option) => option.id === filter)?.label ?? ''
   return (
     <>
-      <div className="app-drag flex items-center gap-0.5 px-1 pt-0.5">
+      <div className="app-drag flex items-center gap-0.5 pl-px pr-1 pt-0.5">
         <InboxSearchField fieldRef={searchRef} />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

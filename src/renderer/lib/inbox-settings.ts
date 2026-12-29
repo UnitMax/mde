@@ -6,6 +6,7 @@ import { windowSettings } from '@/lib/window-settings'
 export const INBOX_SIDEBAR_CHANGES_STORAGE_KEY = 'mde.inbox-sidebar-changes'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
+export const INBOX_OLDER_OPEN_STORAGE_KEY = 'mde.inbox-older-open'
 export const INBOX_PREVIEWS_STORAGE_KEY = 'mde.inbox-previews'
 export const INBOX_DELETE_CONVERSATION_STORAGE_KEY = 'mde.inbox-delete-conversation'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
@@ -92,8 +93,8 @@ export function saveInboxSidebarChanges(on: boolean): void {
 }
 
 /**
- * Whether each row of the thread list has a second line with the start of the thread's last reply, which tells apart
- * threads with the same title. Off unless turned on.
+ * Whether the thread list's roomy rows (the last week and the pinned threads) show the start of the thread's last reply.
+ * Off unless turned on.
  */
 export function getInboxPreviews(): boolean {
   return readSwitch(INBOX_PREVIEWS_STORAGE_KEY)
@@ -248,6 +249,15 @@ export function getInboxSnoozedOpen(): boolean {
 
 export function saveInboxSnoozedOpen(open: boolean): void {
   writeSwitch(INBOX_SNOOZED_OPEN_STORAGE_KEY, open)
+}
+
+/** Whether the thread list's Older group is open. Folded unless it was opened, and folded when unreadable. */
+export function getInboxOlderOpen(): boolean {
+  return readSwitch(INBOX_OLDER_OPEN_STORAGE_KEY)
+}
+
+export function saveInboxOlderOpen(open: boolean): void {
+  writeSwitch(INBOX_OLDER_OPEN_STORAGE_KEY, open)
 }
 
 /** A width in pixels the sidebar can have, whatever was stored or dragged to. */

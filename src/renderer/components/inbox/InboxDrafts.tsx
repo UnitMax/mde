@@ -18,9 +18,9 @@ import { cn } from '@/lib/utils'
 import { useInboxDrafts } from '@/store/inbox-drafts'
 import { useInboxView } from '@/store/inbox-view'
 
-/** The header of a section under the thread list, which folds it up: like the list's group headings, with a chevron. */
+/** A heading that folds up what is under it (Older, Drafts, Snoozed): its name, then at the end how many and a chevron. */
 export const SECTION_HEADER =
-  'flex h-7 w-full shrink-0 items-center gap-1 rounded pl-1 pr-2 text-left text-[11.5px] font-medium text-fg-subtle transition-colors hover:bg-hover hover:text-fg'
+  'flex h-8 w-full shrink-0 items-center gap-2 rounded-lg px-[11px] text-left text-[12.5px] text-fg-muted transition-colors hover:bg-hover hover:text-fg focus-visible:-outline-offset-2'
 
 /**
  * One unsent new thread, drawn like a thread row. Hovering offers Delete draft where a thread offers
@@ -53,13 +53,13 @@ function DraftRow({
   return (
     <>
       {/* The open draft is the same raised card as the open thread (see InboxPanel). */}
-      <div className={cn('group relative rounded-md border', selected ? 'soft-card bg-elevated' : 'border-transparent hover:bg-hover')}>
+      <div className={cn('group relative rounded-lg border', selected ? 'soft-card bg-elevated' : 'border-transparent hover:bg-hover')}>
         <button
           type="button"
           data-testid={`inbox-draft-${draft.id}`}
           aria-current={selected || undefined}
           onClick={onOpen}
-          className="flex h-[30px] w-full min-w-0 cursor-pointer items-center gap-2 rounded pl-4 pr-2 text-left group-hover:pr-28 group-focus-within:pr-28"
+          className="flex h-[30px] w-full min-w-0 cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left group-hover:pr-28 group-focus-within:pr-28"
         >
           {showProject && (
             <span title={draftFolderLabel(draft, folders)} className="flex shrink-0">
@@ -67,7 +67,7 @@ function DraftRow({
             </span>
           )}
           <PenLine aria-hidden="true" className="h-3 w-3 shrink-0 text-fg-subtle" />
-          <span className={cn('min-w-0 flex-1 truncate text-[13.5px]', selected ? 'text-fg' : 'text-fg-muted')}>
+          <span className={cn('min-w-0 flex-1 truncate text-[13px]', selected ? 'text-fg' : 'text-fg-muted')}>
             {title}
           </span>
           <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-fg-subtle empty:hidden">
@@ -194,11 +194,11 @@ export function InboxDraftsSection({
         onClick={() => setCollapsed(!collapsed)}
         className={SECTION_HEADER}
       >
-        <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         <span>Drafts</span>
-        <span data-testid="inbox-drafts-count" className="font-normal opacity-80">
+        <span data-testid="inbox-drafts-count" className="ml-auto tabular-nums">
           {drafts.length}
         </span>
+        <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
       </button>
       {!collapsed && (
         <div id="inbox-drafts-list" data-testid="inbox-drafts-list" className="mt-0.5 min-h-0 flex-1 overflow-y-auto">

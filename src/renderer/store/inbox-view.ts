@@ -16,6 +16,7 @@ import {
   getInboxToolTurns,
   getInboxSidebarWidth,
   getInboxSnoozedOpen,
+  getInboxOlderOpen,
   getInboxPreviews,
   getInboxTurnChanges,
   getInboxStepTransition,
@@ -34,6 +35,7 @@ import {
   saveInboxToolTurns,
   saveInboxSidebarWidth,
   saveInboxSnoozedOpen,
+  saveInboxOlderOpen,
   saveInboxPreviews,
   saveInboxTurnChanges,
   saveInboxStepTransition,
@@ -47,8 +49,8 @@ export type { InboxPinnableView } from '@/lib/inbox-settings'
 
 interface Store {
   /**
-   * Each row of the thread list has a second line with the start of the thread's last reply (a preference, off by
-   * default).
+   * The thread list's roomy rows (the last week and the pinned threads) show the start of the thread's last reply (a
+   * preference, off by default).
    */
   previews: boolean
   setPreviews: (on: boolean) => void
@@ -100,6 +102,9 @@ interface Store {
   /** The Snoozed section is open; it starts folded up to its header. */
   snoozedOpen: boolean
   setSnoozedOpen: (open: boolean) => void
+  /** The thread list's Older group is open; it starts folded up to its heading. */
+  olderOpen: boolean
+  setOlderOpen: (open: boolean) => void
   /** How wide the right-hand sidebar (files, changes, terminal) is, in pixels. */
   sidebarWidth: number
   /** Dragging sets the width without keeping it; `keep` is for the last step, so storage is written once. */
@@ -188,9 +193,14 @@ export const useInboxView = create<Store>((set) => ({
     set({ draftsCollapsed: collapsed })
   },
   snoozedOpen: getInboxSnoozedOpen(),
+  olderOpen: getInboxOlderOpen(),
   setSnoozedOpen: (open) => {
     saveInboxSnoozedOpen(open)
     set({ snoozedOpen: open })
+  },
+  setOlderOpen: (open) => {
+    saveInboxOlderOpen(open)
+    set({ olderOpen: open })
   },
   sidebarWidth: getInboxSidebarWidth(),
   setSidebarWidth: (width, keep = true) => {

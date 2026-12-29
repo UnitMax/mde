@@ -42,7 +42,7 @@ export function ThreadlessSandboxes({ sandboxes }: { sandboxes: readonly Sandbox
       type="button"
       data-testid="inbox-threadless-sandboxes"
       onClick={() => show(sandboxes[0]!.sandboxId)}
-      className="mt-1 flex h-[30px] w-full items-center gap-2 rounded-md pl-[17px] pr-2 text-left text-[12.5px] text-fg-muted hover:bg-hover hover:text-fg focus-visible:-outline-offset-2"
+      className="mt-1 flex h-[30px] w-full items-center gap-2 rounded-lg px-[11px] text-left text-[12.5px] text-fg-muted hover:bg-hover hover:text-fg focus-visible:-outline-offset-2"
     >
       <span className="min-w-0 flex-1 truncate">{sandboxes.length} without a thread</span>
       <span aria-hidden="true" className="shrink-0 text-[11.5px]">Open</span>

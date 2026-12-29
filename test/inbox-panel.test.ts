@@ -238,12 +238,12 @@ describe('Inbox', () => {
   })
 
   it('selects and deselects threads across the groups of the list', async () => {
-    useWorkspace.setState({ inboxThreads: [thread({ readAt: Date.now() }), thread({ id: 'ses_two', status: 'working', readAt: Date.now() })], selectedInboxThreadId: 'ses_one' })
+    useWorkspace.setState({ inboxThreads: [thread({ readAt: Date.now() }), thread({ id: 'ses_two', pinned: true, readAt: Date.now() })], selectedInboxThreadId: 'ses_one' })
     const panel = await render(createElement(InboxPanel))
-    const working = panel.querySelector<HTMLButtonElement>('[data-testid="inbox-group-working"] [data-testid="inbox-thread-ses_two"]')!
-    await act(async () => working.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
+    const pinned = panel.querySelector<HTMLButtonElement>('[data-testid="inbox-group-pinned"] [data-testid="inbox-thread-ses_two"]')!
+    await act(async () => pinned.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
     expect(panel.querySelectorAll('[aria-label$=", selected"]')).toHaveLength(2)
-    await act(async () => working.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
+    await act(async () => pinned.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })))
     expect(panel.querySelectorAll('[aria-label$=", selected"]')).toHaveLength(1)
   })
 
@@ -282,24 +282,24 @@ describe('Inbox', () => {
     const first = rows[0] as HTMLElement
     expect(first.dataset.unread).toBe('true')
     expect(first.textContent).toContain('Fix login')
-    expect(first.textContent).toContain('5m')
-    // One line: the project (with one project in view) and the branch are left to the hover card.
+    // The project (with one project in view) and the branch are left to the hover card.
     expect(first.textContent).not.toContain('app')
     expect(first.textContent).not.toContain('feature/login')
     // The model is left out of the row; the thread's header says it.
     expect(first.textContent).not.toContain('model-1')
-    // Done is what a thread normally is, so its row does not say it.
-    expect(first.textContent).not.toContain('Done')
+    // Finished is news while it is unread, so its row says so where the time is; read, the row has its time.
+    expect(first.textContent).toContain('Done')
+    expect(first.textContent).not.toContain('5m')
+    expect(rows[1]!.textContent).not.toContain('Done')
     expect((rows[1] as HTMLElement).dataset.unread).toBeUndefined()
     expect(rows[1]!.textContent).toContain('2h')
-    // Unread stands out by weight and colour, not by the dot alone: semibold and full colour against regular and softer.
+    // Unread stands out by weight and colour: heavier and full colour against regular and softer.
     const title = (row: Element) => row.querySelector('.truncate')!.className
-    expect(title(rows[0]!)).toContain('font-semibold')
+    expect(title(rows[0]!)).toContain('font-[550]')
     expect(title(rows[1]!)).toContain('font-normal')
-    expect(title(rows[1]!)).not.toContain('font-semibold')
     expect(title(rows[1]!)).not.toContain('text-fg-muted')
     expect(title(rows[0]!)).toContain('text-fg')
-    expect(title(rows[1]!)).toContain('text-fg/90')
+    expect(title(rows[1]!)).toContain('text-(--title-rest)')
 
     await act(async () => first.click())
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
@@ -337,7 +337,7 @@ describe('Inbox', () => {
           thread({ id: 'ses_one', status: 'working', workingSince: 5_000_000 - 90_000 }),
           // Working, but nothing says since when: the spinner alone, named for screen readers.
           thread({ id: 'ses_two', status: 'working' }),
-          thread({ id: 'ses_three', status: 'completed' })
+          thread({ id: 'ses_three', status: 'completed', readAt: Date.now() })
         ]
       })
       const panel = await render(createElement(InboxPanel))
@@ -371,7 +371,7 @@ describe('Inbox', () => {
       const panel = await render(createElement(InboxPanel))
       expect(panel.querySelector('[data-testid="inbox-status-chip"]')?.textContent).toBe('5s')
       await act(async () => {
-        useWorkspace.setState({ inboxThreads: [thread({ status: 'completed' })] })
+        useWorkspace.setState({ inboxThreads: [thread({ status: 'completed', readAt: Date.now() })] })
       })
       expect(panel.querySelector('[data-testid="inbox-status-chip"]')).toBeNull()
       expect(panel.querySelector('[role="timer"]')).toBeNull()
@@ -644,15 +644,15 @@ describe('Inbox thread fork', () => {
 })
 
 describe('Inbox row marks', () => {
-  it('leaves a thread’s permissions, a fork and the agent that started it to the hover card, keeping the row to one line', async () => {
+  it('leaves a thread’s permissions, a fork and the agent that started it to the hover card, and marks a pin', async () => {
     useWorkspace.setState({ inboxThreads: [
-      thread({ id: 'ses_ro', title: 'Looking', permissionMode: 'read-only', forkedFrom: 'ses_plain', spawnedBy: {}, pinned: true }),
+      thread({ id: 'ses_ro', title: 'Looking', permissionMode: 'read-only', forkedFrom: 'ses_plain', spawnedBy: {}, pinned: true, readAt: Date.now() }),
     ] })
     const panel = await render(createElement(InboxPanel))
     const row = panel.querySelector('[data-testid="inbox-thread-ses_ro"]')!
     expect(row.querySelectorAll(':scope > span')).toHaveLength(1)
-    expect(row.querySelector('[data-testid="inbox-thread-marks-ses_ro"]')?.children).toHaveLength(0)
-    expect(row.querySelectorAll('svg')).toHaveLength(0)
+    expect(row.querySelector('[data-testid="inbox-thread-marks-ses_ro"]')?.children).toHaveLength(1)
+    expect(Array.from(row.querySelectorAll('svg'), (icon) => icon.getAttribute('aria-label'))).toEqual(['Pinned'])
   })
 })
 

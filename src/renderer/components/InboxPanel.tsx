@@ -71,6 +71,7 @@ import {
   snoozedInboxThreads,
   visibleInboxThreads,
   inboxThreadGroups,
+  inboxThreadNeedsYou,
   type InboxFilter
 } from '@/lib/inbox'
 import { inTodo } from '@/lib/todo'
@@ -229,6 +230,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
   now,
   forking,
   showProject,
+  roomy = false,
   preview,
   onSelect,
   onFork,
@@ -250,9 +252,11 @@ const InboxThreadRow = memo(function InboxThreadRow({
   now: number
   /** A fork is being made, so another one waits. */
   forking: boolean
-  /** More than one project is in view, so the row says which is its own, with the project's icon. */
+  /** More than one project is in view, so the row says which is its own. */
   showProject: boolean
-  /** The row has a second line with the start of the thread's last reply. */
+  /** A thread of the last week, or a pinned one: the title has a line to itself, under one with the project, the marks and the time or state. */
+  roomy?: boolean
+  /** The row shows the start of the thread's last reply under the title. */
   preview: boolean
   /** `hit` is the message a search found, to open the thread at. */
   onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>, hit?: ChatSearchHit) => void
@@ -321,10 +325,91 @@ const InboxThreadRow = memo(function InboxThreadRow({
   }, [sandboxUp, thread.preview, thread.id])
   // An unsent message waits in this thread's box. The open thread is left out: its box is right there.
   const hasDraft = useInboxDrafts((state) => !selected && state.threadDrafts.includes(thread.id))
-  // Done is what a thread normally is; anything else is said where the time is (a finished thread back from a snooze too).
-  const showStatus = inboxStatusChip(thread) !== null && thread.status !== 'idle' && (thread.status !== 'completed' || Boolean(thread.woke))
+  // Done is what a thread normally is, so it is said only while it is news; anything else is said where the time is (a
+  // finished thread back from a snooze too).
+  const news = roomy && unread
+  const showStatus = inboxStatusChip(thread) !== null && thread.status !== 'idle' && (thread.status !== 'completed' || Boolean(thread.woke) || news)
   const title = thread.customTitle ?? thread.title
   const [rowElement, setRowElement] = useState<HTMLDivElement | null>(null)
+
+  // What goes at the end of the row's first line, whichever that is.
+  const aside = (
+    <>
+      <span className="flex shrink-0 items-center gap-1.5 text-fg-subtle empty:hidden" data-testid={`inbox-thread-marks-${thread.id}`}>
+        {roomy && thread.pinned && (
+          <span title="Pinned" data-testid={`inbox-thread-pin-mark-${thread.id}`}>
+            <Pin role="img" aria-label="Pinned" className="h-3 w-3 shrink-0" />
+          </span>
+        )}
+        {thread.automationId && <AutomationThreadMark threadId={thread.id} automationId={thread.automationId} />}
+        {thread.sandbox && <SandboxThreadMark thread={thread} />}
+        {thread.worktree && thread.worktreeRemovedAt === undefined && (
+          <span title={`In a worktree on ${branch ?? thread.worktree.branch}`} data-testid={`inbox-thread-worktree-mark-${thread.id}`}>
+            <GitBranch role="img" aria-label="In a worktree" className="h-3 w-3 shrink-0" />
+          </span>
+        )}
+        {thread.worktreeRemovedAt !== undefined && (
+          <span title="Its worktree was deleted; kept to read" data-testid={`inbox-thread-read-only-mark-${thread.id}`}>
+            <FolderX role="img" aria-label="Read only: its worktree was deleted" className="h-3 w-3 shrink-0" />
+          </span>
+        )}
+        {hasDraft && (
+          <span title="There is an unsent message in this thread’s box" data-testid={`inbox-thread-draft-${thread.id}`}>
+            <PenLine role="img" aria-label="Unsent message" className="h-3 w-3 shrink-0" />
+          </span>
+        )}
+      </span>
+      {/* Unread is a dot by the time and a heavier title, nothing more, so that what waits for you stands out. A row that
+          says "Done" for it needs no dot. */}
+      {unread && (showStatus
+        ? <span className="sr-only">Unread</span>
+        : <span role="img" aria-label="Unread" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />)}
+      {snoozed && thread.snoozedUntil !== undefined ? (
+        // A snoozed thread says when it comes back instead of when it last did something.
+        <time
+          dateTime={new Date(thread.snoozedUntil).toISOString()}
+          title={`Snoozed until ${sessionDate(thread.snoozedUntil)}`}
+          data-testid={`inbox-thread-snoozed-until-${thread.id}`}
+          className="flex shrink-0 items-center gap-1 text-[11.5px] text-fg-muted group-hover:hidden group-focus-within:hidden"
+        >
+          <AlarmClock aria-hidden="true" className="h-3 w-3" />
+          {inboxSnoozeTime(thread.snoozedUntil, now)}
+        </time>
+      ) : showStatus ? (
+        // While something is going on or wanted, that takes the time's place; Done gives it back. The time stays in
+        // the tooltip.
+        <span
+          className="flex shrink-0 items-center text-[11.5px] group-hover:hidden group-focus-within:hidden"
+          title={`Last activity ${sessionDate(thread.lastActivityAt)}`}
+        >
+          <InboxStatusBadge thread={thread} elapsed short hideDone={!news} />
+        </span>
+      ) : (
+        <time
+          dateTime={new Date(thread.lastActivityAt).toISOString()}
+          title={sessionDate(thread.lastActivityAt)}
+          className={cn('shrink-0 text-[11.5px] tabular-nums group-hover:hidden group-focus-within:hidden', unread ? 'font-medium text-fg' : roomy ? 'text-fg-muted' : 'text-fg-subtle')}
+        >
+          {shortAge(thread.lastActivityAt, now)}
+        </time>
+      )}
+    </>
+  )
+  const projectIcon = showProject && (
+    <span title={project?.name ?? inboxFolderLabel(inboxThreadHome(thread))} className="flex shrink-0">
+      <ProjectIcon
+        icon={project?.icon}
+        name={project?.name}
+        size="md"
+        testId={`inbox-thread-project-icon-${thread.id}`}
+        // Under Older the pictures step back too; the color is back on the row being looked at.
+        className={cn('text-fg-muted', !roomy && !result && !selected && 'opacity-55 grayscale group-hover:opacity-100 group-hover:grayscale-0')}
+      />
+    </span>
+  )
+  // The time and the marks make room for the button that shows on hover.
+  const hoverRoom = thread.archived ? 'group-hover:pr-28 group-focus-within:pr-28' : 'group-hover:pr-14 group-focus-within:pr-14'
+  const projectLine = roomy && showProject
 
   return (
     <>
@@ -336,7 +421,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
             ref={setRowElement}
             data-search-row={result || undefined}
             className={cn(
-              'group relative rounded-md border',
+              'group relative rounded-lg border',
               multiSelected
                 ? 'border-transparent bg-active ring-1 ring-inset ring-accent'
                 : (result ? active : selected)
@@ -345,8 +430,8 @@ const InboxThreadRow = memo(function InboxThreadRow({
             )}
           >
           {!multiSelected && !result && <ThreadHoverCard thread={thread} anchor={rowElement} project={project} branch={branch} hasDraft={hasDraft} />}
-          {/* One line: the title, where it runs when that is not the project's own checkout, and what is going on in it or
-              how long ago it last did something. Everything else about the thread is in the hover card. */}
+          {/* The title, where it runs when that is not the project's own checkout, and what is going on in it or how long
+              ago it last did something. Everything else about the thread is in the hover card. */}
           <button
             type="button"
             data-testid={testId}
@@ -355,31 +440,27 @@ const InboxThreadRow = memo(function InboxThreadRow({
             aria-current={selected || undefined}
             aria-label={multiSelected ? `${title}, selected` : undefined}
             onClick={(event) => onSelect(thread, event, hit)}
-            className={cn('flex w-full min-w-0 cursor-pointer flex-col justify-center rounded pl-4 pr-2 text-left', hit ? 'pb-[7px] pt-1' : preview && !result ? 'gap-px py-1.5' : 'h-[30px]')}
+            className={cn('flex w-full min-w-0 cursor-pointer flex-col justify-center rounded-lg px-2.5 text-left', hit ? 'pb-[7px] pt-1' : roomy ? 'pb-2.5 pt-[9px]' : 'h-[30px]')}
           >
-            <span
-              className={cn(
-                'relative flex w-full min-w-0 items-center gap-2',
-                thread.archived
-                  ? 'group-hover:pr-28 group-focus-within:pr-28'
-                  : 'group-hover:pr-14 group-focus-within:pr-14',
-              )}
-            >
-              {/* Unread is a dot in the margin and a heavier title, nothing more, so that what waits for you stands out. */}
-              {unread && (
-                <span aria-label="Unread" className="absolute -left-[11px] top-1/2 h-1.5 w-1.5 -translate-y-1/2 rounded-full bg-accent" />
-              )}
-              {showProject && (
-                <span title={project?.name ?? inboxFolderLabel(inboxThreadHome(thread))} className="flex shrink-0">
-                  <ProjectIcon icon={project?.icon} name={project?.name} size="md" testId={`inbox-thread-project-icon-${thread.id}`} className="text-fg-muted" />
+            {projectLine && (
+              <span className={cn('mb-[3px] flex h-[18px] w-full min-w-0 items-center gap-2', hoverRoom)}>
+                {projectIcon}
+                <span data-testid={`inbox-thread-project-${thread.id}`} className="min-w-0 flex-1 truncate text-xs text-fg-muted">
+                  {project?.name ?? inboxFolderLabel(inboxThreadHome(thread))}
                 </span>
-              )}
+                {aside}
+              </span>
+            )}
+            <span className={cn('flex w-full min-w-0 items-center gap-2', !projectLine && hoverRoom)}>
+              {!projectLine && projectIcon}
               <span
                 data-testid={`inbox-thread-title-${thread.id}`}
                 className={cn(
-                  'min-w-0 flex-1 truncate text-[13.5px]',
-                  unread || selected ? 'text-fg' : 'text-fg/90',
-                  unread ? 'font-semibold' : 'font-normal'
+                  'min-w-0 flex-1 truncate',
+                  roomy ? 'text-sm leading-5' : 'text-[13px]',
+                  // A thread that is read and rests steps back, so that the ones with something going on stand out.
+                  selected || unread || result || showStatus ? 'text-fg' : 'text-(--title-rest)',
+                  unread ? 'font-[550]' : 'font-normal'
                 )}
               >
                 {terms ? <SearchMarks text={title} terms={terms} /> : title}
@@ -394,54 +475,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
                   {hitCount}
                 </span>
               )}
-              <span className="flex shrink-0 items-center gap-1.5 text-fg-subtle empty:hidden" data-testid={`inbox-thread-marks-${thread.id}`}>
-                {thread.automationId && <AutomationThreadMark threadId={thread.id} automationId={thread.automationId} />}
-                {thread.sandbox && <SandboxThreadMark thread={thread} />}
-                {thread.worktree && thread.worktreeRemovedAt === undefined && (
-                  <span title={`In a worktree on ${branch ?? thread.worktree.branch}`} data-testid={`inbox-thread-worktree-mark-${thread.id}`}>
-                    <GitBranch role="img" aria-label="In a worktree" className="h-3 w-3 shrink-0" />
-                  </span>
-                )}
-                {thread.worktreeRemovedAt !== undefined && (
-                  <span title="Its worktree was deleted; kept to read" data-testid={`inbox-thread-read-only-mark-${thread.id}`}>
-                    <FolderX role="img" aria-label="Read only: its worktree was deleted" className="h-3 w-3 shrink-0" />
-                  </span>
-                )}
-                {hasDraft && (
-                  <span title="There is an unsent message in this thread’s box" data-testid={`inbox-thread-draft-${thread.id}`}>
-                    <PenLine role="img" aria-label="Unsent message" className="h-3 w-3 shrink-0" />
-                  </span>
-                )}
-              </span>
-              {snoozed && thread.snoozedUntil !== undefined ? (
-                // A snoozed thread says when it comes back instead of when it last did something.
-                <time
-                  dateTime={new Date(thread.snoozedUntil).toISOString()}
-                  title={`Snoozed until ${sessionDate(thread.snoozedUntil)}`}
-                  data-testid={`inbox-thread-snoozed-until-${thread.id}`}
-                  className="flex shrink-0 items-center gap-1 text-[11.5px] text-fg-muted group-hover:hidden group-focus-within:hidden"
-                >
-                  <AlarmClock aria-hidden="true" className="h-3 w-3" />
-                  {inboxSnoozeTime(thread.snoozedUntil, now)}
-                </time>
-              ) : showStatus ? (
-                // While something is going on or wanted, that takes the time's place; Done gives it back. The time stays in
-                // the tooltip.
-                <span
-                  className="flex shrink-0 items-center text-[11.5px] group-hover:hidden group-focus-within:hidden"
-                  title={`Last activity ${sessionDate(thread.lastActivityAt)}`}
-                >
-                  <InboxStatusBadge thread={thread} elapsed short hideDone />
-                </span>
-              ) : (
-                <time
-                  dateTime={new Date(thread.lastActivityAt).toISOString()}
-                  title={sessionDate(thread.lastActivityAt)}
-                  className={cn('shrink-0 text-[11.5px] tabular-nums group-hover:hidden group-focus-within:hidden', unread ? 'font-semibold text-fg' : 'text-fg-muted')}
-                >
-                  {shortAge(thread.lastActivityAt, now)}
-                </time>
-              )}
+              {!projectLine && aside}
             </span>
             {hit && (
               <span data-testid={`inbox-search-text-${thread.id}`} className={cn('search-passage mt-px line-clamp-2 w-full text-[12.5px] leading-[17.5px] [overflow-wrap:anywhere]', showProject && 'pl-6')}>
@@ -449,12 +483,11 @@ const InboxThreadRow = memo(function InboxThreadRow({
                 <SearchMarks text={rowPassage(hit)} terms={terms} />
               </span>
             )}
-            {preview && !result && (
-              // What the thread last said tells apart threads with the same title; a thread with nothing said yet keeps
-              // the line, so every row is as tall as the others.
+            {/* What the thread last said. One with nothing said yet keeps the line, so that no row changes its height. */}
+            {preview && (
               <span
                 data-testid={`inbox-thread-preview-${thread.id}`}
-                className={cn('block w-full min-w-0 truncate text-[12.5px] leading-[17px] text-fg-muted', showProject && 'pl-6')}
+                className="mt-[3px] block w-full min-w-0 truncate text-[12.5px] leading-[17px] text-fg-muted"
               >
                 {thread.preview ?? (sandboxDown
                   ? <span className="text-fg-subtle" data-testid={`inbox-thread-preview-sandbox-${thread.id}`}>Start the sandbox to see its last reply</span>
@@ -470,7 +503,8 @@ const InboxThreadRow = memo(function InboxThreadRow({
             title={parkLabel}
             onClick={() => void setArchived(thread.id, !thread.archived)}
             className={cn(
-              'absolute right-1.5 top-[5px] flex h-5 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-fg-muted opacity-0 transition-opacity hover:text-fg group-focus-within:opacity-100 group-hover:opacity-100',
+              'absolute right-1.5 flex h-5 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-fg-muted opacity-0 transition-opacity hover:text-fg group-focus-within:opacity-100 group-hover:opacity-100',
+              roomy ? 'top-2' : 'top-[5px]',
               selected ? 'hover:bg-hover focus-visible:bg-hover' : 'hover:bg-active focus-visible:bg-active',
             )}
           >
@@ -482,7 +516,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
               key={cueAt}
               aria-hidden="true"
               data-testid={`inbox-thread-cue-${thread.id}`}
-              className="inbox-cue pointer-events-none absolute inset-0 rounded"
+              className="inbox-cue pointer-events-none absolute inset-0 rounded-lg"
             />
           )}
           </div>
@@ -584,7 +618,6 @@ interface ThreadSectionRows {
   now: number
   forking: boolean
   showProject: boolean
-  preview: boolean
   onSelect: (thread: InboxThread, event: MouseEvent<HTMLButtonElement>) => void
   onFork: (thread: InboxThread) => void
   onDelete: (thread: InboxThread) => void
@@ -607,7 +640,6 @@ function InboxThreadSection({
   now,
   forking,
   showProject,
-  preview,
   onSelect,
   onFork,
   onDelete
@@ -637,11 +669,11 @@ function InboxThreadSection({
         onClick={() => onOpenChange(!open)}
         className={SECTION_HEADER}
       >
-        <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
         <span>{title}</span>
-        <span data-testid={`inbox-${id}-count`} className="font-normal opacity-80">
+        <span data-testid={`inbox-${id}-count`} className="ml-auto tabular-nums">
           {threads.length}
         </span>
+        <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
       </button>
       {open && (
         <div
@@ -665,7 +697,7 @@ function InboxThreadSection({
                   now={now}
                   forking={forking}
                   showProject={showProject}
-                  preview={preview}
+                  preview={false}
                   onSelect={onSelect}
                   onFork={onFork}
                   onDelete={onDelete}
@@ -700,7 +732,7 @@ function InboxSnoozedSection(rows: ThreadSectionRows): JSX.Element {
 }
 
 /**
- * The Inbox tab of the sidebar: pinned threads first, then most recent activity. Memoized, so what changes around it
+ * The Inbox tab of the sidebar: pinned threads first, then by the last action. Memoized, so what changes around it
  * (the sidebar's width, say) does not draw it again.
  */
 export const InboxPanel = memo(function InboxPanel(): JSX.Element {
@@ -799,6 +831,10 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
     ? visibleInboxThreads(projectThreads.filter(inRunning), 'any')
     : visibleInboxThreads(projectThreads, filter)
   const groups = inboxThreadGroups(visible, now)
+  const olderOpen = useInboxView((state) => state.olderOpen)
+  const setOlderOpen = useInboxView((state) => state.setOlderOpen)
+  // Older folds up, unless the list was narrowed to find something or has nothing else to show.
+  const olderFolds = filter === 'all' && !narrowed && groups.length > 1
   // What a search can find: the same, and with nothing narrowed the snoozed threads and, if wanted, the parked ones too.
   const searchable = !searching ? visible : narrowed || filter !== 'all' ? visible : projectThreads.filter((thread) => searchParked || !thread.archived)
   // A project's icon only tells rows apart when more than one project is in view, among the threads and the drafts.
@@ -807,9 +843,12 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
     ...listedDrafts.map((draft) => draftProject(draft, folders)?.id ?? `gone:${draft.folderId}`),
   ]).size > 1
   const previews = useInboxView((state) => state.previews)
-  // While the preview line is on, the threads in view that have no preview yet have theirs read, each once per run of
+  // While the preview line is on, the roomy rows' threads that have no preview yet have theirs read, each once per run of
   // MDE. (App tells the main process whether the line is on at all.)
-  const missingPreviews = previews ? visible.filter((thread) => thread.preview === undefined).slice(0, 200).map((thread) => thread.id).join(' ') : ''
+  const missingPreviews = previews
+    ? groups.filter((group) => group.id !== 'older').flatMap((group) => group.threads)
+      .filter((thread) => thread.preview === undefined).slice(0, 200).map((thread) => thread.id).join(' ')
+    : ''
   useEffect(() => {
     if (missingPreviews) void window.api.inbox.previews({ enabled: true, ids: missingPreviews.split(' ') }).catch(() => undefined)
   }, [missingPreviews])
@@ -885,8 +924,27 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
     now,
     forking: fork.pending,
     showProject,
-    preview: previews,
   }
+
+  const groupRow = (thread: InboxThread, roomy: boolean): JSX.Element => (
+    <InboxThreadRow
+      key={thread.id}
+      thread={thread}
+      selected={thread.id === selectedId}
+      multiSelected={selectedIds.has(thread.id)}
+      bulkPending={bulkPending}
+      onBulk={rowHandlers.onBulk}
+      onBulkSnooze={rowHandlers.onBulkSnooze}
+      now={now}
+      forking={fork.pending}
+      showProject={showProject}
+      roomy={roomy}
+      preview={previews && roomy}
+      onSelect={rowHandlers.onSelect}
+      onFork={rowHandlers.onFork}
+      onDelete={rowHandlers.onDelete}
+    />
+  )
 
   const renderResult = (thread: InboxThread, { id, ...row }: SearchRow): JSX.Element => (
     <InboxThreadRow
@@ -973,41 +1031,43 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
               )}
             </div>
           ) : (
-            groups.map((group) => (
-              <div key={group.id} role="group" aria-label={group.label} data-testid={`inbox-group-${group.id}`} className="pb-1">
-                <div
-                  aria-hidden="true"
-                  data-testid={`inbox-group-${group.id}-header`}
-                  className={cn(
-                    'flex items-center gap-1.5 pb-1 pl-[17px] pr-2 pt-2.5 text-[11.5px] font-medium',
-                    group.id === 'needs' ? 'text-accent' : 'text-fg-subtle'
+            groups.map((group) => {
+              const older = group.id === 'older'
+              const folds = older && olderFolds
+              // Folded, it still shows what must stay in sight: the open thread, the selected ones, and any that is unread
+              // or needs the person.
+              const shown = folds && !olderOpen
+                ? group.threads.filter((thread) => thread.id === selectedId || selectedIds.has(thread.id) || isInboxThreadUnread(thread) || inboxThreadNeedsYou(thread))
+                : group.threads
+              const Chevron = olderOpen ? ChevronDown : ChevronRight
+              return (
+                <div key={group.id} role="group" aria-label={group.label} data-testid={`inbox-group-${group.id}`} className={older ? 'pb-1' : 'pb-[3px]'}>
+                  {folds ? (
+                    <button
+                      type="button"
+                      data-testid={`inbox-group-${group.id}-header`}
+                      aria-expanded={olderOpen}
+                      onClick={() => setOlderOpen(!olderOpen)}
+                      className={cn(SECTION_HEADER, 'mb-px mt-1.5')}
+                    >
+                      {group.label}
+                      <span className="ml-auto tabular-nums">{group.threads.length}</span>
+                      <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+                    </button>
+                  ) : group.id !== 'pinned' && group.id !== 'today' && (
+                    <div
+                      aria-hidden="true"
+                      data-testid={`inbox-group-${group.id}-header`}
+                      className="flex items-center gap-1.5 px-[11px] pb-1.5 pt-4 text-[11.5px] font-medium text-fg-subtle"
+                    >
+                      {group.label}
+                      {group.threads.length > 1 && <span className="font-normal opacity-80">{group.threads.length}</span>}
+                    </div>
                   )}
-                >
-                  {group.label}
-                  {group.threads.length > 1 && <span className="font-normal opacity-80">{group.threads.length}</span>}
+                  <div className={cn('flex flex-col', older ? 'gap-px' : 'gap-[3px]')}>{shown.map((thread) => groupRow(thread, !older))}</div>
                 </div>
-                <div className="flex flex-col gap-px">
-                  {group.threads.map((thread) => (
-                    <InboxThreadRow
-                      key={thread.id}
-                      thread={thread}
-                      selected={thread.id === selectedId}
-                      multiSelected={selectedIds.has(thread.id)}
-                      bulkPending={bulkPending}
-                      onBulk={sectionRows.onBulk}
-                      onBulkSnooze={sectionRows.onBulkSnooze}
-                      now={now}
-                      forking={fork.pending}
-                      showProject={showProject}
-                      preview={previews}
-                      onSelect={sectionRows.onSelect}
-                      onFork={sectionRows.onFork}
-                      onDelete={sectionRows.onDelete}
-                    />
-                  ))}
-                </div>
-              </div>
-            ))
+              )
+            })
           )}
           {narrowed && (
             <ThreadlessSandboxes sandboxes={runningSandboxes.filter((item) => !threads.some((thread) => thread.target.kind === 'sandbox' && thread.target.sandbox === item.sandboxId))} />
