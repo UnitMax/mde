@@ -17,8 +17,8 @@ describe('patched packaging glob compatibility', () => {
     expect(patterns.some((pattern) => pattern.match('out/main.js'))).toBe(true)
     expect(patterns.some((pattern) => pattern.match('out/secret.txt'))).toBe(false)
     expect(universal('minimatch').minimatch('Contents/Resources/app.asar', '**/*.asar')).toBe(true)
-    expect(builder('minimatch/package.json').version).toBe('11.0.12')
-    expect(universal('minimatch/package.json').version).toBe('11.0.12')
+    expect(builder('minimatch/package.json').version).toBe('11.0.31')
+    expect(universal('minimatch/package.json').version).toBe('11.0.31')
   })
 
   it('packages and reads files with the builder and universal archive APIs', async () => {

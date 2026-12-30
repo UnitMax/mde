@@ -1138,9 +1138,9 @@ packaging remain release checks.
 | Override | Reason | Removal condition |
 | --- | --- | --- |
 | app-builder-lib → semver 7.8.6 for v7 | Its 7.7.x range excludes the range parser fix. Older major versions retain their own patches. | The builder accepts a patched semver version. |
-| minimatch 7 through 11.0.11 → 11.0.12 | Updates modern matchers while preserving legacy callable APIs. | Packager dependencies adopt patched modern versions. |
+| minimatch 7 through 11.0.30 → 11.0.31 | Updates modern matchers while preserving legacy callable APIs. | Packager dependencies adopt patched modern versions. |
 | @electron/asar → 4.3.4 and glob → 14.0.9 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
-| tar 7 → 8.1.7 | Updates archive handling in the builder. | The builder accepts patched tar releases. |
+| tar 7 → 8.2.3 | Updates archive handling in the builder. | The builder accepts patched tar releases. |
 | @electron/rebuild → node-gyp 13.2.0 | Uses the tar 8 streaming API when downloading uncached Electron headers. | The rebuild tool selects a compatible node-gyp version. |
 | plist → 5.2.2 | The builder pins 3.1.0, and its signing and universal-merge tools ask for 3.x, all inside the range of the [binary parser advisory](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). 5.1.2 completes the 5.0.1 fix, and 5.2 writes whole-second dates as 3.1.0 did. plist 5 is ESM only; the packagers `require()` it, which needs Node 20.19, 22.12 or later. | The builder, `@electron/osx-sign` and `@electron/universal` accept a patched plist release. |
 | Mermaid → KaTeX 0.18.2 | Fixes [inherited trust options](https://github.com/advisories/GHSA-238p-pmpm-9mq7). Mermaid's declared 0.16.x range excludes the fix. | Mermaid adopts a patched KaTeX release. |
