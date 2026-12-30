@@ -274,9 +274,11 @@ export function TodoItem({ task, drag, match }: { task: TodoTask; drag?: TodoDra
                   {state === 'started' ? (
                     <ChevronDown aria-hidden className="mt-0.5 h-[15px] w-[15px] shrink-0 text-fg-subtle" />
                   ) : (
-                    <span className="flex h-5 shrink-0 items-center">
+                    // Always as wide as its one icon, whatever it shows: a title that lost room to the button would wrap
+                    // under the pointer, and the rows below would move.
+                    <span data-testid="todo-slot" className="todo-slot">
                       {task.description && (
-                        <AlignLeft role="img" aria-label="Has a description" className={cn('h-[13px] w-[13px] text-fg-subtle', state === 'open' && 'group-focus-within/todo:hidden group-hover/todo:hidden')} />
+                        <AlignLeft role="img" aria-label="Has a description" className={cn('text-fg-subtle', state === 'open' && 'group-focus-within/todo:invisible group-hover/todo:invisible')} />
                       )}
                       {state === 'open' && (
                         <button
@@ -285,10 +287,10 @@ export function TodoItem({ task, drag, match }: { task: TodoTask; drag?: TodoDra
                           title="Set in progress"
                           aria-label={`Set in progress: ${task.title}`}
                           onClick={() => void startTodo(task.id)}
-                          className="relative hidden cursor-pointer items-center gap-1 rounded-md border border-line-strong bg-elevated px-[7px] text-[11.5px] font-medium leading-[18px] text-fg hover:bg-hover group-focus-within/todo:flex group-hover/todo:flex"
+                          // The target reaches past the button, to the row's edges.
+                          className="absolute inset-0 hidden cursor-pointer items-center justify-center rounded-md text-fg-muted before:absolute before:-inset-y-1 before:-left-1 before:-right-1.5 before:content-[''] hover:bg-active hover:text-fg group-focus-within/todo:flex group-hover/todo:flex"
                         >
-                          <Play aria-hidden className="h-2.5 w-2.5 fill-current" />
-                          Start
+                          <Play aria-hidden className="fill-current" />
                         </button>
                       )}
                     </span>

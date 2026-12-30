@@ -154,6 +154,15 @@ describe('To Do in the sidebar', () => {
     expect(q('description')).toBeNull()
   })
 
+  it('keeps the room at the end of every row, with or without a description, so the title never wraps on hover', async () => {
+    for (const id of ['a', 'b', 'c']) {
+      const slot = item(id).querySelector('[data-testid="todo-slot"]')!
+      expect(slot.classList).toContain('todo-slot')
+      // The button lies over the slot and takes no room of its own.
+      expect(slot.querySelector('[data-testid="todo-start"]')!.classList).toContain('absolute')
+    }
+  })
+
   it('starts one, and puts it back at the top', async () => {
     await click(item('c').querySelector('[data-testid="todo-start"]'))
     expect(ids('todo-started')).toEqual(['s', 'c'])

@@ -3631,7 +3631,9 @@ into (also from one part to the other). The field above adds a to-do at the top 
 place, one at a time, with its title and description edited where they stand and saved by themselves half a second after
 the last key, on closing and on leaving (`use-todo-edit.ts`); opening one without changing it saves nothing, though the
 editor writes Markdown its own way. The circle finishes a to-do: it is crossed out, leaves after a moment, and for 6 s Undo
-takes it back to where it was. Everything finished is behind the **Done** line at the foot, by day for this week and by
+takes it back to where it was. A row ends in one slot of a fixed width (`.todo-slot`): it has the mark of a description, and
+while the row is pointed at or has the keyboard, the button that sets the to-do in progress. Nothing in a row may take room
+only while it is pointed at, or a title wraps and the rows below move under the pointer. Everything finished is behind the **Done** line at the foot, by day for this week and by
 folded months before (`todoDoneGroups`), from `doneAt`, or from `updatedAt` for a task finished before that was kept.
 
 **Keys.** With the keyboard in To Do (`inTodo`, `[data-todo-panel]`), Ctrl+N goes to the field and Ctrl+F searches titles

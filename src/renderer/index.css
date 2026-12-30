@@ -3076,3 +3076,26 @@ html.mde-toast-window body {
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
+
+/*
+ * The end of a to-do's row: one icon, in a square a little taller than the line it is on. The square and the room around the
+ * icon are whole screen pixels (--device-pixel), so that the icon is the same in every row.
+ */
+.todo-slot {
+  --slot: round(1.5rem, var(--device-pixel, 1px));
+  --slot-room: round(calc((var(--slot) - 0.8125rem) / 2), var(--device-pixel, 1px));
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--slot);
+  height: var(--slot);
+  margin-block: calc((1.25rem - var(--slot)) / 2);
+  margin-right: -0.25rem;
+}
+
+.todo-slot svg {
+  width: calc(var(--slot) - 2 * var(--slot-room));
+  height: calc(var(--slot) - 2 * var(--slot-room));
+}
