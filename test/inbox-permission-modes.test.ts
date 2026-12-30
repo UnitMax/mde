@@ -73,6 +73,7 @@ describe('thread permission modes', () => {
     // A mode stands on its own: it overrides the configuration's deny as well as its ask.
     expect(effective(mode, 'shell', 'git push origin main')).toBe(shell)
     expect(effective(mode, 'execute')).toBe(execute)
+    expect(effective(mode, 'opencode_api', 'POST /api/session')).toBe(execute)
     expect(effective(mode, 'webfetch', 'https://example.com')).toBe(webfetch)
     expect(effective(mode, 'websearch', 'opencode docs')).toBe(websearch)
     expect(effective(mode, 'github_search_issues')).toBe(mcp)

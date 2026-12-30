@@ -5,6 +5,10 @@ const saved = (id: string, action: string, resource: string, created = 0) => ({ 
 
 describe('saved permissions', () => {
   it('names the usual actions and MCP tools by their server', () => {
+    expect(savedPermissionAction('opencode_api', ['opencode'])).toEqual({ label: 'OpenCode API', kind: 'code' })
+    expect(alwaysAllowHint('opencode_api', ['POST /api/session'])).toEqual({
+      broad: false, noun: 'OpenCode API call', patterns: ['POST /api/session'],
+    })
     expect(savedPermissionAction('shell')).toEqual({ label: 'Commands', kind: 'shell' })
     expect(savedPermissionAction('external_directory')).toEqual({ label: 'Outside the project', kind: 'outside' })
     // The longest listed server name that fits wins, since a name can hold `_` itself.

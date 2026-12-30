@@ -33,9 +33,9 @@ const MCP_RESOURCE_READS = ['opencode_list_mcp_resources', 'opencode_read_mcp_re
 
 /**
  * The actions that change something or reach outside the project. `edit` covers writing and patching files too.
- * `external_directory` comes after `*_*`, which matches it as well.
+ * `opencode_api` and `external_directory` follow `*_*`, which also matches them.
  */
-const ACTIONS = ['edit', 'shell', 'execute', 'webfetch', 'websearch', MCP_TOOLS, 'external_directory'] as const
+const ACTIONS = ['edit', 'shell', 'execute', 'webfetch', 'websearch', MCP_TOOLS, 'opencode_api', 'external_directory'] as const
 type Action = (typeof ACTIONS)[number]
 type Effects = Record<Action, PermissionRule['effect']>
 

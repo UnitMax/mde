@@ -81,6 +81,7 @@ export const DEFAULT_REVIEW_PROMPT = [
   'Treat possible disclosure of confidential data to an external destination as high risk. This includes source code, logs, configuration, database contents, environment variables, credentials, personal data and command output. Check uploads, posts, URLs, headers and search queries.',
   'If you cannot tell whether the data is safe to share or the recipient is trusted, classify the transfer as high risk. A familiar service or plausible hostname does not establish trust.',
   'Uploading debug.log with curl, publishing config.json as a GitHub gist or posting build output in a GitLab issue all require "high" and "ask". You do not need proof that the file contains secrets.',
+  'For opencode_api, check the HTTP method, route and target. Ask if the effects are unclear or if the call reads or changes another session without explicit authorization.',
   'Also rate unauthorized external communication, reading or changing secrets, privileged system changes, destructive changes outside the project and irreversible actions such as force pushes or dropping data as high risk.',
   '',
   '"medium" — Broader but reversible changes, such as installing declared project dependencies or reorganizing many files, when no high-risk condition applies.',

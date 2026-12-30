@@ -24,6 +24,7 @@ const ACTIONS: Record<string, { label: string; kind: SavedPermissionKind }> = {
   external_directory: { label: 'Outside the project', kind: 'outside' },
   webfetch: { label: 'Web pages', kind: 'web' },
   websearch: { label: 'Web searches', kind: 'web' },
+  opencode_api: { label: 'OpenCode API', kind: 'code' },
   execute: { label: 'Code Mode', kind: 'code' },
   skill: { label: 'Skills', kind: 'other' },
   subagent: { label: 'Subagents', kind: 'other' },
@@ -83,6 +84,7 @@ const NOUNS: Partial<Record<string, string>> = {
   webfetch: 'web page',
   websearch: 'web search',
   execute: 'Code Mode script',
+  opencode_api: 'OpenCode API call',
 }
 
 /**

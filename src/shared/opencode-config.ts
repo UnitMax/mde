@@ -34,6 +34,7 @@ export const PERMISSION_ACTIONS = [
   'websearch',
   'external_directory',
   'execute',
+  'opencode_api',
 ] as const
 
 /** V1 names that OpenCode 2 no longer matches against, with what to use instead. */

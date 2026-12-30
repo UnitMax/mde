@@ -927,6 +927,7 @@ export function permissionTitle(action: string): string {
     bash: 'Run a command',
     shell: 'Run a command',
     webfetch: 'Fetch a web page',
+    opencode_api: 'Call the OpenCode API',
     external_directory: 'Work outside the folder',
   }
   return labels[action] ?? `Use ${action}`

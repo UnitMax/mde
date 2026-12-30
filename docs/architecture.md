@@ -3133,7 +3133,7 @@ The rules live in `src/shared/permission-modes.ts`. OpenCode 2 takes a `permissi
 rules (its built-ins, then the configuration's, global and project), then the session's, and the last matching rule
 wins, so a mode stands on its own and overrides the configuration both ways, a denied `git push` included. A mode
 names only the actions it is about (`edit`, which also covers writing and patching, `shell`, `execute`, `webfetch`,
-`websearch`, `external_directory`, and `*_*` for MCP tools, which are named `<server>_<tool>`; reading MCP resources
+`websearch`, `opencode_api` for Code Mode calls to OpenCode, `external_directory`, and `*_*` for MCP tools, which are named `<server>_<tool>`; reading MCP resources
 is let through again). It never sets `*`: that would also override what OpenCode asks or denies by itself, such as
 reading `.env` files, and what it forbids subagents (a subagent may not start subagents or ask the person), and a
 subagent takes its thread's rules along when it starts. A denied tool is taken from the agent, not refused when it is
