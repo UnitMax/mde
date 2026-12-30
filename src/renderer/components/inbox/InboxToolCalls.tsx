@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import {
   BookOpen,
   Bot,
@@ -31,6 +31,7 @@ import { hideReverted } from '@/lib/chat'
 import { activityCategory, categoryWork, shellInfo, shellOutput, type ToolKind } from '@/lib/chat-tools'
 import { mcpKey, scriptDuration, scriptOf } from '@/lib/mcp'
 import { filterTurns, rowText, toolCounts, toolTurns, type ToolEntry, type ToolFilter, type ToolTurn } from '@/lib/tool-review'
+import { SidebarTools } from '@/components/ui/sidebar-sheet'
 import { cn } from '@/lib/utils'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useInboxMcp } from '@/store/inbox-mcp'
@@ -280,7 +281,7 @@ function TurnSection({
         aria-expanded={!folded}
         onClick={onFold}
         title={turn.prompt ?? 'Calls before the first loaded message'}
-        className="sticky top-0 z-10 flex w-full min-w-0 items-center gap-2 border-b border-line/60 bg-panel/95 px-3 py-1.5 text-left backdrop-blur transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+        className="sticky top-0 z-10 flex w-full min-w-0 items-center gap-2 border-b border-line/60 bg-bg/95 px-3 py-1.5 text-left backdrop-blur transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
       >
         <ChevronRight aria-hidden className={cn('h-3 w-3 shrink-0 text-fg-subtle transition-transform duration-150', !folded && 'rotate-90')} />
         {turn.number > 0 && <span className="shrink-0 text-[10.5px] font-semibold tabular-nums text-fg-subtle">#{turn.number}</span>}
@@ -303,8 +304,9 @@ function TurnSection({
  * The Tools tab of a thread: every tool call the agent made, MCP ones included, one after another or, with the
  * messages shown, under the message it answered.
  * The list can be narrowed to MCP calls or failures and searched; a row opens onto its input, output and error.
+ * Pinned in the sidebar (`unpin` is then its button), the search is in the view's row of tools.
  */
-export function InboxToolCalls({ thread }: { thread: InboxThread }): JSX.Element {
+export function InboxToolCalls({ thread, unpin }: { thread: InboxThread; unpin?: ReactNode }): JSX.Element {
   const state = useInboxChat((store) => store.threads[thread.id])
   const loadOlder = useInboxChat((store) => store.loadOlder)
   const servers = useInboxMcp((store) => store.entries[mcpKey(thread.target, thread.directory)]?.names) ?? NO_SERVERS
@@ -343,12 +345,8 @@ export function InboxToolCalls({ thread }: { thread: InboxThread }): JSX.Element
     return next
   }
   const allOpen = shown.length > 0 && shown.every((turn) => turn.entries.every((entry) => opened.has(entry.id)))
-  return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="inbox-tools-list">
-      <div className="flex shrink-0 flex-col gap-2 border-b border-line px-3 py-2">
-        {/* Expand all sits beside the search box, whose input gives way to it: the filters below need the whole
-            width of a narrow sidebar. */}
-        <div className="flex min-w-0 items-center gap-1">
+  const search = (
+    <>
         <div className="relative min-w-0 flex-1">
           <Search aria-hidden className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
           <input
@@ -401,7 +399,15 @@ export function InboxToolCalls({ thread }: { thread: InboxThread }): JSX.Element
           >
             <ListTree aria-hidden className="h-3.5 w-3.5" />
           </button>
-        </div>
+    </>
+  )
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-testid="inbox-tools-list">
+      {/* Expand all sits beside the search box, whose input gives way to it: the filters below need the whole width of a
+          narrow sidebar. */}
+      {unpin && <SidebarTools className="gap-0.5 pl-1.5">{search}{unpin}</SidebarTools>}
+      <div className="flex shrink-0 flex-col gap-2 border-b border-line px-3 py-2">
+        {!unpin && <div className="flex min-w-0 items-center gap-1">{search}</div>}
         <div className="flex min-w-0 items-center">
           <div role="radiogroup" aria-label="Show" className="flex min-w-0 flex-1 items-center gap-0.5 rounded-md bg-fg/5 p-0.5">
             {FILTERS.map((item) => {

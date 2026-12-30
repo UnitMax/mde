@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useContext, useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import {
   Box,
   Code,
@@ -23,6 +24,8 @@ import {
   DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu'
 import { TerminalFullscreenIndicator } from '@/components/TerminalFullscreenIndicator'
+import { TerminalSoloHeaderContext } from '@/components/terminal-solo-header'
+import { SidebarTool } from '@/components/ui/sidebar-sheet'
 import { TerminalGitInfo } from '@/components/TerminalGitInfo'
 import { directoryLeafName } from '@/lib/terminal-title'
 import { cn } from '@/lib/utils'
@@ -61,7 +64,8 @@ export interface TerminalPaneHeaderProps {
  * right the actions, which stay out of sight until the pane is hovered, focused or holding an open menu
  * so the title keeps the whole width. The actions overlay the bar instead of sitting in its flow, so
  * showing them never moves the title. The bar is also the container that the Git chip's narrow-pane
- * rules measure (`@container/pane`).
+ * rules measure (`@container/pane`). A pane alone in the sidebar's terminal puts these in that view's row of tools
+ * instead (`TerminalSoloHeaderContext`).
  */
 export function TerminalPaneHeader({
   session,
@@ -92,6 +96,10 @@ export function TerminalPaneHeader({
   const defaultTitle = sandboxId ? `Sandbox ${sandboxNameOf(sandboxId)}` : directoryLeafName(directory) ?? 'terminal'
   const title = pane.title?.trim() || defaultTitle
   const paneCount = terminalLayout.panes.length
+  // Alone in its tab, where the terminal's header has room for what this bar holds. A sandbox's pane keeps its bar, whose
+  // color says where the shell runs.
+  const header = useContext(TerminalSoloHeaderContext)
+  const solo = header?.slot && paneCount === 1 && !sandboxId && !isFullscreen ? { ...header, slot: header.slot } : null
   const showFocus = focused && paneCount > 1
   const closable = isTerminalPaneClosable(terminalLayout.panes, terminalId)
   const canSplit = paneCount < MAX_TERMINAL_COUNT
@@ -108,13 +116,18 @@ export function TerminalPaneHeader({
   }, [renaming])
 
   const beginRename = (): void => {
-    setDraftTitle(title)
+    setDraftTitle(solo ? solo.name : title)
     setRenaming(true)
   }
 
   const commitRename = (): void => {
     if (!renaming) return
     const normalized = draftTitle.trim()
+    if (solo) {
+      if (normalized !== solo.name) solo.rename(normalized)
+      setRenaming(false)
+      return
+    }
     // Keeping the derived name stores nothing, so the title goes on following the folder.
     onTitleChange(normalized && normalized !== defaultTitle ? normalized : null)
     setRenaming(false)
@@ -123,6 +136,139 @@ export function TerminalPaneHeader({
   const choose = (action: () => void) => (): void => {
     menuChoiceRef.current = 'action'
     action()
+  }
+
+  const titleField = (className: string): JSX.Element => (
+    <input
+      ref={titleInputRef}
+      value={draftTitle}
+      onChange={(event) => setDraftTitle(event.target.value)}
+      onBlur={commitRename}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') commitRename()
+        if (event.key === 'Escape') setRenaming(false)
+        event.stopPropagation()
+      }}
+      onClick={(event) => event.stopPropagation()}
+      className={cn('min-w-0 flex-1 border border-accent px-1.5 text-fg outline-none', className)}
+      data-testid="terminal-pane-title-input"
+      aria-label="Terminal title"
+    />
+  )
+
+  const actions = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        {solo ? (
+          <SidebarTool label="Terminal actions" data-testid={`terminal-pane-menu-${terminalId}`}><Ellipsis /></SidebarTool>
+        ) : (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className={ACTION_BUTTON_CLASS}
+            aria-label="Terminal actions"
+            title="Terminal actions"
+            data-testid={`terminal-pane-menu-${terminalId}`}
+          >
+            <Ellipsis className="h-3.5 w-3.5" />
+          </Button>
+        )}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="end"
+        sideOffset={4}
+        className="w-72 whitespace-nowrap"
+        data-testid="terminal-pane-menu"
+        onCloseAutoFocus={(event) => {
+          // Radix hands focus back to the ⋯ button a tick after the menu closes. That races the title
+          // input's own focus when renaming (and blurring that input commits the rename), and it is
+          // pointless when the choice opens a dialog that takes focus itself. Only a plain dismissal
+          // returns to the terminal, so typing can carry on.
+          event.preventDefault()
+          if (menuChoiceRef.current === null) getSession(terminalId)?.term.focus()
+          menuChoiceRef.current = null
+        }}
+      >
+        {solo && <>{solo.menu}<DropdownMenuSeparator /></>}
+        <DropdownMenuItem
+          data-testid={`terminal-rename-${terminalId}`}
+          onSelect={() => {
+            menuChoiceRef.current = 'rename'
+            beginRename()
+          }}
+        >
+          <Pencil aria-hidden="true" />
+          Rename…
+        </DropdownMenuItem>
+
+        {canSplit && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              title="Or hold Ctrl and click a + at the pane edge"
+              data-testid={`terminal-split-right-${terminalId}`}
+              onSelect={choose(() => onSplit('right'))}
+            >
+              <Columns2 aria-hidden="true" />
+              Split right
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              title="Or hold Ctrl and click a + at the pane edge"
+              data-testid={`terminal-split-down-${terminalId}`}
+              onSelect={choose(() => onSplit('bottom'))}
+            >
+              <Rows2 aria-hidden="true" />
+              Split down
+            </DropdownMenuItem>
+          </>
+        )}
+
+        {canOpenExternally && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              disabled={!directory}
+              title={directory ? undefined : 'Waiting for terminal directory'}
+              data-testid={`terminal-open-vscode-${terminalId}`}
+              onSelect={choose(() => void window.api.paths.openTerminalInVsCode(terminalId))}
+            >
+              <Code aria-hidden="true" />
+              Open in VS Code
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={!directory}
+              title={directory ? undefined : 'Waiting for terminal directory'}
+              data-testid={`terminal-reveal-${terminalId}`}
+              onSelect={choose(() => void window.api.paths.revealTerminal(terminalId))}
+            >
+              <FolderOpen aria-hidden="true" />
+              Show in File Explorer
+            </DropdownMenuItem>
+          </>
+        )}
+
+        <DropdownMenuSeparator />
+        <DropdownMenuItem
+          destructive
+          data-testid={`terminal-restart-${terminalId}`}
+          onSelect={choose(onRestart)}
+        >
+          <RotateCw aria-hidden="true" />
+          Restart terminal
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  if (solo) {
+    return createPortal(
+      <>
+        {renaming && <div className="absolute inset-x-1.5 inset-y-1 z-10 flex bg-bg">{titleField('h-7 rounded-md bg-elevated text-[13px]')}</div>}
+        <TerminalGitInfo terminalId={terminalId} />
+        {actions}
+      </>,
+      solo.slot,
+    )
   }
 
   return (
@@ -138,21 +284,7 @@ export function TerminalPaneHeader({
     >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {renaming ? (
-          <input
-            ref={titleInputRef}
-            value={draftTitle}
-            onChange={(event) => setDraftTitle(event.target.value)}
-            onBlur={commitRename}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') commitRename()
-              if (event.key === 'Escape') setRenaming(false)
-              event.stopPropagation()
-            }}
-            onClick={(event) => event.stopPropagation()}
-            className="h-5 min-w-0 flex-1 rounded-sm border border-accent bg-bg px-1.5 text-xs text-fg outline-none"
-            data-testid="terminal-pane-title-input"
-            aria-label="Terminal title"
-          />
+          titleField('h-5 rounded-sm bg-bg text-xs')
         ) : (
           <span
             className={cn(
@@ -207,102 +339,7 @@ export function TerminalPaneHeader({
             : <Maximize2 className="h-3.5 w-3.5" />}
         </Button>
 
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon-sm"
-              className={ACTION_BUTTON_CLASS}
-              aria-label="Terminal actions"
-              title="Terminal actions"
-              data-testid={`terminal-pane-menu-${terminalId}`}
-            >
-              <Ellipsis className="h-3.5 w-3.5" />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent
-            align="end"
-            sideOffset={4}
-            className="w-72 whitespace-nowrap"
-            data-testid="terminal-pane-menu"
-            onCloseAutoFocus={(event) => {
-              // Radix hands focus back to the ⋯ button a tick after the menu closes. That races the title
-              // input's own focus when renaming (and blurring that input commits the rename), and it is
-              // pointless when the choice opens a dialog that takes focus itself. Only a plain dismissal
-              // returns to the terminal, so typing can carry on.
-              event.preventDefault()
-              if (menuChoiceRef.current === null) getSession(terminalId)?.term.focus()
-              menuChoiceRef.current = null
-            }}
-          >
-            <DropdownMenuItem
-              data-testid={`terminal-rename-${terminalId}`}
-              onSelect={() => {
-                menuChoiceRef.current = 'rename'
-                beginRename()
-              }}
-            >
-              <Pencil aria-hidden="true" />
-              Rename…
-            </DropdownMenuItem>
-
-            {canSplit && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  title="Or hold Ctrl and click a + at the pane edge"
-                  data-testid={`terminal-split-right-${terminalId}`}
-                  onSelect={choose(() => onSplit('right'))}
-                >
-                  <Columns2 aria-hidden="true" />
-                  Split right
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  title="Or hold Ctrl and click a + at the pane edge"
-                  data-testid={`terminal-split-down-${terminalId}`}
-                  onSelect={choose(() => onSplit('bottom'))}
-                >
-                  <Rows2 aria-hidden="true" />
-                  Split down
-                </DropdownMenuItem>
-              </>
-            )}
-
-            {canOpenExternally && (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  disabled={!directory}
-                  title={directory ? undefined : 'Waiting for terminal directory'}
-                  data-testid={`terminal-open-vscode-${terminalId}`}
-                  onSelect={choose(() => void window.api.paths.openTerminalInVsCode(terminalId))}
-                >
-                  <Code aria-hidden="true" />
-                  Open in VS Code
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  disabled={!directory}
-                  title={directory ? undefined : 'Waiting for terminal directory'}
-                  data-testid={`terminal-reveal-${terminalId}`}
-                  onSelect={choose(() => void window.api.paths.revealTerminal(terminalId))}
-                >
-                  <FolderOpen aria-hidden="true" />
-                  Show in File Explorer
-                </DropdownMenuItem>
-              </>
-            )}
-
-            <DropdownMenuSeparator />
-            <DropdownMenuItem
-              destructive
-              data-testid={`terminal-restart-${terminalId}`}
-              onSelect={choose(onRestart)}
-            >
-              <RotateCw aria-hidden="true" />
-              Restart terminal
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {actions}
 
         {closable && (
           <Button

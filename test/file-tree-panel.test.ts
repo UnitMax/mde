@@ -148,7 +148,8 @@ describe('FileTreePanel', () => {
     const container = await renderPanel()
     let reject!: (reason: Error) => void
     list.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
-    await act(async () => container.querySelector<HTMLButtonElement>('[aria-label="Refresh files"]')!.click())
+    await act(async () => void container.querySelector('[aria-label="More file actions"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+    await act(async () => document.querySelector<HTMLElement>('[data-testid="file-tree-refresh"]')!.click())
     expect(treeItem(container, 'README.md')).toBeTruthy()
     expect(container.textContent).not.toContain('Loading')
     await act(async () => reject(new Error('Offline')))
@@ -169,7 +170,10 @@ describe('FileTreePanel', () => {
     })
     expect(treeItem(container, 'src/index.ts')).toBeTruthy()
     expect(container.textContent).not.toContain('README.md')
+    // The field takes the place of the row's tools, and leaving it gives the keyboard back to its button.
+    expect(container.querySelector('[aria-label="Collapse all folders"]')).toBeNull()
     await act(async () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+    expect(document.activeElement).toBe(container.querySelector('[aria-label="Filter files"]'))
     expect(treeItem(container, 'src').getAttribute('aria-expanded')).toBe('false')
     expect(list).toHaveBeenCalledTimes(2)
     await act(async () => treeItem(container, 'src').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true })))

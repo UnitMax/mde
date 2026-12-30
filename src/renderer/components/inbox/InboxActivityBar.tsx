@@ -1,5 +1,5 @@
 import { Fragment, useMemo } from 'react'
-import { FileDiff, Folder, Globe, Image as ImageIcon, ListTodo, MessageCircleQuestionMark, PanelBottom, PanelRightClose, PanelRightOpen, PanelTop, Pin, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
+import { FileDiff, Folder, Globe, Image as ImageIcon, ListTodo, MessageCircleQuestionMark, PanelBottom, PanelRightClose, PanelRightOpen, PanelTop, Split, SquareTerminal, Wrench, type LucideIcon } from 'lucide-react'
 import { ActivityBarFrame, activityButtonClass, TerminalNewsDot } from './ActivityBarFrame'
 import { focusInboxTerminalWhenShown } from './InboxTerminal'
 import { useHiddenTerminalNews } from './terminal-news'
@@ -177,7 +177,6 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
                 </span>
               )}
               {item === 'terminal' && terminalNews && <TerminalNewsDot />}
-              {isPinnable(item) && <Pin aria-hidden data-testid={`inbox-sidebar-pinned-${item}`} className="absolute left-1 top-1 h-2 w-2 text-accent" strokeWidth={3} />}
               {count > 0 && (
                 <span
                   aria-hidden

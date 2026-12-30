@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { DropdownMenu, DropdownMenuContent, DropdownMenuHint, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { SIDEBAR_PICK } from '@/components/ui/sidebar-sheet'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { todoFolder, todoState } from '@/lib/todo'
 import { useInboxChat } from '@/store/inbox-chat'
@@ -94,11 +95,11 @@ export function TodoProjectMenu({ project }: { project: TodoProject }): JSX.Elem
             type="button"
             data-testid="todo-project-menu"
             title={`${project.name}: switch project`}
-            className="flex h-[30px] min-w-0 cursor-pointer items-center gap-2 rounded-lg px-1.5 text-[13px] font-semibold text-fg hover:bg-hover data-[state=open]:bg-hover"
+            className={SIDEBAR_PICK}
           >
             <TodoProjectIcon project={project} />
             <span className="min-w-0 truncate">{project.name}</span>
-            <ChevronDown aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
+            <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-fg-subtle" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-60">

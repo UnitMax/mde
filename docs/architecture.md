@@ -967,12 +967,12 @@ failed one goes dark. Traffic and rain follow how much is done.
 
 ### Inbox sidebar activity bar
 
-The right-hand sidebar is laid out like VS Code's: a 44 px column of icons along the window's right edge (the
-activity bar, `components/inbox/InboxActivityBar.tsx`) chooses the view shown in the resizable panel beside it.
+The right-hand sidebar is laid out like VS Code's: a column of icons along the window's right edge (the
+activity bar, `components/inbox/InboxActivityBar.tsx`, 44 to 48 px, as wide as the Close button above it) chooses the view shown in the resizable panel beside it.
 The sidebar holds what is worked in: Files, Terminal, Browser and To Do (offered as described for each), and the
 side chats of an open thread. Changes, Tools and
 Subagents, which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
-sidebar only when pinned there: after a line, each marked with a small pin, in the order pinned. Being a column, it
+sidebar only when pinned there: after a line, in the order pinned. Being a column, it
 takes no more width however many views are added, so nothing in it scrolls or shortens names. Each icon's name, and
 its count (changed files, tool calls, subagents), is in its tooltip and accessible name; the count is also a small mark on the
 icon's corner. Choosing the view already shown hides the sidebar, leaving only the bar, and choosing any view opens it
@@ -981,14 +981,23 @@ The Show/Hide button sits outside the tab list: at the bottom of the activity ba
 window's top right corner on a Mac, which has no window buttons there (see **Window chrome**). It follows the panel's actual
 visibility and reopens the last available view, defaulting to Files.
 
-Each view has its name in the same title row at the top (`SIDEBAR_TITLE_ROW` in `components/ui/sidebar-title.ts`: 36 px
-with a line under it, the buttons at the same right edge), so switching views never moves the line; and its own
-buttons, when it has any, in a footer of the same height
-(`SidebarFooter`, 36 px): Git graph and Refresh for Changes. Files has only Refresh, a quiet icon beside its title, so
-it needs no footer; Terminal's title row is the terminal's own header in that row's shape, without its icon (see
-**Where the terminal is**); Tools, Subagents and
-Browser have none. A pinned view's title has **Unpin**, which sends it back to being a peek and
-opens that peek, so it is plain where it went.
+**Frame and sheet.** The activity bar, the row beside the window's buttons and the view's name in it are one panel-colored
+frame, and the view is a sheet laid into it, rounded where the two arms of the frame meet (`SidebarSheet` in
+`components/ui/sidebar-sheet.tsx`, `.sidebar-sheet` in `index.css`). Every view is built from the same two rows, so switching
+views moves nothing:
+
+1. The name row, as tall as the window's buttons, with only the view's name.
+2. The row of tools (`SidebarTools`, 36 px with a line under it), always the first thing on the sheet: at the left what is
+   open there (the folder, the terminal's tab, the project, the side chat, the address), at the right its actions as icons
+   of one size (`SidebarTool`), with the rarer ones in a `…` menu. A view with nothing to choose says there what it shows.
+
+Searching happens in that row (`SidebarSearch`): the field takes the tools' place, so the list below stays where it was, and
+leaving it with Escape gives the keyboard back to its button. A pinned view has **Unpin** in the row, which sends it back to
+being a peek and opens that peek, so it is plain where it went. Only Changes has a footer (`SidebarFooter`, 36 px), with Git
+graph and Refresh. A new view uses these parts rather than a header of its own.
+
+The browser's tabs are behind their number in the row, as on a phone, since what counts in a narrow sidebar is the address;
+a local one is shown without `http://` until it is edited.
 
 ### Header peeks
 
@@ -1718,7 +1727,7 @@ The same menu has **Open in Terminal** (on a file, **Open containing folder in T
 
 **Tabs.** The terminal has tabs of its own, up to 20 (`tabs` and `activeTabId` in `store/inbox-terminal.ts`; `layout` is always the open tab's). A tab is only a tab: the panes are what is split, inside it. The header holds them (`TerminalTabs`): a strip where it is wide, and in a narrow sidebar the open tab's name, which opens a list of them. **+** opens a tab at home; the menu beside it offers the folder of the open thread (or of the project a new thread starts in) and Home, and is not there for a sandbox thread, a deleted worktree or where the Inbox cannot be used. A tab is named after its folder, or its only pane's title, until it is given a name (double-click or F2; clearing it goes back). Opening a tab gives the keyboard to the pane last used in it. The shells of the other tabs keep running. Closing a tab ends its shells; a tab also goes when its last shell ends, except the only one, whose pane stays to be restarted. A pane an agent opens goes into the tab that was open when it asked, its limit counts the panes of all tabs, and a tab holding a command that waits for approval carries a dot while another is shown. The tabs' names and arrangements are kept in `mde.inbox-terminal-layout`; what was saved before there were tabs is not read.
 
-**Where the terminal is.** In the Inbox the terminal has three places: the sidebar's Terminal view, a panel below the conversation, and dropping down over the window (`placement` in `store/terminal-place.ts`: `sidebar`, `bottom` or `drop-down`). Wherever it is, it has the same header (`TerminalHeader` in `components/inbox/TerminalHeader.tsx`): its tabs, a switch of three icons for the places (a `radiogroup`, the current place pressed), **Fill the window** and **Hide**. In the sidebar, the header is the Terminal view's title row, and Hide hides the sidebar. An Inbox that cannot be used (Linux) has neither a sidebar nor a conversation, so there the terminal always drops down, whatever place it has in the Inbox, and the switch is not offered.
+**Where the terminal is.** In the Inbox the terminal has three places: the sidebar's Terminal view, a panel below the conversation, and dropping down over the window (`placement` in `store/terminal-place.ts`: `sidebar`, `bottom` or `drop-down`). Wherever it is, it has its tabs in its header, the choice of the three places, **Fill the window** and **Hide**. Where it is wide, those are a switch of three icons (a `radiogroup`, the current place pressed) and two buttons (`TerminalHeader` in `components/inbox/TerminalHeader.tsx`). In the sidebar the header is the Terminal view's row of tools and they are in its `…` menu (`TerminalSidebarHeader`), and Hide hides the sidebar. A pane that is alone in its tab there has no bar of its own, which would only repeat the tab's name: its Git state and its actions go into that row and menu (`TerminalSoloHeaderContext`), and Rename renames the tab. Split panes have their bars, and so does a sandbox's, whose color says where the shell runs. An Inbox that cannot be used (Linux) has neither a sidebar nor a conversation, so there the terminal always drops down, whatever place it has in the Inbox, and the switch is not offered.
 
 The activity bar's **Terminal** icon, while the terminal is not in the sidebar, and F11 show and hide the terminal where it is (`toggleTerminal`); shown, it takes the keyboard, and hidden, it gives it back. The icon carries a dot when an agent opened a terminal or waits for a command's approval while it was hidden (`useHiddenTerminalNews`). F11 is caught in the main process (`before-input-event`, `src/main/terminal-key.ts`), so it works whichever pane or browser page has the keyboard and the shell never receives it, and a held key is swallowed. The window tells the main process through `terminal-key:active` when it is ready for the key (and the main process forgets it when the page reloads); until then F11 puts the window in full screen. The press comes back as the `terminal-key:toggle` event, which an open dialog ignores.
 
@@ -2484,7 +2493,7 @@ one (`/btw`, the activity bar, the count in the thread's header, a mark in the c
 its icon there, the count, or Escape in it hides the sidebar again (`showSidebar` and `hideSideChats` in
 `store/side-chats.ts`). `/btw` with a question always starts a new side chat and gives its box the keyboard
 (`movesFocus` on the command), so the next line typed is a follow-up; alone it opens the last one. Once there is a side
-chat, a row below the view's title names the one shown (the window's buttons leave the title row little width). It is a
+chat, the view's row of tools names the one shown. It is a
 menu of the thread's side chats, each named after its first question (`sideChatTitle`). An answer can be copied, or
 added to the message box as a quote (**Add to message**, over `sendTextToThread`). When the thread went on between two
 questions, a dashed line says by how many steps (`movedOn`, from the newest message at each question). An answer that
@@ -3355,12 +3364,16 @@ traffic lights, and `--window-row` the height of the rows at the top, never lowe
 constant 44 device pixels tall (`WINDOW_BUTTONS_HEIGHT` in `src/main/window-chrome.ts`) and these are CSS lengths at the
 current page zoom, so nothing runs beneath them at any zoom, also at one Chromium restores at startup or that changes by
 mouse wheel, which the main process never sees. The activity bar starts below the buttons (on a Mac, whose buttons are at
-the left, it runs up to the top edge: `ActivityBarFrame.tsx`), and the sidebar's title row ends before them. With the sidebar hidden, whatever is at the top of the conversation does: `App.tsx` sets
+the left, it runs up to the top edge: `ActivityBarFrame.tsx`), and beside them is the sidebar's name row. With the sidebar
+hidden, the frame draws back to the activity bar and a foot that holds the buttons (`.frame-foot`), rounded where the
+conversation meets it, so the bar does not end under Close. The foot is as wide as the buttons need and is not there without
+them. Its pieces are whole screen pixels, as a fraction shows as a seam between them. Over an open file, whose header has the
+frame's color, it has no left edge (`data-frame-flush`). Whatever is at the top of the conversation ends before the foot:
+`App.tsx` sets
 `--controls-inset` and `--lights-inset` on `<main>`, and every header that can be there (the thread's, a subagent's, the
 file viewer's, the Git graph's, the change review's) pads by them; a file beside the conversation takes over the right
 one, and the terminal filling the window sets both for itself. A new header at the top has to do the same.
-Tall dialogs stay below the buttons with `--dialog-room`. In the narrowest sidebars the terminal's tabs go into a row of
-their own, as the buttons leave them no room.
+Tall dialogs stay below the buttons with `--dialog-room`.
 
 **Dragging the window.** The window is dragged by those rows (`app-drag`, and the row of a `thread-header`). A drag region
 takes every click in its rectangle whatever is drawn above it, except where an element later in the page opts out. The

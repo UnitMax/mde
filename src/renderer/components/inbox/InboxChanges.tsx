@@ -1,16 +1,19 @@
 import { explorerCache } from '@/lib/file-tree-cache'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertCircle, ArrowLeft, FileDiff, FolderX, GitBranch, GitGraph, LoaderCircle, PinOff, RefreshCw } from 'lucide-react'
-import type { DirectoryContext } from '@shared/types'
-import { Button } from '@/components/ui/button'
+import type { DirectoryContext, InboxThread } from '@shared/types'
 import { FileTreePanel } from '@/components/FileTreePanel'
 import { ChangeCounts, ChangeDiffBody, DiffPanel, FileList, Kbd, panelButton, StatusMark } from './git-ui'
-import { TerminalHeader } from './TerminalHeader'
-import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
+import { TerminalPlaceItems, TerminalSidebarHeader } from './TerminalHeader'
+import { TerminalSoloHeaderContext } from '@/components/terminal-solo-header'
+import { SIDEBAR_SAYS, SidebarSheet, SidebarTool, SidebarTools } from '@/components/ui/sidebar-sheet'
+import { countThreadImages } from '@/lib/chat-images'
+import { subagentTally } from '@/lib/subagent-list'
+import { useInboxChat } from '@/store/inbox-chat'
 import { focusInboxTerminalWhenShown, InboxTerminal } from './InboxTerminal'
 import { terminalIsWide, useTerminalPlace } from '@/store/terminal-place'
-import { useInboxTerminal } from '@/store/inbox-terminal'
+import { inboxTerminalTabName, useInboxTerminal } from '@/store/inbox-terminal'
 import type { FilesListRequest } from '@shared/ipc'
 import { InboxSidebarFrame } from './InboxSidebarFrame'
 import { TodoPanel } from '@/components/todo/TodoPanel'
@@ -62,7 +65,7 @@ function ListMessage({ children, role }: { children: string; role?: 'status' }):
  * panel lists them (Up and Down choose one, Enter or Right, or a click, reviews its diff), and at the foot what they
  * are compared with, Refresh, and the Git graph, which opens on these same uncommitted changes.
  */
-export function ChangesView({ threadId, state, fill = false, autoFocus = false, graphTestId = 'inbox-git-graph-button', onLeave }: {
+export function ChangesView({ threadId, state, fill = false, autoFocus = false, graphTestId = 'inbox-git-graph-button', unpin, onLeave }: {
   threadId: string
   state: ChangesState | undefined
   /** Take the height given, instead of a list of at most about 22rem. */
@@ -70,6 +73,8 @@ export function ChangesView({ threadId, state, fill = false, autoFocus = false, 
   /** The keys go to the list as soon as it is shown (a popover opened from the keyboard). */
   autoFocus?: boolean
   graphTestId?: string
+  /** Pinned in the sidebar, the button that unpins it: the line at the top is then the view's row of tools. */
+  unpin?: ReactNode
   /** What shows the view closes when a diff or the graph is opened (a peek, a popover). */
   onLeave?: () => void
 }): JSX.Element {
@@ -119,20 +124,26 @@ export function ChangesView({ threadId, state, fill = false, autoFocus = false, 
       </>
     )
   }
+  const head = (
+    <>
+      <GitBranch className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
+      <span className="min-w-0 truncate font-medium text-fg" title={available?.branch ?? undefined}>
+        {available ? available.branch ?? 'Detached HEAD' : 'Git changes'}
+      </span>
+      {available && available.fileCount > 0 && (
+        <>
+          {/* In the sidebar the activity bar counts the files. */}
+          {!unpin && <span className="shrink-0 text-fg-subtle">· {fileCountLabel(available.fileCount)}</span>}
+          <span className={cn('inbox-code-font shrink-0 text-[11.5px]', !unpin && 'ml-auto')}><ChangeCounts additions={available.additions} deletions={available.deletions} /></span>
+        </>
+      )}
+    </>
+  )
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col" data-testid="inbox-changes-view">
-      <div className="flex shrink-0 items-center gap-2 px-3.5 pb-1.5 pt-2.5 text-[12.5px]">
-        <GitBranch className="h-3.5 w-3.5 shrink-0 text-accent" aria-hidden />
-        <span className="min-w-0 truncate font-medium text-fg" title={available?.branch ?? undefined}>
-          {available ? available.branch ?? 'Detached HEAD' : 'Git changes'}
-        </span>
-        {available && available.fileCount > 0 && (
-          <>
-            <span className="shrink-0 text-fg-subtle">· {fileCountLabel(available.fileCount)}</span>
-            <span className="inbox-code-font ml-auto shrink-0 text-[11.5px]"><ChangeCounts additions={available.additions} deletions={available.deletions} /></span>
-          </>
-        )}
-      </div>
+      {unpin
+        ? <SidebarTools className="mb-2 gap-2">{head}<span className="flex-1" />{unpin}</SidebarTools>
+        : <div className="flex shrink-0 items-center gap-2 px-3.5 pb-1.5 pt-2.5 text-[12.5px]">{head}</div>}
       {state?.error && (
         <p role="alert" className="mx-3 mb-1.5 flex shrink-0 items-start gap-1.5 rounded-lg border border-danger/30 bg-danger/10 px-2.5 py-1.5 text-[11.5px] leading-snug text-danger">
           <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />
@@ -430,39 +441,14 @@ export function InboxChangesBadge({ threadId }: { threadId: string }): JSX.Eleme
   )
 }
 
-/**
- * A panel of the docked sidebar: its name where VS Code puts a view's title, the view itself, and the view's own
- * buttons in a footer when it has any. The activity bar beside it switches between them.
- */
-function SidebarPanel({ tab, testId, header, footer, onKeyDown, bodyClassName, children }: {
-  tab: SidebarTab
-  testId: string
-  /** A title row of the view's own, in place of its name. */
-  header?: ReactNode
-  footer?: ReactNode
-  onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void
-  bodyClassName?: string
-  children: ReactNode
-}): JSX.Element {
+/** A view of the sidebar with its name; `children` start with its `SidebarTools`. The activity bar chooses among them. */
+function SidebarPanel({ tab, testId, children }: { tab: SidebarTab; testId: string; children: ReactNode }): JSX.Element {
   return (
-    <aside data-testid={testId} className="flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel">
-      {header ?? (
-        <div className={SIDEBAR_TITLE_ROW}>
-          <h2 className={SIDEBAR_TITLE_TEXT}>{SIDEBAR_TAB_LABELS[tab]}</h2>
-          {(tab === 'changes' || tab === 'tools' || tab === 'subagents' || tab === 'images') && <UnpinButton view={tab} />}
-        </div>
-      )}
-      <div
-        role="tabpanel"
-        id={`inbox-${tab}-panel`}
-        aria-labelledby={`inbox-${tab}-tab`}
-        className={cn('flex min-h-0 flex-1 flex-col', bodyClassName)}
-        onKeyDown={onKeyDown}
-      >
+    <SidebarSheet name={SIDEBAR_TAB_LABELS[tab]} data-testid={testId}>
+      <div role="tabpanel" id={`inbox-${tab}-panel`} aria-labelledby={`inbox-${tab}-tab`} className="flex min-h-0 flex-1 flex-col">
         {children}
       </div>
-      {footer}
-    </aside>
+    </SidebarSheet>
   )
 }
 
@@ -472,10 +458,8 @@ function SidebarPanel({ tab, testId, header, footer, onKeyDown, bodyClassName, c
  */
 function UnpinButton({ view }: { view: InboxPinnableView }): JSX.Element {
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      className="-my-1 h-6 gap-1 px-1.5 text-[11px] text-fg-subtle hover:text-fg"
+    <SidebarTool
+      label="Unpin"
       title="Unpin: open it from its count in the thread header instead"
       data-testid={`inbox-sidebar-unpin-${view}`}
       onClick={() => {
@@ -485,9 +469,8 @@ function UnpinButton({ view }: { view: InboxPinnableView }): JSX.Element {
         view_.setPeek(view)
       }}
     >
-      <PinOff aria-hidden className="h-3 w-3" />
-      Unpin
-    </Button>
+      <PinOff aria-hidden />
+    </SidebarTool>
   )
 }
 
@@ -527,7 +510,7 @@ function ChangesAside({ threadId }: { threadId: string }): JSX.Element {
   }, [threadId])
   return (
     <SidebarPanel tab="changes" testId="inbox-changes-panel">
-      <ChangesView threadId={threadId} state={state} fill />
+      <ChangesView threadId={threadId} state={state} fill unpin={<UnpinButton view="changes" />} />
     </SidebarPanel>
   )
 }
@@ -538,51 +521,72 @@ function ChangesAside({ threadId }: { threadId: string }): JSX.Element {
  */
 function DeletedWorktreeAside({ branch, tab }: { branch?: string; tab: 'files' | 'changes' }): JSX.Element {
   return (
-    <SidebarPanel tab={tab} testId="inbox-deleted-worktree-panel" bodyClassName="items-center gap-2 px-6 py-10 text-center">
-      <FolderX aria-hidden className="h-5 w-5 text-fg-subtle" />
-      <p className="text-[13px] text-fg-muted">
-        {tab === 'files' ? 'No files to show.' : 'No changes to show.'} This thread’s worktree was deleted, so its folder is gone.
-      </p>
-      <p className="text-[12px] text-fg-subtle">
-        {tab === 'files'
-          ? 'What the agent wrote is still in the conversation.'
-          : <>The edits it made are still in the conversation{branch && <>, and any commits stay on the branch <span className="inbox-code-font">{branch}</span> unless it was deleted too</>}.</>}
-      </p>
+    <SidebarPanel tab={tab} testId="inbox-deleted-worktree-panel">
+      <SidebarTools>
+        <span className={SIDEBAR_SAYS}>Worktree deleted</span>
+        {tab === 'changes' && <UnpinButton view="changes" />}
+      </SidebarTools>
+      <div className="flex flex-col items-center gap-2 px-6 py-10 text-center">
+        <FolderX aria-hidden className="h-5 w-5 text-fg-subtle" />
+        <p className="text-[13px] text-fg-muted">
+          {tab === 'files' ? 'No files to show.' : 'No changes to show.'} This thread’s worktree was deleted, so its folder is gone.
+        </p>
+        <p className="text-[12px] text-fg-subtle">
+          {tab === 'files'
+            ? 'What the agent wrote is still in the conversation.'
+            : <>The edits it made are still in the conversation{branch && <>, and any commits stay on the branch <span className="inbox-code-font">{branch}</span> unless it was deleted too</>}.</>}
+        </p>
+      </div>
     </SidebarPanel>
   )
 }
 
 /**
- * The terminal's header as the sidebar's title row. What follows its buttons is room for the window's own. A narrow
- * sidebar has no room for the tabs in the same row, so there they get a row of their own.
- */
-const TERMINAL_TITLE_ROW = cn(
-  "min-h-(--window-row) pl-2 after:h-(--window-row) after:w-[max(0rem,calc(var(--window-controls)-2.75rem))] after:shrink-0 after:content-['']",
-  '@max-[32rem]/sidebar-title:flex-wrap @max-[32rem]/sidebar-title:pr-2 @max-[32rem]/sidebar-title:[&>:first-child]:order-1',
-  '@max-[32rem]/sidebar-title:[&>:first-child]:h-8 @max-[32rem]/sidebar-title:[&>:first-child]:basis-full @max-[32rem]/sidebar-title:[&>:first-child]:pb-1',
-)
-
-/**
  * The Terminal view: the Inbox's one terminal. It is the same whichever thread is open, so it is not tied to
- * one, and it is shown with the new-thread page as well. Its title row is the terminal's own header, the same as in
- * the bottom panel and the drop-down. Only while the terminal is in the sidebar: elsewhere, the activity bar's
- * Terminal icon shows and hides it where it is.
+ * one, and it is shown with the new-thread page as well. Only while the terminal is in the sidebar: elsewhere, the
+ * activity bar's Terminal icon shows and hides it where it is.
  */
 function TerminalAside(): JSX.Element {
   // Filling the window, the terminal is drawn there.
   const full = useTerminalPlace((s) => s.full)
+  const [slot, setSlot] = useState<HTMLElement | null>(null)
+  const tab = useInboxTerminal((s) => s.tabs.find((item) => item.id === s.activeTabId))
+  const directories = useWorkspace((s) => s.terminalDirectories)
+  const name = tab ? inboxTerminalTabName(tab, directories) : ''
+  const header = useMemo(() => ({
+    slot,
+    menu: <TerminalPlaceItems />,
+    name,
+    rename: (next: string) => { if (tab) useInboxTerminal.getState().renameTab(tab.id, next) },
+  }), [slot, name, tab?.id])
   return (
-    <SidebarPanel
-      tab="terminal"
-      testId="inbox-terminal-panel"
-      header={
-        <div className="@container/sidebar-title app-drag shrink-0 border-b border-line">
-          <TerminalHeader className={TERMINAL_TITLE_ROW} />
-        </div>
-      }
-    >
-      {!full && <InboxTerminal />}
+    <SidebarPanel tab="terminal" testId="inbox-terminal-panel">
+      <TerminalSidebarHeader slotRef={setSlot} />
+      <TerminalSoloHeaderContext.Provider value={header}>
+        {!full && <InboxTerminal />}
+      </TerminalSoloHeaderContext.Provider>
     </SidebarPanel>
+  )
+}
+
+/** A pinned view with what it holds in a few words, for the list below. */
+function PinnedSays({ view, thread }: { view: 'subagents' | 'images'; thread: InboxThread }): JSX.Element {
+  const messages = useInboxChat((s) => s.threads[thread.id]?.messages)
+  const words = useMemo(() => {
+    if (view === 'images') {
+      const count = countThreadImages(messages ?? [])
+      return count === 0 ? 'No images' : `${count} ${count === 1 ? 'image' : 'images'}`
+    }
+    const { all, active } = subagentTally(messages ?? [])
+    if (all === 0) return 'None started'
+    if (active === 0) return `${all} finished`
+    return active === all ? `${active} working` : `${active} working, ${all - active} finished`
+  }, [messages, view])
+  return (
+    <SidebarTools>
+      <span className={SIDEBAR_SAYS}>{words}</span>
+      <UnpinButton view={view} />
+    </SidebarTools>
   )
 }
 
@@ -651,9 +655,9 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
         {/* Tool calls are in the conversation, which a deleted worktree leaves as it was. */}
         {gone && (tab === 'files' || tab === 'changes') && <DeletedWorktreeAside tab={tab} {...(thread?.worktree?.branch ? { branch: thread.worktree.branch } : {})} />}
         {!gone && tab === 'changes' && threadId && <ChangesAside threadId={threadId} />}
-        {tab === 'tools' && thread && <SidebarPanel tab="tools" testId="inbox-tools-panel"><InboxToolCalls thread={thread} /></SidebarPanel>}
-        {tab === 'subagents' && thread && <SidebarPanel tab="subagents" testId="inbox-subagents-panel"><InboxSubagents thread={thread} /></SidebarPanel>}
-        {tab === 'images' && thread && <SidebarPanel tab="images" testId="inbox-images-panel"><InboxImages thread={thread} /></SidebarPanel>}
+        {tab === 'tools' && thread && <SidebarPanel tab="tools" testId="inbox-tools-panel"><InboxToolCalls thread={thread} unpin={<UnpinButton view="tools" />} /></SidebarPanel>}
+        {tab === 'subagents' && thread && <SidebarPanel tab="subagents" testId="inbox-subagents-panel"><PinnedSays view="subagents" thread={thread} /><InboxSubagents thread={thread} /></SidebarPanel>}
+        {tab === 'images' && thread && <SidebarPanel tab="images" testId="inbox-images-panel"><PinnedSays view="images" thread={thread} /><InboxImages thread={thread} /></SidebarPanel>}
         {tab === 'side' && thread && <InboxSideChat key={thread.id} thread={thread} />}
         {tab === 'terminal' && <TerminalAside />}
         {tab === 'todo' && <TodoPanel />}

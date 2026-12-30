@@ -1,9 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react'
-import { ArrowLeft, Check, ChevronRight, ListTodo, Plus, Search, X } from 'lucide-react'
+import { ArrowLeft, Check, ChevronRight, ListTodo, Plus, Search } from 'lucide-react'
 import { TODO_OPEN_COLUMN_ID, TODO_STARTED_COLUMN_ID } from '@shared/todo'
 import type { TodoProject, TodoTask } from '@shared/types'
 import { Button } from '@/components/ui/button'
-import { SIDEBAR_TITLE_ROW } from '@/components/ui/sidebar-title'
+import { SIDEBAR_SAYS, SidebarSearch, SidebarSheet, SidebarTool, SidebarTools } from '@/components/ui/sidebar-sheet'
 import { todoAfter, todoDoneGroups, todoState } from '@/lib/todo'
 import { buildTodoSearchItems, searchTodoTasks } from '@/lib/todo-search'
 import { cn } from '@/lib/utils'
@@ -74,29 +74,6 @@ function AddField({ project }: { project: TodoProject }): JSX.Element {
         </>
       )}
     </form>
-  )
-}
-
-function SearchField({ query }: { query: string }): JSX.Element {
-  const field = useRef<HTMLInputElement>(null)
-  useEffect(() => { field.current?.focus() }, [])
-  return (
-    <div className={FIELD}>
-      <Search aria-hidden className="h-[15px] w-[15px] shrink-0" />
-      <input
-        ref={field}
-        data-todo-field
-        data-testid="todo-search"
-        aria-label="Search to-dos"
-        placeholder="Search, finished ones too"
-        value={query}
-        onChange={(event) => useTodoPanel.setState({ query: event.target.value })}
-        className={INPUT}
-      />
-      <button type="button" aria-label="Close the search" title="Close the search" onClick={() => useTodoPanel.setState({ query: null })} className="-mr-1 grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded hover:bg-hover hover:text-fg">
-        <X aria-hidden className="h-3.5 w-3.5" />
-      </button>
-    </div>
   )
 }
 
@@ -327,8 +304,9 @@ export function TodoPanel(): JSX.Element {
   }
 
   return (
-    <aside
+    <SidebarSheet
       ref={panel}
+      name="To Do"
       role="tabpanel"
       tabIndex={-1}
       id="inbox-todo-panel"
@@ -337,28 +315,37 @@ export function TodoPanel(): JSX.Element {
       data-testid="todo-panel"
       onKeyDownCapture={onKeyDownCapture}
       onKeyDown={onKeyDown}
-      className="group/todo-panel flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel outline-none"
+      className="group/todo-panel outline-none"
     >
-      <div className={cn(SIDEBAR_TITLE_ROW, 'pl-2')}>
-        {view === 'done' && project ? (
+      <SidebarTools>
+        {!project ? <span className={SIDEBAR_SAYS}>No projects yet</span> : query !== null ? (
+          <SidebarSearch
+            data-todo-field
+            data-testid="todo-search"
+            label="Search to-dos"
+            placeholder="Search, finished ones too"
+            closeLabel="Close the search"
+            value={query}
+            onSearch={(value) => useTodoPanel.setState({ query: value })}
+            onClose={() => useTodoPanel.setState({ query: null })}
+          />
+        ) : (
           <>
-            <Button variant="ghost" size="icon" className="cursor-pointer" aria-label="Back to the list" title="Back to the list" onClick={() => useTodoPanel.setState({ view: 'list', query: null, openId: null })}>
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-            <h2 className="ml-1 min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">Done <span className="ml-1 font-normal tabular-nums text-fg-subtle">{finished.length}</span></h2>
+            <div className="flex min-w-0 flex-1 items-center">
+              {view === 'done' ? (
+                <>
+                  <SidebarTool label="Back to the list" className="-ml-1.5 mr-1" onClick={() => useTodoPanel.setState({ view: 'list', query: null, openId: null })}><ArrowLeft /></SidebarTool>
+                  <h3 className="min-w-0 truncate font-medium text-fg">Done <span className="ml-1 font-normal tabular-nums text-fg-subtle">{finished.length}</span></h3>
+                </>
+              ) : <TodoProjectMenu project={project} />}
+            </div>
+            <SidebarTool label="Search to-dos" title={`Search to-dos${findKey.hint}`} onClick={search}><Search /></SidebarTool>
           </>
-        ) : project ? <div className="flex min-w-0 flex-1"><TodoProjectMenu project={project} /></div> : <h2 className="flex-1 pl-1 text-[13px] font-semibold text-fg">To Do</h2>}
-        {project && query === null && (
-          <Button variant="ghost" size="icon" className="shrink-0 cursor-pointer text-fg-subtle" aria-label="Search to-dos" title={`Search to-dos${findKey.hint}`} onClick={search}>
-            <Search className="h-[15px] w-[15px]" />
-          </Button>
         )}
-      </div>
+      </SidebarTools>
       {!project ? <NoProjects /> : (
         <Fragment key={project.id}>
-          {(view === 'list' || query !== null) && (
-            <div className="shrink-0 px-2 pb-1 pt-2.5">{query !== null ? <SearchField query={query} /> : <AddField project={project} />}</div>
-          )}
+          {view === 'list' && <div className="shrink-0 px-2 pb-1 pt-2.5"><AddField project={project} /></div>}
           <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4 pt-1.5" data-testid="todo-scroll">
             {query?.trim() ? <Results tasks={tasks} query={query} /> : view === 'done' ? <DoneList tasks={finished} /> : <TodoLists tasks={tasks} />}
           </div>
@@ -366,6 +353,6 @@ export function TodoPanel(): JSX.Element {
           {view === 'list' && query === null && <DoneFoot tasks={finished} />}
         </Fragment>
       )}
-    </aside>
+    </SidebarSheet>
   )
 }

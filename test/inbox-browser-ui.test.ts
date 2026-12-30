@@ -55,6 +55,8 @@ let root: Root
 let container: HTMLDivElement
 const render = (element: ReactElement): Promise<void> => act(async () => root.render(element))
 const click = (element: Element | null): Promise<void> => act(async () => (element as HTMLElement).click())
+const openMenu = (trigger: Element | null): Promise<void> =>
+  act(async () => void trigger!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
 const byTestId = (id: string): HTMLElement | null => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)
 const session: DirectoryContext = { id: 'fld_app', name: 'app', path: '/home/me/app', kind: 'wsl', distro: 'Ubuntu', createdAt: '' }
 const linkClick = (value: 'system' | 'mde'): void => saveTerminalSettings({ ...getTerminalSettings(), linkClick: value })
@@ -263,8 +265,45 @@ describe('Inbox Browser tab', () => {
     })
     await click(byTestId('inbox-browser-start-open'))
     expect(api.open).toHaveBeenCalledWith('localhost:5173')
-    await click(byTestId('inbox-browser-new-tab'))
+    await openMenu(byTestId('inbox-browser-tabs'))
+    await click(document.querySelector('[data-testid="inbox-browser-new-tab"]'))
     expect(api.newTab).toHaveBeenCalled()
+  })
+
+  it('keeps its tabs behind their number, to switch to, close and add', async () => {
+    useInboxChanges.setState({ tab: 'browser' })
+    useInboxBrowser.setState({ state: state([tab(), tab({ id: 'tab-2', title: 'Docs' })]) })
+    await sidebar()
+    const button = byTestId('inbox-browser-tabs')!
+    expect(button.getAttribute('aria-label')).toBe('2 tabs')
+    expect(button.textContent).toBe('2')
+    const rows = (): HTMLElement[] => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="inbox-browser-tab"]'))
+    await openMenu(button)
+    expect(rows().map((row) => [row.textContent, row.getAttribute('aria-current')])).toEqual([['App', 'true'], ['Docs', null]])
+    // Closing one with its cross does not switch to it.
+    await click(rows()[1]!.querySelector('[data-testid="inbox-browser-tab-close"]'))
+    expect(api.close).toHaveBeenCalledWith('tab-2')
+    expect(api.select).not.toHaveBeenCalled()
+  })
+
+  it('shows a local address without its scheme, and the whole one while it is edited', async () => {
+    useInboxChanges.setState({ tab: 'browser' })
+    useInboxBrowser.setState({ state: state([tab()]) })
+    await sidebar()
+    const field = byTestId('inbox-browser-address') as HTMLInputElement
+    expect(field.value).toBe('localhost:3000')
+    await act(async () => field.focus())
+    expect(field.value).toBe('http://localhost:3000/')
+    expect(field.selectionEnd! - field.selectionStart!).toBe(field.value.length)
+    await act(async () => field.blur())
+    expect(field.value).toBe('localhost:3000')
+    await act(async () => useInboxBrowser.setState({ state: state([tab({ url: 'http://localhost:3000/a?b=1' })]) }))
+    expect(field.value).toBe('localhost:3000/a?b=1')
+    // What is not this computer, or is encrypted, says so.
+    for (const url of ['https://localhost:3000/', 'http://staging.test/']) {
+      await act(async () => useInboxBrowser.setState({ state: state([tab({ url })]) }))
+      expect(field.value).toBe(url)
+    }
   })
 
   it('asks before opening a host that is not allowed, and allows it on request', async () => {
@@ -460,7 +499,7 @@ describe('Inbox Browser tab', () => {
       expect(byTestId('inbox-browser-history')).toBeNull()
       expect(field.value).toBe('local')
       await key(field, 'Escape')
-      expect(field.value).toBe('http://localhost:3000/')
+      expect(field.value).toBe('localhost:3000')
     })
 
     it('opens a page clicked in the list, also from the start page field', async () => {

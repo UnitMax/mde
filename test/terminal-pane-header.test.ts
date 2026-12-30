@@ -3,6 +3,7 @@ import { act, createElement, type ComponentProps } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TerminalPaneHeader } from '../src/renderer/components/TerminalPaneHeader'
+import { TerminalSoloHeaderContext } from '../src/renderer/components/terminal-solo-header'
 import { MAX_TERMINAL_COUNT } from '../src/renderer/terminal/layout'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import type { Session } from '../src/shared/types'
@@ -329,6 +330,50 @@ describe('TerminalPaneHeader', () => {
       await typeInto(renameInput()!, '   ')
       await pressKey(renameInput()!, 'Enter')
       expect(next.onTitleChange).toHaveBeenCalledExactlyOnceWith(null)
+    })
+  })
+
+  describe('alone in its tab where the terminal has a header with room for it', () => {
+    const rename = vi.fn()
+    const slot = (): HTMLElement => q('slot')!
+    async function renderIn(next: HeaderProps): Promise<void> {
+      const place = document.createElement('div')
+      place.dataset.testid = 'slot'
+      container.before(place)
+      const menu = createElement('span', { 'data-testid': 'place-items' })
+      await act(async () => root.render(createElement(TerminalSoloHeaderContext.Provider, { value: { slot: place, menu, name: 'Server', rename } }, createElement(TerminalPaneHeader, next))))
+    }
+    afterEach(() => {
+      rename.mockClear()
+      slot().remove()
+    })
+
+    it('puts its actions there, in one menu with the header\'s own, and has no bar', async () => {
+      await renderIn(props({ paneCount: 1 }))
+      expect(bar()).toBeNull()
+      expect(slot().contains(paneMenuTrigger(ID))).toBe(true)
+      await openPaneMenu(ID)
+      expect(q('place-items')).not.toBeNull()
+      expect(paneMenuItem(`terminal-restart-${ID}`)).not.toBeNull()
+      await closePaneMenu()
+    })
+
+    it('renames the tab, whose name is the one in the header', async () => {
+      const next = props({ paneCount: 1 })
+      await renderIn(next)
+      await choosePaneMenuItem(ID, `terminal-rename-${ID}`)
+      expect(renameInput()!.value).toBe('Server')
+      await typeInto(renameInput()!, 'API')
+      await pressKey(renameInput()!, 'Enter')
+      expect(rename).toHaveBeenCalledExactlyOnceWith('API')
+      expect(next.onTitleChange).not.toHaveBeenCalled()
+      expect(renameInput()).toBeNull()
+    })
+
+    it('keeps its bar beside another pane', async () => {
+      await renderIn(props({ paneCount: 2 }))
+      expect(bar()).not.toBeNull()
+      expect(slot().childElementCount).toBe(0)
     })
   })
 })

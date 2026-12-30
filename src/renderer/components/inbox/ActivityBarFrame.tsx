@@ -18,33 +18,32 @@ export function TerminalNewsDot(): JSX.Element {
 
 /**
  * The column along the window's right edge, with the views (`children`) and the sidebar's Show/Hide button (`toggle`).
+ * It is part of the frame that also holds the window's own buttons.
  *
- * On Windows and Linux the window's own buttons lie over its top, so it starts below them: beside an open sidebar that
- * room carries on the sidebar's title row, and otherwise the conversation's ground. The toggle is at the bottom.
- * A Mac has its buttons at the left, so there the column runs up to the window's top edge, with the toggle in the
- * corner; without a toggle the views start there.
+ * On Windows and Linux those lie over its top, Close right above the icons, so the views start below them. Beside an
+ * open sidebar the frame goes on in the view's name row; otherwise a foot reaches out to the left under the other
+ * buttons, with the conversation rounded where it meets it. The toggle is at the bottom.
+ * A Mac has its buttons at the left, so there the toggle is in the corner; without a toggle the views start there.
  */
 export function ActivityBarFrame({ sidebarOpen, toggle, children, ...props }: { sidebarOpen: boolean; toggle?: ReactNode; children: ReactNode } & ButtonHTMLAttributes<HTMLElement>): JSX.Element {
   const isMac = useWorkspace((state) => state.platform?.platform === 'darwin')
-  if (isMac) {
-    return (
-      <nav className="flex h-full min-h-0 w-11 shrink-0 flex-col border-l border-line bg-panel" {...props}>
-        {/* The line under it is only see-through while the sidebar is closed, so the toggle does not move. */}
-        {toggle && (
-          <div className={cn('app-drag flex h-(--window-row) shrink-0 items-center justify-center border-b', sidebarOpen ? 'border-line' : 'border-transparent')}>
-            {toggle}
-          </div>
-        )}
-        <div className={cn('flex min-h-0 flex-1 flex-col items-center pb-2', toggle ? 'pt-2' : 'pt-1')}>{children}</div>
-      </nav>
-    )
-  }
   return (
-    <nav className="flex h-full min-h-0 w-11 shrink-0 flex-col" {...props}>
-      <div aria-hidden className={cn('app-drag h-(--window-row) shrink-0', sidebarOpen && 'border-b border-line bg-panel')} />
-      <div className="flex min-h-0 flex-1 flex-col items-center border-l border-line bg-panel py-2">
+    // Above whatever is open over the conversation, which the foot lies over. An open view's sheet draws the line itself.
+    <nav className={cn('relative z-30 flex h-full min-h-0 w-(--rail) shrink-0 flex-col bg-panel', !sidebarOpen && 'border-l border-line')} {...props}>
+      {!sidebarOpen && (
+        <div aria-hidden className="frame-foot-room" data-testid="window-frame-foot">
+          <div className="frame-foot">
+            <span className="frame-corner frame-corner-top right-full top-0" />
+            <span className="frame-corner right-0 top-full" />
+          </div>
+        </div>
+      )}
+      {isMac
+        ? toggle && <div className="app-drag flex h-(--window-row) shrink-0 items-center justify-center">{toggle}</div>
+        : <div aria-hidden className="app-drag h-(--window-row) shrink-0" />}
+      <div className={cn('flex min-h-0 flex-1 flex-col items-center pb-2', isMac && !toggle ? 'pt-1' : 'pt-2')}>
         {children}
-        {toggle && <div className="mt-auto">{toggle}</div>}
+        {!isMac && toggle && <div className="mt-auto">{toggle}</div>}
       </div>
     </nav>
   )

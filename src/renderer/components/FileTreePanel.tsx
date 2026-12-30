@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { flushSync } from 'react-dom'
 import {
   ChevronRight,
   ChevronsDownUp,
@@ -23,12 +24,11 @@ import { FILE_TREE_DROP_TYPE } from '@/terminal/drop'
 import type { DirectoryContext } from '@shared/types'
 import type { FilesListRequest } from '@shared/ipc'
 import { explorerCache } from '@/lib/file-tree-cache'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { useWorkspace } from '@/store/workspace'
 import { cn } from '@/lib/utils'
-import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
+import { SidebarSearch, SidebarSheet, SidebarTool, SidebarTools } from '@/components/ui/sidebar-sheet'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import {
   parentPath,
@@ -90,6 +90,7 @@ function FileTree({
   const [menuError, setMenuError] = useState<string | null>(null)
   const dragPreviewRef = useRef<HTMLElement | null>(null)
   const treeRef = useRef<HTMLDivElement>(null)
+  const filterButton = useRef<HTMLButtonElement>(null)
   // A sandbox thread's files are inside its container: nothing on this computer to show in File Explorer or a terminal.
   const inSandbox = useWorkspace((state) => state.inboxThreads.some((thread) => thread.id === rootId && thread.target.kind === 'sandbox'))
   const directory = session.path
@@ -131,6 +132,12 @@ function FileTree({
     for (let folder = parentPath(path); folder; folder = parentPath(folder)) next.add(folder)
     setExpanded(next)
     setFocusedPath(path)
+  }
+
+  /** Closes the filter from its own field, which hands the keyboard back to the button that opened it. */
+  const closeFilter = (): void => {
+    flushSync(() => setFilter(null))
+    filterButton.current?.focus()
   }
 
   const endDrag = (): void => {
@@ -371,58 +378,51 @@ function FileTree({
   )
 
   return (
-    <aside
-      data-testid="file-tree-panel"
-      className="flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-panel"
-    >
-        <div className={SIDEBAR_TITLE_ROW}>
-          <span className={SIDEBAR_TITLE_TEXT}>Files</span>
-          <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Filter files" title="Filter loaded files"
-            aria-pressed={filter !== null} onClick={() => setFilter(filter === null ? '' : null)}>
-            <Search className="size-3.5" />
-          </Button>
-          <Button variant="ghost" size="icon-sm" className="cursor-pointer"
-            title="Refresh files" aria-label="Refresh files" onClick={() => refresh()}>
-            <RefreshCw className="size-3.5" />
-          </Button>
-          <Button variant="ghost" size="icon-sm" className="cursor-pointer" title="Collapse all folders"
-            aria-label="Collapse all folders" onClick={() => { setFilter(null); setExpanded(new Set()) }}>
-            <ChevronsDownUp className="size-4" />
-          </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="More file actions" title="More file actions">
-                <Ellipsis className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem disabled={!openFilePath} onSelect={() => openFilePath && reveal(openFilePath)}>
-                <LocateFixed /> Reveal active file
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { if (treeRef.current) treeRef.current.scrollTop = 0 }}>
-                <ArrowUpToLine /> Scroll to top
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-        <div className="flex h-8 shrink-0 items-center gap-1 pl-3 pr-1.5">
-          <span title={directory} className="min-w-0 flex-1 truncate text-[13px] font-semibold text-fg">
-            {directory?.split(/[\/]/).filter(Boolean).pop() || directory || session.name}
-          </span>
-        </div>
-        {filter !== null && <div className="mx-2 mb-1 flex items-center rounded-md border border-line bg-elevated px-1 focus-within:border-accent">
-          <input autoFocus aria-label="Filter loaded files" placeholder="Filter loaded files" value={filter}
-            className="h-7 min-w-0 flex-1 bg-transparent px-1 text-xs outline-none"
-            onChange={event => setFilter(event.target.value)}
+    <SidebarSheet name="Files" data-testid="file-tree-panel">
+      <SidebarTools>
+        {filter !== null ? (
+          <SidebarSearch label="Filter loaded files" placeholder="Filter loaded files" closeLabel="Close filter" value={filter} onSearch={setFilter} onClose={closeFilter}
             onKeyDown={event => {
-              if (event.key === 'Escape') setFilter(null)
+              if (event.key === 'Escape') closeFilter()
               else if (event.key === 'ArrowDown' && entryRows.length) focusRow(entryRows[0]!.path)
               else return
               event.stopPropagation()
               event.preventDefault()
             }} />
-          <Button variant="ghost" size="icon-sm" className="cursor-pointer" aria-label="Close filter" onClick={() => setFilter(null)}><X className="size-3.5" /></Button>
-        </div>}
+        ) : (
+          <>
+            <span title={directory} className="min-w-0 flex-1 truncate font-medium text-fg">
+              {directory?.split(/[\/]/).filter(Boolean).pop() || directory || session.name}
+            </span>
+            <SidebarTool ref={filterButton} label="Filter files" title="Filter loaded files" onClick={() => setFilter('')}><Search /></SidebarTool>
+            <SidebarTool label="Collapse all folders" onClick={() => setExpanded(new Set())}><ChevronsDownUp /></SidebarTool>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <SidebarTool label="More file actions"><Ellipsis /></SidebarTool>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem data-testid="file-tree-refresh" onSelect={() => refresh()}>
+                  <RefreshCw /> Refresh
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled={!openFilePath} onSelect={() => openFilePath && reveal(openFilePath)}>
+                  <LocateFixed /> Reveal active file
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => { if (treeRef.current) treeRef.current.scrollTop = 0 }}>
+                  <ArrowUpToLine /> Scroll to top
+                </DropdownMenuItem>
+                {!inSandbox && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={() => void window.api.paths.revealTreeFolder({ sessionId: rootId, path: '' })}>
+                      <FolderOpen /> Open in File Explorer
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </>
+        )}
+      </SidebarTools>
       {model.failures.size > 0 && <div role="status" className="px-3 py-1 text-xs text-warn" title={model.failures.values().next().value}>
         Refresh failed. Showing saved entries.
       </div>}
@@ -466,7 +466,7 @@ function FileTree({
           </button>
         </div>
       )}
-    </aside>
+    </SidebarSheet>
   )
 }
 

@@ -1,5 +1,7 @@
 import type { HTMLAttributes } from 'react'
-import { PanelBottom, PanelRight, PanelTop, type LucideIcon } from 'lucide-react'
+import { Check, Ellipsis, Maximize2, Minimize2, Minus, PanelBottom, PanelRight, PanelTop, type LucideIcon } from 'lucide-react'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuHint, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { SidebarTool, SidebarTools } from '@/components/ui/sidebar-sheet'
 import { WindowOverlayButtons } from '@/components/WindowOverlay'
 import { useInboxLock } from '@/lib/inbox-root'
 import type { InboxTerminalPlacement } from '@/lib/inbox-settings'
@@ -22,9 +24,9 @@ export function placeTerminal(placement: InboxTerminalPlacement): void {
 }
 
 /**
- * The Inbox terminal's header, the same wherever the terminal is (the sidebar's Terminal view, the bottom panel,
- * dropped down or filling the window): its tabs and a new one, then where it goes (a switch of three, the current place
- * pressed), Fill the window and Hide.
+ * The Inbox terminal's header below the conversation, dropped down or filling the window: its tabs and a new one, then
+ * where it goes (a switch of three, the current place pressed), Fill the window and Hide. The sidebar has less room, and
+ * `TerminalSidebarHeader` instead.
  */
 export function TerminalHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>): JSX.Element {
   const terminalKey = useShortcutLabel('toggle-terminal')
@@ -68,6 +70,66 @@ export function TerminalHeader({ className, ...props }: HTMLAttributes<HTMLDivEl
         onHide={() => useTerminalPlace.getState().hide()}
         hideHint={terminalKey.hint}
       />
+    </div>
+  )
+}
+
+/** The same choices as rows of a menu: where the terminal is, Fill the window and Hide. */
+export function TerminalPlaceItems(): JSX.Element {
+  const terminalKey = useShortcutLabel('toggle-terminal')
+  const placement = useTerminalPlace((state) => state.placement)
+  const filled = useTerminalPlace((state) => state.full)
+  return (
+    <>
+      <DropdownMenuLabel>Show the terminal in</DropdownMenuLabel>
+      {TERMINAL_PLACES.map(({ id, label, icon: Icon }) => (
+        <DropdownMenuItem
+          key={id}
+          data-testid={`terminal-place-${id}`}
+          aria-current={id === placement || undefined}
+          onSelect={() => { if (id !== placement || filled) placeTerminal(id) }}
+        >
+          <Icon aria-hidden />
+          {label}
+          {id === placement && <Check aria-label="Here now" className="ml-auto" />}
+        </DropdownMenuItem>
+      ))}
+      <DropdownMenuSeparator />
+      <DropdownMenuItem data-testid="terminal-fill" onSelect={() => useTerminalPlace.getState().toggleFull()}>
+        {filled ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+        {filled ? 'Restore size' : 'Fill the window'}
+      </DropdownMenuItem>
+      <DropdownMenuItem data-testid="terminal-hide" onSelect={() => useTerminalPlace.getState().hide()}>
+        <Minus aria-hidden />
+        Hide
+        <DropdownMenuHint>{terminalKey.text}</DropdownMenuHint>
+      </DropdownMenuItem>
+    </>
+  )
+}
+
+/**
+ * The terminal's header as the row of tools of the sidebar's Terminal view: the tabs, and the rest behind one menu. A
+ * pane alone in its tab has no bar of its own there: its Git state and its actions come into `slotRef`, with the
+ * choices above in the same menu (`TerminalSoloHeaderContext`). Without one (a split tab, a terminal still opening) the
+ * slot is empty and the menu has those choices alone.
+ */
+export function TerminalSidebarHeader({ slotRef }: { slotRef: (element: HTMLElement | null) => void }): JSX.Element {
+  return (
+    // The name `pane` is what the Git state's narrow form goes by.
+    <div className="@container/pane shrink-0">
+      <SidebarTools data-testid="terminal-sidebar-header" className="@container/terminal-header pl-2">
+        <TerminalTabs />
+        <div ref={slotRef} data-testid="terminal-solo-slot" className="peer flex shrink-0 items-center gap-px empty:hidden" />
+        <div className="hidden shrink-0 peer-empty:block">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <SidebarTool label="Terminal actions" data-testid="terminal-place-menu"><Ellipsis /></SidebarTool>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-56"><TerminalPlaceItems /></DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </SidebarTools>
     </div>
   )
 }

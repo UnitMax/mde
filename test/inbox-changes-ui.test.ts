@@ -460,7 +460,8 @@ it('shows the changes on the Changes tab, the same view as the popover, and revi
   await act(async () => tab('changes')!.click())
   expect(tab('changes')?.getAttribute('aria-selected')).toBe('true')
   expect(changesPanel()?.textContent).toContain('main')
-  expect(changesPanel()?.textContent).toContain('1 file')
+  // How many files there are is on the view's icon.
+  expect(tab('changes')?.getAttribute('aria-label')).toContain('1')
   expect(changesPanel()?.textContent).toContain('Uncommitted, against HEAD')
   expect(changes).toHaveBeenLastCalledWith({ threadId: thread.id, details: true })
   // One activity bar, whichever view is shown.
@@ -653,8 +654,9 @@ it('shows the terminal on the Terminal tab under its title, and keeps the file t
   await act(async () => tab('terminal')!.click())
   expect(tab('terminal')?.getAttribute('aria-selected')).toBe('true')
   expect(terminalPanel()?.querySelector('[data-testid="inbox-terminal-stub"]')).not.toBeNull()
-  // Its title row is the terminal's own header, as in the bottom panel and the floating window.
-  expect(terminalPanel()?.querySelector('[data-testid="terminal-header"]')?.textContent).toContain('Terminal')
+  // The view has its name at the top like any other, and the terminal's tabs and actions in the row below.
+  expect(terminalPanel()?.querySelector('h2')?.textContent).toBe('Terminal')
+  expect(terminalPanel()?.querySelector('[data-testid="terminal-sidebar-header"] [data-testid="terminal-place-menu"]')).not.toBeNull()
   expect(container.querySelector('[data-testid="file-tree-panel"]')).toBe(tree)
   expect(tree?.closest('[data-testid="inbox-files-panel"]')?.className).toContain('hidden')
   expect(changesPanel()).toBeNull()
@@ -676,8 +678,9 @@ it('keeps the Terminal icon while the terminal is elsewhere: marked with where, 
   place.setState({ placement: 'sidebar', bottomHidden: false, dropped: false, full: false })
   await sidebar()
   await act(async () => tab('terminal')!.click())
-  expect(terminalPanel()?.querySelector('[data-testid="terminal-place-sidebar"]')?.getAttribute('aria-checked')).toBe('true')
-  await act(async () => terminalPanel()!.querySelector<HTMLElement>('[data-testid="terminal-place-bottom"]')!.click())
+  await act(async () => void terminalPanel()!.querySelector('[data-testid="terminal-place-menu"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  expect(document.querySelector('[data-testid="terminal-place-sidebar"]')?.getAttribute('aria-current')).toBe('true')
+  await act(async () => document.querySelector<HTMLElement>('[data-testid="terminal-place-bottom"]')!.click())
   expect(place.getState()).toMatchObject({ placement: 'bottom', bottomHidden: false })
   // No placeholder: the sidebar is back on its files, and the icon says where the terminal went.
   expect(terminalPanel()).toBeNull()
@@ -1054,6 +1057,23 @@ describe('Sandbox menu', () => {
 
 })
 
+it('gives every view its name and one row of tools, and draws the frame around the window buttons only with the sidebar closed', async () => {
+  const foot = (): Element | null => container.querySelector('[data-testid="window-frame-foot"]')
+  await sidebar()
+  for (const [name, title] of [['files', 'Files'], ['terminal', 'Terminal'], ['todo', 'To Do'], ['side', 'Side chats'], ['changes', 'Changes'], ['tools', 'Tools']] as const) {
+    if (tab(name as 'files')!.getAttribute('aria-selected') !== 'true') await act(async () => tab(name as 'files')!.click())
+    const shown = Array.from(container.querySelectorAll('[data-testid="inbox-sidebar-frame"] h2')).filter((heading) => !heading.closest('.hidden'))
+    expect(shown.map((heading) => heading.textContent)).toEqual([title])
+    // Whatever wraps it, the first thing on the sheet is the row of tools, so the line under it stays where it is.
+    let first = shown[0]!.closest('aside')!.querySelector('.sidebar-sheet')!.firstElementChild
+    while (first && !first.hasAttribute('data-sidebar-tools')) first = first.firstElementChild
+    expect(first, name).not.toBeNull()
+  }
+  expect(foot()).toBeNull()
+  await act(async () => useWorkspace.setState({ fileTreeCollapsed: true }))
+  expect(foot()).not.toBeNull()
+})
+
 describe('Pinned views', () => {
   it('offers only Files, Terminal and To Do until Changes or Tools is pinned', async () => {
     useInboxView.setState({ pinned: [] })
@@ -1065,12 +1085,11 @@ describe('Pinned views', () => {
     expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="separator"]')).toBeNull()
   })
 
-  it('lists pinned views after a line, marked as pinned, in the order pinned', async () => {
+  it('lists pinned views after a line, in the order pinned', async () => {
     useInboxView.setState({ pinned: ['tools', 'changes'] })
     await sidebar()
     expect(tabNames()).toEqual(['files', 'terminal', 'todo', 'side', 'tools', 'changes'])
     expect(container.querySelector('[data-testid="inbox-activity-bar"] [role="separator"]')?.nextElementSibling?.getAttribute('data-tab')).toBe('tools')
-    expect(container.querySelector('[data-testid="inbox-sidebar-pinned-changes"]')).not.toBeNull()
   })
 
   it('unpins a view back to being a peek, kept between runs', async () => {

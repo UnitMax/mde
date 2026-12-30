@@ -13,7 +13,7 @@ import { useFileMentions } from '@/components/inbox/use-file-mentions'
 import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogTitle } from '@/components/ui/alert-dialog'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
-import { SIDEBAR_TITLE_ROW, SIDEBAR_TITLE_TEXT } from '@/components/ui/sidebar-title'
+import { SIDEBAR_PICK, SIDEBAR_SAYS, SidebarSheet, SidebarTool, SidebarTools } from '@/components/ui/sidebar-sheet'
 import { applyFile, enterFolder } from '@/lib/file-mentions'
 import { requestInboxComposerFocus } from '@/lib/inbox-composer-focus'
 import { sendTextToThread } from '@/lib/inbox-thread-input'
@@ -38,8 +38,7 @@ const NO_QUOTES: SideQuote[] = []
 /** What a new side chat offers to ask. */
 const STARTERS = ['What has changed so far?', 'What is still left to do?', 'Explain the last step simply.']
 
-const ICON_BUTTON = 'flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-hover hover:text-fg data-[state=open]:bg-hover data-[state=open]:text-fg'
-const ACTION = 'flex h-6 items-center gap-1.5 rounded-md px-1.5 text-[12px] text-fg-subtle transition-colors hover:bg-hover hover:text-fg'
+const ACTION = 'flex h-6 shrink-0 items-center whitespace-nowrap gap-1.5 rounded-md px-1.5 text-[12px] text-fg-subtle transition-colors hover:bg-hover hover:text-fg'
 
 /** A click on a button must not take the caret out of the box. */
 const keepFocus = (event: { preventDefault: () => void }): void => event.preventDefault()
@@ -96,10 +95,10 @@ export function InboxSideChat({ thread }: { thread: InboxThread }): JSX.Element 
   }
 
   return (
-    <aside
+    <SidebarSheet
+      name="Side chats"
       data-testid="inbox-side-panel"
       aria-label="Side chats"
-      className="flex h-full min-h-0 w-full min-w-0 flex-col border-l border-line bg-bg"
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || event.defaultPrevented) return
         event.preventDefault()
@@ -107,20 +106,11 @@ export function InboxSideChat({ thread }: { thread: InboxThread }): JSX.Element 
         close()
       }}
     >
-      <div className={SIDEBAR_TITLE_ROW}>
-        <h2 className={SIDEBAR_TITLE_TEXT}>Side chats</h2>
-        {!readOnly && chat && (
-          <button type="button" data-testid="side-chat-new" aria-label="New side chat" title="New side chat" onClick={() => useSideChats.getState().start(thread.id)} className={ICON_BUTTON}>
-            <Plus aria-hidden className="h-4 w-4" />
-          </button>
-        )}
-      </div>
-      {/* Below the row above, which the window's own buttons leave little of: here the name has the whole width. */}
-      {chats.length > 0 && (
-        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-line pl-2.5 pr-1.5">
+      <SidebarTools>
+        {chats.length === 0 ? <span className={SIDEBAR_SAYS}>{readOnly ? 'None in this thread' : 'New side chat'}</span> : <>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <button type="button" data-testid="side-chat-title" title="All side chats of this thread" className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-1.5 text-[13px] font-semibold text-fg transition-colors hover:bg-hover data-[state=open]:bg-hover">
+              <button type="button" data-testid="side-chat-title" title="All side chats of this thread" className={SIDEBAR_PICK}>
                 <span className="min-w-0 truncate">{chat?.title ?? 'New side chat'}</span>
                 <ChevronDown aria-hidden className="h-3 w-3 shrink-0 text-fg-subtle" />
               </button>
@@ -143,12 +133,13 @@ export function InboxSideChat({ thread }: { thread: InboxThread }): JSX.Element 
             </DropdownMenuContent>
           </DropdownMenu>
           <span className="flex-1" />
+          {!readOnly && chat && (
+            <SidebarTool data-testid="side-chat-new" label="New side chat" onClick={() => useSideChats.getState().start(thread.id)}><Plus aria-hidden /></SidebarTool>
+          )}
           {chat && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button type="button" data-testid="side-chat-more" aria-label="More" title="More" className={ICON_BUTTON}>
-                  <Ellipsis aria-hidden className="h-4 w-4" />
-                </button>
+                <SidebarTool data-testid="side-chat-more" label="More"><Ellipsis aria-hidden /></SidebarTool>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-64">
                 <DropdownMenuItem tall data-testid="side-chat-fork" disabled={readOnly || forking || chat.turns.length === 0} onSelect={() => void continueAsThread(chat.id)}>
@@ -170,8 +161,8 @@ export function InboxSideChat({ thread }: { thread: InboxThread }): JSX.Element 
               </DropdownMenuContent>
             </DropdownMenu>
           )}
-        </div>
-      )}
+        </>}
+      </SidebarTools>
 
       <div role="tabpanel" id="inbox-side-panel" aria-labelledby="inbox-side-tab" className="flex min-h-0 flex-1 flex-col">
         <ChatFileSourceContext.Provider value={files}>
@@ -209,7 +200,7 @@ export function InboxSideChat({ thread }: { thread: InboxThread }): JSX.Element 
           </div>
         </AlertDialogContent>
       </AlertDialog>
-    </aside>
+    </SidebarSheet>
   )
 }
 
@@ -344,7 +335,7 @@ function Answer({ turn, canAdd, onAdd, onCopy }: { turn: ChatSideTurn; canAdd: b
         <button type="button" data-testid="side-chat-copy" aria-label={copied ? 'Copied' : 'Copy answer'} title={copied ? 'Copied' : 'Copy answer'} onMouseDown={keepFocus} onClick={() => { onCopy(turn.answer); setCopied(true) }} className={ACTION}>
           {copied ? <Check aria-hidden className="h-3.5 w-3.5 text-ok" /> : <Copy aria-hidden className="h-3.5 w-3.5" />}
         </button>
-        <time dateTime={new Date(turn.askedAt).toISOString()} title={new Date(turn.askedAt).toLocaleString()} className="ml-1 text-[11px] tabular-nums text-fg-subtle opacity-0 transition-opacity group-focus-within/answer:opacity-100 group-hover/answer:opacity-100">
+        <time dateTime={new Date(turn.askedAt).toISOString()} title={new Date(turn.askedAt).toLocaleString()} className="ml-1 truncate text-[11px] tabular-nums text-fg-subtle opacity-0 transition-opacity group-focus-within/answer:opacity-100 group-hover/answer:opacity-100">
           {dayTimeLabel(turn.askedAt, Date.now())}
         </time>
       </div>

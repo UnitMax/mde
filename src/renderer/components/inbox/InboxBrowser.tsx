@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Globe,
   History,
+  LoaderCircle,
   MoreHorizontal,
   Plus,
   RotateCw,
@@ -24,6 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { SIDEBAR_SAYS, SidebarTool, SidebarTools } from '@/components/ui/sidebar-sheet'
 import { MENU_SHIELD_SELECTOR } from '@/components/ui/menu-shield'
 import { cn } from '@/lib/utils'
 import { openInSystemBrowser } from '@/lib/web-links'
@@ -248,57 +250,82 @@ function AddressHistoryList({ list }: { list: ReturnType<typeof useAddressHistor
   )
 }
 
-/** The tabs of the browser along the top of the panel, and the button for a new one. */
-function BrowserTabStrip({ tabs, activeId }: { tabs: BrowserTab[]; activeId: string | null }): JSX.Element {
+/**
+ * The browser's tabs behind their number, as on a phone: the sidebar is narrow, and what counts there is the address. The
+ * list switches, closes (also with Delete) and opens them.
+ */
+function BrowserTabsButton({ tabs, activeId }: { tabs: BrowserTab[]; activeId: string }): JSX.Element {
   const store = useInboxBrowser()
+  const label = `${tabs.length} ${tabs.length === 1 ? 'tab' : 'tabs'}`
   return (
-    <div className="flex min-w-0 items-center gap-1 px-2 pb-1.5 pt-2">
-      <div role="tablist" aria-label="Browser tabs" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        {tabs.map((tab) => {
-          const selected = tab.id === activeId
-          const label = tab.title || tab.url || 'New tab'
-          return (
-            <div
-              key={tab.id}
-              className={cn(
-                'group flex h-6 min-w-0 max-w-[11rem] shrink-0 items-center gap-1 rounded-md pl-2 pr-0.5 text-[12px]',
-                selected ? 'bg-elevated text-fg ring-1 ring-inset ring-line-strong' : 'text-fg-subtle hover:bg-hover hover:text-fg',
-              )}
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={selected}
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <SidebarTool label={label} data-testid="inbox-browser-tabs">
+          <span aria-hidden className="browser-tab-count">{tabs.length > 99 ? '99' : tabs.length}</span>
+        </SidebarTool>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-64">
+        <div className="max-h-[min(24rem,60vh)] overflow-y-auto">
+          {tabs.map((tab) => {
+            const name = tab.title || tab.url || 'New tab'
+            const selected = tab.id === activeId
+            return (
+              <DropdownMenuItem
+                key={tab.id}
                 data-testid="inbox-browser-tab"
-                title={tab.url || label}
-                className="min-w-0 flex-1 truncate rounded-sm text-left focus-visible:outline-2 focus-visible:outline-accent"
-                onClick={() => void store.select(tab.id)}
+                aria-current={selected || undefined}
+                title={tab.url || name}
+                onSelect={() => void store.select(tab.id)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Delete') return
+                  event.preventDefault()
+                  void store.close(tab.id)
+                }}
               >
-                {tab.loading ? '… ' : ''}{label}
-              </button>
-              <button
-                type="button"
-                aria-label={`Close ${label}`}
-                title="Close tab"
-                data-testid="inbox-browser-tab-close"
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded opacity-60 hover:bg-hover hover:opacity-100"
-                onClick={() => void store.close(tab.id)}
-              >
-                <X className="h-3 w-3" aria-hidden />
-              </button>
-            </div>
-          )
-        })}
-      </div>
-      <Button variant="ghost" size="icon-sm" className="shrink-0" title="New tab" aria-label="New tab" data-testid="inbox-browser-new-tab" onClick={() => void store.newTab()}>
-        <Plus className={ICON} />
-      </Button>
-    </div>
+                {tab.loading ? <LoaderCircle aria-label="Loading" className="animate-spin motion-reduce:animate-none" /> : <Globe aria-hidden />}
+                <span className={cn('min-w-0 flex-1 truncate', selected && 'font-semibold')}>{name}</span>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={`Close ${name}`}
+                  title="Close tab (Delete)"
+                  data-testid="inbox-browser-tab-close"
+                  className="-mr-1 flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded text-fg-subtle hover:bg-active hover:text-fg"
+                  // The row's own click would switch to the tab and close the list.
+                  onPointerUp={(event) => event.stopPropagation()}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    void store.close(tab.id)
+                  }}
+                >
+                  <X className="h-3 w-3" aria-hidden />
+                </button>
+              </DropdownMenuItem>
+            )
+          })}
+        </div>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem data-testid="inbox-browser-new-tab" onSelect={() => void store.newTab()}>
+          <Plus aria-hidden />
+          New tab
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
 
-/** Back, forward, reload, the address and the page's tools. */
-function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
+/**
+ * An address as it is read at rest: a local one without `http://` and without a lone last slash, since the sidebar is
+ * narrow and the port is what tells such pages apart. Any other address keeps its scheme.
+ */
+function restingAddress(url: string): string {
+  const [, host, rest] = /^http:\/\/([^/?#]+)(.*)$/.exec(url) ?? []
+  if (!host || !isLoopbackHost(host.replace(/:\d+$/, ''))) return url
+  return host + (rest === '/' ? '' : rest)
+}
+
+/** The view's row of tools: back, reload, the address, the tabs and the rest behind More. */
+function BrowserToolbar({ tab, tabs }: { tab: BrowserTab; tabs: BrowserTab[] }): JSX.Element {
   const store = useInboxBrowser()
   const backKey = useShortcutLabel('browser-back')
   const forwardKey = useShortcutLabel('browser-forward')
@@ -307,6 +334,11 @@ function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
   const openSettings = useWorkspace((state) => state.openSettings)
   const [address, setAddress] = useState(tab.url)
   const [editing, setEditing] = useState(false)
+  const field = useRef<HTMLInputElement>(null)
+  // Entering the field shows the whole address, selected: after the change, which would drop a selection made before it.
+  useLayoutEffect(() => {
+    if (editing) field.current?.select()
+  }, [editing])
   // The address follows the page, except while it is being typed into.
   useEffect(() => {
     if (!editing) setAddress(tab.url)
@@ -324,39 +356,27 @@ function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
   }
   const live = Boolean(tab.url) && !tab.blocked
   return (
-    <form className="flex items-center gap-0.5 px-2 pb-2" onSubmit={submit}>
-      <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" title={`Back${backKey.hint}`} aria-label="Back" disabled={!tab.canGoBack} onClick={() => void store.act(tab.id, 'back')}>
-        <ArrowLeft className={ICON} />
-      </Button>
-      <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" title={`Forward${forwardKey.hint}`} aria-label="Forward" disabled={!tab.canGoForward} onClick={() => void store.act(tab.id, 'forward')}>
-        <ArrowRight className={ICON} />
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        className="shrink-0"
+    <SidebarTools className="pl-1.5">
+      <SidebarTool label="Back" title={`Back${backKey.hint}`} disabled={!tab.canGoBack} onClick={() => void store.act(tab.id, 'back')}><ArrowLeft /></SidebarTool>
+      <SidebarTool
+        label={tab.loading ? 'Stop' : 'Reload'}
         title={tab.loading ? 'Stop' : `Reload${reloadKey.hint}`}
-        aria-label={tab.loading ? 'Stop' : 'Reload'}
         data-testid="inbox-browser-reload"
         disabled={!live}
         onClick={() => void store.act(tab.id, tab.loading ? 'stop' : 'reload')}
       >
-        {tab.loading ? <X className={ICON} /> : <RotateCw className={ICON} />}
-      </Button>
-      <div className="relative min-w-0 flex-1">
+        {tab.loading ? <X /> : <RotateCw />}
+      </SidebarTool>
+      <form className="relative mx-1 min-w-0 flex-1" onSubmit={submit}>
         <input
           {...list.props}
-          value={address}
+          ref={field}
+          value={editing ? address : restingAddress(address)}
           onChange={(event) => {
-            setEditing(true)
             setAddress(event.target.value)
             list.typed(event.target.value)
           }}
-          onFocus={(event) => {
-            setEditing(true)
-            event.target.select()
-          }}
+          onFocus={() => setEditing(true)}
           onBlur={() => {
             setEditing(false)
             list.props.onBlur()
@@ -374,17 +394,22 @@ function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
           autoComplete="off"
           aria-label="Address"
           data-testid="inbox-browser-address"
-          className="h-6 w-full rounded-md border border-line bg-bg px-2 font-mono text-[11.5px] text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+          className="block h-[26px] w-full rounded-md border border-transparent bg-hover px-2 text-[12.5px] text-fg placeholder:text-fg-subtle focus:border-accent focus:bg-elevated focus:outline-none"
         />
         <AddressHistoryList list={list} />
-      </div>
+      </form>
+      <BrowserTabsButton tabs={tabs} activeId={tab.id} />
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="ghost" size="icon-sm" className="shrink-0" title="More" aria-label="More browser actions" data-testid="inbox-browser-more">
-            <MoreHorizontal className={ICON} />
-          </Button>
+          <SidebarTool label="More browser actions" title="More" data-testid="inbox-browser-more"><MoreHorizontal /></SidebarTool>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
+          <DropdownMenuItem data-testid="inbox-browser-forward" disabled={!tab.canGoForward} onSelect={() => void store.act(tab.id, 'forward')}>
+            <ArrowRight aria-hidden />
+            Forward
+            <DropdownMenuHint>{forwardKey.text}</DropdownMenuHint>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
           <DropdownMenuItem data-testid="inbox-browser-devtools" disabled={!live} onSelect={() => void store.act(tab.id, 'devtools')}>
             <Bug aria-hidden />
             Developer tools
@@ -405,7 +430,7 @@ function BrowserToolbar({ tab }: { tab: BrowserTab }): JSX.Element {
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-    </form>
+    </SidebarTools>
   )
 }
 
@@ -457,7 +482,7 @@ function RefusedHosts({ tab }: { tab: BrowserTab }): JSX.Element | null {
         <button
           type="button"
           data-testid="inbox-browser-refused"
-          className="mx-2 mb-2 flex items-center gap-1.5 rounded-md bg-warn/10 px-2 py-1 text-left text-[11.5px] text-fg-muted hover:bg-warn/15"
+          className="mx-2 my-2 flex items-center gap-1.5 rounded-md bg-warn/10 px-2 py-1 text-left text-[11.5px] text-fg-muted hover:bg-warn/15"
           title="The page asked for these hosts and was refused before anything was sent"
         >
           <ShieldAlert aria-hidden className="h-3.5 w-3.5 shrink-0 text-warn" />
@@ -543,7 +568,7 @@ function StartPage({ allowedHosts, withField = false }: { allowedHosts: string[]
   )
 }
 
-/** The Browser tab's contents: its tabs, the toolbar and the page. */
+/** The Browser view's contents: its row of tools and the page. */
 export function InboxBrowser(): JSX.Element {
   const store = useInboxBrowser()
   const { tabs, activeId, allowedHosts } = store.state
@@ -551,9 +576,14 @@ export function InboxBrowser(): JSX.Element {
   const tab = tabs.find((item) => item.id === activeId) ?? null
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="inbox-browser">
-      <BrowserTabStrip tabs={tabs} activeId={tab?.id ?? null} />
+      {tab
+        ? <BrowserToolbar key={tab.id} tab={tab} tabs={tabs} />
+        : <SidebarTools>
+            <span className={SIDEBAR_SAYS}>No page open</span>
+            <SidebarTool label="New tab" data-testid="inbox-browser-new-tab" onClick={() => void store.newTab()}><Plus /></SidebarTool>
+          </SidebarTools>}
       {store.error && (
-        <p role="alert" className="mx-2 mb-2 flex items-start gap-1.5 rounded-md bg-danger/10 px-2 py-1 text-[11.5px] text-danger">
+        <p role="alert" className="mx-2 my-2 flex items-start gap-1.5 rounded-md bg-danger/10 px-2 py-1 text-[11.5px] text-danger">
           <AlertCircle aria-hidden className="mt-px h-3.5 w-3.5 shrink-0" />
           <span className="min-w-0 flex-1">{store.error}</span>
           <button type="button" aria-label="Dismiss" className="shrink-0 opacity-70 hover:opacity-100" onClick={store.clearError}>
@@ -563,9 +593,8 @@ export function InboxBrowser(): JSX.Element {
       )}
       {tab ? (
         <>
-          <BrowserToolbar key={tab.id} tab={tab} />
           <RefusedHosts tab={tab} />
-          <div className="flex min-h-0 flex-1 flex-col border-t border-line">
+          <div className="flex min-h-0 flex-1 flex-col">
             {tab.blocked ? (
               <BlockedPage tab={tab} />
             ) : tab.error ? (
@@ -585,7 +614,7 @@ export function InboxBrowser(): JSX.Element {
           </div>
         </>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col border-t border-line">
+        <div className="flex min-h-0 flex-1 flex-col">
           <StartPage allowedHosts={allowedHosts} withField />
         </div>
       )}

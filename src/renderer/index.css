@@ -2969,8 +2969,110 @@ html.mde-toast-window body {
   --dialog-room: calc(100vh - 2 * var(--window-row) - 1rem);
   --controls-inset: 0px;
   --lights-inset: 0px;
+  /* The activity bar is as wide as the Close button above it, so its icons are in line with it. */
+  --rail: round(clamp(2.75rem, calc(var(--window-controls) / 3), 3rem), var(--device-pixel, 1px));
+  /* Whole screen pixels, like the bar: a fraction shows as a thin seam where the frame's pieces meet. */
+  --frame-radius: round(0.625rem, var(--device-pixel, 1px));
+  /* What of the frame reaches out beside the activity bar with the sidebar closed, to hold the other buttons. */
+  --frame-foot: round(calc(var(--window-controls) - var(--rail) + 0.625rem), var(--device-pixel, 1px));
 }
 
 :root[data-platform='darwin'] {
   --window-lights: 4.875rem;
+}
+
+/*
+ * The frame around the right-hand side: the panel-colored ground of the window's buttons, the sidebar's name and the
+ * activity bar, in one piece. An open view is a sheet laid into it (components/ui/sidebar-sheet.tsx); with the sidebar
+ * closed the conversation is, and the frame draws back to the activity bar and a foot that holds the window's buttons
+ * (inbox/ActivityBarFrame.tsx).
+ */
+.sidebar-sheet {
+  border-top: 1px solid var(--color-line);
+  border-right: 1px solid var(--color-line);
+  border-top-right-radius: var(--frame-radius);
+}
+
+/* Holds the foot and its corners. No wider than what it holds, so without buttons (full screen, a Mac) there is none. */
+.frame-foot-room {
+  position: absolute;
+  top: 0;
+  right: 100%;
+  width: max(0px, calc(var(--frame-foot) + var(--frame-radius)));
+  height: calc(var(--window-row) + var(--frame-radius));
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.frame-foot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--frame-foot);
+  height: var(--window-row);
+  background: var(--color-panel);
+  border-bottom: 1px solid var(--color-line);
+  border-left: 1px solid var(--color-line);
+  border-bottom-left-radius: var(--frame-radius);
+}
+
+/*
+ * An inner corner: the frame's color outside a quarter circle that carries the line on. Placed against the padding box
+ * of what it joins, it covers exactly that one's line, whatever a CSS pixel is on this screen.
+ */
+.frame-corner {
+  position: absolute;
+  width: var(--frame-radius);
+  height: var(--frame-radius);
+  overflow: hidden;
+}
+
+.frame-corner::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-top: 1px solid var(--color-line);
+  border-right: 1px solid var(--color-line);
+  border-top-right-radius: var(--frame-radius);
+  box-shadow: 0 0 0 var(--frame-radius) var(--color-panel);
+}
+
+/* Over a file's header, which has the frame's color itself, the foot has no edge of its own at the left. */
+[data-frame-flush] .frame-foot {
+  border-left-color: transparent;
+  border-bottom-left-radius: 0;
+}
+
+[data-frame-flush] .frame-corner-top {
+  display: none;
+}
+
+/* A tool in a view's first row: the button and the room around its icon are whole screen pixels (--device-pixel). */
+.sidebar-tool {
+  --tool: round(1.625rem, var(--device-pixel, 1px));
+  width: var(--tool);
+  height: var(--tool);
+}
+
+.sidebar-tool > svg {
+  --tool-room: round(calc((var(--tool) - 0.9375rem) / 2), var(--device-pixel, 1px));
+  width: calc(var(--tool) - 2 * var(--tool-room));
+  height: calc(var(--tool) - 2 * var(--tool-room));
+  stroke-width: 1.75;
+}
+
+/* How many tabs the browser has, in a square as large as the icons beside it. */
+.browser-tab-count {
+  --count: calc(round(1.625rem, var(--device-pixel, 1px)) - 2 * round(0.3125rem, var(--device-pixel, 1px)));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--count);
+  height: var(--count);
+  border: 1.5px solid currentColor;
+  border-radius: 0.25rem;
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
 }

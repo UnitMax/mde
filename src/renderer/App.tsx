@@ -226,7 +226,7 @@ export function App(): JSX.Element {
 
   return (
     <div className="relative isolate flex h-full w-full flex-col overflow-hidden bg-bg">
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden" data-frame-flush={inboxFileViewer ? '' : undefined}>
         <Sidebar />
 
         <main
@@ -235,9 +235,9 @@ export function App(): JSX.Element {
           // The Inbox's sidebars shrink before the conversation gets narrower than this.
           style={{
             minWidth: conversationMinWidth(inboxRoom, inboxPanelShown),
-            // Without the sidebar beside it, the conversation's header runs up to the window's buttons, which reach
-            // over the activity bar; without the thread list, up to a Mac's traffic lights.
-            '--controls-inset': inboxPanelShown ? '0px' : 'max(0px, calc(var(--window-controls) - 2.75rem))',
+            // Without the sidebar beside it, the conversation's header runs up to the foot of the frame, which holds
+            // the window's buttons (.frame-foot); without the thread list, up to a Mac's traffic lights.
+            '--controls-inset': inboxPanelShown ? '0px' : 'max(0px, calc(var(--frame-foot) + var(--frame-radius)))',
             '--lights-inset': threadListHidden ? 'var(--window-lights)' : '0px',
           } as CSSProperties}
         >
