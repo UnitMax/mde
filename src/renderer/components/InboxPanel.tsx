@@ -141,7 +141,7 @@ export function InboxStatusBadge({
       // A new key replays the pop each time something new happens in the thread being read.
       key={cued ? cueAt : 'still'}
       tone={chip.tone}
-      glyph={plain ? 'none' : thread.woke && chip.tone === 'accent' && thread.status !== 'attention' ? 'alarm' : statusGlyph(thread.status)}
+      glyph={plain ? 'none' : statusGlyph(thread)}
       data-testid="inbox-status-chip"
       data-cue={cued || undefined}
       className={cn(cued && 'inbox-cue-pop')}
@@ -332,33 +332,37 @@ const InboxThreadRow = memo(function InboxThreadRow({
   const title = thread.customTitle ?? thread.title
   const [rowElement, setRowElement] = useState<HTMLDivElement | null>(null)
 
+  // What a row must not hide about the thread. It follows the title, so that the end of a roomy row's first line has
+  // only the time or the state, in one straight column.
+  const marks = (
+    <span className="flex shrink-0 items-center gap-1.5 text-fg-subtle empty:hidden" data-testid={`inbox-thread-marks-${thread.id}`}>
+      {roomy && thread.pinned && (
+        <span title="Pinned" data-testid={`inbox-thread-pin-mark-${thread.id}`}>
+          <Pin role="img" aria-label="Pinned" className="h-3 w-3 shrink-0" />
+        </span>
+      )}
+      {thread.automationId && <AutomationThreadMark threadId={thread.id} automationId={thread.automationId} />}
+      {thread.sandbox && <SandboxThreadMark thread={thread} />}
+      {thread.worktree && thread.worktreeRemovedAt === undefined && (
+        <span title={`In a worktree on ${branch ?? thread.worktree.branch}`} data-testid={`inbox-thread-worktree-mark-${thread.id}`}>
+          <GitBranch role="img" aria-label="In a worktree" className="h-3 w-3 shrink-0" />
+        </span>
+      )}
+      {thread.worktreeRemovedAt !== undefined && (
+        <span title="Its worktree was deleted; kept to read" data-testid={`inbox-thread-read-only-mark-${thread.id}`}>
+          <FolderX role="img" aria-label="Read only: its worktree was deleted" className="h-3 w-3 shrink-0" />
+        </span>
+      )}
+      {hasDraft && (
+        <span title="There is an unsent message in this thread’s box" data-testid={`inbox-thread-draft-${thread.id}`}>
+          <PenLine role="img" aria-label="Unsent message" className="h-3 w-3 shrink-0" />
+        </span>
+      )}
+    </span>
+  )
   // What goes at the end of the row's first line, whichever that is.
   const aside = (
     <>
-      <span className="flex shrink-0 items-center gap-1.5 text-fg-subtle empty:hidden" data-testid={`inbox-thread-marks-${thread.id}`}>
-        {roomy && thread.pinned && (
-          <span title="Pinned" data-testid={`inbox-thread-pin-mark-${thread.id}`}>
-            <Pin role="img" aria-label="Pinned" className="h-3 w-3 shrink-0" />
-          </span>
-        )}
-        {thread.automationId && <AutomationThreadMark threadId={thread.id} automationId={thread.automationId} />}
-        {thread.sandbox && <SandboxThreadMark thread={thread} />}
-        {thread.worktree && thread.worktreeRemovedAt === undefined && (
-          <span title={`In a worktree on ${branch ?? thread.worktree.branch}`} data-testid={`inbox-thread-worktree-mark-${thread.id}`}>
-            <GitBranch role="img" aria-label="In a worktree" className="h-3 w-3 shrink-0" />
-          </span>
-        )}
-        {thread.worktreeRemovedAt !== undefined && (
-          <span title="Its worktree was deleted; kept to read" data-testid={`inbox-thread-read-only-mark-${thread.id}`}>
-            <FolderX role="img" aria-label="Read only: its worktree was deleted" className="h-3 w-3 shrink-0" />
-          </span>
-        )}
-        {hasDraft && (
-          <span title="There is an unsent message in this thread’s box" data-testid={`inbox-thread-draft-${thread.id}`}>
-            <PenLine role="img" aria-label="Unsent message" className="h-3 w-3 shrink-0" />
-          </span>
-        )}
-      </span>
       {/* Unread is a dot by the time and a heavier title, nothing more, so that what waits for you stands out. A row that
           says "Done" for it needs no dot. */}
       {unread && (showStatus
@@ -440,10 +444,10 @@ const InboxThreadRow = memo(function InboxThreadRow({
             aria-current={selected || undefined}
             aria-label={multiSelected ? `${title}, selected` : undefined}
             onClick={(event) => onSelect(thread, event, hit)}
-            className={cn('flex w-full min-w-0 cursor-pointer flex-col justify-center rounded-lg px-2.5 text-left', hit ? 'pb-[7px] pt-1' : roomy ? 'pb-2.5 pt-[9px]' : 'h-[30px]')}
+            className={cn('flex w-full min-w-0 cursor-pointer flex-col justify-center rounded-lg px-2.5 text-left', hit ? 'pb-[7px] pt-1' : roomy ? projectLine ? 'pb-[9px] pt-2' : 'pb-2.5 pt-[9px]' : 'h-[30px]')}
           >
             {projectLine && (
-              <span className={cn('mb-[3px] flex h-[18px] w-full min-w-0 items-center gap-2', hoverRoom)}>
+              <span className={cn('mb-[5px] flex h-[18px] w-full min-w-0 items-center gap-2', hoverRoom)}>
                 {projectIcon}
                 <span data-testid={`inbox-thread-project-${thread.id}`} className="min-w-0 flex-1 truncate text-xs text-fg-muted">
                   {project?.name ?? inboxFolderLabel(inboxThreadHome(thread))}
@@ -460,7 +464,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
                   roomy ? 'text-sm leading-5' : 'text-[13px]',
                   // A thread that is read and rests steps back, so that the ones with something going on stand out.
                   selected || unread || result || showStatus ? 'text-fg' : 'text-(--title-rest)',
-                  unread ? 'font-[550]' : 'font-normal'
+                  unread ? 'font-bold' : selected ? 'font-medium' : 'font-normal'
                 )}
               >
                 {terms ? <SearchMarks text={title} terms={terms} /> : title}
@@ -475,6 +479,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
                   {hitCount}
                 </span>
               )}
+              {marks}
               {!projectLine && aside}
             </span>
             {hit && (

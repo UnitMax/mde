@@ -12,7 +12,7 @@ import {
 } from '@shared/inbox-folder-icons'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { PROJECT_SYMBOLS, ProjectIcon } from '@/components/inbox/ProjectIcon'
+import { PixelIcon, ProjectIcon } from '@/components/inbox/ProjectIcon'
 
 /** A short run of emoji to start from, for projects of the usual kinds. Any other one can be typed or pasted. */
 const SUGGESTED_EMOJI = [
@@ -30,7 +30,7 @@ const tileIdle = 'border-transparent text-fg-muted hover:bg-hover hover:text-fg'
 const tileOn = 'border-accent bg-accent/15 text-fg'
 
 /**
- * Chooses a project's picture: one of the built-in icons in a tint, an emoji, or a lettered monogram. Nothing
+ * Chooses a project's picture: one of MDE's own icons, on a ground of any tint, an emoji, or a lettered monogram. Nothing
  * chosen means the plain folder, which is what the reset button puts back. A monogram's letters and hue come from
  * `name` (the project's name as it stands in the form) unless they are set here.
  */
@@ -129,10 +129,9 @@ export function ProjectIconPicker({
 
       {tab === 'icons' ? (
         <div role="tabpanel" aria-label="Icons" className="flex flex-col gap-2">
-          <ColorRow color={color} noneLabel="No color" onPick={pickColor} />
-          <div className="flex max-h-44 flex-wrap gap-0.5 overflow-y-auto pr-1">
+          <ColorRow color={color} noneLabel="The icon’s own color" automatic onPick={pickColor} />
+          <div className="grid grid-cols-10 justify-items-center gap-y-1">
             {INBOX_FOLDER_SYMBOLS.map((option) => {
-              const Picture = PROJECT_SYMBOLS[option.id]
               const on = value?.kind === 'symbol' && value.id === option.id
               return (
                 <button
@@ -143,13 +142,12 @@ export function ProjectIconPicker({
                   aria-pressed={on}
                   data-testid={`project-symbol-${option.id}`}
                   onClick={() => pickSymbol(option.id)}
-                  className={cn(tile, on ? tileOn : tileIdle)}
+                  className={cn(
+                    'flex rounded-lg p-0.5 outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-accent/60',
+                    on ? 'ring-2 ring-accent' : 'hover:ring-2 hover:ring-line-strong'
+                  )}
                 >
-                  <Picture
-                    aria-hidden="true"
-                    className="h-4 w-4"
-                    {...(color ? { style: { color: INBOX_FOLDER_COLORS.find((item) => item.id === color)?.hex } } : {})}
-                  />
+                  <PixelIcon id={option.id} color={color} size="pick" />
                 </button>
               )
             })}
@@ -212,7 +210,7 @@ export function ProjectIconPicker({
   )
 }
 
-/** The tints to choose from, after a first swatch for none (an icon then takes the text color, a monogram its own hue). */
+/** The tints to choose from, after a first swatch for none (an icon then has its own, a monogram one from the name). */
 function ColorRow({ color, noneLabel, automatic = false, onPick }: {
   color: InboxFolderColor | undefined
   noneLabel: string

@@ -123,6 +123,22 @@ describe('Inbox thread list in groups', () => {
     expect(q('inbox-thread-project-icon-ses_now')?.getAttribute('class')).not.toContain('grayscale')
   })
 
+  it('ends the first line of a roomy row with the time or the state alone, and puts the marks after the title', async () => {
+    useWorkspace.setState({ inboxThreads: [
+      thread({ id: 'ses_auto', automationId: 'aut_one', pinned: true }),
+      thread({ id: 'ses_done', folderId: 'fld_web', directory: '/home/me/web', pinned: true, readAt: 0 }),
+    ] })
+    await render()
+    for (const id of ['ses_auto', 'ses_done']) {
+      const [first, second] = Array.from(q(`inbox-thread-${id}`)!.children)
+      const marks = q(`inbox-thread-marks-${id}`)!
+      expect(marks.children.length).toBeGreaterThan(0)
+      expect(first!.contains(marks)).toBe(false)
+      expect(second!.lastElementChild).toBe(marks)
+    }
+    expect(q('inbox-thread-ses_done')!.children[0]!.querySelector('[data-sign="check"]')).not.toBeNull()
+  })
+
   it('folds Older up to its heading, which keeps the open and the selected threads in sight', async () => {
     useInboxView.setState({ olderOpen: false })
     const old = (id: string, days: number): InboxThread => thread({ id, title: id, lastActivityAt: Date.now() - days * 24 * HOUR })
@@ -213,7 +229,7 @@ describe('Inbox thread list in groups', () => {
     expect(unread.querySelector('[data-testid="inbox-status-chip"]')?.textContent).toBe('Done')
     expect(unread.querySelector('[aria-label="Unread"]')).toBeNull()
     expect(q('inbox-thread-ses_idle')!.querySelector('[aria-label="Unread"]')).not.toBeNull()
-    expect(q('inbox-thread-title-ses_new')?.className).toContain('font-[550]')
+    expect(q('inbox-thread-title-ses_new')?.className).toContain('font-bold')
     expect(unread.parentElement?.className).not.toContain('bg-accent')
     expect(q('inbox-thread-ses_old')!.querySelector('[aria-label="Unread"]')).toBeNull()
     expect(q('inbox-thread-title-ses_old')?.className).toContain('font-normal')

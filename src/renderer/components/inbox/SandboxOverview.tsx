@@ -335,7 +335,7 @@ function SandboxDetail({ summary, askSeconds, onChanged, onRemoved }: {
                         <MessageSquare aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
                         <span className="min-w-0 flex-1 truncate">{threadDisplayTitle(thread)}</span>
                         {chip && thread.status !== 'completed'
-                          ? <StatusMark tone={chip.tone} glyph={thread.woke && chip.label === 'Woke up' ? 'alarm' : statusGlyph(thread.status)}>{chip.label}</StatusMark>
+                          ? <StatusMark tone={chip.tone} glyph={statusGlyph(thread)}>{chip.label}</StatusMark>
                           : <span className="shrink-0 text-[12px] tabular-nums text-fg-subtle">{shortAge(thread.lastActivityAt)}</span>}
                       </button>
                     </li>

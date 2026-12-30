@@ -30,6 +30,7 @@ Run `npm install` after checkout to rebuild native `node-pty`.
 ## Working With the User and Other Agents
 
 - Commit, push, merge, tag or publish only when the user asks for it.
+- Small drawings must fit whole screen pixels. Windows is often scaled to 125%, 150% or 175%, where a CSS pixel is not a whole screen pixel: a 14px box is 24.5 of them at 175%, so it, or what is centered in it, comes out one pixel larger or higher in one row than in the next. Round the size of a small icon, badge or dot, of its parts and of the room around them with `round(…, var(--device-pixel, 1px))` (`src/renderer/lib/device-pixel.ts`; examples: `.status-tile`, `.project-tile`, `.work-m`), and compare several rows of a screenshot at 175% (Chromium's `--force-device-scale-factor=1.75`; Playwright's `deviceScaleFactor` does not lay out the same way).
 - Several agents may work in this folder at the same time. Look at `git status` and the newest commits before you start and before you commit. Never overwrite, revert or commit someone else's changes without asking.
 - Passing tests do not prove how Chromium, Electron or Windows behave. Try a change that depends on them in the real app, without opening windows on the user's screen, or say clearly that it was not tested.
 

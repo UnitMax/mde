@@ -73,7 +73,7 @@ export const graphThreadStatus = (thread: InboxThread): string => inboxStatusChi
 function ThreadGlyph({ thread }: { thread: InboxThread }): JSX.Element {
   const chip = inboxStatusChip(thread)
   if (!chip) return <span aria-hidden className="mx-px h-1.5 w-1.5 shrink-0 rounded-full border border-fg-subtle" />
-  return <StatusMark tone={chip.tone} glyph={thread.woke && chip.label === 'Woke up' ? 'alarm' : statusGlyph(thread.status)} aria-hidden>{null}</StatusMark>
+  return <StatusMark tone={chip.tone} glyph={statusGlyph(thread)} aria-hidden>{null}</StatusMark>
 }
 
 /**

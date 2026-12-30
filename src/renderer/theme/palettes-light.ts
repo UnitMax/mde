@@ -313,7 +313,7 @@ export const NEUTRAL_LIGHT: ApplicationThemeOption = {
   minimumContrastRatio: LIGHT_MINIMUM_CONTRAST,
   application: {
     bg: '#ffffff',
-    panel: '#f3f4f5',
+    panel: '#f7f8f9',
     elevated: '#ffffff',
     hover: '#ebeced',
     active: '#e0e1e1',

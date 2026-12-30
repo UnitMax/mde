@@ -48,7 +48,7 @@ describe('inbox folder icons', () => {
     expect(normalizeInboxFolderIcon({ kind: 'symbol', id: 'bug', color: 'red', extra: 1 })).toEqual({ kind: 'symbol', id: 'bug', color: 'red' })
     expect(normalizeInboxFolderIcon({ kind: 'symbol', id: 'bug' })).toEqual({ kind: 'symbol', id: 'bug' })
     expect(normalizeInboxFolderIcon({ kind: 'emoji', emoji: '🚀', extra: 1 })).toEqual({ kind: 'emoji', emoji: '🚀' })
-    for (const bad of [undefined, null, 'bug', [], {}, { kind: 'symbol' }, { kind: 'symbol', id: 'x' }, { kind: 'symbol', id: 'bug', color: 'x' }, { kind: 'emoji', emoji: 'x' }, { kind: 'emoji' }, { kind: 'other' }]) {
+    for (const bad of [undefined, null, 'bug', [], {}, { kind: 'symbol' }, { kind: 'symbol', id: 'x' }, { kind: 'symbol', id: 'wrench' }, { kind: 'symbol', id: 'bug', color: 'x' }, { kind: 'emoji', emoji: 'x' }, { kind: 'emoji' }, { kind: 'other' }]) {
       expect(normalizeInboxFolderIcon(bad)).toBeUndefined()
     }
   })

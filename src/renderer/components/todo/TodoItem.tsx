@@ -49,7 +49,7 @@ function ThreadLine({ thread }: { thread: InboxThread }): JSX.Element {
       className="group/thread mt-1.5 flex w-full min-w-0 cursor-pointer items-center gap-2 rounded text-left text-[12.5px] text-fg-muted hover:text-fg"
     >
       <span className="min-w-0 truncate underline-offset-2 group-hover/thread:underline">{title}</span>
-      {chip && <StatusMark tone={chip.tone} glyph={statusGlyph(thread.status)} className="shrink-0">{chip.label}</StatusMark>}
+      {chip && <StatusMark tone={chip.tone} glyph={statusGlyph(thread)} className="shrink-0">{chip.label}</StatusMark>}
     </button>
   )
 }

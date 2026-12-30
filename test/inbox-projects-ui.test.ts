@@ -54,15 +54,19 @@ describe('ProjectIcon', () => {
     // Without its own marker, so only what is drawn is compared: a wrong id-to-drawing mapping shows up as a repeat.
     const drawn = (id: InboxFolderSymbol): string => markup({ kind: 'symbol', id }).replace(/ data-icon="[^"]*"/, '')
     expect(new Set(INBOX_FOLDER_SYMBOLS.map((option) => drawn(option.id))).size).toBe(INBOX_FOLDER_SYMBOLS.length)
-    expect(markup(undefined).replace(/ data-icon="[^"]*"/, '')).toBe(drawn('folder'))
-    expect(markup(undefined)).not.toBe(markup({ kind: 'symbol', id: 'rocket' }))
+    const picture = (html: string): string => html.slice(html.indexOf('<svg'))
+    expect(picture(markup(undefined))).toBe(picture(drawn('folder')))
   })
 
-  it('tints a built-in icon with its colour only, and sizes the box', () => {
-    expect(markup({ kind: 'symbol', id: 'bug' })).not.toContain('style=')
-    expect(markup({ kind: 'symbol', id: 'bug', color: 'red' })).toContain('style="color:#ef4444"')
-    expect(markup({ kind: 'symbol', id: 'bug' }, 'sm')).toContain('h-3 w-3')
-    expect(markup({ kind: 'symbol', id: 'bug' }, 'lg')).toContain('h-5 w-5')
+  it('stands a picture on a ground of its own, of the color chosen, or, for the plain folder, of the project\'s name', () => {
+    const ground = (html: string): string => /--tile:([^";]*)[";]/.exec(html)![1]!
+    expect(ground(markup({ kind: 'symbol', id: 'bug' }))).not.toBe(ground(markup({ kind: 'symbol', id: 'rocket' })))
+    expect(ground(markup({ kind: 'symbol', id: 'bug' }, 'md', 'app'))).toBe(ground(markup({ kind: 'symbol', id: 'bug' }, 'md', 'docs')))
+    expect(ground(markup({ kind: 'symbol', id: 'bug', color: 'red' }))).toBe('#ef4444')
+    expect(ground(markup(undefined, 'md', 'app'))).not.toBe(ground(markup(undefined, 'md', 'docs')))
+    expect(ground(markup(undefined, 'md', ''))).toBe('oklch(0.6 0.02 260)')
+    expect(markup({ kind: 'symbol', id: 'bug' }, 'sm')).toContain('--tile-size:0.75rem')
+    expect(markup({ kind: 'symbol', id: 'bug' }, 'lg')).toContain('--tile-size:1.25rem')
   })
 
   it('shows an emoji as text that assistive technology skips, and never as markup', () => {
@@ -201,7 +205,7 @@ describe('Inbox project manager', () => {
     expect(q('inbox-project-place')?.textContent).toBe('/home/me/app · 3 threads')
     expect(rowIcon('app')).toBe('folder')
     expect(rowIcon('docs')).toBe('book')
-    expect(row('docs').querySelector<HTMLElement>('[data-testid="project-icon"]')!.style.color).not.toBe('')
+    expect(row('docs').querySelector<HTMLElement>('[data-testid="project-icon"]')!.style.getPropertyValue('--tile')).toBe('#14a3a0')
     await click(row('docs'))
     expect(q('inbox-project-place')?.textContent).toBe('/home/me/docs · 1 thread')
   })

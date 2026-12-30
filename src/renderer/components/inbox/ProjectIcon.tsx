@@ -1,132 +1,16 @@
-import {
-  BookOpen,
-  Bot,
-  Boxes,
-  Braces,
-  Brush,
-  Bug,
-  Building2,
-  Camera,
-  ChartLine,
-  Cloud,
-  Code,
-  Cog,
-  Compass,
-  Cpu,
-  Database,
-  FileText,
-  Film,
-  Flame,
-  Folder,
-  FolderGit2,
-  FlaskConical,
-  Gamepad2,
-  GraduationCap,
-  Hammer,
-  Heart,
-  House,
-  Key,
-  Layers,
-  Leaf,
-  Lightbulb,
-  type LucideIcon,
-  Mail,
-  Map as MapIcon,
-  MessageSquare,
-  Monitor,
-  Music,
-  Network,
-  Package,
-  PenTool,
-  Palette,
-  Puzzle,
-  Rocket,
-  Server,
-  Shield,
-  Smartphone,
-  Sparkles,
-  Star,
-  Store,
-  Target,
-  Terminal,
-  TestTube,
-  Trophy,
-  Wrench,
-  Zap,
-  Globe,
-  Briefcase,
-} from 'lucide-react'
 import type { CSSProperties } from 'react'
-import type { InboxFolderIcon, InboxFolderSymbol } from '@shared/types'
+import type { InboxFolderColor, InboxFolderIcon, InboxFolderSymbol } from '@shared/types'
 import { inboxFolderColorHex, inboxFolderHue, inboxFolderInitials } from '@shared/inbox-folder-icons'
+import { PIXEL_ICONS, PIXEL_ICON_SIZE, pixelIconLayers } from '@/lib/pixel-icons'
 import { cn } from '@/lib/utils'
-
-/** How each built-in picture is drawn. Typed over every id, so a picture cannot be added without its drawing. */
-export const PROJECT_SYMBOLS: Record<InboxFolderSymbol, LucideIcon> = {
-  folder: Folder,
-  repository: FolderGit2,
-  code: Code,
-  terminal: Terminal,
-  braces: Braces,
-  bug: Bug,
-  rocket: Rocket,
-  web: Globe,
-  server: Server,
-  database: Database,
-  cloud: Cloud,
-  chip: Cpu,
-  package: Package,
-  boxes: Boxes,
-  layers: Layers,
-  wrench: Wrench,
-  hammer: Hammer,
-  gear: Cog,
-  lab: FlaskConical,
-  tests: TestTube,
-  design: Palette,
-  brush: Brush,
-  pen: PenTool,
-  document: FileText,
-  book: BookOpen,
-  learning: GraduationCap,
-  work: Briefcase,
-  company: Building2,
-  shop: Store,
-  mobile: Smartphone,
-  desktop: Monitor,
-  game: Gamepad2,
-  music: Music,
-  camera: Camera,
-  video: Film,
-  mail: Mail,
-  chat: MessageSquare,
-  bot: Bot,
-  sparkles: Sparkles,
-  lightning: Zap,
-  fire: Flame,
-  nature: Leaf,
-  star: Star,
-  heart: Heart,
-  security: Shield,
-  key: Key,
-  compass: Compass,
-  map: MapIcon,
-  idea: Lightbulb,
-  puzzle: Puzzle,
-  target: Target,
-  trophy: Trophy,
-  chart: ChartLine,
-  home: House,
-  network: Network,
-}
 
 const SIZES = {
   /** Next to a thread's folder line in the sidebar. */
-  sm: { box: 'h-3 w-3', emoji: 'text-[10px]', mark: 'h-3.5 min-w-3.5 text-[7.5px]' },
+  sm: { box: 'h-3 w-3', tile: '0.75rem', emoji: 'text-[10px]', mark: 'h-3.5 min-w-3.5 text-[7.5px]' },
   /** In front of a thread's title, which is 13px text. */
-  title: { box: 'h-3.5 w-3.5', emoji: 'text-[12px]', mark: 'h-3.5 min-w-3.5 text-[7.5px]' },
-  md: { box: 'h-4 w-4', emoji: 'text-[13px]', mark: 'h-4 min-w-4 text-[8.5px]' },
-  lg: { box: 'h-5 w-5', emoji: 'text-[16px]', mark: 'h-5 min-w-5 text-[10px]' },
+  title: { box: 'h-3.5 w-3.5', tile: '0.875rem', emoji: 'text-[12px]', mark: 'h-3.5 min-w-3.5 text-[7.5px]' },
+  md: { box: 'h-4 w-4', tile: '1rem', emoji: 'text-[13px]', mark: 'h-4 min-w-4 text-[8.5px]' },
+  lg: { box: 'h-5 w-5', tile: '1.25rem', emoji: 'text-[16px]', mark: 'h-5 min-w-5 text-[10px]' },
 } as const
 
 /**
@@ -141,7 +25,43 @@ function monogramStyle(icon: Extract<InboxFolderIcon, { kind: 'monogram' }>, nam
 }
 
 /**
- * A project's picture: a built-in one in its tint, an emoji, a lettered monogram, or the plain folder when it has
+ * The color of the ground a picture stands on: a chosen one, or the picture's own. The plain folder of a project that
+ * chose none takes a hue from the project's name, so that two such projects still tell apart; with no project at all
+ * it is gray.
+ */
+function groundColor(id: InboxFolderSymbol | undefined, color: InboxFolderColor | undefined, name: string): string {
+  if (color) return inboxFolderColorHex(color)!
+  if (id) return `oklch(0.6 0.16 ${PIXEL_ICONS[id].hue})`
+  return name ? `oklch(0.6 0.16 ${inboxFolderHue(name)})` : 'oklch(0.6 0.02 260)'
+}
+
+/** One of MDE's own pictures: pixel art on a small lit tile (`.project-tile` in index.css). */
+export function PixelIcon({ id, color, name = '', size = 'md', className, testId }: {
+  /** None is the plain folder. */
+  id?: InboxFolderSymbol
+  color?: InboxFolderColor
+  name?: string
+  size?: keyof typeof SIZES | 'pick'
+  className?: string
+  testId?: string
+}): JSX.Element {
+  return (
+    <span
+      aria-hidden="true"
+      data-testid={testId}
+      data-icon={id ?? 'folder'}
+      className={cn('project-tile', className)}
+      style={{ '--tile': groundColor(id, color, name), '--tile-size': size === 'pick' ? '1.75rem' : SIZES[size].tile } as CSSProperties}
+    >
+      <svg viewBox={`0 0 ${PIXEL_ICON_SIZE} ${PIXEL_ICON_SIZE}`} shapeRendering="crispEdges">
+        {pixelIconLayers(id ?? 'folder').map((layer) => <path key={layer.color} fill={layer.color} d={layer.d} />)}
+      </svg>
+    </span>
+  )
+}
+
+/**
+ * A project's picture: one of MDE's own, an emoji, a lettered monogram, or the plain folder when it has
  * none. It is decoration, so it is hidden from assistive technology; the project's name is always beside it.
  */
 export function ProjectIcon({
@@ -186,15 +106,5 @@ export function ProjectIcon({
       </span>
     )
   }
-  const Picture = PROJECT_SYMBOLS[icon?.id ?? 'folder']
-  const color = icon ? inboxFolderColorHex(icon.color) : undefined
-  return (
-    <Picture
-      aria-hidden="true"
-      data-testid={testId}
-      data-icon={icon?.id ?? 'folder'}
-      className={cn('shrink-0', dimensions.box, className)}
-      {...(color ? { style: { color } } : {})}
-    />
-  )
+  return <PixelIcon id={icon?.id} color={icon?.color} name={name} size={size} className={className} testId={testId} />
 }

@@ -268,7 +268,6 @@ export function NewThreadView(): JSX.Element {
   const headingProject = folder
     ? (folder.worktree ? inboxThreadFolder({ folderId: folder.id, worktree: folder.worktree, target: folder.target }, folders) : folder)
     : undefined
-  const headingIcon = headingProject?.icon?.kind === 'symbol' ? { kind: 'symbol' as const, id: headingProject.icon.id } : headingProject?.icon
   const [git, refreshGit, gitLoading] = useInboxGit(folderId, page.id)
 
   // What was picked on this page. A draft taken from the list brings back how it was left; a blank page has
@@ -443,7 +442,7 @@ export function NewThreadView(): JSX.Element {
                       >
                         {/* A worktree's entry has no picture of its own; the project it was cut from has. A built-in
                             picture leaves its tint to the lists, where it tells projects apart. */}
-                        <ProjectIcon icon={headingIcon} name={headingProject?.name} size="lg" className="self-center text-fg-muted" />
+                        <ProjectIcon icon={headingProject?.icon} name={headingProject?.name} size="lg" className="self-center text-fg-muted" />
                         <span className="truncate">{folder.name}</span>
                         <ChevronDown className="h-4 w-4 shrink-0 self-center text-fg-subtle" />
                       </button>

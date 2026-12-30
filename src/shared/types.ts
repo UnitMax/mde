@@ -266,14 +266,11 @@ export interface InboxGitInfo {
 
 /** The built-in pictures a project can have, drawn from MDE's own icon set. */
 export type InboxFolderSymbol =
-  | 'folder' | 'repository' | 'code' | 'terminal' | 'braces' | 'bug' | 'rocket' | 'web' | 'server' | 'database'
-  | 'cloud' | 'chip' | 'package' | 'boxes' | 'layers' | 'wrench' | 'hammer' | 'gear' | 'lab' | 'tests'
-  | 'design' | 'brush' | 'pen' | 'document' | 'book' | 'learning' | 'work' | 'company' | 'shop' | 'mobile'
-  | 'desktop' | 'game' | 'music' | 'camera' | 'video' | 'mail' | 'chat' | 'bot' | 'sparkles' | 'lightning'
-  | 'fire' | 'nature' | 'star' | 'heart' | 'security' | 'key' | 'compass' | 'map' | 'idea' | 'puzzle'
-  | 'target' | 'trophy' | 'chart' | 'home' | 'network'
+  | 'folder' | 'terminal' | 'code' | 'database' | 'chip' | 'cloud' | 'web' | 'chart' | 'floppy' | 'bug'
+  | 'bot' | 'rocket' | 'planet' | 'plane' | 'car' | 'whale' | 'crab' | 'snake' | 'cat' | 'ghost'
+  | 'invader' | 'game' | 'chest' | 'coin' | 'gem' | 'lab' | 'fire' | 'mushroom' | 'coffee' | 'book'
 
-/** The tints a built-in project picture can have; without one it takes the text color around it. */
+/** The colors the ground of a built-in project picture can have; without one it has the picture's own. */
 export type InboxFolderColor =
   | 'blue' | 'indigo' | 'violet' | 'pink' | 'red' | 'orange' | 'yellow' | 'green' | 'teal'
 

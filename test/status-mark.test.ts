@@ -14,8 +14,8 @@ function labelShare(): number {
   return Number(/\.status-mark \{[^}]*?color: color-mix\(in srgb, var\(--mark\) (\d+)%/.exec(css)?.[1])
 }
 
-/** The tones whose label is their own color, and the ones whose label is the muted text color. */
-const TONED = { accent: 'accent', danger: 'danger' } as const
+/** The tones whose label is their own color; the neutral one's is the muted text color. */
+const TONED = { accent: 'accent', danger: 'danger', ok: 'ok' } as const
 
 const channel = (value: number): number => { const v = value / 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4 }
 const rgb = (hex: string): number[] => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16))
@@ -27,15 +27,15 @@ function contrast(a: number[], b: number[]): number {
 }
 
 describe('the status mark’s colors', () => {
-  it('has a tone for each state the Inbox shows, with the quiet ones in the muted text color', () => {
+  it('has a tone for each state the Inbox shows, with the neutral one in the muted text color', () => {
     expect(labelShare()).toBeGreaterThan(50)
     for (const tone of ['accent', 'danger', 'muted', 'ok']) expect(css).toContain(`.status-mark[data-tone='${tone}']`)
-    expect(/\.status-mark\[data-tone='ok'\] \{[^}]*color: var\(--color-fg-muted\)/.test(css)).toBe(true)
     expect(/\.status-mark\[data-tone='muted'\] \{[^}]*color: var\(--color-fg-muted\)/.test(css)).toBe(true)
-    expect(css).not.toMatch(/\.status-mark[^{]*\{[^}]*(background|box-shadow|border)/)
+    // The sign is cut out of the tile in the color of the panels.
+    expect(css).toMatch(/\.status-tile \{[^}]*color: var\(--color-panel\);\s*background: var\(--mark\)/)
   })
 
-  it.each(APPLICATION_THEMES.map((theme) => [theme.id, theme] as const))('%s: every label can be read on every surface, and every glyph seen', (_id, theme) => {
+  it.each(APPLICATION_THEMES.map((theme) => [theme.id, theme] as const))('%s: every label can be read on every surface, and every sign seen', (_id, theme) => {
     const floor = theme.id.startsWith('high-contrast') ? 7 : 4.5
     for (const [name, color] of Object.entries(TONED)) {
       for (const surface of ['bg', 'panel', 'elevated'] as const) {
@@ -47,9 +47,9 @@ describe('the status mark’s colors', () => {
     for (const surface of ['bg', 'panel', 'elevated'] as const) {
       const ground = rgb(theme.application[surface])
       expect(contrast(rgb(theme.application.fgMuted), ground), `muted label on ${surface}`).toBeGreaterThanOrEqual(floor)
-      // The glyph is not text, so it has to be seen, not read.
+      // The tile is not text, so it has to be seen, not read; its sign is the panel's color on it.
       for (const color of ['accent', 'ok', 'danger'] as const) {
-        expect(contrast(rgb(theme.application[color]), ground), `${color} glyph on ${surface}`).toBeGreaterThanOrEqual(3)
+        expect(contrast(rgb(theme.application[color]), ground), `${color} tile on ${surface}`).toBeGreaterThanOrEqual(3)
       }
     }
   })
@@ -72,25 +72,30 @@ describe('StatusMark', () => {
     container.remove()
   })
 
-  it('leads with a glyph that tells the states apart without their color', async () => {
-    const glyphs = ['spinner', 'pulse', 'check', 'cross', 'none'] as const
-    await act(async () => root.render(createElement('div', null, glyphs.map((glyph) => createElement(StatusMark, { key: glyph, tone: 'ok', glyph, children: glyph, ...testId(glyph) })))))
+  it('leads with a sign that tells the states apart without their color', async () => {
+    const signs = ['check', 'cross', 'question', 'lock', 'sun'] as const
+    await act(async () => root.render(createElement('div', null, ([...signs, 'spinner', 'none'] as const).map((glyph) => createElement(StatusMark, { key: glyph, tone: 'ok', glyph, children: glyph, ...testId(glyph) })))))
     const at = (glyph: string): HTMLElement => container.querySelector(`[data-testid="${glyph}"]`)!
     expect(at('spinner').querySelector('.animate-spin')).not.toBeNull()
-    expect(at('pulse').querySelector('.status-pulse')).not.toBeNull()
-    expect(at('check').querySelector('svg')).not.toBeNull()
-    expect(at('cross').querySelector('svg')).not.toBeNull()
-    expect(at('none').querySelector('svg, .status-pulse')).toBeNull()
-    // The glyph is decoration: the label is what is read out.
+    expect(at('spinner').querySelector('.status-tile')).toBeNull()
+    expect(at('none').querySelector('svg, .status-tile')).toBeNull()
+    const drawn = signs.map((sign) => at(sign).querySelector('.status-tile path')?.getAttribute('d'))
+    expect(new Set(drawn).size).toBe(signs.length)
+    for (const d of drawn) expect(d).toMatch(/^M/)
+    // The sign is decoration: the label is what is read out.
     expect(at('check').textContent).toBe('check')
-    expect(at('check').querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+    expect(at('check').querySelector('.status-tile')?.getAttribute('aria-hidden')).toBe('true')
   })
 
-  it('carries its tone, and maps each thread status to a glyph', async () => {
+  it('carries its tone, and maps each state of a thread to a sign', async () => {
     await act(async () => root.render(createElement(StatusMark, { tone: 'danger', children: 'Failed', ...testId('mark') })))
     expect(container.querySelector('[data-testid="mark"]')?.getAttribute('data-tone')).toBe('danger')
     expect(container.querySelector('[data-testid="mark"]')?.className).toContain('status-mark')
-    expect(['idle', 'working', 'attention', 'completed', 'error'].map((status) => statusGlyph(status as never)))
-      .toEqual(['none', 'spinner', 'pulse', 'check', 'cross'])
+    expect((['idle', 'working', 'attention', 'completed', 'error'] as const).map((status) => statusGlyph({ status })))
+      .toEqual(['none', 'spinner', 'question', 'check', 'cross'])
+    expect(statusGlyph({ status: 'attention', attentionReason: 'permission' })).toBe('lock')
+    // Back from a snooze, unless it is at work or wants something: the same order as its label.
+    expect((['idle', 'working', 'attention', 'completed', 'error'] as const).map((status) => statusGlyph({ status, woke: true })))
+      .toEqual(['sun', 'spinner', 'question', 'sun', 'sun'])
   })
 })

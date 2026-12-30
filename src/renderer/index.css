@@ -1503,11 +1503,11 @@
 }
 
 /*
- * What names a thread's state (StatusMark): a glyph and a label with no box, so that a list of threads stays calm. It
- * is made from the state's own color so that it fits every theme: the glyph in it, the label in it mixed toward the
- * text color, which lifts it on a dark theme and deepens it on a light one (test/status-mark.test.ts holds every theme
- * to a readable label). Where the person is wanted ("accent") it is heavier and its dot beats; a finished thread's
- * ("ok") is the quietest, a green check and a muted label; "muted" is the neutral one for working and drafts.
+ * What names a thread's state (StatusMark): a small tile in the state's color with a sign cut into it, and the label.
+ * It is made from the state's own color so that it fits every theme: the tile in it, the sign in the ground of the
+ * panels, the label in it mixed toward the text color, which lifts it on a dark theme and deepens it on a light one
+ * (test/status-mark.test.ts holds every theme to a readable label and a visible sign). Where the person is wanted
+ * ("accent") it is heavier and its tile beats; "muted" is the neutral one for working and drafts.
  */
 .status-mark {
   --mark: var(--color-accent);
@@ -1515,7 +1515,7 @@
   flex-shrink: 0;
   align-items: center;
   gap: 0.3125rem;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
   line-height: 1.25;
   letter-spacing: 0.005em;
@@ -1529,8 +1529,6 @@
 
 .status-mark[data-tone='ok'] {
   --mark: var(--color-ok);
-  font-weight: 400;
-  color: var(--color-fg-muted);
 }
 
 .status-mark[data-tone='danger'] {
@@ -1543,32 +1541,46 @@
   color: var(--color-fg-muted);
 }
 
-.status-mark-glyph {
-  width: 0.6875rem;
-  height: 0.6875rem;
-  flex-shrink: 0;
-  color: var(--mark);
-}
-
 /* The spinner of a working thread is the accent even beside a neutral label: it is the one thing moving. */
-.status-mark[data-tone='muted'] > .animate-spin {
+.status-mark-spinner {
+  width: 0.75rem;
+  height: 0.75rem;
+  flex-shrink: 0;
   color: var(--color-accent);
 }
 
-.status-pulse {
+/*
+ * The pixels of a sign, and the room around it, are whole pixels of the screen (`--device-pixel`). A tile of, say, 24.5
+ * of them would come out as 24 or 25 by where its row happens to be, and the sign in it higher or lower than the next.
+ */
+.status-tile {
+  --sign: calc(7 * max(round(down, 0.0834rem, var(--device-pixel, 1px)), var(--device-pixel, 1px)));
   position: relative;
-  width: 0.375rem;
-  height: 0.375rem;
-  margin: 0 0.0625rem;
+  display: block;
+  box-sizing: content-box;
+  width: var(--sign);
+  height: var(--sign);
+  padding: round(down, calc((0.875rem - var(--sign)) / 2), var(--device-pixel, 1px));
   flex-shrink: 0;
-  border-radius: 9999px;
+  isolation: isolate;
+  border-radius: 0.25rem;
+  color: var(--color-panel);
   background: var(--mark);
 }
 
-.status-pulse::after {
+.status-tile > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.status-tile[data-sign='question']::after,
+.status-tile[data-sign='lock']::after {
   content: '';
   position: absolute;
   inset: 0;
+  z-index: -1;
   border-radius: inherit;
   background: var(--mark);
   animation: mde-status-ping 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
@@ -1577,17 +1589,17 @@
 @keyframes mde-status-ping {
   0% {
     transform: scale(1);
-    opacity: 0.55;
+    opacity: 0.5;
   }
   70%,
   100% {
-    transform: scale(2.8);
+    transform: scale(1.7);
     opacity: 0;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .status-pulse::after {
+  .status-tile::after {
     animation: none;
     opacity: 0;
   }
@@ -2715,7 +2727,7 @@
 .mde-toast[data-tone='accent'] { --toast-tone: var(--color-accent); }
 .mde-toast[data-tone='danger'] { --toast-tone: var(--color-danger); }
 
-/* The words of the thread list's states (.status-mark): "Done" the quietest, the strongest where the person is wanted. */
+/* A toast's word for the state: "Done" the quietest, the strongest where the person is wanted. */
 .mde-toast-label { color: var(--color-fg-muted); }
 .mde-toast[data-tone='accent'] .mde-toast-label {
   font-weight: 600;
@@ -2841,6 +2853,33 @@ html.mde-toast-window body {
 :root[data-mode='light'] .provider-mark {
   color: oklch(0.47 0.13 var(--provider-hue));
   background: oklch(0.6 0.12 var(--provider-hue) / 0.16);
+}
+
+/*
+ * The ground of MDE's own project pictures: deep at the top and lit from below, like the app's icon, in any color
+ * (`--tile`). It is the same on every theme, being a picture. The drawing is twelve cells wide, each a whole number of
+ * screen pixels where that leaves it large enough; where it does not, the cells are uneven rather than the whole small. The tile, and the room
+ * around the drawing, are whole too, so that it comes out alike in every row.
+ */
+.project-tile {
+  display: inline-block;
+  width: round(var(--tile-size, 1rem), var(--device-pixel, 1px));
+  height: round(var(--tile-size, 1rem), var(--device-pixel, 1px));
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 25%;
+  background:
+    radial-gradient(120% 80% at 15% 110%, oklch(from var(--tile) 0.68 c h / 0.9), transparent 70%),
+    linear-gradient(oklch(from var(--tile) 0.27 calc(c * 0.6) h), oklch(from var(--tile) 0.46 c h));
+  container-type: inline-size;
+}
+
+.project-tile > svg {
+  display: block;
+  --art: max(calc(12 * round(down, calc(100cqw / 12), var(--device-pixel, 1px))), round(78cqw, var(--device-pixel, 1px)));
+  width: var(--art);
+  height: var(--art);
+  margin: round(down, calc((100cqw - var(--art)) / 2), var(--device-pixel, 1px));
 }
 
 /* A project's monogram: the provider mark's shape, with a hue from the project's name or a chosen tint. */

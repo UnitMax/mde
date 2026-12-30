@@ -274,7 +274,7 @@ export function ThreadHoverCardBody({
           {chip && (
             <StatusMark
               tone={chip.tone}
-              glyph={thread.woke && chip.tone === 'accent' && thread.status !== 'attention' ? 'alarm' : statusGlyph(thread.status)}
+              glyph={statusGlyph(thread)}
               className="ml-auto shrink-0 pl-3"
               style={{ fontSize: 12 }}
             >

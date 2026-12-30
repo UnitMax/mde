@@ -295,7 +295,7 @@ describe('Inbox', () => {
     expect(rows[1]!.textContent).toContain('2h')
     // Unread stands out by weight and colour: heavier and full colour against regular and softer.
     const title = (row: Element) => row.querySelector('.truncate')!.className
-    expect(title(rows[0]!)).toContain('font-[550]')
+    expect(title(rows[0]!)).toContain('font-bold')
     expect(title(rows[1]!)).toContain('font-normal')
     expect(title(rows[1]!)).not.toContain('text-fg-muted')
     expect(title(rows[0]!)).toContain('text-fg')

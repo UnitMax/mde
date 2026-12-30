@@ -180,7 +180,7 @@ function TidyRow({ item, ticked, disabled, focused, onTick, onOpenThread }: {
         <span className="block truncate text-[11.5px] text-fg-subtle">{threads.length > 0 ? threads.map(threadDisplayTitle).join(', ') : 'No thread uses it'}</span>
       </span>
       {running && chip
-        ? <StatusMark tone={chip.tone} glyph={statusGlyph(running.status)} className="shrink-0">{chip.label}</StatusMark>
+        ? <StatusMark tone={chip.tone} glyph={statusGlyph(running)} className="shrink-0">{chip.label}</StatusMark>
         : (standing === 'look' || entry.missing) && <WorktreeFacts entry={entry} />}
     </>
   )

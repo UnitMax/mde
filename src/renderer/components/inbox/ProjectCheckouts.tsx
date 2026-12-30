@@ -98,7 +98,7 @@ function ThreadLine({ thread, onOpen }: { thread: InboxThread; onOpen: () => voi
         <MessageSquare aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-subtle" strokeWidth={1.75} />
         <span className="min-w-0 flex-1 truncate">{threadDisplayTitle(thread)}</span>
         {chip && thread.status !== 'completed'
-          ? <StatusMark tone={chip.tone} glyph={statusGlyph(thread.status)} className="shrink-0">{chip.label}</StatusMark>
+          ? <StatusMark tone={chip.tone} glyph={statusGlyph(thread)} className="shrink-0">{chip.label}</StatusMark>
           : <span className="shrink-0 text-[11.5px] tabular-nums text-fg-subtle">{thread.archived ? 'Parked' : shortAge(thread.lastActivityAt)}</span>}
       </button>
     </li>
@@ -155,7 +155,7 @@ export function CheckoutRow({ testId, rail, line, branch, note, threads, state, 
             <span className="flex min-w-0 items-center gap-2">
               <span data-testid="inbox-worktree-branch" className="inbox-code-font min-w-0 truncate text-[12.5px] text-fg" title={branch}>{branch}</span>
               <span className="shrink-0 text-[11.5px] text-fg-subtle">{note}</span>
-              {busy && chip && <StatusMark tone={chip.tone} glyph={statusGlyph(busy.status)} className="shrink-0">{chip.label}</StatusMark>}
+              {busy && chip && <StatusMark tone={chip.tone} glyph={statusGlyph(busy)} className="shrink-0">{chip.label}</StatusMark>}
             </span>
             <span className="block truncate text-[11.5px] text-fg-subtle">
               {first ? `${threadDisplayTitle(first)}${threads.length > 1 ? ` and ${threads.length - 1} more` : ''}` : 'No thread uses it'}

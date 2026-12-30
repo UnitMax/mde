@@ -596,8 +596,8 @@ thread, the selected ones, and those that are unread or need you. It does not fo
 while the list is narrowed to running sandboxes, or when it is the only group. The groups also apply under the filters; a
 search shows its results instead (see **Searching threads** below).
 
-A roomy row (`InboxThreadRow` in `InboxPanel.tsx`, `roomy`) has the project's picture and name, the marks and the time
-on its first line, and under it the title with the whole width to itself. While only one project is in view among the
+A roomy row (`InboxThreadRow` in `InboxPanel.tsx`, `roomy`) has the project's picture and name and the time
+on its first line, so that its right edge is one straight column, and under it the title with the marks after it. While only one project is in view among the
 listed threads and drafts (or with a project filter) its name would say the same thing on every row, so the first line
 is left out and the marks and the time follow the title. A row under Older is one line: the project's picture (under
 the same condition), which is gray and faint until the row is pointed at, the title, the marks and the time. The time is
@@ -649,7 +649,7 @@ only where something is new, going on or wanted, and then in the time's place (t
 tooltip, and comes back once the thread is read); a finished thread back from a snooze still says "Woke up". A
 snoozed thread shows when it comes back there instead. A working thread shows only the spinner and how long it has
 been going ("1m 30s"; with background tasks, those are in its tooltip), as the row has room for no more. A status
-mark is one of: Needs input or Needs permission, Done, Failed, or Working. The mark (`StatusMark`, `.status-mark` in `index.css`, also used in the thread header and for the Draft mark) is a glyph and a label with no box around them, so that a long list stays calm. The glyph tells the states apart without the color: a spinner while working, a beating dot where the person is wanted (still under reduced motion), a check for Done, a cross for Failed. "Needs" is the strongest (the state's color, heavier type), Failed is in its color, Done the quietest (a green check and a muted label) and Working the neutral one with an accent spinner. The label is the state's color mixed toward the text color, so it reads on dark and light themes; `test/status-mark.test.ts` holds every theme to a readable label and a visible glyph. The tab
+mark is one of: Needs input or Needs permission, Done, Failed, or Working. The mark (`StatusMark`, `.status-mark` in `index.css`, also used in the thread header) is a small tile in the state's color with a sign of 7×7 pixels cut into it, in the shape of the project pictures beside it, and a label. The sign tells the states apart without the color: a question mark for Needs input, a lock for Needs permission (both tiles beat, but not under reduced motion), a check for Done, a cross for Failed and a sun for Woke up. "Needs" has the heavier type. Working is the neutral one, an accent spinner with no tile. The label is the state's color mixed toward the text color, so it reads on dark and light themes; `test/status-mark.test.ts` holds every theme to a readable label and a visible sign. The tab
 shows how many threads have activity you have not opened. The
 list can be searched (see **Searching threads** below), and filtered to All, Unread or Parked (see **Toolbar** below).
 Unread includes threads waiting for an answer or permission even after they have been opened, until
@@ -727,7 +727,7 @@ The main process wakes threads (`InboxRecorder.wakeSnoozed`): once the threads a
 while MDE was closed wakes at start; on a timer for the next one, which looks again at least every minute, since
 timers do not count time the computer slept and the clock can change; and on Electron's `powerMonitor` `resume`. Waking
 removes `snoozedUntil`, sets `woke`, and moves the thread to the top as new activity does, unread (`lastActivityAt` is
-kept past `readAt` even when the clock was turned back). Its status mark then says **Woke up** with an alarm clock, in
+kept past `readAt` even when the clock was turned back). Its status mark then says **Woke up** with a sun, in
 the accent color, instead of Done, Failed or nothing; it stays after the thread is read and goes once its status
 changes. A wake plays no alert sound, since the agent did nothing. New
 activity (done, failed, a question or permission) brings a snoozed thread back early without the Woke up mark, as a
@@ -1673,9 +1673,8 @@ threads are untouched. Another folder is another project. Removing asks first; t
 stay in the Inbox (their rows then fall back to the folder's own name and the plain folder picture)
 and the folder on disk is not touched.
 
-A project's icon is either one of 55 built-in pictures (`INBOX_FOLDER_SYMBOLS` in
-`src/shared/inbox-folder-icons.ts`, drawn with Lucide icons in `ProjectIcon.tsx`) with an optional tint
-from nine colors, a single emoji (typed, pasted or chosen from a short list; the system's own picker
+A project's icon is either one of MDE's own 30 pictures (`INBOX_FOLDER_SYMBOLS` in
+`src/shared/inbox-folder-icons.ts`) with an optional ground in one of nine colors, a single emoji (typed, pasted or chosen from a short list; the system's own picker
 works too), or a monogram: a small lettered badge like the model providers' marks. A monogram's letters
 default to the project name's initials (`inboxFolderInitials`: the first letters of its first two words,
 the humps of a camel-cased name such as "OpenCode" → "OC", or else the first two letters) and its hue to
@@ -1686,7 +1685,16 @@ Inbox sidebar (with the project's name, so a rename is seen there), on draft row
 in the new-thread page's heading and project menu. A worktree thread or draft
 takes the picture of the project it was cut from. There are no image files: nothing is read from disk
 or fetched, an emoji or monogram is only ever drawn as text, and a stored icon that does not validate is dropped
-when the folder is read, leaving the plain folder.
+when the folder is read, leaving the plain folder. That is also what became of the pictures from the Lucide library, which these replaced, unless
+one of the new ones has the same ID.
+
+The pictures are pixel art, written out as twelve rows of twelve letters from one shared palette in
+`src/renderer/lib/pixel-icons.ts`, and drawn as SVG paths (`PixelIcon` in `ProjectIcon.tsx`). Each stands on a tile that
+is dark at the top and lit from below, like the app's icon (`.project-tile`), in a hue of its own; the plain folder takes
+its hue from the project's name, so that projects without a picture still tell apart. A cell is a whole number of screen
+pixels (`--device-pixel`) wherever that leaves the drawing at least 78% as wide as the tile. To add a picture, add its ID to `InboxFolderSymbol`
+and `INBOX_FOLDER_SYMBOLS` and its rows to `PIXEL_ICONS`; the types and `test/pixel-icons.test.ts` catch a missing or
+crooked one. Taking an ID away sends the projects that used it back to the plain folder.
 
 The Inbox also shows a right-hand sidebar whose views are chosen in its activity bar (see **Inbox sidebar activity bar**); a new thread, which has no changes yet, offers Files, Terminal, Browser and To Do. The Files tab shows the open thread's folder, or the folder a new thread starts in. The renderer passes the thread's or folder's own ID to `files:list` and `files:read`; the main process looks it up in the Inbox store.
 
