@@ -381,6 +381,21 @@ describe('Changes and the Git graph, as one', () => {
     expect(review()).toBeNull()
   })
 
+  it('shows a file clicked in the review page’s list, and Enter there goes to its diff', async () => {
+    useInboxView.setState({ pinned: [] })
+    await render()
+    await settle()
+    await act(async () => useInboxChanges.getState().openFile(thread.id, 'src/a.ts'))
+    const list = review()!.querySelector<HTMLElement>('[data-testid="inbox-review-files"]')!
+    await act(async () => list.querySelector<HTMLElement>('[data-path="new.ts"]')!.click())
+    expect(review()?.dataset.path).toBe('new.ts')
+    expect(list.querySelector('[aria-selected="true"]')?.getAttribute('data-path')).toBe('new.ts')
+    expect(inboxChangeDiff).toHaveBeenLastCalledWith({ threadId: thread.id, path: 'new.ts' })
+    await act(async () => list.focus())
+    await key(list, 'Enter')
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('git-graph-diff-body')
+  })
+
   it('leaves the list to the sidebar when Changes is pinned there, and the sidebar’s list steps through the review', async () => {
     await render()
     await settle()

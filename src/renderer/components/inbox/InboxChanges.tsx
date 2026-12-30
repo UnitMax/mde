@@ -800,7 +800,8 @@ export function InboxChangeViewer({ threadId }: { threadId: string }): JSX.Eleme
               itemTestId="inbox-review-file"
               listRef={listRef}
               onActive={show}
-              onOpen={() => diffRef.current?.focus()}
+              // A click shows its file and leaves the keys in the list; Enter, on the file already shown, goes to the diff.
+              onOpen={(path) => { if (path === file.path) diffRef.current?.focus(); else show(path) }}
             />
           </div>
         </div>}
