@@ -39,6 +39,7 @@ export function parseBackgroundJobs(value: unknown): ChatBackgroundTask[] {
       id: job.id,
       kind,
       title: label(job.title) ?? label(job.description) ?? command ?? (kind === 'subagent' ? 'Subagent' : kind === 'image' ? 'Image generation' : 'Background task'),
+      ...(kind === 'shell' && job.persistent === true ? { persistent: true } : {}),
       ...(command ? { command } : {}),
       ...(typeof time === 'number' && Number.isFinite(time) && time > 0 ? { startedAt: time } : {}),
       ...(child ? { sessionId: child } : {}),

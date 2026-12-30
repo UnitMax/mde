@@ -983,6 +983,7 @@ export interface ChatBackgroundTask {
   title: string
   command?: string
   startedAt?: number
+  persistent?: boolean
   /** For a subagent: its own session, which is how its call in the conversation is found. */
   sessionId?: string
 }

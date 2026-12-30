@@ -33,6 +33,15 @@ describe('OpenCode background tasks', () => {
     expect(jobs).toHaveLength(4)
   })
 
+  it('only treats explicitly persistent shells as work that can outlive the turn', () => {
+    const tasks = parseBackgroundJobs({ data: [
+      { ...shell, persistent: true },
+      { ...shell, id: 'build', persistent: 'true' },
+      { ...shell, id: 'child', kind: 'subagent', persistent: true },
+    ] })
+    expect(tasks.filter((task) => task.persistent).map((task) => task.id)).toEqual([shell.id])
+  })
+
   it('keeps the session of a subagent job, as OpenCode names it, and only a valid one', () => {
     const subagent = { id: 'ses_kid', sessionID: thread.id, kind: 'subagent', status: 'running', childSessionID: 'ses_kid', agent: 'general', description: 'Haiku' }
     expect(parseBackgroundJobs({ data: [subagent] })).toEqual([{ id: 'ses_kid', kind: 'subagent', title: 'Haiku', sessionId: 'ses_kid' }])

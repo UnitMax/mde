@@ -41,7 +41,7 @@ afterEach(async () => {
 
 describe('background tasks in the status line', () => {
   it('shows the running count, expands the list, and has no stop actions', async () => {
-    listed = { supported: true, tasks: [task, { id: 'job_build', kind: 'shell', title: 'Build' }] }
+    listed = { supported: true, tasks: [{ ...task, persistent: true }, { id: 'job_build', kind: 'shell', title: 'Build' }] }
     await render()
     expect(toggle().textContent).toBe('2 running')
     expect(toggle().getAttribute('aria-label')).toBe('2 background tasks running')
@@ -51,6 +51,7 @@ describe('background tasks in the status line', () => {
     expect(toggle().getAttribute('aria-expanded')).toBe('true')
     expect(container.querySelectorAll('li')).toHaveLength(2)
     expect(container.textContent).toContain('python3 server.py')
+    expect(container.textContent).toContain('Persistent')
     expect(container.textContent).toContain('Build')
     expect(buttons().filter((button) => button.getAttribute('aria-label')?.startsWith('Stop '))).toHaveLength(0)
     expect(container.querySelector('script')).toBeNull()

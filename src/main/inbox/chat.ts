@@ -420,7 +420,7 @@ export class InboxChatService {
       countJobs: async (thread) => {
         const state = await listBackgroundTasks(dependencies.client, thread)
         if (!state.supported) throw new Error('This OpenCode lists no background tasks.')
-        return state.tasks.length
+        return state.tasks.filter((task) => !task.persistent).length
       },
       apply: (event) => dependencies.recorder.applyServiceEvent(event),
       setBackground: (id, count) => dependencies.recorder.markBackground(id, count),

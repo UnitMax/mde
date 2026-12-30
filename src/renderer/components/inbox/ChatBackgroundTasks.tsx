@@ -119,6 +119,7 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
               <div className="min-w-0 flex-1">
                 <p className={cn('break-words text-xs leading-relaxed text-fg', shell && 'inbox-code-font')}>
                   <span className="sr-only">{label}: </span>{task.title}
+                  {task.persistent && <span className="ml-1.5 font-sans text-[11px] text-fg-muted">Persistent</span>}
                 </p>
                 {task.command && task.command !== task.title && <p className="inbox-code-font line-clamp-2 break-all text-[11px] text-fg-muted" title={task.command}>{task.command}</p>}
               </div>
