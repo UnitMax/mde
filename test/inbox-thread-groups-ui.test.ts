@@ -3,7 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InboxPanel } from '../src/renderer/components/InboxPanel'
-import { getInboxPreviews, INBOX_OLDER_OPEN_STORAGE_KEY, INBOX_PREVIEWS_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
+import { getInboxPreviews, getInboxWorkingGroup, INBOX_OLDER_OPEN_STORAGE_KEY, INBOX_PREVIEWS_STORAGE_KEY } from '../src/renderer/lib/inbox-settings'
 import { useInboxAutomations } from '../src/renderer/store/inbox-automations'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
@@ -77,7 +77,7 @@ describe('Inbox thread list in groups', () => {
       inboxCues: {},
     })
     useInboxChanges.setState({ entries: {}, selectedPath: null, tab: 'files', sidebarChanges: false })
-    useInboxView.setState({ previews: false, draftsCollapsed: false, snoozedOpen: false, olderOpen: true, projectFilter: null })
+    useInboxView.setState({ workingGroup: true, previews: false, draftsCollapsed: false, snoozedOpen: false, olderOpen: true, projectFilter: null })
     useInboxDrafts.setState({ drafts: [], threadDrafts: [], page: { id: 'drf_page', opened: false } })
     useInboxChat.setState({ folders: [folder('fld_app', 'app'), folder('fld_web', 'web')], foldersLoaded: true })
     container = document.createElement('div')
@@ -90,13 +90,16 @@ describe('Inbox thread list in groups', () => {
     vi.unstubAllGlobals()
   })
 
-  it('puts pinned threads first and the rest by the last action, whatever state they are in', async () => {
+  it('puts pinned threads first, those at work under Working, and the rest by the last action', async () => {
     await render()
-    expect(groupIds()).toEqual(['Pinned', 'Today', 'Older'])
+    expect(groupIds()).toEqual(['Pinned', 'Working', 'Recent', 'Older'])
     expect(idsIn('inbox-group-pinned')).toEqual(['ses_pin'])
-    expect(idsIn('inbox-group-today')).toEqual(['ses_run', 'ses_ask', 'ses_failed', 'ses_done'])
+    expect(idsIn('inbox-group-working')).toEqual(['ses_run', 'ses_ask'])
+    expect(idsIn('inbox-group-recent')).toEqual(['ses_failed', 'ses_done'])
     expect(idsIn('inbox-group-older')).toEqual(['ses_tree'])
-    for (const id of ['pinned', 'today']) expect(q(`inbox-group-${id}-header`)).toBeNull()
+    expect(q('inbox-group-pinned-header')).toBeNull()
+    expect(q('inbox-group-working-header')?.textContent).toBe('Working2')
+    expect(q('inbox-group-recent-header')?.textContent).toBe('Recent2')
     expect(q('inbox-group-older-header')?.textContent).toBe('Older1')
     // A parked thread is under Parked only.
     expect(container.textContent).not.toContain('Parked run')
@@ -114,7 +117,9 @@ describe('Inbox thread list in groups', () => {
     expect(now.children[0]!.textContent).toBe('app1m')
     // The title has its line to itself.
     expect(now.children[1]!.textContent).toBe('Fix login')
-    expect(q('inbox-group-week-header')?.textContent).toBe('This week')
+    // Nothing is at work, so the list begins without a heading.
+    expect(idsIn('inbox-group-recent')).toEqual(['ses_now', 'ses_week'])
+    expect(q('inbox-group-recent-header')).toBeNull()
     expect(q('inbox-thread-ses_week')!.querySelectorAll(':scope > span')).toHaveLength(2)
     const past = q('inbox-thread-ses_past')!
     expect(past.querySelectorAll(':scope > span')).toHaveLength(1)
@@ -189,10 +194,10 @@ describe('Inbox thread list in groups', () => {
     useInboxView.setState({ olderOpen: false })
     const old = (id: string, overrides: Partial<InboxThread>): InboxThread => thread({ id, lastActivityAt: Date.now() - 20 * 24 * HOUR, ...overrides })
     useWorkspace.setState({ inboxThreads: [
-      thread({ id: 'ses_now' }), old('ses_ask', { status: 'attention', attentionReason: 'question' }), old('ses_news', { readAt: 0 }), old('ses_quiet', {}),
+      thread({ id: 'ses_now' }), old('ses_failed', { status: 'error', readAt: 0 }), old('ses_news', { readAt: 0 }), old('ses_quiet', {}),
     ] })
     await render()
-    expect(idsIn('inbox-group-older').sort()).toEqual(['ses_ask', 'ses_news'])
+    expect(idsIn('inbox-group-older').sort()).toEqual(['ses_failed', 'ses_news'])
   })
 
   it('leaves the project, the branch and other marks out while one project is in view', async () => {
@@ -245,7 +250,7 @@ describe('Inbox thread list in groups', () => {
     expect(q('inbox-thread-ses_bg')?.querySelector('[data-testid="inbox-status-chip"]')?.getAttribute('title')).toBe('Working; waits for 2 in background')
   })
 
-  it('brings an old thread up when a run begins in it, and leaves it there as it asks and finishes', async () => {
+  it('has a thread under Working from the start of its run to the end, and then at the top of the list below', async () => {
     const old = thread({ id: 'ses_a', lastActivityAt: Date.now() - 20 * 24 * HOUR })
     const newer = thread({ id: 'ses_b' })
     const show = (item: InboxThread) => act(async () => useWorkspace.setState({ inboxThreads: [newer, item] }))
@@ -254,11 +259,23 @@ describe('Inbox thread list in groups', () => {
     expect(idsIn('inbox-thread-list')).toEqual(['ses_b', 'ses_a'])
     const now = Date.now()
     await show({ ...old, status: 'working', workingSince: now })
-    expect(idsIn('inbox-group-today')).toEqual(['ses_a', 'ses_b'])
+    expect(idsIn('inbox-group-working')).toEqual(['ses_a'])
     await show({ ...old, status: 'attention', attentionReason: 'permission', workingSince: now, lastActivityAt: now + 1 })
-    expect(idsIn('inbox-group-today')).toEqual(['ses_a', 'ses_b'])
+    expect(idsIn('inbox-group-working')).toEqual(['ses_a'])
     await show({ ...old, lastActivityAt: now + 2 })
-    expect(idsIn('inbox-group-today')).toEqual(['ses_a', 'ses_b'])
+    expect(q('inbox-group-working')).toBeNull()
+    expect(idsIn('inbox-group-recent')).toEqual(['ses_a', 'ses_b'])
+  })
+
+  it('leaves the threads at work in the list while the Working section is off, and remembers it', async () => {
+    await render()
+    await act(async () => useInboxView.getState().setWorkingGroup(false))
+    expect(groupIds()).toEqual(['Pinned', 'Recent', 'Older'])
+    expect(idsIn('inbox-group-recent')).toEqual(['ses_run', 'ses_ask', 'ses_failed', 'ses_done'])
+    expect(q('inbox-group-recent-header')).toBeNull()
+    expect(getInboxWorkingGroup()).toBe(false)
+    localStorage.clear()
+    expect(getInboxWorkingGroup()).toBe(true)
   })
 
   it('shows project icons only while more than one project is in view', async () => {
@@ -304,11 +321,12 @@ describe('Inbox thread list in groups', () => {
   it('keeps the groups under the Unread and Parked filters', async () => {
     await render()
     await showInboxThreads(container, 'Unread')
-    expect(groupIds()).toEqual(['Today'])
-    expect(idsIn('inbox-group-today')).toEqual(['ses_ask', 'ses_failed'])
+    expect(groupIds()).toEqual(['Working', 'Recent'])
+    expect(idsIn('inbox-group-working')).toEqual(['ses_ask'])
+    expect(idsIn('inbox-group-recent')).toEqual(['ses_failed'])
     await showInboxThreads(container, 'Parked')
-    expect(groupIds()).toEqual(['Today'])
-    expect(idsIn('inbox-group-today')).toEqual(['ses_parked'])
+    expect(groupIds()).toEqual(['Recent'])
+    expect(idsIn('inbox-group-recent')).toEqual(['ses_parked'])
   })
 
   it('parks from the row with a pointer cursor on the button', async () => {
@@ -443,7 +461,7 @@ describe('Inbox preview line', () => {
     await render()
     await openInboxMoreMenu(container)
     const items = Array.from(document.body.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]')).map((entry) => entry.getAttribute('data-testid'))
-    expect(items).toEqual(['inbox-setting-previews', 'inbox-setting-changes', 'inbox-setting-next-suggestion'])
+    expect(items).toEqual(['inbox-setting-working', 'inbox-setting-previews', 'inbox-setting-changes', 'inbox-setting-next-suggestion'])
     const item = document.body.querySelector<HTMLElement>('[data-testid="inbox-setting-previews"]')!
     expect(item.textContent).toContain('Preview line')
     await act(async () => item.click())

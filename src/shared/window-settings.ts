@@ -10,7 +10,7 @@ export const WINDOW_SETTINGS = [
   'mde.inbox-project-filter', 'mde.inbox-sidebar-changes', 'mde.inbox-sidebar-width', 'mde.inbox-snoozed-open',
   'mde.inbox-step-transition', 'mde.inbox-terminal-distro', 'mde.inbox-terminal-layout', 'mde.inbox-terminal-place',
   'mde.inbox-thread-list-hidden', 'mde.inbox-thread-list-width', 'mde.inbox-tool-turns', 'mde.inbox-turn-changes',
-  'mde.inbox-work-style', 'mde.inbox.gitGraph.scope', 'mde.live-view-scene', 'mde.markdown-preview-width', 'mde.model-favorites',
+  'mde.inbox-work-style', 'mde.inbox-working-group', 'mde.inbox.gitGraph.scope', 'mde.live-view-scene', 'mde.markdown-preview-width', 'mde.model-favorites',
   'mde.shortcuts', 'mde.terminal-settings', 'mde.voice', 'mde.workspace-navigation',
 ] as const
 

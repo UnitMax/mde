@@ -582,14 +582,19 @@ query on `.view-frame`).
 The Inbox lists OpenCode conversations
 ("threads") like a mail inbox: pinned threads first, then by the last action, the newest first (`visibleInboxThreads` in
 `lib/inbox.ts`). The last action (`inboxLastAction`) is when the agent finished, failed or asked something, or when a run
-began. Nothing else moves a row: not reading a thread or marking it unread, and not the state it is in, which its row
-says instead. The rows do not change their height with it either.
+began. Nothing else moves a row: not reading a thread or marking it unread, and of the states only being at work
+(see **Working** below). The rows do not change their height with it either.
 
-The list is in groups (`inboxThreadGroups`): **Pinned**, then by the local day of the last action **Today**,
-**Yesterday**, **This week** (back to seven days ago, so nothing younger than a week is under Older) and **Older**; empty
-groups are left out. Pinned and Today have no visible heading (they are named for screen readers); the others have a
-quiet one that counts its threads from two on. All but Older have roomy rows, one for each thread; under Older each
-thread is one quiet line.
+The list is in groups (`inboxThreadGroups`): **Pinned**, **Working**, **Recent** (the last seven days) and **Older**; empty
+groups are left out. All but Older have roomy rows, one for each thread; under Older each thread is one quiet line.
+There are no headings for days: each row has its time.
+
+**Working** has the threads whose run is going on, the run that began last first. One that stopped to ask something stays
+there, since its run goes on with the answer, so it does not go back and forth with each question; a pinned thread stays
+under Pinned. Working is right above Recent, and a run that ends is the last action, so its thread comes out at the top of
+the list below. A switch in the toolbar's menu and in Settings → Inbox (**Working section**, `mde.inbox-working-group`, on
+by default) turns the group off, which leaves its threads in Recent. While there is a Working group, it and Recent have a
+heading; otherwise only Older has one. (Every group is named for screen readers.) A heading counts its threads from two on.
 
 **Older** is folded up to its heading until it is opened (`mde.inbox-older-open`). Folded, it still shows the open
 thread, the selected ones, and those that are unread or need you. It does not fold under the Unread and Parked filters,
@@ -739,7 +744,7 @@ empties the field and the next leaves it. New thread (also Ctrl+N) opens the bla
 it is the page showing). Filter opens a menu with **Show** (All, Unread, Parked) and, from two projects on,
 **Project**. A narrowed list is never left unexplained: the filter button turns accent-colored with a dot, and a chip
 for each filter that is on (Unread, Parked, the project) sits under the row with an X to take it off. **⋯**
-(`InboxMoreMenu`) holds the display switches **Preview line** and **Git changes**, and **Suggest next message** for
+(`InboxMoreMenu`) holds the display switches **Working section**, **Preview line** and **Git changes**, and **Suggest next message** for
 the message box. Settings → Inbox has the same switches.
 
 **Sidebar foot.** Under the thread list, on one row, are the tools used now and then (`InboxSidebarTools`):

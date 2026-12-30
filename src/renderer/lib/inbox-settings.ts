@@ -7,6 +7,7 @@ export const INBOX_SIDEBAR_CHANGES_STORAGE_KEY = 'mde.inbox-sidebar-changes'
 export const INBOX_DRAFTS_COLLAPSED_STORAGE_KEY = 'mde.inbox-drafts-collapsed'
 export const INBOX_SNOOZED_OPEN_STORAGE_KEY = 'mde.inbox-snoozed-open'
 export const INBOX_OLDER_OPEN_STORAGE_KEY = 'mde.inbox-older-open'
+export const INBOX_WORKING_GROUP_STORAGE_KEY = 'mde.inbox-working-group'
 export const INBOX_PREVIEWS_STORAGE_KEY = 'mde.inbox-previews'
 export const INBOX_DELETE_CONVERSATION_STORAGE_KEY = 'mde.inbox-delete-conversation'
 export const INBOX_TURN_CHANGES_STORAGE_KEY = 'mde.inbox-turn-changes'
@@ -93,7 +94,7 @@ export function saveInboxSidebarChanges(on: boolean): void {
 }
 
 /**
- * Whether the thread list's roomy rows (the last week and the pinned threads) show the start of the thread's last reply.
+ * Whether the thread list's roomy rows (all but those under Older) show the start of the thread's last reply.
  * Off unless turned on.
  */
 export function getInboxPreviews(): boolean {
@@ -102,6 +103,15 @@ export function getInboxPreviews(): boolean {
 
 export function saveInboxPreviews(on: boolean): void {
   writeSwitch(INBOX_PREVIEWS_STORAGE_KEY, on)
+}
+
+/** Whether the thread list has the threads at work in a group of their own. On unless turned off. */
+export function getInboxWorkingGroup(): boolean {
+  return readSwitchOnByDefault(INBOX_WORKING_GROUP_STORAGE_KEY)
+}
+
+export function saveInboxWorkingGroup(on: boolean): void {
+  writeSwitch(INBOX_WORKING_GROUP_STORAGE_KEY, on)
 }
 
 /** Whether the conversation sums up each turn's file changes in a panel at its end. On unless turned off. */

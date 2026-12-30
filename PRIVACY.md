@@ -150,9 +150,9 @@ These are short texts under the following names:
   sidebars are, the share of the conversation's room a file opened beside it takes, which views are pinned into the
   right-hand sidebar, whether the thread list is hidden, whether its Drafts section is folded and whether its
   Snoozed section and its Older group are open.
-- `mde.inbox-sidebar-changes`, `mde.inbox-previews`, `mde.inbox-turn-changes`, `mde.inbox-command-names`,
+- `mde.inbox-working-group`, `mde.inbox-sidebar-changes`, `mde.inbox-previews`, `mde.inbox-turn-changes`, `mde.inbox-command-names`,
   `mde.inbox-group-steps`, `mde.inbox-expand-file-changes`, `mde.inbox-full-file-paths`, `mde.inbox-tool-turns` and
-  `mde.inbox-next-suggestion`: switches (the word `on` or `off`) for what the Inbox shows: Git changes and the preview
+  `mde.inbox-next-suggestion`: switches (the word `on` or `off`) for what the Inbox shows: the Working section, Git changes and the preview
   line in the thread list, the files each turn changed, the names of commands on a grouped line, grouping steps,
   opening file changes, the folders of files a reply names, grouping the Tools tab, and suggesting your next message. The
   suggestions themselves are not stored.

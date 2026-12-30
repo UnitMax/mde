@@ -68,6 +68,7 @@ const PAGES: readonly Page[] = [
     { title: 'Delete conversations with their threads', only: 'opencode' },
   ] },
   { id: 'inbox', label: 'Inbox', settings: [
+    { title: 'Working section', keywords: 'running active group sort thread list' },
     { title: 'Preview line', keywords: 'snippet thread list' },
     { title: 'Git changes', label: 'Git changes in the thread list' },
     { title: 'Full file paths', keywords: 'folders replies' },

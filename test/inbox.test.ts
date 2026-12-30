@@ -137,8 +137,8 @@ describe('inboxThreadGroups', () => {
   // Noon on a Wednesday, so that yesterday and the rest of the week are other days of the same week.
   const now = new Date(2026, 11, 16, 12, 0).getTime()
   const at = (day: number, hour = 9): number => new Date(2026, 11, day, hour).getTime()
-  const groups = (list: InboxThread[]): Array<[string, string[]]> =>
-    inboxThreadGroups(list, now).map((group) => [group.label, group.threads.map((item) => item.id)])
+  const groups = (list: InboxThread[], working = true): Array<[string, string[]]> =>
+    inboxThreadGroups(list, working, now).map((group) => [group.label, group.threads.map((item) => item.id)])
 
   it('says which threads wait for the person: an answer or a permission always, a failure until it is seen', () => {
     expect([
@@ -152,21 +152,28 @@ describe('inboxThreadGroups', () => {
     ].map(inboxThreadNeedsYou)).toEqual([true, true, true, false, false, false, false])
   })
 
-  it('puts pinned threads first and the rest by the day of the last action, whatever state they are in', () => {
-    expect(groups([
-      thread({ id: 'ses_pin', pinned: true, lastActivityAt: at(2) }),
-      thread({ id: 'ses_ask', status: 'attention', attentionReason: 'question', lastActivityAt: at(16, 8) }),
-      thread({ id: 'ses_yesterday', readAt: 0, lastActivityAt: at(15, 23) }),
+  it('puts pinned threads first, then those at work, the last week and what is older', () => {
+    const list = [
+      thread({ id: 'ses_pin', pinned: true, status: 'working', workingSince: at(16, 10), lastActivityAt: at(2) }),
+      thread({ id: 'ses_done', readAt: 0, lastActivityAt: at(16, 11) }),
+      // It asked just now, but its run began before the other one's: asking moves nothing.
+      thread({ id: 'ses_ask', status: 'attention', attentionReason: 'permission', workingSince: at(16, 7), lastActivityAt: at(16, 10) }),
+      thread({ id: 'ses_run', status: 'working', workingSince: at(16, 8), lastActivityAt: at(3) }),
+      thread({ id: 'ses_parked', status: 'working', archived: true, workingSince: at(16, 8), lastActivityAt: at(3) }),
+      thread({ id: 'ses_yesterday', lastActivityAt: at(15, 23) }),
       // Seven days ago is still the week; what is older than that is not.
       thread({ id: 'ses_week', lastActivityAt: at(9, 0) }),
       thread({ id: 'ses_failed', status: 'error', readAt: 0, lastActivityAt: at(8, 23) }),
-    ])).toEqual([
+    ]
+    expect(groups(list)).toEqual([
       ['Pinned', ['ses_pin']],
-      ['Today', ['ses_ask']],
-      ['Yesterday', ['ses_yesterday']],
-      ['This week', ['ses_week']],
+      ['Working', ['ses_run', 'ses_ask']],
+      ['Recent', ['ses_done', 'ses_parked', 'ses_yesterday', 'ses_week']],
       ['Older', ['ses_failed']],
     ])
+    // Turned off, they are in the list like the others.
+    expect(groups(list, false).map(([label]) => label)).toEqual(['Pinned', 'Recent', 'Older'])
+    expect(groups(list, false)[1]![1]).toEqual(['ses_done', 'ses_ask', 'ses_run', 'ses_parked', 'ses_yesterday', 'ses_week'])
   })
 
   it('moves a thread when a run begins or ends in it, and not when it is read or marked unread', () => {
@@ -178,12 +185,12 @@ describe('inboxThreadGroups', () => {
     expect(order({ status: 'working', workingSince: at(16, 11) })).toEqual(['ses_b', 'ses_a'])
     expect(order({ lastActivityAt: at(16, 11) })).toEqual(['ses_b', 'ses_a'])
     // A run that began in an old thread brings it to today.
-    expect(groups([thread({ id: 'ses_old', status: 'working', lastActivityAt: at(1), workingSince: at(16, 11) })])).toEqual([['Today', ['ses_old']]])
+    expect(groups([thread({ id: 'ses_old', status: 'working', lastActivityAt: at(1), workingSince: at(16, 11) })], false)).toEqual([['Recent', ['ses_old']]])
   })
 
   it('leaves out the groups with nothing in them, and has none for no threads', () => {
     expect(groups([thread({ id: 'ses_older', lastActivityAt: at(1) })])).toEqual([['Older', ['ses_older']]])
-    expect(inboxThreadGroups([], now)).toEqual([])
+    expect(inboxThreadGroups([], true, now)).toEqual([])
   })
 
   it('says which threads are working', () => {

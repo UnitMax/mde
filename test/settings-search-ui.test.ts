@@ -293,8 +293,17 @@ describe('Settings', () => {
     await act(async () => previews.click())
     expect(useInboxView.getState().previews).toBe(!before)
     await act(async () => useInboxView.getState().setPreviews(before))
-    expect(q('[data-testid="settings-inbox-working"]')).toBeNull()
+    await act(async () => q('[data-testid="settings-inbox-working"]')!.click())
+    expect(useInboxView.getState().workingGroup).toBe(false)
+    await act(async () => useInboxView.getState().setWorkingGroup(true))
     expect(q('[data-testid="inbox-search-parked-setting"]')).not.toBeNull()
+  })
+
+  it('finds the Working section by what it does', async () => {
+    await show()
+    await type('running active')
+    expect(q('[data-testid="settings-inbox-working"]')).not.toBeNull()
+    expect(q('[data-testid="settings-inbox-previews"]')).toBeNull()
   })
 
   it('finds the preview line by a word only its keywords have', async () => {

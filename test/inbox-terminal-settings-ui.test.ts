@@ -107,7 +107,7 @@ describe('Settings → Terminal → Inbox sidebar terminal', () => {
   it('keeps the terminal out of the Inbox toolbar’s menu on Windows', async () => {
     await openMenu()
     const menu = query('[role="menu"]')
-    expect(menu.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(3)
+    expect(menu.querySelectorAll('[role="menuitemcheckbox"]')).toHaveLength(4)
     expect(menu.textContent).not.toContain('erminal')
   })
 })

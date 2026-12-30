@@ -291,6 +291,14 @@ export function SettingsDialog(): JSX.Element {
       <SettingsPage title="Inbox" description="The thread list and the message box. The … menu in the Inbox's toolbar has the same switches." searching={searching} icon={<Inbox aria-hidden className="h-3.5 w-3.5" />}>
         <SettingsGroup title="Thread list">
           <SwitchRow
+            checked={inboxView.workingGroup}
+            label="Working section"
+            description="Threads at work, or waiting for your answer, in a group above the others. They return to the list when they finish."
+            keywords="running active busy group sort order threads top"
+            testId="settings-inbox-working"
+            onClick={() => inboxView.setWorkingGroup(!inboxView.workingGroup)}
+          />
+          <SwitchRow
             checked={inboxView.previews}
             label="Preview line"
             description="The start of the last reply under each thread of the last week and each pinned one."

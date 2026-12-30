@@ -835,7 +835,10 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
   const visible = narrowed
     ? visibleInboxThreads(projectThreads.filter(inRunning), 'any')
     : visibleInboxThreads(projectThreads, filter)
-  const groups = inboxThreadGroups(visible, now)
+  const workingGroup = useInboxView((state) => state.workingGroup)
+  const groups = inboxThreadGroups(visible, workingGroup, now)
+  // Pinned threads need no heading, their rows are marked; Recent has one only to end the Working group above it.
+  const hasWorking = groups.some((group) => group.id === 'working')
   const olderOpen = useInboxView((state) => state.olderOpen)
   const setOlderOpen = useInboxView((state) => state.setOlderOpen)
   // Older folds up, unless the list was narrowed to find something or has nothing else to show.
@@ -1036,7 +1039,7 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
               )}
             </div>
           ) : (
-            groups.map((group) => {
+            groups.map((group, index) => {
               const older = group.id === 'older'
               const folds = older && olderFolds
               // Folded, it still shows what must stay in sight: the open thread, the selected ones, and any that is unread
@@ -1059,11 +1062,11 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
                       <span className="ml-auto tabular-nums">{group.threads.length}</span>
                       <Chevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
                     </button>
-                  ) : group.id !== 'pinned' && group.id !== 'today' && (
+                  ) : (older || hasWorking) && group.id !== 'pinned' && (
                     <div
                       aria-hidden="true"
                       data-testid={`inbox-group-${group.id}-header`}
-                      className="flex items-center gap-1.5 px-[11px] pb-1.5 pt-4 text-[11.5px] font-medium text-fg-subtle"
+                      className={cn('flex items-center gap-1.5 px-[11px] pb-1.5 text-[11.5px] font-medium text-fg-subtle', index === 0 ? 'pt-1' : 'pt-4')}
                     >
                       {group.label}
                       {group.threads.length > 1 && <span className="font-normal opacity-80">{group.threads.length}</span>}

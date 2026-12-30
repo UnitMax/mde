@@ -276,7 +276,7 @@ export function inboxThreadNeedsYou(thread: InboxThread): boolean {
   return thread.status === 'attention' || (thread.status === 'error' && isInboxThreadUnread(thread))
 }
 
-export type InboxThreadGroupId = 'pinned' | 'today' | 'yesterday' | 'week' | 'older'
+export type InboxThreadGroupId = 'pinned' | 'working' | 'recent' | 'older'
 
 export interface InboxThreadGroup {
   id: InboxThreadGroupId
@@ -286,35 +286,44 @@ export interface InboxThreadGroup {
 
 const GROUP_LABELS: Record<InboxThreadGroupId, string> = {
   pinned: 'Pinned',
-  today: 'Today',
-  yesterday: 'Yesterday',
-  week: 'This week',
+  working: 'Working',
+  recent: 'Recent',
   older: 'Older',
 }
 
 /**
- * The thread list in groups, leaving out the empty ones: what is pinned, then the rest by the day of its last action:
- * today, yesterday, the rest of the last week, and older. The order of `threads` is kept, and what state a thread is in
- * plays no part, so a row only moves when something happened in its thread. Days are the local calendar's; the week
- * begins seven days ago, so nothing younger than a week is ever under Older.
+ * Whether a thread belongs under Working: from when its run begins until it ends. A run that stops to ask goes on once
+ * it has its answer, so its thread stays there meanwhile rather than going back and forth with each question.
  */
-export function inboxThreadGroups(threads: readonly InboxThread[], now = Date.now()): InboxThreadGroup[] {
-  const midnight = new Date(now)
-  midnight.setHours(0, 0, 0, 0)
-  const dayStart = (daysBack: number): number => {
-    const day = new Date(midnight)
-    day.setDate(day.getDate() - daysBack)
-    return day.getTime()
-  }
-  const today = midnight.getTime()
-  const yesterday = dayStart(1)
-  const week = dayStart(7)
-  const groups = new Map<InboxThreadGroupId, InboxThread[]>(Object.keys(GROUP_LABELS).map((id) => [id as InboxThreadGroupId, []]))
+function inWorkingGroup(thread: InboxThread): boolean {
+  return !thread.archived && (thread.status === 'working' || thread.status === 'attention')
+}
+
+/** When a thread's run began, which orders the Working group: nothing that happens during a run changes it. */
+const runStart = (thread: InboxThread): number => thread.workingSince ?? inboxLastAction(thread)
+
+/**
+ * The thread list in groups, leaving out the empty ones: what is pinned, which keeps its place whatever it does; with
+ * `workingGroup` the threads at work, the run that began last first; the rest of the last week; and older. The others
+ * keep the order of `threads`. Working is right above Recent, so a thread whose run ended comes out at the top of the
+ * list below it. The week begins at midnight seven days ago in local time, so nothing younger than a week is ever under
+ * Older.
+ */
+export function inboxThreadGroups(threads: readonly InboxThread[], workingGroup: boolean, now = Date.now()): InboxThreadGroup[] {
+  const week = new Date(now)
+  week.setHours(0, 0, 0, 0)
+  week.setDate(week.getDate() - 7)
+  const groups: Record<InboxThreadGroupId, InboxThread[]> = { pinned: [], working: [], recent: [], older: [] }
   for (const thread of threads) {
-    const last = inboxLastAction(thread)
-    groups.get(thread.pinned ? 'pinned' : last >= today ? 'today' : last >= yesterday ? 'yesterday' : last >= week ? 'week' : 'older')!.push(thread)
+    const id = thread.pinned ? 'pinned'
+      : workingGroup && inWorkingGroup(thread) ? 'working'
+        : inboxLastAction(thread) >= week.getTime() ? 'recent' : 'older'
+    groups[id].push(thread)
   }
-  return [...groups].filter(([, items]) => items.length > 0).map(([id, items]) => ({ id, label: GROUP_LABELS[id], threads: items }))
+  groups.working.sort((a, b) => runStart(b) - runStart(a))
+  return (Object.keys(groups) as InboxThreadGroupId[])
+    .filter((id) => groups[id].length > 0)
+    .map((id) => ({ id, label: GROUP_LABELS[id], threads: groups[id] }))
 }
 
 /**

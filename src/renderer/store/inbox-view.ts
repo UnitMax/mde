@@ -18,6 +18,7 @@ import {
   getInboxSnoozedOpen,
   getInboxOlderOpen,
   getInboxPreviews,
+  getInboxWorkingGroup,
   getInboxTurnChanges,
   getInboxStepTransition,
   getInboxWorkStyle,
@@ -37,6 +38,7 @@ import {
   saveInboxSnoozedOpen,
   saveInboxOlderOpen,
   saveInboxPreviews,
+  saveInboxWorkingGroup,
   saveInboxTurnChanges,
   saveInboxStepTransition,
   saveInboxWorkStyle,
@@ -49,11 +51,14 @@ export type { InboxPinnableView } from '@/lib/inbox-settings'
 
 interface Store {
   /**
-   * The thread list's roomy rows (the last week and the pinned threads) show the start of the thread's last reply (a
+   * The thread list's roomy rows (all but those under Older) show the start of the thread's last reply (a
    * preference, off by default).
    */
   previews: boolean
   setPreviews: (on: boolean) => void
+  /** The thread list has the threads at work in a group of their own (a preference, on by default). */
+  workingGroup: boolean
+  setWorkingGroup: (on: boolean) => void
   /**
    * The thoughts and tool calls between the agent's words are grouped into one line each; off, each is a row of its own
    * (a preference, on by default).
@@ -91,7 +96,7 @@ interface Store {
   deleteConversation: boolean
   setDeleteConversation: (on: boolean) => void
   /**
-   * The project the thread list, the Working section and the drafts are narrowed to: its folder ID, or null for
+   * The project the thread list and the drafts are narrowed to: its folder ID, or null for
    * all of them. Kept between runs. An ID with no project behind it (removed since) narrows nothing.
    */
   projectFilter: string | null
@@ -136,6 +141,11 @@ export const useInboxView = create<Store>((set) => ({
   setPreviews: (on) => {
     saveInboxPreviews(on)
     set({ previews: on })
+  },
+  workingGroup: getInboxWorkingGroup(),
+  setWorkingGroup: (on) => {
+    saveInboxWorkingGroup(on)
+    set({ workingGroup: on })
   },
   nextSuggestion: getInboxNextSuggestion(),
   setNextSuggestion: (on) => {

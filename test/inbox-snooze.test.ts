@@ -206,7 +206,7 @@ describe('snoozed threads in the sidebar', () => {
     expect(visibleInboxThreads(threads, 'unread').map((item) => item.id)).toEqual(['ses_a'])
     expect(visibleInboxThreads(threads, 'archived')).toEqual([])
     // A snoozed thread that is working is not in the list's Working group either.
-    expect(inboxThreadGroups(visibleInboxThreads(threads, 'all')).flatMap((group) => group.threads.map((item) => item.id))).toEqual(['ses_a'])
+    expect(inboxThreadGroups(visibleInboxThreads(threads, 'all'), true).flatMap((group) => group.threads.map((item) => item.id))).toEqual(['ses_a'])
     expect(countUnreadInboxThreads(threads)).toBe(1)
     expect(taskbarIndicator([thread({ snoozedUntil: 500 })])).toBeNull()
     expect(snoozedInboxThreads(threads).map((item) => item.id)).toEqual(['ses_c', 'ses_b'])

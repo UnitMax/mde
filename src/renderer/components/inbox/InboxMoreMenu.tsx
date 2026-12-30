@@ -34,6 +34,8 @@ export function InboxMoreMenu(): JSX.Element {
   const setSidebarChanges = useInboxChanges((state) => state.setSidebarChanges)
   const previews = useInboxView((state) => state.previews)
   const setPreviews = useInboxView((state) => state.setPreviews)
+  const workingGroup = useInboxView((state) => state.workingGroup)
+  const setWorkingGroup = useInboxView((state) => state.setWorkingGroup)
   const nextSuggestion = useInboxView((state) => state.nextSuggestion)
   const setNextSuggestion = useInboxView((state) => state.setNextSuggestion)
 
@@ -57,6 +59,13 @@ export function InboxMoreMenu(): JSX.Element {
           className="max-h-[min(34rem,var(--radix-dropdown-menu-content-available-height))] w-64 overflow-y-auto"
         >
           <DropdownMenuLabel>Thread list</DropdownMenuLabel>
+          <Switch
+            testId="inbox-setting-working"
+            checked={workingGroup}
+            onChange={setWorkingGroup}
+            label="Working section"
+            description="Threads at work, or waiting for your answer, in a group above the others. They return to the list when they finish."
+          />
           <Switch
             testId="inbox-setting-previews"
             checked={previews}
