@@ -50,8 +50,7 @@ export const toolbarChip =
   'hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-hover data-[state=open]:text-fg'
 
 /**
- * Where a chip is drawn: in the box's toolbar, or in the quiet status line under the box, where it is smaller
- * and says in words what the toolbar would only show as an icon.
+ * Where a chip is drawn: in the box's toolbar, or in the quiet line under the box, where it is smaller.
  */
 export type ChipPlace = 'toolbar' | 'status'
 

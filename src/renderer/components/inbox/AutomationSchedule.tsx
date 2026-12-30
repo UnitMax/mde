@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CalendarClock, Check, ChevronDown, Play, Settings2, SlidersHorizontal } from 'lucide-react'
+import { CalendarClock, Check, Play, Settings2, SlidersHorizontal } from 'lucide-react'
 import { AUTOMATION_DAY_ORDER, AUTOMATION_PRESETS, automationDayName, nextAutomationRun, sameAutomationSchedule, type AutomationSchedule, type InboxAutomation } from '@shared/automations'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -12,7 +12,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
-import { barTrigger } from '@/components/inbox/ComposerBar'
+import { statusChip } from '@/components/inbox/composer-toolbar'
 import {
   automationPresetId,
   automationScheduleLabel,
@@ -233,15 +233,14 @@ export function AutomationPicker({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className={cn(barTrigger, value && 'bg-accent/10 text-accent hover:bg-accent/15 hover:text-accent data-[state=open]:bg-accent/15 data-[state=open]:text-accent')}
+            className={cn(statusChip, value ? 'text-fg' : 'w-6 justify-center px-0')}
             aria-label={value ? `Automation: ${automationScheduleLabel(value)}` : 'When to run: once, now'}
-            title={value ? 'Runs again and again as an automation' : 'Run once, or repeat as an automation'}
+            title={value ? `Runs as an automation: ${automationScheduleLabel(value)}` : 'Runs once. Click to repeat it as an automation'}
             data-testid="automation-picker"
             data-scheduled={value ? '' : undefined}
           >
-            {value ? <CalendarClock aria-hidden className="h-3.5 w-3.5 shrink-0" /> : <Play aria-hidden className="h-3.5 w-3.5 shrink-0" />}
-            <span className="truncate">{value ? automationScheduleLabel(value) : 'Run once'}</span>
-            <ChevronDown aria-hidden className="h-3 w-3 shrink-0 opacity-70" />
+            <CalendarClock aria-hidden className="h-3.5 w-3.5 shrink-0" />
+            {value && <span className="max-w-40 truncate">{automationScheduleLabel(value)}</span>}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64">

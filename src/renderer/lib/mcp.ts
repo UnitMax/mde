@@ -220,8 +220,8 @@ export interface McpSummary {
   total: number
   connected: number
   tone: McpTone
-  /** What the chip shows next to "MCP": the number connected, or `connected/total` when some are not. */
-  label: string
+  /** What needs the person's attention, in a few words for the chip: "1 failed". Null while nothing does. */
+  alert: string | null
   /** A sentence for a screen reader and a tooltip. */
   description: string
 }
@@ -245,7 +245,7 @@ export function mcpSummary(servers: readonly ChatMcpServer[]): McpSummary {
     total,
     connected,
     tone,
-    label: connected === total ? String(total) : `${connected}/${total}`,
+    alert: failed ? `${failed} failed` : needsAuth ? `${needsAuth} need${needsAuth === 1 ? 's' : ''} sign-in` : null,
     description: `MCP servers: ${parts.join(', ')}`,
   }
 }

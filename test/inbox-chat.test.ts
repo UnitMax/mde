@@ -268,36 +268,35 @@ describe('Inbox worktree mode', () => {
     api.inbox.gitInfo.mockResolvedValue(repo)
     const view = await render()
     await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-bar"]')).not.toBeNull())
-    expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('Current directory')
-    expect(view.querySelector('[data-testid="worktree-current-branch"]')?.textContent).toBe('main')
+    expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('main')
+    expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.getAttribute('title')).toBe('Works in this folder, on main')
     expect(view.querySelector('[data-testid="worktree-branch-picker"]')).toBeNull()
     await send(view, 'Add a dark mode')
     await vi.waitFor(() => expect(api.chat.create).toHaveBeenCalledTimes(1))
     expect(api.chat.create.mock.calls[0]?.[0]).not.toHaveProperty('worktree')
   })
 
-  it('has the strip for a folder without Git too, and its first chip stays first when Git answers', async () => {
+  it('has the strip for a folder without Git too, and its chips at the right stay there when Git answers', async () => {
     let answer!: (info: typeof repo) => void
     api.inbox.gitInfo.mockImplementation(() => new Promise((resolve) => { answer = resolve as typeof answer }))
     const view = await render()
     await vi.waitFor(() => expect(api.inbox.gitInfo).toHaveBeenCalled())
     expect(view.querySelector('[data-testid="thread-bar"]')).not.toBeNull()
     expect(view.querySelector('[data-testid="worktree-mode-picker"]')).toBeNull()
-    // It leads the strip both times, so it does not move when the Git choices arrive after it. (happy-dom has no layout.)
-    const first = (id: string): string | null | undefined => view.querySelector(`[data-testid="${id}"] button`)?.getAttribute('data-testid')
-    const chip = first('thread-bar')
-    expect(chip).toBeTruthy()
+    const right = (id: string): (string | null)[] => Array.from(view.querySelector(`[data-testid="${id}"]`)!.lastElementChild!.querySelectorAll('button')).map((item) => item.getAttribute('data-testid'))
+    const chips = right('thread-bar')
+    expect(chips).toEqual(['permission-mode-picker', 'automation-picker'])
     await act(async () => answer(repo))
     await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-mode-picker"]')).not.toBeNull())
     // One strip: the one for a folder without Git is gone once Git answered.
     expect(view.querySelector('[data-testid="thread-bar"]')).toBeNull()
-    expect(first('worktree-bar')).toBe(chip)
+    expect(right('worktree-bar')).toEqual(chips)
   })
 
   it('names a detached HEAD', async () => {
     api.inbox.gitInfo.mockResolvedValue({ ...repo, branch: null })
     const view = await render()
-    await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-current-branch"]')?.textContent).toBe('Detached HEAD'))
+    await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('Detached HEAD'))
   })
 
   it('starts the thread in a new worktree from the current branch, or from the branch picked', async () => {
@@ -306,16 +305,19 @@ describe('Inbox worktree mode', () => {
     await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-bar"]')).not.toBeNull())
     await open(view.querySelector('[data-testid="worktree-mode-picker"]')!)
     await choose('New worktree')
-    expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('New worktree')
-    expect(view.querySelector('[data-testid="worktree-current-branch"]')).toBeNull()
-    expect(view.querySelector('[data-testid="worktree-branch-picker"]')?.textContent).toBe('From main')
+    expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('New worktree from main')
+    // The menu stays open, with what is left to choose under the choice.
+    expect(document.querySelector('[data-testid="worktree-branch-picker"]')?.textContent).toBe('Frommain')
 
-    await open(view.querySelector('[data-testid="worktree-branch-picker"]')!)
+    await open(document.querySelector('[data-testid="worktree-branch-picker"]')!)
     await vi.waitFor(() => expect(document.querySelector('[data-testid="worktree-branch-list"]')?.textContent).toContain('origin/main'))
     const list = document.querySelector('[data-testid="worktree-branch-list"]')!
     expect(Array.from(list.querySelectorAll('[role="group"]')).map((group) => group.getAttribute('aria-label'))).toEqual(['Local', 'Remote'])
     await choose('origin/main')
-    expect(view.querySelector('[data-testid="worktree-branch-picker"]')?.textContent).toBe('From origin/main')
+    expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('New worktree from origin/main')
+    // Only the list of branches closed, so a name can be typed next.
+    expect(document.querySelector('[data-testid="worktree-branch-list"]')).toBeNull()
+    expect(document.querySelector('[data-testid="worktree-branch-name"]')).not.toBeNull()
 
     await send(view, 'Add a dark mode')
     await vi.waitFor(() => expect(api.chat.create).toHaveBeenCalledWith(expect.objectContaining({ folderId: 'fld_app', worktree: { base: 'origin/main' } })))
@@ -481,8 +483,7 @@ describe('Inbox worktree mode', () => {
       await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-fixed"]')).not.toBeNull())
       expect(view.querySelector('[data-testid="worktree-mode-picker"]')).toBeNull()
       expect(view.querySelector('[data-testid="worktree-branch-name"]')).toBeNull()
-      expect(view.querySelector('[data-testid="worktree-fixed"]')?.textContent).toBe('Worktree')
-      expect(view.querySelector('[data-testid="worktree-current-branch"]')?.textContent).toBe('main')
+      expect(view.querySelector('[data-testid="worktree-fixed"]')?.textContent).toBe('main')
       await send(view, 'More work')
       await vi.waitFor(() => expect(api.chat.create).toHaveBeenCalledTimes(1))
       expect(api.chat.create.mock.calls[0]?.[0]).toMatchObject({ folderId: 'fld_tree', text: 'More work' })
@@ -534,7 +535,7 @@ describe('Inbox worktree mode', () => {
   })
 
   describe('naming the new branch', () => {
-    const nameField = (view: HTMLElement): HTMLInputElement => view.querySelector<HTMLInputElement>('[data-testid="worktree-branch-name"]')!
+    const nameField = (_view: HTMLElement): HTMLInputElement => document.querySelector<HTMLInputElement>('[data-testid="worktree-branch-name"]')!
     const setName = async (view: HTMLElement, value: string): Promise<void> => {
       await act(async () => {
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(nameField(view), value)
@@ -549,7 +550,7 @@ describe('Inbox worktree mode', () => {
       await choose('New worktree')
       return view
     }
-    const problem = (view: HTMLElement): string | undefined => view.querySelector('[data-testid="worktree-branch-problem"]')?.textContent ?? undefined
+    const problem = (_view: HTMLElement): string | undefined => document.querySelector('[data-testid="worktree-branch-problem"]')?.textContent ?? undefined
 
     it('offers the field only for a new worktree, empty so that the name is automatic', async () => {
       api.inbox.gitInfo.mockResolvedValue(repo)
@@ -559,7 +560,7 @@ describe('Inbox worktree mode', () => {
       await open(view.querySelector('[data-testid="worktree-mode-picker"]')!)
       await choose('New worktree')
       expect(nameField(view).value).toBe('')
-      expect(nameField(view).placeholder).toBe('New branch name (auto)')
+      expect(nameField(view).placeholder).toBe('Automatic')
       expect(problem(view)).toBeUndefined()
     })
 
@@ -583,8 +584,7 @@ describe('Inbox worktree mode', () => {
     it('does not send the name when the thread runs in the folder, even if one was typed', async () => {
       const view = await inWorktreeMode()
       await setName(view, 'feature/dark-mode')
-      await open(view.querySelector('[data-testid="worktree-mode-picker"]')!)
-      await choose('Current directory')
+      await choose('This folder')
       await send(view, 'Add a dark mode')
       await vi.waitFor(() => expect(api.chat.create).toHaveBeenCalledTimes(1))
       expect(api.chat.create.mock.calls[0]?.[0]).not.toHaveProperty('worktree')
@@ -601,6 +601,8 @@ describe('Inbox worktree mode', () => {
         await setName(view, name)
         expect(problem(view), name).toMatch(message)
         expect(nameField(view).getAttribute('aria-invalid')).toBe('true')
+        // The chip says so too, for when the menu is closed.
+        expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent, name).toBe('Check the branch name')
         expect(button(view, 'Send').disabled, name).toBe(true)
       }
       expect(api.chat.create).not.toHaveBeenCalled()
@@ -623,7 +625,7 @@ describe('Inbox worktree mode', () => {
       const view = await inWorktreeMode()
       await setName(view, 'feature/dark-mode')
       await act(async () => useInboxChat.setState({ composer: { folderId: 'fld_other' } }))
-      await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('Current directory'))
+      await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('main'))
       await open(view.querySelector('[data-testid="worktree-mode-picker"]')!)
       await choose('New worktree')
       expect(nameField(view).value).toBe('')
@@ -638,7 +640,7 @@ describe('Inbox worktree mode', () => {
     await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-bar"]')).not.toBeNull())
     await open(view.querySelector('[data-testid="worktree-mode-picker"]')!)
     await choose('New worktree')
-    await open(view.querySelector('[data-testid="worktree-branch-picker"]')!)
+    await open(document.querySelector('[data-testid="worktree-branch-picker"]')!)
     const button = await vi.waitFor(() => {
       const found = document.querySelector<HTMLButtonElement>('[data-testid="worktree-branch-fetch"]')
       expect(found).not.toBeNull()
@@ -662,7 +664,7 @@ describe('Inbox worktree mode', () => {
     await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-bar"]')).not.toBeNull())
     await open(view.querySelector('[data-testid="worktree-mode-picker"]')!)
     await choose('New worktree')
-    await open(view.querySelector('[data-testid="worktree-branch-picker"]')!)
+    await open(document.querySelector('[data-testid="worktree-branch-picker"]')!)
     const search = await vi.waitFor(() => {
       const found = document.querySelector<HTMLInputElement>('input[aria-label="Search branches"]')
       expect(found).not.toBeNull()
@@ -686,7 +688,7 @@ describe('Inbox worktree mode', () => {
     await choose('New worktree')
     await act(async () => useInboxChat.setState({ composer: { folderId: 'fld_other' } }))
     await vi.waitFor(() => expect(api.inbox.gitInfo).toHaveBeenCalledWith({ folderId: 'fld_other' }))
-    await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('Current directory'))
+    await vi.waitFor(() => expect(view.querySelector('[data-testid="worktree-mode-picker"]')?.textContent).toBe('main'))
   })
 
   it('offers no worktree in a repository that has no branches yet', async () => {

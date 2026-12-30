@@ -372,12 +372,12 @@ describe('the server list', () => {
   const server = (name: string, status: ChatMcpServer['status']): ChatMcpServer => ({ name, status })
 
   it('says how the servers stand together, the most pressing first', () => {
-    expect(mcpSummary([server('a', 'connected'), server('b', 'connected')])).toMatchObject({ tone: 'ok', label: '2', total: 2, connected: 2 })
-    expect(mcpSummary([server('a', 'connected'), server('b', 'disabled')])).toMatchObject({ tone: 'ok', label: '1/2' })
-    expect(mcpSummary([server('a', 'disabled'), server('b', 'disabled')])).toMatchObject({ tone: 'idle', label: '0/2' })
-    expect(mcpSummary([server('a', 'connected'), server('b', 'connecting')])).toMatchObject({ tone: 'busy', label: '1/2' })
-    expect(mcpSummary([server('a', 'connecting'), server('b', 'needs-auth')])).toMatchObject({ tone: 'warn' })
-    expect(mcpSummary([server('a', 'needs-auth'), server('b', 'failed')])).toMatchObject({ tone: 'danger' })
+    expect(mcpSummary([server('a', 'connected'), server('b', 'connected')])).toMatchObject({ tone: 'ok', alert: null, total: 2, connected: 2 })
+    expect(mcpSummary([server('a', 'connected'), server('b', 'disabled')])).toMatchObject({ tone: 'ok', alert: null })
+    expect(mcpSummary([server('a', 'disabled'), server('b', 'disabled')])).toMatchObject({ tone: 'idle', alert: null })
+    expect(mcpSummary([server('a', 'connected'), server('b', 'connecting')])).toMatchObject({ tone: 'busy', alert: null })
+    expect(mcpSummary([server('a', 'connecting'), server('b', 'needs-auth')])).toMatchObject({ tone: 'warn', alert: '1 needs sign-in' })
+    expect(mcpSummary([server('a', 'needs-auth'), server('b', 'failed')])).toMatchObject({ tone: 'danger', alert: '1 failed' })
     expect(mcpSummary([server('a', 'unknown')]).tone).toBe('idle')
   })
 

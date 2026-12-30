@@ -4,10 +4,11 @@
  * never turns a word into "M…". The model name is the only text that is ever cut short.
  *
  * - wide, medium: everything.
- * - narrow: the toolbar's counts and names (a chip's that is not the model's) go; their icons and badges stay.
- * - tight: the effort, the agents' names and the status line's words go too.
+ * - narrow: the word on the Steer / Queue / Schedule button goes; its icon stays.
+ * - tight: the effort goes, only the agent in use is named, and a permission mode that is neither the default nor one
+ *   that asks nothing is only its icon; running background tasks are only their number.
  *
- * In the toolbar the context meter is always its small ring, at every size.
+ * What needs attention (a failed server, full access, a full context window) keeps its words at every size.
  */
 export type ComposerSize = 'wide' | 'medium' | 'narrow' | 'tight'
 

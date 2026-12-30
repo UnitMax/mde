@@ -15,7 +15,6 @@ import { MENU_LABEL_CLASS } from '@/components/ui/menu-style'
 import { AddInboxFolderDialog } from '@/components/inbox/AddInboxFolderDialog'
 import { ChatComposer, type ChatComposerHandle } from '@/components/inbox/ChatComposer'
 import { registerNewThreadInput } from '@/lib/inbox-thread-input'
-import { ChipPlaceContext } from '@/components/inbox/composer-toolbar'
 import { ComposerBar } from '@/components/inbox/ComposerBar'
 import { InboxProjectsDialog } from '@/components/inbox/InboxProjectsDialog'
 import { McpChip } from '@/components/inbox/McpChip'
@@ -269,6 +268,7 @@ export function NewThreadView(): JSX.Element {
   const headingProject = folder
     ? (folder.worktree ? inboxThreadFolder({ folderId: folder.id, worktree: folder.worktree, target: folder.target }, folders) : folder)
     : undefined
+  const headingIcon = headingProject?.icon?.kind === 'symbol' ? { kind: 'symbol' as const, id: headingProject.icon.id } : headingProject?.icon
   const [git, refreshGit, gitLoading] = useInboxGit(folderId, page.id)
 
   // What was picked on this page. A draft taken from the list brings back how it was left; a blank page has
@@ -304,7 +304,7 @@ export function NewThreadView(): JSX.Element {
   const sandboxProblem = (): string | null => {
     if (!sandboxing) return null
     if (otherProject) return 'This draft belongs to another project. Choose where to run it here or return to its original project.'
-    if (locked) return 'This worktree cannot run the selected sandbox. Choose a project or switch to the current directory.'
+    if (locked) return 'This worktree cannot run the selected sandbox. Choose a project or work in this folder.'
     if (checking) return 'Checking the sandbox destination…'
     if (!git) return 'Could not verify the Git project for this sandbox.'
     if (!info?.availability.available) return info?.availability.reason || 'Sandboxes are unavailable here.'
@@ -357,14 +357,15 @@ export function NewThreadView(): JSX.Element {
   const saveAutomation = useInboxAutomations((state) => state.save)
   const openAutomations = useInboxAutomations((state) => state.openManager)
   const now = useNow()
-  // The strip under the box holds how the thread starts: on a schedule, with which permissions, with the folder's MCP
-  // servers (a new worktree loads its own, so then they are shown but not switched). A sandbox has no MCP servers.
+  // At the right under the box is how the thread runs: with which permissions, with the folder's MCP servers (a new
+  // worktree loads its own, so then they are shown but not switched; a sandbox has none) and whether on a schedule.
+  // Each is only an icon until it is not as usual. An open thread has the first two in the same place.
   const pickers = (
-    <ChipPlaceContext.Provider value="status">
-      <AutomationPicker value={schedule} onChange={chooseSchedule} count={automationCount} onManage={() => openAutomations()} />
+    <>
       <PermissionModePicker value={permissionMode} onChange={choosePermissionMode} {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})} />
       {folder && !sandboxing && <McpChip place={{ request: { folderId: folder.id }, target: folder.target, directory: folder.directory }} readOnly={choosing} />}
-    </ChipPlaceContext.Provider>
+      <AutomationPicker value={schedule} onChange={chooseSchedule} count={automationCount} onManage={() => openAutomations()} />
+    </>
   )
 
   // Both send paths require a resolved sandbox. Only a deliberate host selection can omit it.
@@ -438,12 +439,12 @@ export function NewThreadView(): JSX.Element {
                         type="button"
                         data-testid="inbox-folder-picker"
                         title={folderTitle(folder, folders)}
-                        className="group/folder inline-flex max-w-[min(28rem,70vw)] cursor-pointer items-baseline gap-1 rounded align-bottom outline-none focus-visible:ring-2 focus-visible:ring-accent/60"
+                        className="-ml-1.5 inline-flex max-w-[min(28rem,70vw)] cursor-pointer items-baseline gap-1.5 rounded-lg px-1.5 align-bottom outline-none transition-colors hover:bg-hover data-[state=open]:bg-hover focus-visible:ring-2 focus-visible:ring-accent/60"
                       >
-                        {/* A worktree's entry has no picture of its own; the project it was cut from has. */}
-                        <ProjectIcon icon={headingProject?.icon} name={headingProject?.name} size="lg" className="self-center text-fg-muted" />
-                        {/* Only the name is underlined: under the picture the dots read as a stray mark. */}
-                        <span className="truncate underline decoration-fg-subtle decoration-dotted decoration-2 underline-offset-[6px] group-hover/folder:decoration-fg-muted">{folder.name}</span>
+                        {/* A worktree's entry has no picture of its own; the project it was cut from has. A built-in
+                            picture leaves its tint to the lists, where it tells projects apart. */}
+                        <ProjectIcon icon={headingIcon} name={headingProject?.name} size="lg" className="self-center text-fg-muted" />
+                        <span className="truncate">{folder.name}</span>
                         <ChevronDown className="h-4 w-4 shrink-0 self-center text-fg-subtle" />
                       </button>
                     </DropdownMenuTrigger>
@@ -509,13 +510,13 @@ export function NewThreadView(): JSX.Element {
             onAgentChange={chooseAgent}
             onModelChange={chooseModel}
             onRetryOptions={() => void loadOptions({ folderId: folder.id }, true)}
-            placeholder={schedule ? 'Describe what every run should do' : 'Describe what you want to build or change'}
+            placeholder={schedule ? 'Describe what every run should do' : agent === 'plan' ? 'Describe what you want planned' : 'Describe what you want to build or change'}
             scheduled={schedule ? { label: 'Schedule', title: `Save as an automation: ${automationScheduleLabel(schedule)}` } : undefined}
             disabled={otherProject}
             sendBlocked={Boolean(problem) || (sandboxing && (!agent || !model))}
             commands={commands}
-            // The strip under the box is there for every folder: whether it runs on a schedule, and in a Git folder where it runs.
-            // The schedule comes first so that it keeps its place when Git's answer adds the rest.
+            // The line under the box is there for every folder; in a Git folder it also says where the thread works, at the
+            // left, so nothing at the right moves when Git answers.
             footer={git && !(sandboxing && (locked || needsDestination)) ? (
               <WorktreeBar
                 info={git}
@@ -540,9 +541,7 @@ export function NewThreadView(): JSX.Element {
                 {pickers}
               </WorktreeBar>
             ) : (
-              <ComposerBar testId="thread-bar" className="justify-start">
-                <div className="flex min-w-0 items-center gap-1">{pickers}</div>
-              </ComposerBar>
+              <ComposerBar testId="thread-bar" end={pickers} />
             )}
             onSend={async (text, { background, ...attachments } = {}) => {
               if (!agent || !model) return
@@ -590,7 +589,7 @@ export function NewThreadView(): JSX.Element {
               )}
               {(!git || locked || needsDestination) && (
                 <Button type="button" size="sm" variant="secondary" data-testid="sandbox-use-host" onClick={() => setWhere({ page, folderId, mode: 'current', base: null, branch: '' })}>
-                  Use current directory
+                  Use this folder
                 </Button>
               )}
             </div>

@@ -120,10 +120,13 @@ describe('MCP in the Inbox views', () => {
     await render({ ...baseApi, chat: { ...chat, mcp, setMcp: vi.fn(async () => undefined) } })
     await vi.waitFor(() => expect(chip()).not.toBeNull())
     expect(chip()?.getAttribute('aria-label')).toBe('MCP servers: 2 connected')
-    // It sits in the status line under the box, not in the box's toolbar, and says what it counts.
+    // It sits in the status line under the box, not in the box's toolbar, and only as a plug while all is well.
     expect(q('[data-testid="chat-composer"]')!.contains(chip())).toBe(false)
     expect(q('[data-testid="chat-status-line"]')!.contains(chip())).toBe(true)
-    expect(chip()?.textContent).toBe('2 MCP')
+    expect(chip()?.textContent).toBe('')
+    // The branch leads the line; how the thread runs is at its right.
+    expect(q('[data-testid="chat-status-line"]')!.firstElementChild?.textContent).toBe('main')
+    expect(q('[data-testid="chat-status-line"]')!.lastElementChild!.contains(chip())).toBe(true)
     expect(mcp).toHaveBeenCalledWith({ threadId: 'ses_one' })
     await vi.waitFor(() => expect(q('[data-kind="mcp"]')).not.toBeNull())
     expect(q('[data-kind="mcp"]')?.textContent).toBe('demo_math')

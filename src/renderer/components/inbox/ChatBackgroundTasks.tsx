@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { AlertTriangle, Image, Layers, RefreshCw, Terminal, X } from 'lucide-react'
 import { ElapsedTime } from '@/components/ElapsedTime'
-import { useChipClass } from '@/components/inbox/composer-toolbar'
+import { useChipClass, useComposerSize } from '@/components/inbox/composer-toolbar'
 import { useBackgroundTasks, type BackgroundTasks } from '@/components/inbox/use-background-tasks'
 import { cn } from '@/lib/utils'
 import { windowSettings } from '@/lib/window-settings'
@@ -19,7 +19,7 @@ const KINDS = {
 
 /**
  * The tasks OpenCode is running for this thread and its subagents, other than the subagents themselves, as a chip of the status line under the message
- * box: a live dot and how many are running ("2 running"). It opens their list as a card above it, each with how long
+ * box: a live dot and how many are running ("2 running", only the number in a tight box). It opens their list as a card above it, each with how long
  * it has been going. Nothing is drawn while there are none.
  */
 export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; watched?: BackgroundTasks }): JSX.Element | null {
@@ -30,6 +30,7 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
   const [hideUnavailable, setHideUnavailable] = useState(unavailableHidden)
   const listId = useId()
   const chip = useChipClass()
+  const size = useComposerSize()
   const rootRef = useRef<HTMLDivElement>(null)
   // The card closes on a press outside it or on Escape, as the status line's menus do.
   useEffect(() => {
@@ -56,7 +57,7 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
   if (unavailable && tasks.length === 0 && hideUnavailable) return null
   if (!unavailable && tasks.length === 0 && !open) return null
   const summary = unavailable ? 'Background task status unavailable' : `${tasks.length} background ${tasks.length === 1 ? 'task' : 'tasks'} running`
-  const short = unavailable ? (tasks.length > 0 ? `${tasks.length} last seen` : 'Tasks unknown') : `${tasks.length} running`
+  const short = unavailable ? (tasks.length > 0 ? `${tasks.length} last seen` : 'Tasks unknown') : size === 'tight' ? String(tasks.length) : `${tasks.length} running`
   // What is running, so that the closed chip says more than a number.
   const preview = !unavailable ? tasks.map((task) => task.title).join(', ') : ''
   return (

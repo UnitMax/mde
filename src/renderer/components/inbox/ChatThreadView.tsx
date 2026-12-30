@@ -18,6 +18,7 @@ import { ChatPendingView } from '@/components/inbox/ChatPendingView'
 import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
 import { ChatQuoteButton } from '@/components/inbox/ChatQuoteButton'
 import { ChatQuoteMarks } from '@/components/inbox/ChatQuoteMarks'
+import { ThreadBranchChip } from '@/components/inbox/ThreadBranchChip'
 import { SideChatMarks } from '@/components/inbox/SideChatMarks'
 import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import type { DraftQuote, QuoteSource } from '@/components/inbox/ChatQuotePairs'
@@ -929,10 +930,12 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           onDismissSuggestion={() => dismissSuggestion(thread.id)}
           onQuotesChange={setDraftQuotes}
           onRevealQuote={revealDraftQuote}
-          status={<>
+          place={<>
+            {thread.sandbox ? <SandboxChip key={`sandbox:${thread.id}`} thread={thread} /> : <ThreadBranchChip thread={thread} />}
             {/* A stopped sandbox runs nothing, and its tasks cannot be read: the chip would only say "Tasks unknown". */}
             {!gate.shut && <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />}
-            {thread.sandbox && <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />}
+          </>}
+          status={<>
             <PermissionModePicker
               value={thread.permissionMode ?? 'default'}
               {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})}

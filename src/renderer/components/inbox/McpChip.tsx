@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, LoaderCircle, Plug } from 'lucide-react'
+import { LoaderCircle, Plug } from 'lucide-react'
 import { MDE_MCP_SERVER_NAME } from '@shared/mde-mcp'
 import type { ChatMcpServer, ChatMessage } from '@shared/types'
 import {
@@ -11,8 +11,7 @@ import {
   DropdownMenuSwitchItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useChipClass, useChipPlace, useComposerSize } from '@/components/inbox/composer-toolbar'
-import { atLeast } from '@/lib/composer-size'
+import { useChipClass, useChipPlace } from '@/components/inbox/composer-toolbar'
 import {
   callCountLabel,
   mcpAuthCommand,
@@ -20,20 +19,11 @@ import {
   mcpKey,
   mcpStatusLabel,
   mcpSummary,
-  type McpTone,
   type McpUse,
 } from '@/lib/mcp'
 import { cn } from '@/lib/utils'
 import { useInboxMcp, type McpPlace } from '@/store/inbox-mcp'
 import { useWorkspace } from '@/store/workspace'
-
-const TONE_DOT: Record<McpTone, string> = {
-  danger: 'bg-danger',
-  warn: 'bg-warn',
-  busy: 'bg-accent motion-safe:animate-pulse',
-  ok: 'bg-ok',
-  idle: 'bg-fg-subtle',
-}
 
 const STATUS_DOT: Record<ChatMcpServer['status'], string> = {
   connected: 'bg-ok',
@@ -132,8 +122,8 @@ function Row({
 }
 
 /**
- * The MCP servers OpenCode has for this folder or thread, as a plug in the composer's toolbar: how many are
- * connected, and a dot for the worst state. Opening it lists them with a switch each, like the OpenCode TUI's list.
+ * The MCP servers OpenCode has for this folder or thread, as a plug in the line under the message
+ * box, which says in words when one failed or needs a sign-in. Opening it lists them with a switch each, like the OpenCode TUI's list.
  * A switch connects or disconnects the server for the running OpenCode; nothing in OpenCode's configuration changes.
  * Nothing is shown while OpenCode has no MCP server for the place.
  */
@@ -154,7 +144,6 @@ export function McpChip({
   /** False when older messages that are not loaded may hold more calls. */
   complete?: boolean
 }): JSX.Element | null {
-  const size = useComposerSize()
   const chipPlace = useChipPlace()
   const chip = useChipClass()
   const key = mcpKey(place.target, place.directory)
@@ -176,9 +165,6 @@ export function McpChip({
     [servers, busy],
   )
   if (!entry || servers.length === 0) return null
-  const counted = atLeast(size, chipPlace === 'status' ? 'narrow' : 'medium')
-  const alert = summary.tone === 'danger' || summary.tone === 'warn'
-  const Icon = alert ? AlertTriangle : Plug
   const toggle = (server: string, enabled: boolean): void => {
     void setEnabled(place, server, enabled).then(() => {
       const now = useInboxMcp.getState().entries[key]?.servers.find((item) => item.name === server)
@@ -189,20 +175,26 @@ export function McpChip({
     <>
       <DropdownMenu onOpenChange={(open) => { if (open) void load(place, true) }}>
         <DropdownMenuTrigger asChild>
-          {/* The plug wears the worst state as a badge, so it shows at any width; the count joins it when there is room. */}
+          {/* Only a plug while all is well: how many there are is in the tooltip. A server that needs help is said in words, at any width. */}
           <button
             type="button"
             aria-label={summary.description}
             title={summary.description}
             data-testid="chat-mcp-chip"
             data-tone={summary.tone}
-            className={cn(chip, 'shrink-0', counted ? (chipPlace === 'status' ? 'px-1.5' : 'px-2') : chipPlace === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0')}
+            className={cn(
+              chip,
+              'shrink-0',
+              summary.alert ? (chipPlace === 'status' ? 'px-1.5' : 'px-2') : chipPlace === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0',
+              summary.tone === 'danger' && 'text-danger hover:text-danger data-[state=open]:text-danger',
+              summary.tone === 'warn' && 'text-warn hover:text-warn data-[state=open]:text-warn',
+            )}
           >
             <span className="relative flex">
-              <Icon aria-hidden="true" className={cn(chipPlace === 'status' ? 'h-3.5 w-3.5' : 'h-4 w-4', summary.tone === 'danger' && 'text-danger', summary.tone === 'warn' && 'text-warn')} />
-              <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full ring-[1.5px]', chipPlace === 'status' ? 'ring-bg' : 'ring-elevated', TONE_DOT[summary.tone])} />
+              <Plug aria-hidden="true" className={chipPlace === 'status' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />
+              {summary.tone === 'busy' && <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full bg-accent ring-[1.5px] motion-safe:animate-pulse', chipPlace === 'status' ? 'ring-bg' : 'ring-elevated')} />}
             </span>
-            {counted && <span className="tabular-nums">{chipPlace === 'status' ? `${summary.label} MCP` : summary.label}</span>}
+            {summary.alert && <span className="whitespace-nowrap tabular-nums">{summary.alert}</span>}
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" sideOffset={8} className="w-80" data-testid="chat-mcp-menu">

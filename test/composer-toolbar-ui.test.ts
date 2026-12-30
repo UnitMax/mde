@@ -99,17 +99,19 @@ describe('the agent switch', () => {
     createElement(AgentPicker, { agents: list, value, onChange })
   const checked = (): HTMLElement | null => q('[data-testid="chat-agent-picker"] [aria-checked="true"]')
 
-  it('shows Build and Plan as segments with names while there is room, then only their icons', async () => {
+  it('shows Build and Plan as words while there is room, then only the one in use', async () => {
     for (const size of ['wide', 'medium', 'narrow'] as const) {
       await at(size, chip())
       expect(q('[data-testid="chat-agent-picker"]')?.textContent).toBe('BuildPlan')
       expect(checked()?.textContent).toBe('Build')
     }
-    await at('tight', chip('plan'))
-    expect(q('[data-testid="chat-agent-picker"]')?.textContent).toBe('')
-    expect(checked()?.getAttribute('aria-label')).toBe('Plan')
-    expect(checked()?.getAttribute('title')).toBe('Plan: Plans')
+    const onChange = vi.fn()
+    await at('tight', chip('plan', onChange))
+    expect(q('[data-testid="chat-agent-picker"]')?.textContent).toBe('Plan')
+    expect(checked()?.getAttribute('title')).toBe('Plan. Click for Build')
     expect(q('[data-testid="chat-agent-picker"]')?.getAttribute('title')).toContain('Shift+Tab')
+    await act(async () => checked()!.click())
+    expect(onChange).toHaveBeenCalledWith('build')
   })
 
   it('switches with one click, and a click on the agent in use does nothing', async () => {
@@ -163,12 +165,18 @@ describe('where the focus goes when a toolbar menu closes', () => {
 describe('the context meter', () => {
   const meter = (patch: Partial<ContextUsage> = {}): ReactElement => createElement(ContextMeter, { usage: usage(patch) })
 
-  it('says how full the window is in words when it sits in the status line', async () => {
-    await at('wide', createElement(ChipPlaceContext.Provider, { value: 'status' }, meter()))
-    expect(q('[data-testid="chat-context-ring"]')).not.toBeNull()
-    expect(q('[data-testid="chat-context-meter"]')?.textContent).toBe('11% context')
-    await at('wide', createElement(ChipPlaceContext.Provider, { value: 'status' }, meter({ limit: null, ratio: null })))
-    expect(q('[data-testid="chat-context-meter"]')?.textContent).toBe('21.3K tokens')
+  it('says how full the window is only once it fills up', async () => {
+    const status = (element: ReactElement): ReactElement => createElement(ChipPlaceContext.Provider, { value: 'status' }, element)
+    await at('wide', status(meter()))
+    expect(q('[data-testid="chat-context-meter"]')?.textContent).toBe('')
+    for (const size of SIZES) {
+      await at(size, status(meter({ ratio: 0.86, tone: 'warn' })))
+      expect(q('[data-testid="chat-context-ring"]')).not.toBeNull()
+      expect(q('[data-testid="chat-context-meter"]')?.textContent).toBe('86% full')
+    }
+    await at('wide', status(meter({ limit: null, ratio: null })))
+    expect(q('[data-testid="chat-context-meter"]')?.textContent).toBe('')
+    expect(q('[data-testid="chat-context-meter"]')?.getAttribute('aria-label')).toBe('Context: 21.3K tokens used')
   })
 
   it('is a small ring at every size, with the count in its label', async () => {
@@ -211,17 +219,15 @@ describe('the MCP chip', () => {
   })
   const chip = (): ReactElement => createElement(McpChip, { place: { request: { folderId: 'f' }, target: { kind: 'native' }, directory: '/home/me/size-test' } })
 
-  it('shows the count next to the plug while there is room, and the status badge at every size', async () => {
+  it('says that a server failed at every size', async () => {
     await at('wide', chip())
     await vi.waitFor(() => expect(q('[data-testid="chat-mcp-chip"]')).not.toBeNull())
-    expect(q('[data-testid="chat-mcp-chip"]')?.textContent).toBe('1/2')
     for (const size of SIZES) {
       await at(size, chip())
       const trigger = q('[data-testid="chat-mcp-chip"]')!
-      expect(trigger.textContent).toBe(size === 'wide' || size === 'medium' ? '1/2' : '')
+      expect(trigger.textContent).toBe('1 failed')
       expect(trigger.getAttribute('aria-label')).toBe('MCP servers: 1 connected, 1 failed')
       expect(trigger.getAttribute('data-tone')).toBe('danger')
-      expect(trigger.querySelector('.bg-danger')).not.toBeNull()
     }
   })
 })

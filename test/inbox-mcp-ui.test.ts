@@ -104,17 +104,17 @@ describe('the MCP chip', () => {
     expect(q('[data-testid="chat-mcp-chip"]', missing)).toBeNull()
   })
 
-  it('counts the connected servers and says so to a screen reader', async () => {
+  it('is only its plug while every server is well, with the count in its label', async () => {
     await chip()
     expect(trigger().getAttribute('aria-label')).toBe('MCP servers: 2 connected')
     expect(trigger().getAttribute('data-tone')).toBe('ok')
-    expect(text(trigger())).toBe('2')
+    expect(text(trigger())).toBe('')
   })
 
-  it('shows connected out of all when some are switched off', async () => {
+  it('stays quiet when servers are switched off, which was asked for', async () => {
     servers = [server('demo_display', 'disabled'), server('demo_math')]
     await chip()
-    expect(text(trigger())).toContain('1/2')
+    expect(text(trigger())).toBe('')
     expect(trigger().getAttribute('aria-label')).toBe('MCP servers: 1 connected, 1 disabled')
   })
 
@@ -140,7 +140,7 @@ describe('the MCP chip', () => {
     expect(row('demo_math')?.getAttribute('aria-checked')).toBe('false')
     expect(text(row('demo_math'))).toContain('Disabled')
     expect(row('demo_display')?.getAttribute('aria-checked')).toBe('true')
-    expect(text(trigger())).toContain('1/2')
+    expect(trigger().getAttribute('aria-label')).toBe('MCP servers: 1 connected, 1 disabled')
     expect(text(q('[role="status"]'))).toBe('demo_math: Disabled')
 
     await click(row('demo_math'))
@@ -177,12 +177,12 @@ describe('the MCP chip', () => {
     expect(row('demo_math')?.getAttribute('aria-checked')).toBe('true')
   })
 
-  it('shows a failed server with its reason, a warning mark, and a switch that tries again', async () => {
+  it('shows a failed server in words, with its reason and a switch that tries again', async () => {
     servers = [server('demo_math'), server('broken', 'failed', 'spawn broken ENOENT')]
     await chip()
     expect(trigger().getAttribute('data-tone')).toBe('danger')
     expect(trigger().getAttribute('aria-label')).toContain('1 failed')
-    expect(trigger().querySelector('svg.lucide-triangle-alert, svg.lucide-alert-triangle')).not.toBeNull()
+    expect(text(trigger())).toBe('1 failed')
     await open()
     expect(text(row('broken'))).toContain('Failed')
     expect(text(row('broken'))).toContain('spawn broken ENOENT')

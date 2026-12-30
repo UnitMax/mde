@@ -9,7 +9,7 @@ can start a thread.
 **Live view** (F8, or the last button under the thread list) shows all agents at work at once, as a scene. In Storm
 every thread is a cloud and every tool call a bolt of lightning; in Night City threads are towers that grow with what is
 done. The clapperboard button changes the scene; click a thread's name to open it.
-To run something again and again, pick a schedule from the **Run once** menu under the new-thread message box
+To run something again and again, pick a schedule from the calendar menu under the new-thread message box
 (every hour, every day at 9:00, weekdays, or your own): sending then saves an automation that starts a new
 thread each time, while MDE is open; a run missed while it was closed is made up once. The calendar-clock
 button under the thread list shows what runs when and how each run went, and is where you make, change, pause and

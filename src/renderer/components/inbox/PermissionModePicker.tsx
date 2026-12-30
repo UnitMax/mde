@@ -33,9 +33,9 @@ export function permissionModeTone(mode: ThreadPermissionMode): string | undefin
 }
 
 /**
- * How much a thread's agent may do without asking, a chip in the box's toolbar. On the new-thread page it only picks;
+ * How much a thread's agent may do without asking, a chip in the line under the box. On the new-thread page it only picks;
  * in a thread it changes the running thread, which OpenCode applies at the agent's next step. The default mode is a
- * quiet shield, and any other mode shows its name when there is room.
+ * quiet shield, and any other mode shows its name.
  */
 export function PermissionModePicker({
   value,
@@ -43,6 +43,7 @@ export function PermissionModePicker({
   running = false,
   disabled = false,
   unavailable,
+  named = false,
   className,
 }: {
   value: ThreadPermissionMode
@@ -53,6 +54,8 @@ export function PermissionModePicker({
   disabled?: boolean
   /** Modes that cannot be chosen here, with the reason the menu shows in their place. */
   unavailable?: Partial<Record<ThreadPermissionMode, string>>
+  /** Say the mode in words even when it is the default one. */
+  named?: boolean
   className?: string
 }): JSX.Element {
   const size = useComposerSize()
@@ -64,8 +67,9 @@ export function PermissionModePicker({
   const tone = permissionModeTone(value)
   const place = useChipPlace()
   const chip = useChipClass()
-  // The status line names the mode whenever there is room; the toolbar only names one that is not the default.
-  const label = place === 'status' ? atLeast(size, 'narrow') : value !== 'default' && atLeast(size, 'medium')
+  // Under a message box the default mode is only its shield: a word there means that something is not as usual, and a
+  // mode in which nothing asks keeps its word at every width. A chip among named ones (`named`) always says its mode.
+  const label = named || (value !== 'default' && (tone !== undefined || atLeast(size, 'narrow')))
   const description = `Permissions: ${active.label}. ${active.description}`
 
   const choose = (mode: ThreadPermissionMode): void => {
@@ -107,7 +111,7 @@ export function PermissionModePicker({
           title={description}
           data-testid="permission-mode-picker"
           data-mode={value}
-          className={cn(chip, 'shrink-0', label ? (place === 'status' ? 'px-1.5' : 'px-2') : place === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0', className)}
+          className={cn(chip, 'shrink-0', label ? (place === 'status' ? 'px-1.5' : 'px-2') : place === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0', value !== 'default' && 'text-fg', tone && cn(tone, 'hover:text-warn data-[state=open]:text-warn'), className)}
         >
           <Icon aria-hidden className={cn(place === 'status' ? 'h-3.5 w-3.5 shrink-0' : 'h-4 w-4 shrink-0', tone)} />
           {label && <span className="truncate">{active.label}</span>}

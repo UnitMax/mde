@@ -1,6 +1,6 @@
 import * as React from 'react'
 import * as DropdownMenuPrimitive from '@radix-ui/react-dropdown-menu'
-import { Check } from 'lucide-react'
+import { Check, ChevronRight } from 'lucide-react'
 import { quietCloseFocus } from '@/lib/input-modality'
 import { cn } from '@/lib/utils'
 import { MENU_SEPARATOR_CLASS } from './menu-separator'
@@ -67,6 +67,37 @@ export const DropdownMenuItem = React.forwardRef<
   />
 ))
 DropdownMenuItem.displayName = DropdownMenuPrimitive.Item.displayName
+
+export const DropdownMenuSub = DropdownMenuPrimitive.Sub
+
+export const DropdownMenuSubTrigger = React.forwardRef<
+  React.ElementRef<typeof DropdownMenuPrimitive.SubTrigger>,
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubTrigger>
+>(({ className, children, ...props }, ref) => (
+  <DropdownMenuPrimitive.SubTrigger ref={ref} className={cn(MENU_ROW_CLASS, className)} {...props}>
+    {children}
+    <ChevronRight aria-hidden className="ml-auto" />
+  </DropdownMenuPrimitive.SubTrigger>
+))
+DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayName
+
+export const DropdownMenuSubContent = React.forwardRef<
+  React.ElementRef<typeof DropdownMenuPrimitive.SubContent>,
+  React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.SubContent>
+>(({ className, ...props }, ref) => (
+  <DropdownMenuPrimitive.Portal>
+    <DropdownMenuPrimitive.SubContent
+      ref={ref}
+      // As a right-click menu's: clear of the menu it opens from, with its first row level with the row that opened it.
+      sideOffset={8}
+      alignOffset={-6}
+      collisionPadding={MENU_EDGE}
+      className={cn(MENU_SURFACE_CLASS, MENU_PADDING_CLASS, 'min-w-[11rem] max-w-[var(--radix-dropdown-menu-content-available-width)]', className)}
+      {...props}
+    />
+  </DropdownMenuPrimitive.Portal>
+))
+DropdownMenuSubContent.displayName = DropdownMenuPrimitive.SubContent.displayName
 
 /** What a row says at its end: a key, a time, a count. */
 export function DropdownMenuHint({ children, className }: { children: React.ReactNode; className?: string }): JSX.Element {

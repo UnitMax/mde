@@ -325,8 +325,8 @@ describe('Starting threads in the background', () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ draftId: 'drf_tree', worktree: { base: 'feature/login', branch: 'topic/x' } }))
     expect(page_().opened).toBe(false)
     expect(q('[data-testid="inbox-draft-drf_tree"]')).toBeNull()
-    expect(q('[data-testid="worktree-mode-picker"]')?.textContent).toBe('New worktree')
-    expect(q('[data-testid="worktree-branch-picker"]')?.textContent).toBe('From feature/login')
+    expect(q('[data-testid="worktree-mode-picker"]')?.textContent).toBe('New worktree from feature/login')
+    await openMenu(q('[data-testid="worktree-mode-picker"]')!)
     expect((q('[data-testid="worktree-branch-name"]') as HTMLInputElement).value).toBe('')
     await setMessageText(messageInput(document.body), 'Another task')
     expect(kept.get(keyOf())?.choice?.worktree).toEqual({ base: 'feature/login' })
@@ -460,6 +460,8 @@ describe('How a draft would start', () => {
   describe('in a new worktree', () => {
     const modePicker = (): HTMLElement | null => q('[data-testid="worktree-mode-picker"]')
     const branchPicker = (): HTMLElement | null => q('[data-testid="worktree-branch-picker"]')
+    /** The branch and the name are in the menu of the place. */
+    const openPlace = async (): Promise<void> => { if (!branchPicker()) await openMenu(modePicker()!) }
     const branchName = (): HTMLInputElement => q('[data-testid="worktree-branch-name"]') as HTMLInputElement
 
     it('is remembered with the draft once chosen, with the branch it is cut from and the name typed', async () => {
@@ -483,8 +485,8 @@ describe('How a draft would start', () => {
       })
       await vi.waitFor(() => expect(kept.get('draft:drf_first')?.choice?.worktree).toEqual({ base: 'feature/login', branch: 'topic/' }))
       // Back in the folder itself, the draft says so.
-      await openMenu(modePicker()!)
-      await chooseItem('Current directory')
+      await openPlace()
+      await chooseItem('This folder')
       await vi.waitFor(() => expect(kept.get('draft:drf_first')?.choice).toEqual({ agent: 'build', model }))
     })
 
@@ -494,10 +496,11 @@ describe('How a draft would start', () => {
       await render(withSidebar())
       await vi.waitFor(() => expect(q('[data-testid="inbox-draft-worktree-drf_tree"]')).not.toBeNull())
       expect(q('[data-testid="inbox-draft-worktree-drf_tree"]')?.getAttribute('title')).toContain('feature/login')
-      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('Current directory'))
+      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('main'))
       await act(async () => q('[data-testid="inbox-draft-drf_tree"]')!.click())
-      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('New worktree'))
-      expect(branchPicker()?.textContent).toBe('From feature/login')
+      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('topic/x from feature/login'))
+      await openPlace()
+      expect(branchPicker()?.textContent).toBe('Fromfeature/login')
       expect(branchName().value).toBe('topic/x')
       await vi.waitFor(() => expect(text()).toBe('Try it on a branch'))
       // Sending starts the thread there.
@@ -514,9 +517,9 @@ describe('How a draft would start', () => {
       await render(withSidebar())
       await vi.waitFor(() => expect(q('[data-testid="inbox-draft-drf_tree"]')).not.toBeNull())
       await act(async () => q('[data-testid="inbox-draft-drf_tree"]')!.click())
-      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('New worktree'))
+      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('New worktree from main'))
       await act(async () => q('[data-testid="inbox-new-thread-button"]')!.click())
-      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('Current directory'))
+      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('main'))
       expect(kept.get('draft:drf_tree')?.choice?.worktree).toEqual({ base: 'main' })
     })
 
@@ -526,7 +529,7 @@ describe('How a draft would start', () => {
       await render(withSidebar())
       await vi.waitFor(() => expect(q('[data-testid="inbox-draft-drf_tree"]')).not.toBeNull())
       await act(async () => q('[data-testid="inbox-draft-drf_tree"]')!.click())
-      await vi.waitFor(() => expect(branchPicker()?.textContent).toBe('From main'))
+      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('New worktree from main'))
     })
 
     it('is dropped when the page is given another folder, whose branches are others', async () => {
@@ -535,10 +538,10 @@ describe('How a draft would start', () => {
       await render(withSidebar())
       await vi.waitFor(() => expect(q('[data-testid="inbox-draft-drf_tree"]')).not.toBeNull())
       await act(async () => q('[data-testid="inbox-draft-drf_tree"]')!.click())
-      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('New worktree'))
+      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('New worktree from feature/login'))
       await pickersReady()
       await act(async () => useInboxChat.getState().setComposer({ folderId: 'fld_docs' }))
-      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('Current directory'))
+      await vi.waitFor(() => expect(modePicker()?.textContent).toBe('main'))
       await vi.waitFor(() => expect(kept.get('draft:drf_tree')).toMatchObject({ folderId: 'fld_docs', choice: { agent: 'build', model } }))
       expect(kept.get('draft:drf_tree')?.choice).not.toHaveProperty('worktree')
     })
@@ -562,22 +565,24 @@ describe('Save as draft', () => {
   const button = (): HTMLButtonElement => q('[data-testid="chat-save-draft"]') as HTMLButtonElement
   const saved = (): HTMLElement | null => q('[data-testid="inbox-draft-saved"]')
 
-  it('is offered with the composer, off until there is something to keep, and says which keys do it', async () => {
+  it('is offered once there is something to keep, and says which keys do it', async () => {
     await render(createElement(InboxThreadView))
+    await pickersReady()
+    expect(button()).toBeNull()
+    await setMessageText(messageInput(document.body), '   ')
+    expect(button()).toBeNull()
+    await setMessageText(messageInput(document.body), 'Fix the login')
     await vi.waitFor(() => expect(button()).not.toBeNull())
     expect(button().getAttribute('aria-label')).toBe('Save as draft')
     expect(button().title).toBe('Save as draft (⌘S)')
-    expect(button().disabled).toBe(true)
-    await setMessageText(messageInput(document.body), '   ')
-    expect(button().disabled).toBe(true)
-    await setMessageText(messageInput(document.body), 'Fix the login')
-    await vi.waitFor(() => expect(button().disabled).toBe(false))
   })
 
   it('says Ctrl where that is the key', async () => {
     useWorkspace.setState({ platform: { platform: 'win32', isWindows: true }, wslAvailable: true })
     await render(createElement(InboxThreadView))
-    await vi.waitFor(() => expect(button().title).toBe('Save as draft (Ctrl+S)'))
+    await pickersReady()
+    await setMessageText(messageInput(document.body), 'Fix the login')
+    await vi.waitFor(() => expect(button()?.title).toBe('Save as draft (Ctrl+S)'))
   })
 
   it('sets what is typed aside, starts a blank page, and says where it went', async () => {
@@ -593,7 +598,7 @@ describe('Save as draft', () => {
     expect(saved()?.getAttribute('role')).toBe('status')
     expect(saved()?.textContent).toContain('Saved as a draft')
     // The blank page is ready to write in, and has nothing to save yet.
-    expect(button().disabled).toBe(true)
+    expect(button()).toBeNull()
   })
 
   it('does the same from the keyboard, with Cmd+S', async () => {
@@ -743,7 +748,7 @@ describe('Sandbox draft destinations', () => {
     })
     kept.set('draft:drf_box', { ...entry, choice: { sandbox } })
     await act(async () => row.click())
-    await vi.waitFor(() => expect(mode()?.textContent).toBe('Sandbox'))
+    await vi.waitFor(() => expect(mode()?.textContent).toBe('New sandbox from feature/login'))
     expect(kept.get(keyOf())?.choice?.sandbox).toEqual(sandbox)
   })
 
@@ -760,9 +765,10 @@ describe('Sandbox draft destinations', () => {
     await chooseItem('feature/login')
     expect(kept.get(keyOf())?.choice?.sandbox).toEqual(sandbox)
     await pressMessageKey(messageInput(document.body), 's', { metaKey: true })
-    await vi.waitFor(() => expect(mode()?.textContent).toBe('Current directory'))
+    await vi.waitFor(() => expect(mode()?.textContent).toBe('main'))
     await act(async () => q('[data-testid="inbox-draft-drf_first"]')!.click())
-    await vi.waitFor(() => expect(mode()?.textContent).toBe('Sandbox'))
+    await vi.waitFor(() => expect(mode()?.textContent).toBe('New sandbox from feature/login'))
+    await openMenu(mode()!)
     expect(q('[data-testid="worktree-branch-picker"]')?.textContent).toContain('feature/login')
     expect(q('[data-testid="sandbox-stack-picker"]')?.textContent).toContain('Go')
     await pressMessageKey(messageInput(document.body), 'Enter', { ctrlKey: true })
@@ -805,6 +811,8 @@ describe('Sandbox draft destinations', () => {
     await pressMessageKey(messageInput(document.body), 'Enter')
     expect(create).not.toHaveBeenCalled()
     expect(kept.get(keyOf())?.choice?.sandbox).toEqual({ existing })
+    expect(mode()?.textContent).toBe('Choose a sandbox')
+    await openMenu(mode()!)
     const picker = q('[data-testid="sandbox-choice"]')!
     expect(picker.textContent).toContain('Choose sandbox')
     await openMenu(picker)
@@ -814,7 +822,7 @@ describe('Sandbox draft destinations', () => {
     expect(create.mock.calls[0]![0].sandbox).toEqual({ base: 'main', stack: 'base' })
   })
 
-  it('keeps a removed project’s draft untargeted until the user chooses the current directory', async () => {
+  it('keeps a removed project’s draft untargeted until the user chooses the folder itself', async () => {
     restore(sandbox, 'fld_removed')
     await render(createElement(InboxThreadView))
     await vi.waitFor(() => expect(problem()?.textContent).toContain('another project'))
@@ -854,7 +862,9 @@ describe('Sandbox draft destinations', () => {
     await render(createElement(InboxThreadView))
     await pickersReady()
     await act(async () => useInboxDrafts.getState().openInSandbox(app.id, existing))
-    await vi.waitFor(() => expect(q('[data-testid="sandbox-joined-branch"]')).not.toBeNull())
+    await vi.waitFor(() => expect(mode()?.getAttribute('title')).toBe('Works in the sandbox on mde/sandbox-test'))
+    await openMenu(mode()!)
+    expect(q('[data-testid="sandbox-joined-branch"]')?.textContent).toBe('Works on mde/sandbox-test.')
     await setMessageText(messageInput(document.body), 'Keep this in the sandbox')
     await act(async () => useInboxChat.getState().setComposer({ folderId: docs.id }))
     expect(problem()?.textContent).toContain('another project')

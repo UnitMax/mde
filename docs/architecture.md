@@ -782,9 +782,9 @@ would start: the agent, the model and, when **New worktree** is chosen, the bran
 the branch name typed so far. Opening the draft brings them back, whatever was chosen last elsewhere;
 a draft written before this, or one whose agent or model OpenCode no longer offers, falls back to the
 last choice made (or the default). A row with a worktree shows a branch icon ("Starts in a new worktree cut from ‹branch›").
-**Save as draft** (the pen button before Send in the new-thread composer, or Cmd+S / Ctrl+S in its
+**Save as draft** (a button before Send in the new-thread composer, or Cmd+S / Ctrl+S in its
 box) sets what was typed aside and shows a blank page, without leaving it; a note under the composer
-says where the draft went and fades after four seconds. It is offered only on the new-thread page and
+says where the draft went and fades after four seconds. The button is there only on the new-thread page and
 only once there is text or a file.
 
 Opening a thread counts it as read (clicking its row, even when it is already the open one, or
@@ -1118,7 +1118,7 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
   keeps the existing sandbox ID or the base branch and stack, including a custom recipe ID. The composer
   saves this choice even while model and Git information is loading. Send, background send and `/goal`
   wait for a valid destination. If a sandbox, branch, recipe or project disappears, the user must select
-  a destination. Switching to the current directory is an explicit choice. Earlier drafts that never
+  a destination. Switching to **This folder** is an explicit choice. Earlier drafts that never
   recorded a sandbox have no destination information to recover.
 - **Running sandboxes.** While any sandbox runs (`sandboxRunning`: any of its containers is up, whether MDE watches
   it or not), a line under the search says how many (`RunningSandboxes.tsx`; only the project's with a project
@@ -1389,12 +1389,12 @@ thread list or the chip's menu) and `SandboxSettings.tsx` (Settings → Sandboxe
 
 
 An automation is a message that starts a new Inbox thread on a schedule. It is made on the New thread page:
-the strip under the message box has a chip (`AutomationPicker` in `AutomationSchedule.tsx`) that says **Run
-once** and offers the schedules in `AUTOMATION_PRESETS` (every 30 minutes, every hour, every 4 hours, every day
+the line under the message box has a chip (`AutomationPicker` in `AutomationSchedule.tsx`), only a calendar icon
+while the message runs once, that offers **Run once** and the schedules in `AUTOMATION_PRESETS` (every 30 minutes, every hour, every 4 hours, every day
 at 9:00, weekdays at 9:00, every Monday at 9:00) and **Custom…**, a dialog with the two kinds of schedule
 there are (`AutomationSchedule` in `src/shared/automations.ts`): at a time of day on chosen days of the week,
-or every so often (5 minutes to 28 days). With a schedule chosen the chip names it in the accent color, the
-heading asks what should run, a line under the strip says what sending will do and when it first runs, and the
+or every so often (5 minutes to 28 days). With a schedule chosen the chip names it, the
+heading asks what should run, a note under the line says what sending will do and when it first runs, and the
 send button is a **Schedule** pill: sending saves the automation (`automations:save`) with the page's folder,
 agent, model, permission mode and worktree base, starts no thread, removes the page's draft and
 leaves a blank page that says when the automation first runs. The choice is per page: the
@@ -1947,27 +1947,29 @@ to three lines, with the same chevron and click on the text to open a long one. 
 still copies the message as written, marks included, and the prompt timeline names a message by what was
 written, not by what it quoted. Q, and the keys of the answers, are in the shortcut list.
 
-**Git worktrees for threads.** The strip under the new-thread composer (`ComposerBar`) always holds the
-schedule chip (**Run once**, see Automations). When the folder is a Git repository it also chooses where the thread runs
-(`WorktreeBar`, which puts that chip first and a divider after it, so the chip keeps its place when Git's
-answer arrives; for a folder without Git, or when Git cannot be asked, the strip holds the chip alone).
-**Current directory**, the default, runs it in the
-folder as it is and shows the folder's current branch (or "Detached HEAD"), read-only; MDE never
-switches a branch. **New worktree** replaces the branch label with a "From ‹branch›" picker: a
+**Git worktrees for threads.** The line under the new-thread composer (`ComposerBar`) says at its left where the
+thread will work, in one chip (`WorktreeBar`), when the folder is a Git repository; without Git the left is empty.
+By default the chip is only the folder's current branch (or "Detached HEAD"). Otherwise it says what will be made:
+"New worktree from main", "login-fix from main", "New sandbox from main", or the sandbox the thread joins. It opens
+one menu with the three places, and the settings of the chosen one right below it, so nothing else stands on the
+page. **This folder**, the default, runs the thread in the folder as it is and closes the menu; MDE never
+switches a branch. **New worktree** has **From**, a submenu with a
 searchable list of local branches and then remote-tracking branches that already exist (for example
-`origin/main`), starting from the current branch, else `main`, `master` or the first local branch.
-Next to it is a **New branch name** field. Left empty, which is the default, MDE names the branch
+`origin/main`), starting from the current branch, else `main`, `master` or the first local branch,
+and **Name**, a text field for the new branch. **Sandbox** has **Use** (a new one or one of the project's), and for a
+new one **From** and **Tools**. While a name is typed, a pointer that moves over the menu does not take the focus.
+Left empty, which is the default, MDE names the branch
 `mde/‹id›`; typed in, the name is used as it is. The page checks the name as you type (plain ASCII
 letters, digits and `. _ - / +`, Git's other branch-name rules, at most 100 characters, and not a
 local branch that exists or one that would sit inside or on top of another, since `feature` and
-`feature/login` cannot both exist) and disables sending while it is invalid. The remote branches are the
+`feature/login` cannot both exist) and disables sending while it is invalid; the chip then says "Check the branch name" in red. The remote branches are the
 remote-tracking refs Git already has, as current as the last fetch; MDE does not fetch by itself. The branch
 picker has a **Fetch** button beside its search field (`git:fetch` with the folder's ID, the same
 `git fetch --all --prune` as the Git graph's), after which the branches are read again; a failure is shown in the
 picker. Opening the picker reaches no network. Every visit and
-every folder change starts in **Current directory**, so a worktree is always a deliberate choice;
+every folder change starts in **This folder**, so a worktree is always a deliberate choice;
 the choice is not remembered between visits, only with a draft, which opens with it again (but not in
-another folder, whose branches differ). The strip is absent when the folder is not a repository or Git cannot
+another folder, whose branches differ). The chip is absent when the folder is not a repository or Git cannot
 be run, and **New worktree** is disabled in a repository with no branches yet. The renderer asks
 for the branches with `inbox:git-info` (a folder ID) and starts the thread with
 `chat:create { …, worktree: { base, branch? } }`; it never names a path.
@@ -1999,8 +2001,7 @@ real folders first and a **Worktrees** group below them. A worktree shows its br
 WORKTREE tag and "Based on ‹base branch› in ‹original folder›", which is the Inbox folder with the
 repository's directory, or that directory's last segment once the folder has been removed. The
 heading reads `‹folder› · ‹branch›` and its tooltip names the same. Choosing one starts threads in
-it: the strip shows "Worktree" instead of the where-to-run choice (the branch it is on is still
-shown), no worktree request is sent, and the thread runs in that directory with the folder's
+it: the chip shows the branch behind a worktree icon and opens nothing, no worktree request is sent, and the thread runs in that directory with the folder's
 worktree record, so the header marker, the delete dialog and forks behave as for the thread that made
 it. A worktree cannot be cut from a worktree: the main process refuses a `worktree` request for such
 a folder. Worktree folders have their own limit of 100, apart from the 200 real folders, so a run of
@@ -2811,10 +2812,9 @@ reason. A script's calls to MCP servers get a row of their own (see **MCP server
 **MCP servers.** OpenCode can be given MCP servers (programs or remote services that offer tools to the
 model) in its configuration. MDE shows the ones OpenCode lists for the folder or thread, and connects or
 disconnects them as OpenCode's terminal UI does; it never reads, writes or starts one itself. A plug
-icon in the status line under a thread's message box, and in the strip under the new-thread box (`McpChip`), wears a
-badge for the worst state: a failed server or one that needs a sign-in (both with a warning icon instead
-of the plug), one still connecting, or all well. Next to it is how many servers are connected (`2 MCP`, `1/2 MCP` when
-some are not), which very narrow boxes leave out (see **Composer toolbar**). It is not there when OpenCode lists no server, or is too old to have the list. It opens a
+icon in the line under the message box, of a thread and of the new-thread page (`McpChip`), is all there is while
+the servers are well, with a pulsing dot while one connects. A failed server or one that needs a sign-in is said in
+words and colour at every width (`1 failed`, `1 needs sign-in`). The tooltip has the counts. It is not there when OpenCode lists no server, or is too old to have the list. It opens a
 list with a switch for each server and its state: Connected, Connecting…, Disabled, Failed (with
 OpenCode's error, shortened and stripped of credentials and paths), or Sign-in needed. A switch calls
 OpenCode's runtime connect or disconnect (`POST /api/experimental/mcp/{server}/connect` or
@@ -2859,8 +2859,8 @@ the longest listed server name they start with and drawn the same way (that form
 against a live OpenCode). An `execute` without calls, such as one still being written, stays a plain
 row, and a lookup of a server's tools reads "Looked up demo_math tools".
 
-**Context usage.** Once a step of the conversation has finished, a control in the composer's bottom
-row, left of the send button, shows how full the model's context window is: a small ring that fills
+**Context usage.** Once a step of the conversation has finished, a control at the right end of
+the line under the message box shows how full the model's context window is: a small ring that fills
 (`ContextMeter`), with the token count in its tooltip and label. The count is the newest finished assistant step's own tokens
 (new input, cache read and write, output and reasoning), which is what the conversation held after
 that step; a step that is still streaming has no count yet. The window is the *chosen* model's
@@ -2876,31 +2876,34 @@ step finishes, so until then it reads "Compacted" (see "Compaction" below). It d
 new-thread composer, where nothing has been measured yet.
 
 **Composer toolbar.** The box holds only what is touched while writing: attach and the model on the left,
-the agent switch and Send or Stop on the right (and Save as draft on the new-thread page). The agent switch
-(`AgentPicker`) is two segments, Build and Plan, the one in use raised; further primary agents are in a menu
-at its end that names the one in use. An agent other than Build tints the box's edge with its OpenCode colour,
-or the theme's amber (`--color-warn`) when it has none, as OpenCode draws Plan (`agentTint`); the segment in use
+the agent switch, the microphone and Send or Stop on the right (and Save as draft on the new-thread page once there
+is something to save). The agent switch
+(`AgentPicker`) is two plain words, Build and Plan, the one in use in the stronger text colour; further primary agents
+are in a menu at its end that names the one in use. An agent other than Build tints the box's edge with its OpenCode
+colour, or the theme's amber (`--color-warn`) when it has none, as OpenCode draws Plan (`agentTint`); the word in use
 takes the same colour. The box reaches 16 px past the transcript's column on each side, so its text starts where
 the replies' text does.
 
-What is good to know but not touched while writing is in a **status line** under a thread's box
-(`chat-status-line`): the running background tasks, the sandbox, the permission mode, the MCP servers on the left, the
-context meter on the right. Its chips are a size smaller and say in words what the toolbar would only show as an
-icon (`Ask first`, `2 MCP`, `38% context`): they read `ChipPlaceContext` (`'status'`) and take
-`statusChip` instead of `toolbarChip`. On the new-thread page the permission mode and the MCP chip sit in the
-strip under the box, beside the schedule. The controls
+What is good to know but not touched while writing is in one quiet line under the box (`ComposerBar`), the same for
+a new thread and an open one (`chat-status-line`), so nothing moves when the first message is sent. Its left says
+where the thread works: the place chip on the new-thread page; in a thread the sandbox, or the branch
+(`ThreadBranchChip`, whose menu opens the Git graph and copies the name), then the running background tasks. Its right
+says how it runs: the permission mode, the MCP servers, and the schedule (new thread) or the context meter (thread).
+**What is as usual is only an icon with a tooltip; what was changed or needs attention is said in words**, so a line
+at rest is a branch and three icons. Its chips read `ChipPlaceContext` (`'status'`) and take
+`statusChip` instead of `toolbarChip`. The controls
 are quiet text and icons that take a background only on hover, with no dividers and no borders; a
 chevron shows only while a chip is hovered, focused or open. The model chip is one line in one type size:
-the provider's lettered badge, the model name in medium weight and the effort behind it in the regular,
-quiet tone. The badge (`ProviderMark`, `lib/provider-mark.ts`) is made from the provider's name alone, so
+the provider's lettered badge, the model name in medium weight and the effort behind it in the regular, quiet tone. The badge (`ProviderMark`, `lib/provider-mark.ts`) is made from the provider's name alone, so
 providers someone configured themselves get one too: a camel-cased first word gives two letters
 (`OpenRouter` → `OR`), any other name its first letter (`Anthropic` → `A`); the hue is picked from a fixed
 set by a hash of the name. The tooltip spells out `Provider / Model · Effort`. The toolbar measures its own width
 (`useMeasuredComposerSize`) and every control reads the same size from `ComposerSizeContext`, so a
-narrow box drops labels in one fixed order instead of each control truncating on its own. In the toolbar the
-context meter is always its small ring. Below 410 px the agents' names go (their icons stay, the name is the
-tooltip), and so do the status line's words; the effort goes too. Only the model's
-name is ever cut short, with an ellipsis, as a last resort. Send never hides; its Steer / Queue word
+narrow box drops labels in one fixed order instead of each control truncating on its own. The context
+meter is a small ring, with its share in words ("86% full") once it turns amber or red. Below 410 px only the agent in
+use is named (a click changes to the other one), the effort goes, background tasks are only their number, and a
+permission mode other than full access is only its icon. Failures, full access and a full context keep their words at
+every width. Only the model's and the branch's names are ever cut short, with an ellipsis. Send never hides; its Steer / Queue word
 stays for screen readers when the box has no room to show it.
 
 Focus after a menu: Radix hands the focus back to the button that opened a menu, and the browser then
@@ -3108,9 +3111,9 @@ only when it is in the list for the thread's folder, so a thread cannot reach an
 whose worktree was deleted lists none; an OpenCode without the routes (an untagged 404) lists none either.
 
 **Permission modes.** A thread can run with permissions of its own instead of the OpenCode configuration's
-(`PermissionModePicker`). It is a chip in the status line under a thread's box and in the strip under the new-thread box, before the MCP
-chip (there it only picks; in a thread it changes the running thread), the mode's icon and name (the name goes
-below the narrow size). A sidebar row shows a small mark
+(`PermissionModePicker`). It is a chip in the line under the message box, before the MCP
+chip (on the new-thread page it only picks; in a thread it changes the running thread): only a shield on the default,
+the mode's icon and name otherwise. In a tight box the name goes, except for the two full-access modes. A sidebar row shows a small mark
 for a thread that is not on the default, in the warning colour for the two full-access modes. Every fresh new-thread
 page starts on the default; only a saved draft keeps another mode (`ChatDraftChoice.permissionMode`), and nothing
 is remembered across threads.
@@ -3242,7 +3245,7 @@ hosts within the upload limit, counts the bytes, and logs `allow`/`end` (or `blo
 which the network log marks as "tool reviewer" and the sandbox menu sums in a row of their own, apart from the
 model requests to the same host. A refusal makes the review unavailable with that reason.
 
-**Background tasks.** `ChatBackgroundTasks` is the first chip of the status line under the thread's message box:
+**Background tasks.** `ChatBackgroundTasks` is a chip in the line under the thread's message box, after the branch or sandbox:
 a dot and how many tasks are running ("2 running", their titles in the tooltip). Subagents are left out: they
 have their own count in the thread header, their list and their rows (the thread view still reads them from the same
 list, to tell a subagent that ended without an answer). It opens a card above it that lists

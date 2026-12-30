@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import { FoldVertical, Gauge, LoaderCircle } from 'lucide-react'
 import type { ChatTokens } from '@shared/types'
-import { useChipClass, useChipPlace } from '@/components/inbox/composer-toolbar'
+import { useChipClass } from '@/components/inbox/composer-toolbar'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import {
   formatCost,
@@ -62,7 +62,7 @@ function Ring({ usage, running }: { usage: ContextUsage; running: boolean }): JS
           strokeLinecap="round"
           strokeDasharray={`${circumference * ratio} ${circumference}`}
           className={cn(running && 'motion-safe:animate-pulse')}
-          style={{ stroke: 'var(--meter)' }}
+          style={{ stroke: usage.tone === 'normal' ? 'currentColor' : 'var(--meter)' }}
         />
       )}
     </svg>
@@ -209,17 +209,14 @@ function Details({ usage }: { usage: ContextUsage }): JSX.Element {
 }
 
 /**
- * A control for the composer's toolbar showing how full the model's context window is, as a small ring. It turns
- * amber and then red as the window fills; the count is in its label, and clicking it opens the breakdown.
+ * How full the model's context window is, as a small ring in the line under the message box. As the window fills it
+ * turns amber and then red, and says how full it is; the count is in its label, and clicking it opens the breakdown.
  */
 export function ContextMeter({ usage, running = false, compact }: { usage: ContextUsage; running?: boolean; compact?: ContextCompact }): JSX.Element {
-  const place = useChipPlace()
   const chip = useChipClass()
   const label = describe(usage)
-  // The status line says how full the window is in words beside the ring; the toolbar has room for the ring only.
-  const short = place !== 'status' ? null
-    : usage.compacted ? 'Compacted'
-      : usage.limit && usage.ratio !== null ? `${formatPercent(usage.ratio)} context` : `${formatTokens(usage.used)} tokens`
+  // Only a ring while there is room; once it fills up, it says how full it is.
+  const short = usage.tone !== 'normal' && !usage.compacted && usage.ratio !== null ? `${formatPercent(usage.ratio)} full` : null
   const style = { '--meter': TONE_COLOR[usage.tone] } as CSSProperties
   const tinted = usage.tone === 'normal' ? undefined : { color: 'var(--meter)' }
   // Without a known window there is nothing to fill, so the gauge icon stands in; after a compaction the fold icon
@@ -237,7 +234,7 @@ export function ContextMeter({ usage, running = false, compact }: { usage: Conte
           data-testid="chat-context-meter"
           data-tone={usage.tone}
           style={style}
-          className={cn(chip, 'shrink-0', short ? 'px-1.5' : 'w-7 justify-center px-0')}
+          className={cn(chip, 'shrink-0', short ? 'px-1.5' : 'w-6 justify-center px-0')}
         >
           {gauge}
           {short && <span className="tabular-nums" style={tinted}>{short}</span>}

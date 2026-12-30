@@ -28,6 +28,7 @@ import { ChatQuotePairs, type DraftQuote, type QuoteSource } from '@/components/
 import { ModelPicker } from '@/components/inbox/ModelPicker'
 import { useDictation } from '@/voice/use-dictation'
 import { VoiceCapsule, VoiceStopPill } from '@/voice/VoiceUi'
+import { ComposerBar } from '@/components/inbox/ComposerBar'
 import { ChatSendButton } from '@/components/inbox/ChatSendButton'
 import { ChipPlaceContext, ComposerSizeContext, toolbarChip, useComposerSize, useMeasuredComposerSize } from '@/components/inbox/composer-toolbar'
 import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
@@ -73,12 +74,12 @@ function segmentColor(agent: ChatAgent): string | undefined {
   return agent.id === 'build' ? undefined : agentColor(agent) ?? 'var(--color-warn)'
 }
 
-/** How many agents the switch shows as segments; any more are in a menu at its end. */
+/** How many agents the switch shows as words of their own; any more are in a menu at its end. */
 const AGENT_SEGMENTS = 2
 
 /**
- * The switch between agents in the message box: Build and Plan as two segments, any more agents in a menu at
- * the end that names the one in use. Shift+Tab steps through them all from the message box.
+ * The switch between agents in the message box: Build and Plan as two plain words, the one in use dark, and any more
+ * agents in a menu at the end that names the one in use. Shift+Tab steps through them all from the message box.
  */
 export function AgentPicker({
   agents,
@@ -97,21 +98,23 @@ export function AgentPicker({
   const segments = ordered.slice(0, AGENT_SEGMENTS)
   const more = ordered.slice(AGENT_SEGMENTS)
   const moreCurrent = more.find((agent) => agent.id === value)
-  const named = atLeast(size, 'narrow')
   const segment = (on: boolean): string => cn(
-    'flex h-6 min-w-0 items-center gap-1.5 rounded-md text-[12.5px] transition-colors disabled:pointer-events-none disabled:opacity-50',
-    named ? 'px-2' : 'w-7 justify-center px-0',
-    on ? 'bg-elevated font-medium text-fg shadow-sm ring-1 ring-line' : 'text-fg-muted hover:text-fg',
+    'flex h-7 min-w-0 items-center gap-1 rounded-md px-2 text-[13px] transition-colors disabled:pointer-events-none disabled:opacity-50',
+    on ? 'font-medium text-fg' : 'text-fg-subtle hover:text-fg',
   )
+  // The narrowest box has room for one word: the agent in use, and a click goes on to the other one.
+  const tight = !atLeast(size, 'narrow')
+  const shown = tight ? segments.filter((agent) => agent.id === value) : segments
+  const other = segments.find((agent) => agent.id !== value)
   return (
     <div
       role="radiogroup"
       aria-label="Agent"
       data-testid="chat-agent-picker"
       title={agentKey ? `Agent (${agentKey} to switch)` : 'Agent'}
-      className="flex shrink-0 items-center gap-0.5 rounded-lg bg-hover p-0.5"
+      className="flex shrink-0 items-center"
     >
-      {segments.map((agent) => {
+      {shown.map((agent) => {
         const on = agent.id === value
         return (
           <button
@@ -120,17 +123,19 @@ export function AgentPicker({
             role="radio"
             aria-checked={on}
             aria-label={agent.name}
-            title={agent.description ? `${agent.name}: ${agent.description}` : agent.name}
+            title={tight && other ? `${agent.name}. Click for ${other.name}` : agent.description ? `${agent.name}: ${agent.description}` : agent.name}
             data-testid={`chat-agent-${agent.id}`}
             disabled={disabled}
             // A click must not take the caret out of the message box.
             onMouseDown={(event) => event.preventDefault()}
-            onClick={() => { if (!on) onChange(agent.id) }}
+            onClick={() => {
+              if (!on) onChange(agent.id)
+              else if (tight && other) onChange(other.id)
+            }}
             className={segment(on)}
             style={on ? { color: segmentColor(agent) } : undefined}
           >
-            <AgentIcon id={agent.id} className="h-3.5 w-3.5 shrink-0" />
-            {named && <span className="truncate">{agent.name}</span>}
+            <span className="truncate">{agent.name}</span>
           </button>
         )
       })}
@@ -144,15 +149,10 @@ export function AgentPicker({
               aria-label={moreCurrent ? moreCurrent.name : 'More agents'}
               title={moreCurrent ? moreCurrent.name : 'More agents'}
               data-testid="chat-agent-more"
-              className={cn(segment(Boolean(moreCurrent)), 'group/chip', !moreCurrent && named && 'px-1.5')}
+              className={cn(segment(Boolean(moreCurrent)), !moreCurrent && 'px-1')}
               style={moreCurrent ? { color: segmentColor(moreCurrent) } : undefined}
             >
-              {moreCurrent ? (
-                <>
-                  <AgentIcon id={moreCurrent.id} className="h-3.5 w-3.5 shrink-0" />
-                  {named && <span className="truncate">{moreCurrent.name}</span>}
-                </>
-              ) : null}
+              {moreCurrent && <span className="truncate">{moreCurrent.name}</span>}
               <ChevronDown aria-hidden="true" className="h-3 w-3 shrink-0 opacity-70" />
             </button>
           </DropdownMenuTrigger>
@@ -248,10 +248,12 @@ export interface ChatComposerProps {
   /** Shown directly under the box, above any error; the new-thread page puts its Git bar here. */
   footer?: ReactNode
   /**
-   * The quiet line under the box, for what is good to know about the thread but not touched while writing: the
-   * permissions, the MCP servers, the sandbox. The context meter joins it on the right.
+   * The quiet line under the box, for what is good to know about the thread but not touched while writing. At the
+   * right, how it runs: the permissions and the MCP servers, which the context meter joins.
    */
   status?: ReactNode
+  /** At the left of that line, where the thread works (its branch or sandbox) and what runs in the background. */
+  place?: ReactNode
   /**
    * Why the box cannot be used yet, said quietly in place of its controls (a sandbox that is stopped or starting).
    * The box is disabled meanwhile, and no error or Retry about the models is shown: they load once it is ready.
@@ -324,6 +326,7 @@ export const ChatComposer = forwardRef(function ChatComposer({
   scheduled,
   footer,
   status,
+  place,
   unavailable,
   commands = NO_COMMANDS,
   fileScope,
@@ -1227,15 +1230,14 @@ export const ChatComposer = forwardRef(function ChatComposer({
           onTooLong={() => setError(TOO_LONG)}
         />
         {/*
-          Only what is touched while writing: what to attach and which model on the left, the agent and the way out
-          on the right. What is good to know but not touched (permissions, MCP, context) is in the status line under
-          the box. Every control reads the same width-based size, so a narrow box takes labels away in one fixed
+          Only what is touched while writing: what to attach and which model on the left, the agent, the microphone and
+          the way out on the right. What is good to know but not touched (where it works, permissions, MCP, context) is
+          in the line under the box. Every control reads the same width-based size, so a narrow box takes labels away in one fixed
           order (see lib/composer-size.ts).
         */}
         <ComposerSizeContext.Provider value={toolbarBox}>
           <div ref={toolbarRef} className="flex min-w-0 items-center gap-2 px-2 pb-2">
             <div className="flex min-w-0 flex-1 items-center gap-0.5">
-              {voice.active ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={`Dictate${dictateKey.hint}`} className={iconButton} disabled={disabled || sending || !loaded || voice.inside} onMouseDown={(event) => event.preventDefault()} onClick={voice.toggle}><Mic className="size-4" /></button>}
               {draftKey && <button type="button" aria-label="Attach files" title="Attach files" disabled={disabled || sending || adding || !loaded} className={iconButton} onClick={() => inputRef.current?.click()}><Paperclip className="h-4 w-4" /></button>}
               {unavailable ? (
                 <span data-testid="chat-composer-unavailable" className="flex min-w-0 items-center gap-2 px-2 text-[12.5px] text-fg-muted">
@@ -1273,20 +1275,21 @@ export const ChatComposer = forwardRef(function ChatComposer({
               {options?.status === 'ready' && options.value.agents.length > 1 && (
                 <AgentPicker agents={options.value.agents} value={agent} onChange={onAgentChange} disabled={disabled} />
               )}
-              {onSaveDraft && (
+              {/* Only once there is something to keep. */}
+              {onSaveDraft && canSave && (
                 <button
                   type="button"
                   data-testid="chat-save-draft"
                   aria-label="Save as draft"
                   title={`Save as draft${draftSaveKey.hint}`}
-                  disabled={!canSave}
                   onClick={onSaveDraft}
                   className={iconButton}
                 >
                   <PenLine aria-hidden="true" className="h-4 w-4" />
                 </button>
               )}
-              <span className="w-1.5" aria-hidden="true" />
+              {voice.active ? <VoiceStopPill /> : voice.enabled && <button type="button" aria-label="Dictate" title={`Dictate${dictateKey.hint}`} className={iconButton} disabled={disabled || sending || !loaded || voice.inside} onMouseDown={(event) => event.preventDefault()} onClick={voice.toggle}><Mic className="size-4" /></button>}
+              <span className="w-1" aria-hidden="true" />
               {running && onStop && !voice.inside && !voice.sending && !text.trim() && draft.attachments.length === 0 && quotes.length === 0 ? (
                 <button
                   type="button"
@@ -1315,17 +1318,22 @@ export const ChatComposer = forwardRef(function ChatComposer({
           </div>
         </ComposerSizeContext.Provider>
       </div>
-      {(status || context) && options?.status === 'ready' && (
-        <ComposerSizeContext.Provider value={toolbarBox}>
-          <ChipPlaceContext.Provider value="status">
-            <div data-testid="chat-status-line" className="-mt-0.5 flex min-w-0 items-center gap-0.5 px-2">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5">{status}</div>
-              {context && <ContextMeter usage={context} running={running} compact={compact} />}
-            </div>
-          </ChipPlaceContext.Provider>
-        </ComposerSizeContext.Provider>
-      )}
-      {footer}
+      <ComposerSizeContext.Provider value={toolbarBox}>
+        <ChipPlaceContext.Provider value="status">
+          {(place || status || context) && options?.status === 'ready' && (
+            <ComposerBar
+              testId="chat-status-line"
+              end={<>
+                {status}
+                {context && <ContextMeter usage={context} running={running} compact={compact} />}
+              </>}
+            >
+              {place}
+            </ComposerBar>
+          )}
+          {footer}
+        </ChipPlaceContext.Provider>
+      </ComposerSizeContext.Provider>
       {mcpNotice && (
         <p role="status" data-testid="chat-terminal-mcp-notice" className="px-2 text-xs text-warn">
           {mcpNotice === 'missing'

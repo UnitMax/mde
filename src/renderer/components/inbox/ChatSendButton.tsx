@@ -58,7 +58,7 @@ export function ChatSendButton({ running, delivery, onDeliveryChange, disabled, 
         onClick={onSend}
         data-testid="chat-send"
         data-command={command.name}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-35"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-colors hover:bg-accent-hover disabled:bg-hover disabled:text-fg-subtle"
       >
         {command.icon}
       </button>
@@ -75,7 +75,7 @@ export function ChatSendButton({ running, delivery, onDeliveryChange, disabled, 
         data-testid="chat-send"
         data-scheduled=""
         className={cn(
-          'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent text-[12.5px] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-35',
+          'flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-accent text-[12.5px] font-medium text-accent-fg transition-colors hover:bg-accent-hover disabled:bg-hover disabled:text-fg-subtle',
           labelled ? 'pl-3 pr-3.5' : 'w-8 justify-center',
         )}
       >
@@ -94,7 +94,7 @@ export function ChatSendButton({ running, delivery, onDeliveryChange, disabled, 
         disabled={disabled}
         onClick={onSend}
         data-testid="chat-send"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-35"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent text-accent-fg transition-colors hover:bg-accent-hover disabled:bg-hover disabled:text-fg-subtle"
       >
         {icon}
       </button>

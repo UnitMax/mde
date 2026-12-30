@@ -148,7 +148,7 @@ describe('automation words', () => {
 describe('making an automation on the New thread page', () => {
   it('starts a thread once unless a schedule is chosen', async () => {
     await render()
-    expect(picker().textContent).toBe('Run once')
+    expect(picker().textContent).toBe('')
     expect(picker().hasAttribute('data-scheduled')).toBe(false)
     expect(q('[data-testid="inbox-automation-hint"]')).toBeNull()
     await setMessageText(messageInput(container), 'Check the build')
@@ -174,7 +174,7 @@ describe('making an automation on the New thread page', () => {
     expect(text('[data-testid="inbox-automation-saved"]')).toBe('Automation saved. It first runs today at 9:00. Show it')
     // The next page starts a thread once again.
     expect(useInboxDrafts.getState().page.id).not.toBe('drf_page')
-    expect(picker().textContent).toBe('Run once')
+    expect(picker().textContent).toBe('')
     expect(useWorkspace.getState().selectedInboxThreadId).toBeNull()
     api.automations.list.mockResolvedValue([automation({ id: 'aut_new', text: 'Check the build' })])
     await click('[data-testid="inbox-automation-saved-open"]')
@@ -186,7 +186,7 @@ describe('making an automation on the New thread page', () => {
     await choose('automation-preset-1h')
     expect(picker().textContent).toBe('Every hour')
     await choose('automation-once')
-    expect(picker().textContent).toBe('Run once')
+    expect(picker().textContent).toBe('')
     expect(text('h1')).toContain('What should we build in')
   })
 

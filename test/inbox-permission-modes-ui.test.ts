@@ -85,13 +85,13 @@ describe('Inbox permission modes', () => {
     expect(api.chat.create).toHaveBeenCalledWith(expect.objectContaining({ permissionMode: 'read-only', text: 'Look around' }))
   })
 
-  it('names the default in the thread\'s status line and changes the running thread\'s mode', async () => {
+  it('shows the default as only a shield under the thread\'s box and changes the running thread\'s mode', async () => {
     agentRunning = true
     useWorkspace.setState({ inboxThreads: [thread({ status: 'working' })], selectedInboxThreadId: 'ses_one' })
     await render()
     await vi.waitFor(() => expect(picker()).not.toBeNull())
     expect(picker().dataset.mode).toBe('default')
-    expect(picker().textContent).toBe('Default permissions')
+    expect(picker().textContent).toBe('')
     expect(picker().getAttribute('aria-label')).toBe('Permissions: Default permissions. Your OpenCode settings, global and project.')
     await openPicker()
     expect(document.body.querySelector('[data-testid="permission-mode-menu"]')?.textContent).toContain('A change applies from the agent’s next step.')

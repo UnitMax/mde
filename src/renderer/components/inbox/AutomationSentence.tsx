@@ -131,7 +131,7 @@ export function AutomationSentence({ setup, onChange, scheduleOpen, onToggleSche
         </DropdownMenu>
         <ModelPicker models={ready?.models ?? []} value={model} disabled={!ready} onChange={(next) => onChange({ model: next })} className={cn(CHIP, 'pr-2 [&>svg:last-child]:hidden', modelMissing && '[&_span]:text-danger')} />
         <ChipPlaceContext.Provider value="status">
-          <PermissionModePicker value={setup.permissionMode ?? 'default'} onChange={(mode) => onChange({ permissionMode: mode })} className={CHIP} />
+          <PermissionModePicker value={setup.permissionMode ?? 'default'} onChange={(mode) => onChange({ permissionMode: mode })} named className={CHIP} />
         </ChipPlaceContext.Provider>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

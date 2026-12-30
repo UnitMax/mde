@@ -1,7 +1,7 @@
 import { sandboxStatusLabel, TONE_CLASS, DOT_CLASS } from '@/lib/sandbox-status'
 import { refreshSandboxStatus, useSandboxSummary } from '@/store/sandbox-status'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { ArrowDownToLine, Box, Globe, KeyRound, LayoutList, LoaderCircle, MessageSquarePlus, Play, ShieldAlert, Square, SquareTerminal } from 'lucide-react'
+import { ArrowDownToLine, Globe, KeyRound, LayoutList, LoaderCircle, MessageSquarePlus, Play, ShieldAlert, Square, SquareTerminal } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
 import { type SandboxDecision, type SandboxNetworkEvent, type SandboxQuestion, type SandboxState } from '@shared/sandbox'
 import { SandboxNetworkWarning } from '@/components/inbox/SandboxNetworkWarning'
@@ -9,8 +9,7 @@ import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuSwitchItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { RequestCard } from '@/components/inbox/ChatRequestCards'
 import { bringBackSandbox } from '@/components/inbox/SandboxBringBack'
-import { HoverChevron, useChipClass, useChipPlace, useComposerSize } from '@/components/inbox/composer-toolbar'
-import { atLeast } from '@/lib/composer-size'
+import { HoverChevron, useChipClass } from '@/components/inbox/composer-toolbar'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { notifyActionError } from '@/lib/toasts'
 import { sandboxConnectionAllowable, sandboxConnections, sandboxHostSummaries, type SandboxHostSummary } from '@/lib/sandbox-network'
@@ -494,17 +493,14 @@ export function SandboxMenuContent({
 }
 
 /**
- * Where a sandbox thread runs, as a chip in the message box's toolbar: a box wearing the sandbox's state as a dot,
- * "Sandbox" when there is room, and the count of refused connections. It opens the sandbox menu.
+ * Where a sandbox thread runs, as a chip under the message box, in the place of another thread's branch: the sandbox's
+ * state as a dot, and in words unless it runs, and the count of refused connections. It opens the sandbox menu.
  */
 export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | null {
-  const size = useComposerSize()
-  const place = useChipPlace()
   const chip = useChipClass()
   const model = useSandboxMenu(thread)
   if (!thread.sandbox) return null
   const { state, error, status, refused, busy } = model
-  const labelled = atLeast(size, place === 'status' ? 'narrow' : 'medium')
   const direct = state?.directModel === true
   const description = [
     `Sandbox: ${status.label.toLowerCase()}`,
@@ -523,23 +519,21 @@ export function SandboxChip({ thread }: { thread: InboxThread }): JSX.Element | 
           data-testid="sandbox-chip"
           data-status={state?.status ?? 'stopped'}
           data-direct-model={direct || undefined}
-          className={cn(chip, 'shrink-0', labelled ? (place === 'status' ? 'px-1.5' : 'px-2') : place === 'status' ? 'w-6 justify-center px-0' : 'w-7 justify-center px-0', direct && 'text-danger')}
+          className={cn(chip, direct && 'text-danger')}
         >
-          <span className="relative flex">
-            {state?.status === 'starting' || busy
-              ? <LoaderCircle aria-hidden="true" className={cn(place === 'status' ? 'h-3.5 w-3.5' : 'h-4 w-4', 'motion-safe:animate-spin')} />
-              : <Box aria-hidden="true" className={place === 'status' ? 'h-3.5 w-3.5' : 'h-4 w-4'} />}
-            <span aria-hidden="true" className={cn('absolute -right-0.5 -top-0.5 h-[7px] w-[7px] rounded-full ring-[1.5px]', place === 'status' ? 'ring-bg' : 'ring-elevated', status.dot)} />
-          </span>
-          {labelled && <span>Sandbox</span>}
-          {labelled && direct && (
-            <span className="flex items-center gap-0.5 text-[11px] text-danger" data-testid="sandbox-chip-direct-model">
+          {state?.status === 'starting' || busy
+            ? <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" />
+            : <span aria-hidden="true" className={cn('mx-[3px] h-[7px] w-[7px] shrink-0 rounded-full', status.dot)} />}
+          {/* A running sandbox needs no word for it. */}
+          <span className="truncate">{status.label === 'Running' ? 'Sandbox' : `Sandbox ${status.label.toLowerCase()}`}</span>
+          {direct && (
+            <span className="flex shrink-0 items-center gap-0.5 text-[11px] text-danger" data-testid="sandbox-chip-direct-model">
               <ShieldAlert aria-hidden className="h-3.5 w-3.5" />
               Direct model
             </span>
           )}
-          {labelled && refused > 0 && <span className="tabular-nums text-danger" data-testid="sandbox-chip-refused">{refused}</span>}
-          {labelled && <HoverChevron />}
+          {refused > 0 && <span className="shrink-0 tabular-nums text-danger" data-testid="sandbox-chip-refused">{refused}</span>}
+          <HoverChevron />
         </button>
       </DropdownMenuTrigger>
       <SandboxMenuContent thread={thread} model={model} />
