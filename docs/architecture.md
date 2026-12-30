@@ -3381,13 +3381,13 @@ button keeps its fixed red.
 
 There are twenty-one application themes in two groups, which the Appearance setting lists as Dark and Light with a
 small swatch of each (panel, working area, accent). Dark: Slate, Neutral Dark, Ember, Frost, Moss, Catppuccin Mocha,
-Tokyo Night, Violet, Nord, One Dark, Gruvbox Dark and High contrast. Light: Neutral Light, Classic Light, Cloud Light,
+Tokyo Night, Violet, Steel Blue, One Dark, Gruvbox Dark and High contrast. Light: Neutral Light, Classic Light, Cloud Light,
 Meadow, Blossom, Solarized Light, Catppuccin Latte, Gruvbox Light and High contrast light. The choice is saved with the
 terminal settings; an id that is no longer known falls back to Slate. A theme that is taken away gets a database step
 that moves its users to the closest one left (One Light to Cloud Light, Vitesse Light to Classic Light).
 
-A theme is never named after a trademark of another product. Violet, Classic Light and Cloud Light adapt the palettes of
-Dracula, Visual Studio Code and GitHub; their ids (`dracula`, `vscode-light`, `github-light`) stay, because people's
+A theme is not named after another product. Violet, Steel Blue, Classic Light and Cloud Light adapt the
+palettes of Dracula, Nord, Visual Studio Code and GitHub; their ids (`dracula`, `nord`, `vscode-light`, `github-light`) stay, because people's
 settings hold them, and the credits say where the colors come from.
 
 Neutral Light and Neutral Dark are a pair built on one idea: the conversation is a lit sheet (`bg`) and the panels

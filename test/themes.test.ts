@@ -123,8 +123,8 @@ describe('theme registry', () => {
     })
   })
 
-  it('names no theme after a trademark of another product', () => {
-    for (const theme of APPLICATION_THEMES) expect(theme.label).not.toMatch(/github|vs ?code|visual studio|dracula|t3/i)
+  it('names no theme after another product', () => {
+    for (const theme of APPLICATION_THEMES) expect(theme.label).not.toMatch(/github|vs ?code|visual studio|dracula|\bnord|t3/i)
   })
 
   it('has no two themes that look alike', () => {

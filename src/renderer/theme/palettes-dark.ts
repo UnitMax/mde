@@ -378,7 +378,7 @@ export const DRACULA: ApplicationThemeOption = {
 
 export const NORD: ApplicationThemeOption = {
   id: 'nord',
-  label: 'Nord',
+  label: 'Steel Blue',
   mode: 'dark',
   source: 'nord',
   application: {

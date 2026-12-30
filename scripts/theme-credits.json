@@ -88,13 +88,13 @@
       "key": "nord",
       "name": "Nord",
       "themes": [
-        { "id": "nord", "label": "Nord" }
+        { "id": "nord", "label": "Steel Blue" }
       ],
       "url": "https://github.com/nordtheme/nord",
       "license": "MIT",
       "copyright": "Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)",
       "licenseFile": "themes/nord-LICENSE",
-      "changes": "The Nord palette. The surfaces are a little deeper, the text and grays lighter, some terminal and syntax colors lightened, and the bright terminal colors derived."
+      "changes": "The palette, under a name of MDE's own. The surfaces are a little deeper, the text and grays lighter, some terminal and syntax colors lightened, and the bright terminal colors derived."
     },
     {
       "key": "one-dark",

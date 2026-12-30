@@ -196,7 +196,7 @@ The other themes adapt the color palettes of the projects below, which publish t
 | Gruvbox Light | Gruvbox | https://github.com/morhetz/gruvbox | MIT |
 | Tokyo Night | Tokyo Night | https://github.com/tokyo-night/tokyo-night-vscode-theme | MIT |
 | Violet | Dracula | https://github.com/dracula/dracula-theme | MIT |
-| Nord | Nord | https://github.com/nordtheme/nord | MIT |
+| Steel Blue | Nord | https://github.com/nordtheme/nord | MIT |
 | One Dark | One Dark (Atom) | https://github.com/atom/one-dark-syntax | MIT |
 | Neutral Light | T3 Code | https://github.com/pingdotgg/t3code | MIT |
 | Neutral Dark | T3 Code | https://github.com/pingdotgg/t3code | MIT |
@@ -395,11 +395,11 @@ SOFTWARE.
 
 ### Nord
 
-Themes: Nord
+Themes: Steel Blue
 
 Source: https://github.com/nordtheme/nord
 
-What MDE changed: The Nord palette. The surfaces are a little deeper, the text and grays lighter, some terminal and syntax colors lightened, and the bright terminal colors derived.
+What MDE changed: The palette, under a name of MDE's own. The surfaces are a little deeper, the text and grays lighter, some terminal and syntax colors lightened, and the bright terminal colors derived.
 
 ~~~text
 MIT License (MIT)
