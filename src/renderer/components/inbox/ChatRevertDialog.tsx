@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
+import { withPasteNames } from '@shared/pasted-text'
 import type { ChatMessage } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -75,7 +76,7 @@ export function ChatRevertDialog({
             className="line-clamp-4 whitespace-pre-wrap break-words rounded-md border border-line bg-bg px-3 py-2 text-[12.5px] leading-snug text-fg-muted"
             data-testid="chat-revert-quote"
           >
-            {message?.text.trim() ? message.text : 'A message without text'}
+            {message?.text.trim() ? withPasteNames(message.text) : 'A message without text'}
           </blockquote>
           <label className="flex items-start gap-2 text-xs">
             <input

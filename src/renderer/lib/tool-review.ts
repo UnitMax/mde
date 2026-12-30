@@ -1,3 +1,4 @@
+import { withPasteNames } from '@shared/pasted-text'
 import type { ChatMessage, ChatPart } from '@shared/types'
 import { displayPath, skillCall } from '@/lib/chat'
 import { commandName, humanizeTool, inputText, shellInfo, toolFailed, toolInputOf, toolKind, toolPath, type ToolKind } from '@/lib/chat-tools'
@@ -167,7 +168,7 @@ export function toolTurns(messages: readonly ChatMessage[], servers: readonly st
   for (const message of messages) {
     if (message.kind === 'user') {
       number += 1
-      current = { id: message.id, number, prompt: firstLine(message.text) || 'Message', time: message.time, entries: [] }
+      current = { id: message.id, number, prompt: firstLine(withPasteNames(message.text)) || 'Message', time: message.time, entries: [] }
       turns.push(current)
       continue
     }

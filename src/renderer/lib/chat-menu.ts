@@ -1,3 +1,4 @@
+import { withoutPasteTags } from '@shared/pasted-text'
 import type { ChatMessage } from '@shared/types'
 import { externalLinkUrl } from '@/lib/file-viewer'
 
@@ -14,7 +15,7 @@ function tidy(text: string): string {
 export function messageMarkdown(message: ChatMessage): string | null {
   switch (message.kind) {
     case 'user':
-      return message.text.trim() ? tidy(message.text) : null
+      return message.text.trim() ? tidy(withoutPasteTags(message.text)) : null
     case 'assistant': {
       const text = message.parts.flatMap((part) => (part.kind === 'text' && part.text.trim() ? [tidy(part.text)] : []))
       return text.length > 0 ? text.join('\n\n') : null

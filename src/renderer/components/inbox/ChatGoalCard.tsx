@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { AlertTriangle, Check, Hourglass, LoaderCircle, MessageCircleQuestionMark, Pause, Play, Search, Target, X } from 'lucide-react'
+import { withoutPasteTags } from '@shared/pasted-text'
 import type { ChatGoal } from '@shared/types'
 import type { GoalPhase } from '@/lib/chat'
 import { ipcErrorMessage } from '@/lib/ipc-error'
@@ -270,7 +271,7 @@ export function ChatGoalCard({
             )}
             tabIndex={open ? 0 : undefined}
           >
-            {goal.objective}
+            {withoutPasteTags(goal.objective)}
           </p>
           {(long || open) && <ShowAll open={open} onToggle={() => setOpen((value) => !value)} testId="chat-goal-toggle" />}
 

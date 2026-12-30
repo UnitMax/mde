@@ -6,6 +6,7 @@ import { redo, undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatComposer, type ChatComposerProps } from '../src/renderer/components/inbox/ChatComposer'
+import { pastedTextToken } from '../src/shared/pasted-text'
 import type { ChatDraft, ChatDraftRequest } from '../src/shared/types'
 import { messageInput, pressMessageKey, setMessageText } from './helpers/chat-input'
 
@@ -64,75 +65,109 @@ async function pasteText(input: EditorView, text: string) {
   await act(async () => { input.contentDOM.dispatchEvent(event) })
 }
 
-describe('Large pasted text', () => {
-  const log = Array.from({ length: 201 }, (_, i) => 'Build step ' + i).join('\n')
-  const cards = () => container.querySelectorAll<HTMLElement>('[data-testid="chat-paste"]')
-  const click = async (label: string) => act(async () => {
-    container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click()
+describe('Long pasted text', () => {
+  const log = Array.from({ length: 12 }, (_, i) => 'Build step ' + i).join('\n')
+  const token = pastedTextToken(log)
+  const chips = () => container.querySelectorAll<HTMLElement>('[data-testid="chat-input-paste"]')
+  const editor = () => container.querySelector<HTMLElement>('[data-testid="chat-paste-editor"]')
+  const area = () => editor()!.querySelector('textarea')!
+  const click = async (element: Element | null | undefined) => act(async () => { (element as HTMLElement).click() })
+  const button = (label: string) => editor()!.querySelector(`[aria-label="${label}"]`)
+  const write = async (text: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(area(), text)
+    area().dispatchEvent(new Event('input', { bubbles: true }))
   })
 
-  it('folds a cleaned log in place, edits it, and sends the full plain text', async () => {
+  it('becomes a chip in the sentence, and is kept and sent between tags', async () => {
     const { input, request, send } = await setup('Before  after')
     await act(async () => { input.dispatch({ selection: { anchor: 7 } }) })
     await pasteText(input, '\u001b[31m' + log.replaceAll('\n', '\r\n') + '\u001b[0m')
-    expect(cards()).toHaveLength(1)
-    expect(cards()[0]?.textContent).toContain('201 lines')
-    expect(input.contentDOM.textContent).not.toContain('Build step 200')
-    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Before ' + log + ' after' }))
-    await click('Expand pasted text')
-    await act(async () => { input.dispatch({ changes: { from: 13, to: 17, insert: 'job' } }) })
-    await click('Collapse pasted text')
-    expect(cards()[0]?.textContent).toContain('Build job 0')
+    expect(chips()).toHaveLength(1)
+    expect(chips()[0]?.textContent).toBe('Build step 012 lines')
+    expect(input.contentDOM.textContent).not.toContain('Build step 11')
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ text: `Before ${token} after` }))
     await pressMessageKey(input, 'Enter')
-    expect(send).toHaveBeenCalledWith('Before ' + log.replace('step', 'job') + ' after', expect.anything())
-    expect(cards()).toHaveLength(0)
+    expect(send).toHaveBeenCalledWith(`Before ${token} after`, expect.anything())
+    expect(chips()).toHaveLength(0)
   })
 
-  it('keeps edits at the start inside the card and typing after collapse outside', async () => {
+  it('leaves a short paste as text and does not wrap a chip that is pasted back', async () => {
     const { input } = await setup()
-    await pasteText(input, log)
-    await click('Expand pasted text')
-    await act(async () => { input.dispatch(input.state.replaceSelection('Prefix ')) })
-    await click('Collapse pasted text')
-    expect(cards()[0]?.textContent).toContain('Prefix Build step 0')
-    await act(async () => { input.dispatch(input.state.replaceSelection('After')) })
-    await click('Remove pasted text')
-    expect(input.state.doc.toString()).toBe('After')
+    await pasteText(input, log.split('\n').slice(0, 11).join('\n'))
+    expect(chips()).toHaveLength(0)
+    await setMessageText(input, '')
+    await pasteText(input, `See ${token}`)
+    expect(input.state.doc.toString()).toBe(`See ${token}`)
+    expect(chips()).toHaveLength(1)
+    await setMessageText(input, 'see:')
+    await pasteText(input, 'x'.repeat(1500))
+    expect(input.state.doc.toString()).toBe(`see: ${pastedTextToken('x'.repeat(1500))}`)
   })
 
-  it('deletes a folded paste in one keystroke and restores it with one undo', async () => {
+  it('comes back as a chip with the draft', async () => {
+    await setup(`See ${token}`)
+    expect(chips()).toHaveLength(1)
+  })
+
+  it('goes with one Backspace and comes back with one undo', async () => {
     const { input } = await setup()
     await pasteText(input, log)
     await pressMessageKey(input, 'Backspace')
     expect(input.state.doc.length).toBe(0)
     await act(async () => { undo(input) })
-    expect(input.state.doc.toString()).toBe(log)
-    expect(cards()).toHaveLength(1)
+    expect(input.state.doc.toString()).toBe(token)
+    await act(async () => { undo(input) })
+    expect(input.state.doc.length).toBe(0)
+    await act(async () => { redo(input) })
+    expect(chips()).toHaveLength(1)
   })
 
-  it('tracks adjacent pastes independently through removal, undo and redo', async () => {
+  it('is edited in the reader, which stays with its chip as text is typed before it', async () => {
+    const { input, send } = await setup()
+    await pasteText(input, log)
+    await click(chips()[0])
+    expect(area().value).toBe(log)
+    expect(document.activeElement).toBe(area())
+    await act(async () => { input.dispatch({ changes: { from: 0, insert: 'See ' }, userEvent: 'input.type' }) })
+    await write('Deploy </pasted-text>\nrest')
+    expect(area().value).toBe('Deploy </pasted-text>\nrest')
+    expect(chips()[0]?.textContent).toBe('Deploy </pasted-text>2 lines')
+    await act(async () => { area().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+    expect(editor()).toBeNull()
+    expect(input.state.selection.main.head).toBe(input.state.doc.length)
+    await pressMessageKey(input, 'Enter')
+    expect(send).toHaveBeenCalledWith('See <pasted-text-2>\nDeploy </pasted-text>\nrest\n</pasted-text-2>', expect.anything())
+  })
+
+  it('can be kept as text, removed, or emptied', async () => {
     const { input } = await setup()
     await pasteText(input, log)
-    await pasteText(input, 'x'.repeat(16385))
-    expect(cards()).toHaveLength(2)
-    await click('Remove pasted text')
-    expect(input.state.doc.toString()).toBe('x'.repeat(16385))
+    await click(chips()[0])
+    await click(editor()!.querySelector('[data-testid="chat-paste-keep"]'))
+    expect(input.state.doc.toString()).toBe(log)
+    expect(editor()).toBeNull()
     await act(async () => { undo(input) })
-    expect(cards()).toHaveLength(2)
-    await act(async () => { redo(input) })
-    expect(cards()).toHaveLength(1)
-    expect(input.state.doc.toString()).toBe('x'.repeat(16385))
+    expect(chips()).toHaveLength(1)
+    await click(chips()[0])
+    await click(button('Remove pasted text'))
+    expect(input.state.doc.length).toBe(0)
+    await pasteText(input, log)
+    await click(chips()[0])
+    await write('')
+    await click(button('Close pasted text'))
+    expect(input.state.doc.length).toBe(0)
   })
 
-  it('uses UTF-8 bytes and line counts, leaving the exact thresholds and non-paste edits alone', async () => {
-    const { input } = await setup()
-    await pasteText(input, 'x\n'.repeat(199) + 'x')
-    await pasteText(input, 'é'.repeat(8192))
-    expect(cards()).toHaveLength(0)
-    await pasteText(input, 'é'.repeat(8193))
-    expect(cards()).toHaveLength(1)
-    await setMessageText(input, log)
-    expect(cards()).toHaveLength(0)
+  it('opens one of several, and the keys on a chip do not send the message', async () => {
+    const { input, send } = await setup()
+    await pasteText(input, log)
+    await pasteText(input, 'y'.repeat(1500))
+    await click(chips()[1])
+    expect(area().value).toBe('y'.repeat(1500))
+    await act(async () => { chips()[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+    expect(send).not.toHaveBeenCalled()
+    await act(async () => { document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) })
+    expect(editor()).toBeNull()
   })
 })
 

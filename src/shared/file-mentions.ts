@@ -6,6 +6,8 @@
  * are UTF-16 string indices, as in `text.slice`. A folder's path ends in `/`.
  */
 
+import { maskPastedTexts } from './pasted-text'
+
 /** A message names at most this many files and folders; more is a message that talks about `@`, not one that attaches. */
 export const FILE_MENTION_LIMIT = 20
 
@@ -78,7 +80,9 @@ export function fileTriggerAt(text: string, caret: number): FileTrigger | null {
  * The mentions a message makes, in the order written: every `@path` that starts a word. Whether the path is
  * really in the project is not known here; that is for whoever has the project to ask.
  */
-export function fileMentionTokens(text: string): FileMentionToken[] {
+export function fileMentionTokens(message: string): FileMentionToken[] {
+  // An `@name` in text that was pasted attaches nothing.
+  const text = maskPastedTexts(message)
   const tokens: FileMentionToken[] = []
   for (let at = text.indexOf('@'); at >= 0 && tokens.length < FILE_MENTION_LIMIT * 2; at = text.indexOf('@', at + 1)) {
     if (at > 0 && !OPENERS.test(text[at - 1]!)) continue

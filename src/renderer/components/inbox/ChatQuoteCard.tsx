@@ -1,7 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { ArrowUpRight, ChevronDown, X } from 'lucide-react'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
-import { cardAction as ACTION, cardBar, cardFrame, draftSurface } from '@/components/inbox/composer-card'
 import { quoteColor } from '@/lib/chat-quote-marks'
 import { isMarkdownQuote, quotePreview, type QuoteRun } from '@/lib/quote-markdown'
 import { cn } from '@/lib/utils'
@@ -19,6 +18,8 @@ export function QuoteNumber({ index, className }: { index: number; className?: s
     </span>
   )
 }
+
+const ACTION = 'flex h-6 w-6 items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-hover hover:text-fg disabled:pointer-events-none disabled:opacity-50'
 
 /** The first words of a Markdown quote: plain text in React, so nothing in it is a link, a picture or HTML. */
 function Preview({ runs }: { runs: readonly QuoteRun[] }): JSX.Element {
@@ -105,16 +106,16 @@ export function ChatQuoteCard({
       data-quote-card=""
       data-open={open || undefined}
       className={cn(
-        'group/quote flex', cardFrame,
+        'group/quote relative flex min-w-0 items-start gap-1 rounded-lg py-1.5 text-[12.5px] leading-[1.45] text-fg-muted',
         numbered ? 'pl-2.5' : 'pl-[18px]',
         controls ? 'pr-1' : 'pr-3',
-        bare ? '' : draft ? draftSurface : 'my-1.5 bg-bg/35 first:mt-0 last:mb-0',
+        bare ? '' : draft ? 'border border-line bg-panel/70' : 'my-1.5 bg-bg/35 first:mt-0 last:mb-0',
       )}
     >
       {numbered
         ? <QuoteNumber index={index} className="mr-1.5 mt-[1px]" />
         // The quote mark: a bar of its own, so that it stays straight against the rounded corners.
-        : <span aria-hidden className={cardBar} />}
+        : <span aria-hidden className="absolute bottom-2 left-2 top-2 w-[3px] rounded-full bg-accent/70" />}
       <div className="min-w-0 flex-1">
         <div
           ref={body}

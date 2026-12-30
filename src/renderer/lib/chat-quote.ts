@@ -8,6 +8,7 @@
  * of it reads quotes with the functions below, so they agree on what a quote is.
  */
 
+import { maskPastedTexts } from '@shared/pasted-text'
 import { cleanPromptText, PROMPT_TEXT_LIMIT } from '@shared/prompt-text'
 
 /** The text of a selection as it is quoted: no space at the ends of lines, and no blank lines around it or two in a row. */
@@ -128,13 +129,13 @@ interface ScannedLine {
 
 /**
  * The lines of the text, each with whether it is quoted. A line is quoted when it starts with `>`, unless
- * it is in a fenced code block, where `>` is code. A line after a quote that has no `>` is not part of it.
+ * it is in a fenced code block, where `>` is code. A paste is part of the line it is in, whatever it holds. A line after a quote that has no `>` is not part of it.
  */
 function scan(text: string): ScannedLine[] {
   const lines: ScannedLine[] = []
   let from = 0
   let fence: string | null = null
-  for (const line of text.split('\n')) {
+  for (const line of maskPastedTexts(text).split('\n')) {
     const to = from + line.length
     let markEnd: number | null = null
     let code = fence !== null
@@ -149,7 +150,7 @@ function scan(text: string): ScannedLine[] {
         code = fence !== null
       }
     }
-    lines.push({ text: line, from, to, markEnd, code })
+    lines.push({ text: text.slice(from, to), from, to, markEnd, code })
     from = to + 1
   }
   return lines

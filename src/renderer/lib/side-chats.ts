@@ -1,4 +1,5 @@
 import { sideChatTitle } from '@shared/side-chats'
+import { withoutPasteTags } from '@shared/pasted-text'
 import type { ChatMessage, ChatSideTurn } from '@shared/types'
 import { leadingPairs, type QuotePair } from '@/lib/chat-quote'
 
@@ -67,5 +68,5 @@ export function sideChatAnchor(chat: SideChat): string | undefined {
 
 /** The whole side chat as Markdown. */
 export function sideChatMarkdown(chat: SideChat): string {
-  return chat.turns.map((turn) => `**You:**\n\n${turn.question}\n\n**Answer:**\n\n${turn.answer}`).join('\n\n---\n\n')
+  return chat.turns.map((turn) => `**You:**\n\n${withoutPasteTags(turn.question)}\n\n**Answer:**\n\n${turn.answer}`).join('\n\n---\n\n')
 }

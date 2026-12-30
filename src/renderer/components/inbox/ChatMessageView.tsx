@@ -1,4 +1,4 @@
-import { createContext, memo, useContext, useMemo, useState, type ReactNode } from 'react'
+import { createContext, Fragment, memo, useContext, useMemo, useState, type ReactNode } from 'react'
 import { BookOpen, ChevronRight, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
 import type { ChatFileMention, ChatMessage, ChatModel } from '@shared/types'
 import { ActivityGroup, NoteRow, ThoughtRow } from '@/components/inbox/ChatActivity'
@@ -12,6 +12,8 @@ import { formatTokens, messageBlocks } from '@/lib/chat'
 import type { RenderBlock } from '@/lib/chat-tools'
 import { leadingPairs, splitQuotes } from '@/lib/chat-quote'
 import { splitMentions, type MentionPart } from '@/lib/file-mentions'
+import { PastedTextChip } from '@/components/inbox/PastedText'
+import { pastedTexts, withoutPasteTags } from '@shared/pasted-text'
 import { splitTerminalReferences, type TerminalReferenceToken } from '@shared/terminal-references'
 import { TerminalReferenceChip } from '@/components/inbox/TerminalReferenceChip'
 import { dayTimeLabel } from '@/lib/time-label'
@@ -19,6 +21,8 @@ import { cn } from '@/lib/utils'
 import { SentImages } from '@/components/inbox/ChatImages'
 import { isImageAttachment } from '@/lib/chat-images'
 import { formatFileSize } from '@/lib/file-viewer'
+
+const NO_MENTIONS: readonly ChatFileMention[] = []
 
 /** A file's extension for its chip, as "pdf"; a dot-file or one without has none. */
 function fileExtension(name: string): string {
@@ -28,9 +32,26 @@ function fileExtension(name: string): string {
 
 /**
  * The text of a message with the files and folders it named marked, as they are in the box they were written in,
- * and the terminals it points at shown as chips.
+ * and the pastes in it and the terminals it points at shown as chips.
  */
-function MentionedText({ text, mentions }: { text: string; mentions: readonly ChatFileMention[] }): JSX.Element {
+export function MentionedText({ text, mentions = NO_MENTIONS }: { text: string; mentions?: readonly ChatFileMention[] }): JSX.Element {
+  const pastes = useMemo(() => pastedTexts(text), [text])
+  if (pastes.length === 0) return <WrittenText text={text} mentions={mentions} />
+  return (
+    <>
+      {pastes.map((paste, index) => (
+        <Fragment key={index}>
+          <WrittenText text={text.slice(pastes[index - 1]?.end ?? 0, paste.start)} mentions={mentions} />
+          <PastedTextChip content={paste.content} />
+        </Fragment>
+      ))}
+      <WrittenText text={text.slice(pastes[pastes.length - 1]!.end)} mentions={mentions} />
+    </>
+  )
+}
+
+/** What the person wrote themselves, between the pastes. */
+function WrittenText({ text, mentions }: { text: string; mentions: readonly ChatFileMention[] }): JSX.Element {
   const parts = useMemo(() => splitTerminalReferences(text).flatMap((piece): (MentionPart & { terminal?: TerminalReferenceToken })[] => piece.reference
     ? [{ text: piece.text, terminal: piece.reference }]
     : splitMentions(piece.text, mentions)), [text, mentions])
@@ -118,8 +139,6 @@ function BubbleText({ text, mentions = NO_MENTIONS, messageId }: { text: string;
   )
 }
 
-const NO_MENTIONS: readonly ChatFileMention[] = []
-
 /**
  * The bubble of one of the user's messages: its text, files and skills. `pending` draws it as a message
  * the agent has not taken up yet, with a dashed outline; the size is the same, so that it does not
@@ -174,7 +193,7 @@ function UserMessageFooter({ message, now }: { message: Extract<ChatMessage, { k
           {dayTimeLabel(message.time, now)}
         </time>
       )}
-      <CopyButton text={message.text} label="Copy message" />
+      <CopyButton text={withoutPasteTags(message.text)} label="Copy message" />
     </div>
   )
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatCreateRequest, ChatDraft, ChatDraftChoice, ChatDraftKey, ChatDraftSummary } from '@shared/types'
+import { withPasteNames } from '@shared/pasted-text'
 import type { StoredDraftSize } from '@shared/stored-data'
 import { isSandboxId, isSandboxStack } from '@shared/sandbox'
 import { isThreadPermissionMode } from '@shared/permission-modes'
@@ -403,7 +404,7 @@ export class InboxDraftStore {
         return [{
           id: key.slice('draft:'.length),
           folderId: draft.folderId,
-          preview: draft.text.trimStart().slice(0, DRAFT_PREVIEW_LIMIT),
+          preview: withPasteNames(draft.text).trimStart().slice(0, DRAFT_PREVIEW_LIMIT),
           attachments: draft.attachments.length,
           ...(first ? { attachmentName: first.name } : {}),
           updatedAt: draft.updatedAt ?? 0,
@@ -419,7 +420,7 @@ export class InboxDraftStore {
       .filter(([, draft]) => hasContent(draft))
       .map(([key, draft]) => ({
         key: key as ChatDraftKey,
-        preview: draft.text.trimStart().slice(0, DRAFT_PREVIEW_LIMIT),
+        preview: withPasteNames(draft.text).trimStart().slice(0, DRAFT_PREVIEW_LIMIT),
         files: draft.attachments.length,
         ...(draft.attachments[0] ? { attachmentName: draft.attachments[0].name } : {}),
         bytes: Buffer.byteLength(draft.text) + draft.attachments.reduce((sum, file) => sum + file.size, 0),

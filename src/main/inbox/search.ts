@@ -1,4 +1,5 @@
 import type { ChatSearchHit, ChatSearchRequest, ChatSearchResponse, ChatSearchResult, InboxThread, OpenCodeTarget } from '@shared/types'
+import { withoutPasteTags } from '@shared/pasted-text'
 import { foldCase, matchTerms, narrowsSearch, searchTerms, type SearchTerms, type TextMatch } from '@shared/text-search'
 import type { OpenCodeServiceClient } from '../opencode/service/client'
 import { serviceTargetKey } from '../opencode/service/discovery'
@@ -388,7 +389,7 @@ export class InboxSearch {
       }
       const page = parseMessagesPage(textOnly(answer), false, pageSize)
       const found = page.messages.flatMap((message): Entry[] => {
-        const text = message.kind === 'user' ? message.text
+        const text = message.kind === 'user' ? withoutPasteTags(message.text)
           : message.kind === 'assistant' ? message.parts.flatMap((part) => (part.kind === 'text' && part.text.trim() ? [part.text] : [])).join('\n\n') : ''
         return text.trim() && (message.kind === 'user' || message.kind === 'assistant') ? [entryOf(message.id, message.kind, text)] : []
       })

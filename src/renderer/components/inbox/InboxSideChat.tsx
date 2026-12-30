@@ -4,6 +4,7 @@ import type { ChatSideTurn, InboxThread } from '@shared/types'
 import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ChatInput, type ChatInputHandle } from '@/components/inbox/ChatInput'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
+import { MentionedText } from '@/components/inbox/ChatMessageView'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { CompletionPicker } from '@/components/inbox/CompletionPicker'
 import { fileCompletion } from '@/components/inbox/file-completion'
@@ -315,10 +316,10 @@ function Question({ text }: { text: string }): JSX.Element {
       {quotes.map((quote, index) => (
         <div key={index}>
           <ChatQuoteCard text={quote.quote} />
-          {quote.note && <p>{quote.note}</p>}
+          {quote.note && <p><MentionedText text={quote.note} /></p>}
         </div>
       ))}
-      {body}
+      <MentionedText text={body} />
     </div>
   )
 }

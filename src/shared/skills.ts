@@ -4,6 +4,8 @@
  * the picker inserts is exactly what gets sent. Offsets are UTF-16 string indices, as in `text.slice`.
  */
 
+import { maskPastedTexts } from './pasted-text'
+
 /** The `$word` being typed: `start` is the `$`, `end` the end of the word the caret is in or at. */
 export interface SkillTrigger {
   start: number
@@ -45,7 +47,9 @@ function endsWord(text: string, end: number): boolean {
  * The skills a message invokes: every `$id` that starts a word and names one of `ids` exactly, once
  * per skill, in the order written. Text that only looks like one (`$HOME`, `$5`) is not a skill.
  */
-export function skillMentions(text: string, ids: Iterable<string>): SkillMention[] {
+export function skillMentions(message: string, ids: Iterable<string>): SkillMention[] {
+  // A `$name` in text that was pasted invokes nothing.
+  const text = maskPastedTexts(message)
   // The longest name wins, so `$deploy-prod` is not read as `$deploy`.
   const known = [...new Set(ids)].filter(Boolean).sort((a, b) => b.length - a.length)
   const mentions: SkillMention[] = []

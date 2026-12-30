@@ -12,9 +12,11 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
-import { pasteCards } from './paste-cards'
+import { PasteEditor } from './PastedText'
+import { closePaste, insertPaste, openedPaste, openPaste, pasteChips, writePaste } from './paste-chips'
 import { quoteLines } from '@/lib/chat-quote'
 import { cleanPromptText } from '@shared/prompt-text'
+import { maskPastedTexts } from '@shared/pasted-text'
 import { terminalReferenceTokens } from '@shared/terminal-references'
 import { terminalIconElement } from '@/terminal/reference-drag'
 import { drawLiveWords, liveWords, liveWordsElement, spacedWords } from '@/voice/live-words'
@@ -92,7 +94,7 @@ class TerminalChip extends WidgetType {
 }
 
 function terminalChips(state: EditorState): DecorationSet {
-  const tokens = terminalReferenceTokens(state.doc.toString())
+  const tokens = terminalReferenceTokens(maskPastedTexts(state.doc.toString()))
   return tokens.length
     ? Decoration.set(tokens.map((token) => Decoration.replace({ widget: new TerminalChip(token.title) }).range(token.start, token.end)), true)
     : Decoration.none
@@ -395,6 +397,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   const [selected, setSelected] = useState(false)
   // Paste waits for the menu to close: the editor has to have the focus when the clipboard arrives.
   const pasteAfterClose = useRef(false)
+  // The text of the paste whose chip is open.
+  const [opened, setOpened] = useState<string | null>(null)
 
   useLayoutEffect(() => {
     const view = new EditorView({
@@ -403,7 +407,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         doc: latest.current.value,
         extensions: [
           commonmarkLanguage,
-          pasteCards,
+          pasteChips,
           bulletField,
           quoteField,
           terminalField,
@@ -450,6 +454,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           Prec.highest(EditorView.domEventHandlers({
             keydown: (event) => {
               if (latest.current.disabled) return false
+              if (event.key === 'Escape' && viewRef.current && openedPaste(viewRef.current.state)) {
+                event.preventDefault()
+                event.stopPropagation()
+                closePaste(viewRef.current)
+                return true
+              }
               latest.current.onKeyDown(event)
               return event.defaultPrevented
             },
@@ -460,12 +470,13 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               if (!event.clipboardData) return false
               // Ignore text/html even when the clipboard supplies it alongside plain text. Terminal output (CI logs)
               // brings colour codes and other control characters, which a message must not hold.
-              const pasted = cleanPromptText(event.clipboardData.getData('text/plain'))
-              editor.dispatch(editor.state.replaceSelection(pasted), { userEvent: 'input.paste', scrollIntoView: true })
+              const pasted = cleanPromptText(event.clipboardData.getData('text/plain')).replace(/\r\n?/g, '\n')
+              insertPaste(editor, pasted)
               return true
             },
           })),
           EditorView.updateListener.of((update) => {
+            setOpened(openedPaste(update.state)?.content ?? null)
             if (update.transactions.some((transaction) => transaction.annotation(externalChange))) return
             const selection = update.state.selection.main
             const caret = selection.empty ? selection.head : -1
@@ -583,7 +594,30 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       () => false,
     )
 
+  const closeOpened = (remove = false): void => {
+    const view = viewRef.current
+    if (!view) return
+    closePaste(view, remove)
+    view.focus()
+  }
+
   return (
+    <>
+    {opened !== null && (
+      <PasteEditor
+        content={opened}
+        disabled={props.disabled}
+        onChange={(content) => { if (viewRef.current) writePaste(viewRef.current, cleanPromptText(content)) }}
+        onKeepAsText={() => {
+          if (!viewRef.current) return
+          writePaste(viewRef.current, opened, true)
+          viewRef.current.focus()
+        }}
+        onRemove={() => closeOpened(true)}
+        onClose={() => closeOpened()}
+        onLeave={() => viewRef.current?.dispatch({ effects: openPaste.of(null) })}
+      />
+    )}
     <ContextMenu>
       <ContextMenuTrigger asChild onContextMenuCapture={() => setSelected(selectedText() !== '')}>
         <div ref={hostRef} data-testid={props.testId ?? 'chat-input'} />
@@ -651,5 +685,6 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>
+    </>
   )
 })

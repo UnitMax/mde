@@ -1749,12 +1749,19 @@ pasted GitLab log would otherwise fail as an invalid `chat:draft` payload. A typ
 edit that would take the message (with its quotes) past 100,000 characters is refused whole, and the
 box says how much a message can hold.
 
-In the composer and side chats, a paste longer than 200 lines or over 16 KiB of UTF-8 after cleaning
-folds in place. Its card uses the draft quote styling, shows the first two lines of preview, line count
-and size, and opens for editing in the same box. The chevron folds it again. The X removes only that
-paste and Undo restores it. CodeMirror keeps the full text in the document, so copying, drafts, the
-message limit and sending work as usual. The fold belongs to the editor and is lost when the draft is
-reloaded. No file or attachment is created.
+In the composer and side chats, a paste of 12 lines or 1,500 characters and more becomes a chip where it was
+pasted, named after its first line that says something, with its length (`paste-chips.ts`). The message itself holds
+the text between two tags, `<pasted-text>` and `</pasted-text>` (`src/shared/pasted-text.ts`), or a numbered pair
+when the text contains the closing tag. So the chip survives drafts, undo, recall, revert and forks with nothing
+stored beside the text, and the agent can tell the person's words from what they pasted. The tags count toward the
+message limit and show in OpenCode's own terminal interface. A click on the chip (or Tab to it, then Enter) opens its
+text in an editor over the box, in a fixed-width font when it looks like code or a log. The editor stays open while
+the message is written and closes with Escape or a press outside the box. **Keep as text** puts the text into the
+message itself; the bin, or Backspace behind the chip, removes it. Text that already brings tags, as a message copied
+from a box does, is not wrapped again. A sent message shows the same chip, whose text opens beside it, read-only.
+What reads a message for skills, `@` files, terminals and quotes skips pasted text (`maskPastedTexts`); titles, draft
+rows and the timeline show a paste's name in brackets; search, find and copying a message use the text without the
+tags. Find lights up the chip a match is in.
 
 In an existing thread, Up in an empty message box recalls the user's earlier nonempty messages,
 newest first; Down moves forward and returns to the empty box after the newest recalled message.

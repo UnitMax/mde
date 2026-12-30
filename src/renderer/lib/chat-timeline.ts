@@ -1,4 +1,5 @@
 import type { ChatMessage } from '@shared/types'
+import { withPasteNames } from '@shared/pasted-text'
 import { splitQuotes } from '@/lib/chat-quote'
 
 type UserMessage = Extract<ChatMessage, { kind: 'user' }>
@@ -32,7 +33,7 @@ function firstLine(text: string): string | undefined {
  * person wrote comes before what they quoted, which is only the label when there is nothing else.
  */
 export function promptLabel(message: UserMessage): string {
-  const segments = splitQuotes(message.text)
+  const segments = splitQuotes(withPasteNames(message.text))
   const written = segments.filter((segment) => segment.kind === 'text').map((segment) => segment.text).join('\n')
   const line = firstLine(written) ?? firstLine(segments[0]?.text ?? '')
   if (line) return line.length > LABEL_LIMIT ? `${line.slice(0, LABEL_LIMIT - 1)}…` : line
