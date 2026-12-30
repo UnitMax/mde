@@ -2,7 +2,7 @@
 
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
-import { undo } from '@codemirror/commands'
+import { redo, undo } from '@codemirror/commands'
 import { EditorView } from '@codemirror/view'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatComposer, type ChatComposerProps } from '../src/renderer/components/inbox/ChatComposer'
@@ -57,6 +57,84 @@ function messageHistory(...texts: string[]) {
     return messages[index - 1] ?? null
   })
 }
+
+async function pasteText(input: EditorView, text: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', { value: { files: [], getData: () => text } })
+  await act(async () => { input.contentDOM.dispatchEvent(event) })
+}
+
+describe('Large pasted text', () => {
+  const log = Array.from({ length: 201 }, (_, i) => 'Build step ' + i).join('\n')
+  const cards = () => container.querySelectorAll<HTMLElement>('[data-testid="chat-paste"]')
+  const click = async (label: string) => act(async () => {
+    container.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click()
+  })
+
+  it('folds a cleaned log in place, edits it, and sends the full plain text', async () => {
+    const { input, request, send } = await setup('Before  after')
+    await act(async () => { input.dispatch({ selection: { anchor: 7 } }) })
+    await pasteText(input, '\u001b[31m' + log.replaceAll('\n', '\r\n') + '\u001b[0m')
+    expect(cards()).toHaveLength(1)
+    expect(cards()[0]?.textContent).toContain('201 lines')
+    expect(input.contentDOM.textContent).not.toContain('Build step 200')
+    expect(request).toHaveBeenLastCalledWith(expect.objectContaining({ text: 'Before ' + log + ' after' }))
+    await click('Expand pasted text')
+    await act(async () => { input.dispatch({ changes: { from: 13, to: 17, insert: 'job' } }) })
+    await click('Collapse pasted text')
+    expect(cards()[0]?.textContent).toContain('Build job 0')
+    await pressMessageKey(input, 'Enter')
+    expect(send).toHaveBeenCalledWith('Before ' + log.replace('step', 'job') + ' after', expect.anything())
+    expect(cards()).toHaveLength(0)
+  })
+
+  it('keeps edits at the start inside the card and typing after collapse outside', async () => {
+    const { input } = await setup()
+    await pasteText(input, log)
+    await click('Expand pasted text')
+    await act(async () => { input.dispatch(input.state.replaceSelection('Prefix ')) })
+    await click('Collapse pasted text')
+    expect(cards()[0]?.textContent).toContain('Prefix Build step 0')
+    await act(async () => { input.dispatch(input.state.replaceSelection('After')) })
+    await click('Remove pasted text')
+    expect(input.state.doc.toString()).toBe('After')
+  })
+
+  it('deletes a folded paste in one keystroke and restores it with one undo', async () => {
+    const { input } = await setup()
+    await pasteText(input, log)
+    await pressMessageKey(input, 'Backspace')
+    expect(input.state.doc.length).toBe(0)
+    await act(async () => { undo(input) })
+    expect(input.state.doc.toString()).toBe(log)
+    expect(cards()).toHaveLength(1)
+  })
+
+  it('tracks adjacent pastes independently through removal, undo and redo', async () => {
+    const { input } = await setup()
+    await pasteText(input, log)
+    await pasteText(input, 'x'.repeat(16385))
+    expect(cards()).toHaveLength(2)
+    await click('Remove pasted text')
+    expect(input.state.doc.toString()).toBe('x'.repeat(16385))
+    await act(async () => { undo(input) })
+    expect(cards()).toHaveLength(2)
+    await act(async () => { redo(input) })
+    expect(cards()).toHaveLength(1)
+    expect(input.state.doc.toString()).toBe('x'.repeat(16385))
+  })
+
+  it('uses UTF-8 bytes and line counts, leaving the exact thresholds and non-paste edits alone', async () => {
+    const { input } = await setup()
+    await pasteText(input, 'x\n'.repeat(199) + 'x')
+    await pasteText(input, 'é'.repeat(8192))
+    expect(cards()).toHaveLength(0)
+    await pasteText(input, 'é'.repeat(8193))
+    expect(cards()).toHaveLength(1)
+    await setMessageText(input, log)
+    expect(cards()).toHaveLength(0)
+  })
+})
 
 describe('Inbox message history', () => {
   it('recalls newest first, stops at the oldest and moves forward to the empty draft', async () => {

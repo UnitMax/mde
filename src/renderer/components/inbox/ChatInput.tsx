@@ -12,6 +12,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import { pasteCards } from './paste-cards'
 import { quoteLines } from '@/lib/chat-quote'
 import { cleanPromptText } from '@shared/prompt-text'
 import { terminalReferenceTokens } from '@shared/terminal-references'
@@ -402,6 +403,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         doc: latest.current.value,
         extensions: [
           commonmarkLanguage,
+          pasteCards,
           bulletField,
           quoteField,
           terminalField,

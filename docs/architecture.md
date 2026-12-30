@@ -1748,6 +1748,14 @@ except tab and line breaks is dropped. The main process refuses prompt text hold
 pasted GitLab log would otherwise fail as an invalid `chat:draft` payload. A typed, pasted or dropped
 edit that would take the message (with its quotes) past 100,000 characters is refused whole, and the
 box says how much a message can hold.
+
+In the composer and side chats, a paste longer than 200 lines or over 16 KiB of UTF-8 after cleaning
+folds in place. Its card uses the draft quote styling, shows the first two lines of preview, line count
+and size, and opens for editing in the same box. The chevron folds it again. The X removes only that
+paste and Undo restores it. CodeMirror keeps the full text in the document, so copying, drafts, the
+message limit and sending work as usual. The fold belongs to the editor and is lost when the draft is
+reloaded. No file or attachment is created.
+
 In an existing thread, Up in an empty message box recalls the user's earlier nonempty messages,
 newest first; Down moves forward and returns to the empty box after the newest recalled message.
 Editing a recalled message ends history navigation. Recall uses this thread's visible conversation
