@@ -2409,6 +2409,20 @@ export class InboxChatService {
     return thread
   }
 
+  async stopBackgroundTask(threadId: string, taskId: string): Promise<void> {
+    this.assertEnabled()
+    const thread = this.liveThread(threadId)
+    // Cancellation is service-wide. Never trust a job ID from the last renderer snapshot alone.
+    const state = await listBackgroundTasks(this.dependencies.client, thread)
+    if (!state.supported || !state.tasks.some((task) => task.id === taskId && task.kind !== 'subagent')) {
+      throw new Error('This task is no longer running in this thread.')
+    }
+    await this.dependencies.client.request(thread.target, 'job.cancel', {
+      params: { jobID: taskId },
+      query: { quiet: 'true' },
+    })
+  }
+
   async backgroundTasks(threadId: string) {
     this.assertEnabled()
     return listBackgroundTasks(this.dependencies.client, this.thread(threadId))

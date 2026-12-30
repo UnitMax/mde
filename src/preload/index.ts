@@ -161,6 +161,7 @@ const api: RendererApi = {
     removeWorktree: (req) => ipcRenderer.invoke(IpcChannels.inboxWorktreeRemove, req)
   },
   chat: {
+    stopBackgroundTask: (req) => ipcRenderer.invoke(IpcChannels.chatBackgroundStop, req),
     backgroundTasks: (req) => ipcRenderer.invoke(IpcChannels.chatBackground, req),
     draft: (req) => ipcRenderer.invoke(IpcChannels.chatDraft, req),
     image: (req) => ipcRenderer.invoke(IpcChannels.chatImage, req),

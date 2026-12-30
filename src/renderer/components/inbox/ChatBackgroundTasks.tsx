@@ -26,6 +26,20 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
   // The thread view watches the list for its subagent rows too and hands it down; on its own this watches it itself.
   const own = useBackgroundTasks(watched ? null : threadId)
   const { snapshot, error, refresh } = watched ?? own
+  const [stopping, setStopping] = useState<string>()
+  const [stopError, setStopError] = useState<string>()
+  const stop = async (taskId: string) => {
+    setStopping(taskId)
+    setStopError(undefined)
+    try {
+      await window.api.chat.stopBackgroundTask({ threadId, taskId })
+    } catch (reason) {
+      setStopError(reason instanceof Error ? reason.message : 'Could not stop the background task.')
+    } finally {
+      setStopping(undefined)
+      refresh()
+    }
+  }
   const [open, setOpen] = useState(false)
   const [hideUnavailable, setHideUnavailable] = useState(unavailableHidden)
   const listId = useId()
@@ -106,6 +120,7 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
             ><X aria-hidden className="h-3 w-3" />Hide</button>}
           </div>
         </div>}
+        {stopError && <p role="alert" className="px-2 py-1 text-xs text-warn">{stopError}</p>}
         {tasks.length > 0 ? <ul className="max-h-60 overflow-y-auto" aria-label="Running background tasks">
           {tasks.map((task) => {
             const { Icon, label } = KINDS[task.kind as keyof typeof KINDS] ?? { Icon: Layers, label: 'Task' }
@@ -124,6 +139,13 @@ export function ChatBackgroundTasks({ threadId, watched }: { threadId: string; w
                 {task.command && task.command !== task.title && <p className="inbox-code-font line-clamp-2 break-all text-[11px] text-fg-muted" title={task.command}>{task.command}</p>}
               </div>
               {task.startedAt ? <ElapsedTime since={task.startedAt} className="mt-0.5 shrink-0 text-[11px] text-fg-subtle" /> : null}
+              {!unavailable && <button
+                type="button"
+                aria-label={`Stop ${task.title}`}
+                disabled={stopping !== undefined}
+                onClick={() => void stop(task.id)}
+                className="shrink-0 rounded px-1.5 py-0.5 text-xs text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
+              >{stopping === task.id ? 'Stopping…' : 'Stop'}</button>}
             </li>
           })}
         </ul> : !unavailable && <p role="status" className="px-2 pb-1 text-xs text-fg-muted">No background tasks running.</p>}

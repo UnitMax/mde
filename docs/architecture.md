@@ -3263,9 +3263,9 @@ show an unavailable state with an update hint; MDE does not infer background wor
 the window's settings (`mde.background-tasks-hide-unavailable`) across threads and restarts; tracking continues
 and running or last-seen tasks remain visible regardless of the preference.
 
-The list is read-only: it exposes no process-stop controls or IPC operations. Stopping a managed shell
-externally can deliver a completion or error notification to the agent without communicating the user's
-intent, which can cause the agent to restart it. These lists are kept only in memory. Commands that
+Stop asks OpenCode to cancel just that job after checking the live list again. It uses
+`quiet=true` to avoid waking the agent with a cancellation notice that could lead it to restart the process.
+Last-seen tasks cannot be stopped while tracking is unavailable. These lists are kept only in memory. Commands that
 detach processes outside OpenCode's managed jobs are outside this indicator.
 
 **Transport.** OpenCode 2 runs one background service per machine, which its terminal UI also

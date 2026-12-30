@@ -17,6 +17,7 @@ export const SERVICE_OPERATIONS = {
   'session.active': { method: 'GET', path: '/api/session/active' },
   // Only ever asked for the children of a recorded thread (`parentID`), to find a running subagent's session.
   'session.children': { method: 'GET', path: '/api/session' },
+  'job.cancel': { method: 'POST', path: '/api/experimental/job/{jobID}/cancel' },
   'job.list': { method: 'GET', path: '/api/experimental/job' },
   'session.get': { method: 'GET', path: '/api/session/{sessionID}' },
   // Deletes a conversation with those of its subagents, also while it runs; its forks are conversations of their own.
@@ -70,7 +71,10 @@ export const SERVICE_OPERATIONS = {
 
 export type ServiceOperation = keyof typeof SERVICE_OPERATIONS
 
+export const JOB_ID = /^[a-zA-Z0-9_:-]{1,256}$/
+
 const PATH_PARAMETERS: Record<string, RegExp> = {
+  jobID: JOB_ID,
   sessionID: /^ses_[A-Za-z0-9_-]{1,200}$/,
   requestID: /^per_[A-Za-z0-9_-]{1,200}$/,
   inboxID: /^msg_[A-Za-z0-9_-]{1,200}$/,
@@ -83,6 +87,7 @@ const QUERY_PARAMETERS: Record<string, RegExp> = {
   sessionID: /^ses_[A-Za-z0-9_-]{1,200}$/,
   status: /^running$/,
   descendants: /^true$/,
+  quiet: /^true$/,
   limit: /^\d{1,4}$/,
   // What was typed after an `@`: any text without control characters.
   query: /^[^\u0000-\u001f\u007f-\u009f]{0,300}$/,

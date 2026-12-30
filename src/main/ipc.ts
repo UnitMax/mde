@@ -950,6 +950,7 @@ export function registerIpcHandlers(
   handle<ChatThreadRequest, void>(IpcChannels.chatInterrupt, (req) => chat.interrupt(req.threadId))
   handle<ChatThreadRequest, void>(IpcChannels.chatCompact, (req) => chat.compact(req.threadId))
   handle<ChatThreadRequest, ChatGoal | null>(IpcChannels.chatGoal, (req) => chat.goal(req.threadId))
+  handle<ChatThreadRequest & { taskId: string }, void>(IpcChannels.chatBackgroundStop, (req) => chat.stopBackgroundTask(req.threadId, req.taskId))
   handle<ChatThreadRequest, ChatBackgroundState>(IpcChannels.chatBackground, (req) => chat.backgroundTasks(req.threadId))
   handle<ChatGoalRequest, void>(IpcChannels.chatGoalSet, (req) => chat.setGoal(req))
   handle<ChatThreadRequest, void>(IpcChannels.chatRedo, (req) => chat.redo(req.threadId))

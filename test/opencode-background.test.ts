@@ -74,8 +74,12 @@ describe('OpenCode background tasks', () => {
     await expect(listBackgroundTasks(client({ 'job.list': {} }), thread)).rejects.toThrow('does not understand')
   })
 
-  it('exposes only read access for background tasks', () => {
-    expect(Object.values(IpcChannels)).not.toContain('chat:background-stop')
+  it('limits stopping to a job ID and thread, without direct shell operations', () => {
+    for (const taskId of ['', '..', 'a/b', 'a?b', 'x'.repeat(257)]) {
+      expect(() => assertIpcPayload(IpcChannels.chatBackgroundStop, { threadId: thread.id, taskId })).toThrow()
+    }
+    expect(serviceUrl('http://localhost:1234', 'job.cancel', { params: { jobID: shell.id }, query: { quiet: 'true' } }))
+      .toBe('http://localhost:1234/api/experimental/job/job_server/cancel?quiet=true')
     expect(SERVICE_OPERATIONS).not.toHaveProperty('shell.remove')
     expect(SERVICE_OPERATIONS).not.toHaveProperty('shell.get')
     for (const bad of [null, {}, { threadId: '../other' }, { threadId: 'ses_one', taskId: 'job_one' }]) {

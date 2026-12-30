@@ -247,6 +247,7 @@ export const IpcChannels = {
   chatGoal: 'chat:goal',
   chatGoalSet: 'chat:goal-set',
   chatBackground: 'chat:background',
+  chatBackgroundStop: 'chat:background-stop',
   chatRedo: 'chat:redo',
   chatRevert: 'chat:revert',
   chatFork: 'chat:fork',
@@ -747,6 +748,7 @@ export interface RendererApi {
     removeWorktree(req: InboxWorktreeRemoveRequest): Promise<InboxWorktreeRemoveResult>
   }
   chat: {
+    stopBackgroundTask(req: ChatThreadRequest & { taskId: string }): Promise<void>
     backgroundTasks(req: ChatThreadRequest): Promise<ChatBackgroundState>
     draft(req: ChatDraftRequest): Promise<ChatDraft>
     /** A picture of a draft or of the conversation, in full; checked like `files.image`. */

@@ -1,3 +1,4 @@
+import { JOB_ID } from './opencode/service/client'
 import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack, sandboxNumberValid } from '@shared/sandbox'
 import { REVIEW_SAMPLES, TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
 import { MAX_TERMINAL_COUNT } from '@shared/terminal-layouts'
@@ -511,6 +512,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.chatInterrupt]: chatThread,
   [IpcChannels.chatCompact]: chatThread,
   [IpcChannels.chatGoal]: chatThread,
+  [IpcChannels.chatBackgroundStop]: object({ threadId: opencodeSessionId, taskId: (value) => typeof value === 'string' && JOB_ID.test(value) }),
   [IpcChannels.chatBackground]: chatThread,
   [IpcChannels.chatGoalSet]: (value) => object({ threadId: opencodeSessionId, action: oneOf('set'), objective: goalObjective, agent: optional(agentId), model: optional(modelRef) })(value) ||
     object({ threadId: opencodeSessionId, action: oneOf('pause', 'resume', 'clear') })(value),

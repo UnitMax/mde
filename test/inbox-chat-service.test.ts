@@ -83,6 +83,21 @@ describe('Inbox chat service', () => {
     service.stop()
   })
 
+  it('rechecks running jobs before quietly stopping one in this thread', async () => {
+    const { service, folder, calls } = setup({
+      'session.create': { data: { id: 'ses_background' } },
+      'job.list': { data: [{ id: 'job_server', sessionID: 'ses_background', status: 'running', kind: 'shell' }] },
+      'job.cancel': null,
+    })
+    await service.create({ folderId: folder.id, text: 'Start', agent: 'build', model })
+    calls.length = 0
+    await expect(service.stopBackgroundTask('ses_background', 'job_other')).rejects.toThrow('no longer running')
+    await service.stopBackgroundTask('ses_background', 'job_server')
+    expect(calls.map((call) => call.operation)).toEqual(['job.list', 'job.list', 'job.cancel'])
+    expect(calls[2]?.request).toEqual({ params: { jobID: 'job_server' }, query: { quiet: 'true' } })
+    service.stop()
+  })
+
   it('refreshes background lists for shell lifecycle events only on the subscribed target', async () => {
     const { service, folder, events } = setup({ 'session.create': { data: { id: 'ses_background' } } })
     await service.create({ folderId: folder.id, text: 'Start', agent: 'build', model })

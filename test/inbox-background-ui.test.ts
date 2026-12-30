@@ -11,6 +11,7 @@ let listed: ChatBackgroundState
 let root: Root
 let container: HTMLElement
 let listener: ((event: ChatEvent) => void) | undefined
+const stopBackgroundTask = vi.fn()
 const unsubscribe = vi.fn()
 const backgroundTasks = vi.fn(async (_req: { threadId: string }): Promise<ChatBackgroundState> => listed)
 
@@ -26,7 +27,7 @@ beforeEach(() => {
   listed = { supported: true, tasks: [task, { id: 'job_child', kind: 'subagent', title: 'Review code' }] }
   backgroundTasks.mockReset().mockImplementation(async () => listed)
   unsubscribe.mockReset()
-  vi.stubGlobal('api', { chat: { backgroundTasks, onEvent: (callback: typeof listener) => { listener = callback; return unsubscribe } } })
+  vi.stubGlobal('api', { chat: { stopBackgroundTask, backgroundTasks, onEvent: (callback: typeof listener) => { listener = callback; return unsubscribe } } })
   container = document.createElement('div')
   document.body.append(container)
   root = createRoot(container)
@@ -40,7 +41,7 @@ afterEach(async () => {
 })
 
 describe('background tasks in the status line', () => {
-  it('shows the running count, expands the list, and has no stop actions', async () => {
+  it('shows the running count, expands the list, and stops only the selected task', async () => {
     listed = { supported: true, tasks: [{ ...task, persistent: true }, { id: 'job_build', kind: 'shell', title: 'Build' }] }
     await render()
     expect(toggle().textContent).toBe('2 running')
@@ -53,7 +54,10 @@ describe('background tasks in the status line', () => {
     expect(container.textContent).toContain('python3 server.py')
     expect(container.textContent).toContain('Persistent')
     expect(container.textContent).toContain('Build')
-    expect(buttons().filter((button) => button.getAttribute('aria-label')?.startsWith('Stop '))).toHaveLength(0)
+    listed = { supported: true, tasks: [task] }
+    await click(buttons().find((button) => button.getAttribute('aria-label') === 'Stop Build')!)
+    expect(stopBackgroundTask).toHaveBeenCalledWith({ threadId: 'ses_one', taskId: 'job_build' })
+    expect(toggle().textContent).toBe('1 running')
     expect(container.querySelector('script')).toBeNull()
   })
 

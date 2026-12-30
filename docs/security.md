@@ -245,7 +245,10 @@ the validated `chat:*` channels.
   interrupted first, and a busy answer is retried for about ten seconds. The service itself
   restores the files from its own snapshot; MDE sends no paths or file contents, and the diff
   OpenCode answers with is reduced to paths, status and line counts before it reaches the
-  renderer. The `chat:discard-pending` channel accepts only a recorded thread ID and a message ID of the
+  renderer. The `chat:background-stop` channel accepts a thread ID and a bounded job ID. Before sending
+  `POST /api/experimental/job/{jobID}/cancel?quiet=true`, main checks the current running jobs of the
+  recorded thread and its descendants on its own service. Subagent jobs cannot be cancelled here.
+  The `chat:discard-pending` channel accepts only a recorded thread ID and a message ID of the
   same `msg_` form, and sends `DELETE /api/session/{sessionID}/inbox/{inboxID}` with no body, which
   cancels a message the service has not yet delivered to the agent and does nothing for one it has. The
   held messages are read with `GET /api/session/{sessionID}/inbox`, whose answer is parsed down to the
