@@ -775,7 +775,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
         data-testid="chat-transcript"
         data-chat-scroller=""
       >
-        <div ref={contentRef} className={cn('chat-flow mx-auto w-full max-w-3xl px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]', railGutter)}>
+        <div ref={contentRef} className={cn('chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]', railGutter)}>
           {(first > 0 || state?.older) && (
             <button
               type="button"
@@ -897,9 +897,10 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
       )}
       </div>
       {active && <>
-      {/* The box reaches 16px past the transcript's column on each side, so the text typed in it starts where the replies' text does. It takes no
-          gutter for the prompt timeline, which sits beside the conversation only: the box keeps one size whether a thread has the rail or not. */}
-      <div ref={composerSlot} className="mx-auto w-full max-w-3xl shrink-0 px-2 pb-4 pt-2">
+      {/* The box is as wide as the transcript's column, so its edges line up with tables, code blocks and prompts. In a narrow pane it
+          reaches 16px past the text on each side instead, as its controls need the room. It takes no gutter for the prompt timeline,
+          which sits beside the conversation only: the box keeps one size whether a thread has the rail or not. */}
+      <div ref={composerSlot} className="mx-auto w-full max-w-3xl shrink-0 px-2 pb-4 pt-2 @min-[48rem]:px-6">
         {goal && <ChatGoalCard key={goal.id} goal={goal} phase={phase} running={running} onAction={(action) => setGoal(thread.id, { action })} />}
         {thread.worktreeRemovedAt !== undefined ? <ReadOnlyThreadNotice thread={thread} /> : <>
         <ChatComposer

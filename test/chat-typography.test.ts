@@ -22,7 +22,7 @@ describe('Inbox chat typography', () => {
     // The line height follows the size in one class string, or cn (tailwind-merge) drops it.
     expect(markdown).toContain("'text-[14px] leading-[1.65] text-[var(--chat-text)]'")
     expect(read('src/renderer/components/inbox/ChatMessageView.tsx')).toContain('text-[14px] leading-[1.65]')
-    expect(read('src/renderer/components/inbox/ChatThreadView.tsx')).toContain('max-w-3xl')
+    expect(rule('.chat-column')).toContain('max-width: 48rem')
   })
 
   it('draws inline code smaller, regular and in the code font', () => {

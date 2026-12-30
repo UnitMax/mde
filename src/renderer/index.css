@@ -337,6 +337,15 @@
   }
 
   /*
+   * The conversation's column, centered in the pane (its `@container`) rather than in what the scrollbar leaves of it.
+   * With `margin: auto` a conversation long enough to scroll sat half a scrollbar to the left of the message box.
+   */
+  .chat-column {
+    max-width: 48rem;
+    margin-left: max(0px, (100cqw - 48rem) / 2);
+  }
+
+  /*
    * The conversation, spaced by what meets what (see FlowKind in chat-ui.tsx). Rows of steps stack with no gap, so a
    * run of them reads as one list; the agent's words keep a little room from the rows around them, and a paragraph's
    * room from each other; the person's message has the most room, as it starts a turn. Anything else gets 1rem.
