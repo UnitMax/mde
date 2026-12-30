@@ -307,7 +307,7 @@ describe('terminal settings', () => {
 
     applyApplicationTheme('frost', root)
     expect(root.dataset.theme).toBe('frost')
-    expect(values.get('--color-bg')).toBe('#101923')
+    expect(values.get('--color-bg')).toBe('#0c1c26')
     expect(values.get('--color-accent')).toBe('#67d5ff')
     expect(values.get('--color-syntax-keyword')).toBe('#dfc8ff')
     expect(values.size).toBe(30)
@@ -316,7 +316,7 @@ describe('terminal settings', () => {
     expect(root.dataset.theme).toBe('github-light')
     expect(root.dataset.mode).toBe('light')
     expect(values.get('color-scheme')).toBe('light')
-    expect(values.get('--color-bg')).toBe('#f6f8fa')
+    expect(values.get('--color-bg')).toBe('#eff4fa')
     expect(values.size).toBe(30)
   })
 

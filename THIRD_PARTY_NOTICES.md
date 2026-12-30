@@ -183,26 +183,24 @@ SOFTWARE.
 
 ## Color themes
 
-The Slate, Ember, Frost, High contrast and High contrast light themes are original to MDE and are licensed with it under the MIT License in `LICENSE`.
+The Slate, Ember, Frost, Moss, High contrast, Meadow, Blossom and High contrast light themes are original to MDE and are licensed with it under the MIT License in `LICENSE`.
 The other themes adapt the color palettes of the projects below, which publish them under the MIT License. MDE uses only their color values, no code or other assets. It is not affiliated with them or endorsed by them; their names only say where a palette comes from. Each license text is reproduced exactly as the project publishes it.
 
 | Theme | Adapted from | Source | License |
 | --- | --- | --- | --- |
 | Catppuccin Mocha | Catppuccin | https://github.com/catppuccin/catppuccin | MIT |
 | Catppuccin Latte | Catppuccin | https://github.com/catppuccin/catppuccin | MIT |
-| GitHub Light | GitHub Primer | https://github.com/primer/primitives | MIT |
+| Cloud Light | GitHub Primer | https://github.com/primer/primitives | MIT |
 | Solarized Light | Solarized | https://github.com/altercation/solarized | MIT |
 | Gruvbox Dark | Gruvbox | https://github.com/morhetz/gruvbox | MIT |
 | Gruvbox Light | Gruvbox | https://github.com/morhetz/gruvbox | MIT |
 | Tokyo Night | Tokyo Night | https://github.com/tokyo-night/tokyo-night-vscode-theme | MIT |
-| Dracula | Dracula | https://github.com/dracula/dracula-theme | MIT |
+| Violet | Dracula | https://github.com/dracula/dracula-theme | MIT |
 | Nord | Nord | https://github.com/nordtheme/nord | MIT |
 | One Dark | One Dark (Atom) | https://github.com/atom/one-dark-syntax | MIT |
 | Neutral Light | T3 Code | https://github.com/pingdotgg/t3code | MIT |
 | Neutral Dark | T3 Code | https://github.com/pingdotgg/t3code | MIT |
-| VS Code Light | Visual Studio Code | https://github.com/microsoft/vscode | MIT |
-| One Light | One Light (Atom) | https://github.com/atom/one-light-syntax | MIT |
-| Vitesse Light | Vitesse | https://github.com/antfu/vscode-theme-vitesse | MIT |
+| Classic Light | Visual Studio Code | https://github.com/microsoft/vscode | MIT |
 
 ### Catppuccin
 
@@ -210,7 +208,7 @@ Themes: Catppuccin Mocha and Catppuccin Latte
 
 Source: https://github.com/catppuccin/catppuccin
 
-What MDE changed: Mocha and Latte colors and their terminal color mapping. Surface shades between the published ones are derived, and Latte's green, yellow, magenta and gray are darkened so text reads on its light ground.
+What MDE changed: Mocha and Latte colors and their terminal color mapping. Surface shades between the published ones are derived. Mocha's text and grays are lightened; Latte's text, grays, accent, green, yellow and magenta are darkened so text reads on its light ground.
 
 ~~~text
 MIT License
@@ -238,11 +236,11 @@ SOFTWARE.
 
 ### GitHub Primer
 
-Themes: GitHub Light
+Themes: Cloud Light
 
 Source: https://github.com/primer/primitives
 
-What MDE changed: The light color scheme and its terminal colors. Surface shades are derived, and some of the bright terminal colors are darkened so they read on the light ground.
+What MDE changed: The light color scheme and its terminal colors, under a name of MDE's own. The surfaces are moved toward a cooler blue-gray, and the grays, the accent and some of the bright terminal colors are darkened so they read on the light ground.
 
 ~~~text
 The MIT License (MIT)
@@ -304,7 +302,7 @@ Themes: Gruvbox Dark and Gruvbox Light
 
 Source: https://github.com/morhetz/gruvbox
 
-What MDE changed: The dark and light palettes. Surface shades are derived, one dark syntax red is lightened, and the light theme's accents and bright terminal colors are darkened for contrast. The original repository states the MIT/X11 license in its README without a license file; the text below is the one published by the gruvbox-community fork (https://github.com/gruvbox-community/gruvbox), which carries the same copyright.
+What MDE changed: The dark and light palettes. Surface shades are derived. The dark theme's text, grays and normal terminal colors are lightened, and the light theme's text, accents and bright terminal colors are darkened for contrast. The original repository states the MIT/X11 license in its README without a license file; the text below is the one published by the gruvbox-community fork (https://github.com/gruvbox-community/gruvbox), which carries the same copyright.
 
 ~~~text
 MIT License
@@ -336,7 +334,7 @@ Themes: Tokyo Night
 
 Source: https://github.com/tokyo-night/tokyo-night-vscode-theme
 
-What MDE changed: The VS Code theme's colors. Surface shades, text grays and the bright terminal colors are derived.
+What MDE changed: The VS Code theme's hues. The surfaces are deeper and bluer, the text and its grays lighter, and the bright terminal colors are derived.
 
 ~~~text
 The MIT License (MIT)
@@ -365,11 +363,11 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ### Dracula
 
-Themes: Dracula
+Themes: Violet
 
 Source: https://github.com/dracula/dracula-theme
 
-What MDE changed: The Dracula palette and its terminal colors (https://spec.draculatheme.com). Surface shades between the background and the current-line color, and the text grays, are derived.
+What MDE changed: The palette and its terminal colors (https://spec.draculatheme.com), under a name of MDE's own. The surfaces are moved toward violet, the accent is the palette's pink, and the text grays and some terminal colors are lightened.
 
 ~~~text
 The MIT License (MIT)
@@ -401,7 +399,7 @@ Themes: Nord
 
 Source: https://github.com/nordtheme/nord
 
-What MDE changed: The Nord palette. Surface shades, the text grays and the bright terminal colors are derived.
+What MDE changed: The Nord palette. The surfaces are a little deeper, the text and grays lighter, some terminal and syntax colors lightened, and the bright terminal colors derived.
 
 ~~~text
 MIT License (MIT)
@@ -433,7 +431,7 @@ Themes: One Dark
 
 Source: https://github.com/atom/one-dark-syntax
 
-What MDE changed: The syntax colors of Atom's One Dark. Surface shades, the text grays and the bright terminal colors are derived.
+What MDE changed: The syntax colors of Atom's One Dark. The surfaces are deeper, the text and its grays lighter, and the bright terminal colors derived.
 
 ~~~text
 Copyright (c) 2016 GitHub Inc.
@@ -492,80 +490,16 @@ SOFTWARE.
 
 ### Visual Studio Code
 
-Themes: VS Code Light
+Themes: Classic Light
 
 Source: https://github.com/microsoft/vscode
 
-What MDE changed: The workbench colors of the Light Modern theme, the Light+ syntax colors and the default light terminal colors. Surface shades between the published ones are derived; the muted text, the warning color and the yellow, cyan and bright terminal colors are darkened so they read on the white ground.
+What MDE changed: The workbench colors of the Light Modern theme, the Light+ syntax colors and the default light terminal colors, under a name of MDE's own. Surface shades between the published ones are derived; the muted text, the status colors and the yellow, cyan and bright terminal colors are darkened so they read on the white ground.
 
 ~~~text
 MIT License
 
 Copyright (c) 2015 - present Microsoft Corporation
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-~~~
-
-### One Light (Atom)
-
-Themes: One Light
-
-Source: https://github.com/atom/one-light-syntax
-
-What MDE changed: The syntax colors of Atom's One Light. Surface shades follow the One Light UI's levels and are otherwise derived; the text grays, the accent, the green and several terminal and syntax colors are darkened for contrast.
-
-~~~text
-Copyright (c) 2016 GitHub Inc.
-
-Permission is hereby granted, free of charge, to any person obtaining
-a copy of this software and associated documentation files (the
-"Software"), to deal in the Software without restriction, including
-without limitation the rights to use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of the Software, and to
-permit persons to whom the Software is furnished to do so, subject to
-the following conditions:
-
-The above copyright notice and this permission notice shall be
-included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
-EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
-MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
-NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE
-LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
-OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
-WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
-~~~
-
-### Vitesse
-
-Themes: Vitesse Light
-
-Source: https://github.com/antfu/vscode-theme-vitesse
-
-What MDE changed: The Vitesse Light colors. Surface shades and the text grays are derived from its foreground, and the yellow, cyan and dim gray terminal colors and a few syntax colors are darkened so they read on the white ground.
-
-~~~text
-MIT License
-
-Copyright (c) 2020 Primer
-Copyright (c) 2021 Anthony Fu
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

@@ -150,7 +150,7 @@ describe('the live view', () => {
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('a')
     expect(watch).toHaveBeenLastCalledWith(false)
     expect(told.disposed).toBe(1)
-    expect(chrome).toHaveBeenLastCalledWith({ color: '#10141b', symbolColor: '#7b8698' })
+    expect(chrome).toHaveBeenLastCalledWith({ color: '#10141b', symbolColor: '#a7b3c6' })
   })
 
   it('opens and closes with its key, which a terminal keeps', async () => {

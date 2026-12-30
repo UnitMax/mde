@@ -17,7 +17,7 @@ import {
   type ApplicationPalette,
   type ApplicationThemeOption
 } from '../src/renderer/theme/themes'
-import { contrastRatio, mixOklab } from '../src/renderer/theme/color'
+import { contrastRatio, mixOklab, toOklab } from '../src/renderer/theme/color'
 
 const HEX = /^#[0-9a-f]{6}$/
 
@@ -37,9 +37,26 @@ function contrast(a: string, b: string): number {
   return (light! + 0.05) / (dark! + 0.05)
 }
 
-/** Ember and Frost were made before the contrast floors below and keep their colors. */
-const LEGACY = new Set(['ember', 'frost'])
-const CURRENT = APPLICATION_THEMES.filter((theme) => !LEGACY.has(theme.id))
+/**
+ * Perceived contrast (Lc, 0 to about 108) of text on a ground, by the APCA formula. WCAG's ratio rates light text on a
+ * dark ground better than it reads: 5:1 is comfortable on white and faint on black.
+ */
+function perceived(text: string, ground: string): number {
+  const luma = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map((index) => (parseInt(hex.slice(index, index + 2), 16) / 255) ** 2.4)
+    const y = 0.2126729 * r! + 0.7151522 * g! + 0.072175 * b!
+    return y > 0.022 ? y : y + (0.022 - y) ** 1.414
+  }
+  const [t, g] = [luma(text), luma(ground)]
+  const lc = g > t ? g ** 0.56 - t ** 0.57 : t ** 0.62 - g ** 0.65
+  return Math.max(0, lc * 114 - 2.7)
+}
+
+/** How far apart two colors look: their distance in Oklab, times 100. */
+function difference(a: string, b: string): number {
+  const [x, y] = [toOklab(a), toOklab(b)]
+  return 100 * Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2])
+}
 
 const SURFACES = ['bg', 'panel', 'elevated'] as const
 const PAIRS = ['hover', 'active'] as const
@@ -57,16 +74,16 @@ describe('theme registry', () => {
   it('lists every theme once, dark ones and light ones apart', () => {
     const ids = APPLICATION_THEMES.map((theme) => theme.id)
     expect(new Set(ids).size).toBe(ids.length)
-    expect(ids).toHaveLength(20)
+    expect(ids).toHaveLength(21)
     expect(DARK_THEMES.every((theme) => theme.mode === 'dark')).toBe(true)
     expect(LIGHT_THEMES.every((theme) => theme.mode === 'light')).toBe(true)
     expect(DARK_THEMES.length + LIGHT_THEMES.length).toBe(APPLICATION_THEMES.length)
     expect(LIGHT_THEMES.map((theme) => theme.id)).toEqual([
       'neutral-light',
       'vscode-light',
-      'one-light',
-      'vitesse-light',
       'github-light',
+      'meadow',
+      'blossom',
       'solarized-light',
       'catppuccin-latte',
       'gruvbox-light',
@@ -100,9 +117,25 @@ describe('theme registry', () => {
       'neutral-light': 't3-code',
       'neutral-dark': 't3-code',
       'vscode-light': 'vscode',
-      'one-light': 'one-light',
-      'vitesse-light': 'vitesse'
+      moss: null,
+      meadow: null,
+      blossom: null
     })
+  })
+
+  it('names no theme after a trademark of another product', () => {
+    for (const theme of APPLICATION_THEMES) expect(theme.label).not.toMatch(/github|vs ?code|visual studio|dracula|t3/i)
+  })
+
+  it('has no two themes that look alike', () => {
+    const LAYERS = ['bg', 'panel', 'elevated', 'hover'] as const
+    for (const themes of [DARK_THEMES, LIGHT_THEMES]) {
+      themes.forEach((a, index) => themes.slice(index + 1).forEach((b) => {
+        const surfaces = LAYERS.reduce((sum, key) => sum + difference(a.application[key], b.application[key]), 0) / LAYERS.length
+        const accent = difference(a.application.accent, b.application.accent)
+        expect(surfaces >= 3 || accent >= 8, `${a.id} and ${b.id}: surfaces ${surfaces.toFixed(1)}, accent ${accent.toFixed(1)}`).toBe(true)
+      }))
+    }
   })
 })
 
@@ -162,31 +195,34 @@ describe.each(APPLICATION_THEMES.map((theme) => [theme.id, theme] as const))('%s
 })
 
 describe('legibility', () => {
-  describe.each(CURRENT.map((theme) => [theme.id, theme] as const))('%s', (_id, theme) => {
+  describe.each(APPLICATION_THEMES.map((theme) => [theme.id, theme] as const))('%s', (_id, theme) => {
     const palette: ApplicationPalette = theme.application
     const surfaces = SURFACES.map((key) => palette[key])
     const highContrast = theme.id.startsWith('high-contrast')
 
     it('reads its text on every surface', () => {
-      expect(worst(palette.fg, surfaces)).toBeGreaterThanOrEqual(highContrast ? 12 : 6.5)
+      expect(worst(palette.fg, surfaces)).toBeGreaterThanOrEqual(highContrast ? 12 : 9.5)
+      expect(perceived(palette.fg, palette.bg)).toBeGreaterThanOrEqual(89.5)
       expect(worst(palette.fg, [palette.hover, palette.active])).toBeGreaterThanOrEqual(highContrast ? 7 : 4.5)
-      expect(worst(palette.fgMuted, surfaces)).toBeGreaterThanOrEqual(highContrast ? 7 : 4.5)
-      expect(worst(palette.fgSubtle, surfaces)).toBeGreaterThanOrEqual(highContrast ? 4.5 : 3)
+      expect(worst(palette.fgMuted, surfaces)).toBeGreaterThanOrEqual(highContrast ? 7 : 5.5)
+      expect(perceived(palette.fgMuted, palette.bg)).toBeGreaterThanOrEqual(59.5)
+      expect(worst(palette.fgSubtle, surfaces)).toBeGreaterThanOrEqual(4.5)
+      expect(perceived(palette.fgSubtle, palette.bg)).toBeGreaterThanOrEqual(42.5)
     })
 
     it('reads its muted text on a hovered row', () => {
-      for (const key of PAIRS) expect(contrast(palette.fgMuted, palette[key])).toBeGreaterThanOrEqual(highContrast ? 4.5 : 3.2)
+      for (const key of PAIRS) expect(contrast(palette.fgMuted, palette[key])).toBeGreaterThanOrEqual(4.5)
     })
 
     it('reads its accent on every surface, and the text on the accent', () => {
-      expect(worst(palette.accent, surfaces)).toBeGreaterThanOrEqual(highContrast ? 7 : 3)
+      expect(worst(palette.accent, surfaces)).toBeGreaterThanOrEqual(highContrast ? 7 : 4.5)
       expect(contrast(palette.accentFg, palette.accent)).toBeGreaterThanOrEqual(highContrast ? 7 : 4.5)
       expect(contrast(palette.accentFg, palette.accentHover)).toBeGreaterThanOrEqual(highContrast ? 7 : 4.5)
     })
 
     it('reads its status colors', () => {
       for (const key of ['ok', 'warn', 'danger'] as const) {
-        expect(worst(palette[key], surfaces), key).toBeGreaterThanOrEqual(highContrast ? 7 : 3)
+        expect(worst(palette[key], surfaces), key).toBeGreaterThanOrEqual(highContrast ? 7 : 4.5)
       }
     })
 
@@ -199,14 +235,14 @@ describe('legibility', () => {
     it('reads the code in the viewer', () => {
       const ground = [palette.bg, palette.elevated]
       for (const [name, color] of Object.entries(getSyntaxPalette(theme))) {
-        expect(worst(color, ground), name).toBeGreaterThanOrEqual(highContrast ? 7 : 4)
+        expect(worst(color, ground), name).toBeGreaterThanOrEqual(highContrast ? 7 : theme.mode === 'dark' ? 5.4 : 4.5)
       }
     })
 
     it('reads the terminal colors', () => {
       const ground = [theme.terminal.background as string]
-      expect(contrast(theme.terminal.foreground as string, ground[0]!)).toBeGreaterThanOrEqual(6.5)
-      const floor = highContrast ? 6 : theme.mode === 'light' ? 4.2 : 2.5
+      expect(contrast(theme.terminal.foreground as string, ground[0]!)).toBeGreaterThanOrEqual(9.5)
+      const floor = highContrast ? 6 : 4.5
       for (const name of CHROMATIC) {
         const bright = `bright${name[0]!.toUpperCase()}${name.slice(1)}`
         expect(worst(ansi(theme, name), ground), name).toBeGreaterThanOrEqual(floor)
@@ -215,7 +251,7 @@ describe('legibility', () => {
       // On a light ground the black is the ink, so it has to read.
       if (theme.mode === 'light') expect(contrast(ansi(theme, 'black'), ground[0]!)).toBeGreaterThanOrEqual(5.5)
       // The dim gray programs use for secondary output.
-      expect(contrast(ansi(theme, 'brightBlack'), ground[0]!)).toBeGreaterThanOrEqual(highContrast ? 4.5 : theme.mode === 'light' ? 4.5 : 2.4)
+      expect(contrast(ansi(theme, 'brightBlack'), ground[0]!)).toBeGreaterThanOrEqual(4.5)
     })
 
     it('has a shade that darkens what is behind it', () => {
@@ -248,10 +284,10 @@ describe('the Neutral pair', () => {
 })
 
 describe('light themes in the terminal', () => {
-  it('lift faint text, and dark themes lift only the colors their ground would swallow', () => {
+  it('lift faint text, in dark ones as in light ones', () => {
     for (const theme of LIGHT_THEMES) expect(getTerminalMinimumContrastRatio(theme.id)).toBeGreaterThanOrEqual(4.5)
     expect(getTerminalMinimumContrastRatio('high-contrast-light')).toBe(7)
-    for (const theme of DARK_THEMES) expect(getTerminalMinimumContrastRatio(theme.id)).toBe(3)
+    for (const theme of DARK_THEMES) expect(getTerminalMinimumContrastRatio(theme.id)).toBe(4.5)
   })
 
   it('takes syntax colors from the normal ANSI colors on a light ground, the bright ones on a dark ground', () => {
@@ -270,17 +306,19 @@ describe('chat text', () => {
     const { fg, fgMuted, fgSubtle, bg } = theme.application
     const mix = getChatTextMix(theme)
     const drawn = (color: string, percent: number): number => contrastRatio(mixOklab(color, percent, bg), bg)
-    // The words reach 9:1, or are the theme's own text color where that is softer.
+    // The words reach 10:1, or are the theme's own text color where that is softer.
     expect(drawn(fg, mix.text)).toBeGreaterThanOrEqual(Math.min(CHAT_TEXT_CONTRAST.text, contrastRatio(fg, bg)) - 0.01)
     expect(drawn(fg, mix.step)).toBeGreaterThanOrEqual(CHAT_TEXT_CONTRAST.step)
     expect(drawn(fgMuted, mix.aside)).toBeGreaterThanOrEqual(CHAT_TEXT_CONTRAST.aside)
     expect(drawn(fgSubtle, mix.asideFaint)).toBeGreaterThanOrEqual(CHAT_TEXT_CONTRAST.asideFaint)
   })
 
-  it('dims a bright theme as before and a soft one less', () => {
-    expect(getChatTextMix(getApplicationTheme('ember')).text).toBe(82)
-    expect(getChatTextMix(getApplicationTheme('one-dark')).text).toBe(100)
-    expect(getChatTextMix(getApplicationTheme('neutral-light')).text).toBe(90)
+  it('dims a bright theme a little and a soft one less', () => {
+    const soft = { ...getApplicationTheme('one-dark') }
+    soft.application = { ...soft.application, fg: '#b4bac6' }
+    expect(getChatTextMix(getApplicationTheme('ember')).text).toBe(95)
+    expect(getChatTextMix(soft).text).toBe(100)
+    expect(getChatTextMix(getApplicationTheme('neutral-light')).text).toBe(95)
   })
 
   it.each(APPLICATION_THEMES.map((theme) => [theme.id, theme] as const))('%s: keeps a resting thread title readable and over the project name', (_id, theme) => {
@@ -293,7 +331,7 @@ describe('chat text', () => {
   it('hands the shares to the page', () => {
     const properties = new Map<string, string>()
     applyApplicationTheme('one-dark', { dataset: {}, style: { setProperty: (name: string, value: string) => void properties.set(name, value) } })
-    expect(properties.get('--chat-text-mix')).toBe('100%')
+    expect(properties.get('--chat-text-mix')).toBe('95%')
     expect(properties.get('--chat-aside-faint-mix')).toMatch(/^\d+%$/)
     expect(properties.get('--title-rest-mix')).toMatch(/^\d+%$/)
   })

@@ -274,16 +274,19 @@ toward the background, and its headings and bold use `--chat-strong`, a little b
 text color on a dark theme and the text color itself on a light one. Inline code keeps the color of the text it is
 in, on a soft chip (6% of the text color). Tables are drawn with hairlines only: no frame and no lines between
 columns, a muted head over one stronger rule, faint lines between rows, and digits of one width so a column the
-reply aligns right (`---:`) lines its numbers up. The words start at 82% of the text color on
-a dark theme and 90% on a light one, but never drop below 9:1 against the ground: `getChatTextMix`
-(`theme/themes.ts`) gives a theme whose text is already soft more of it (up to the full color, as on One Dark), and
+reply aligns right (`---:`) lines its numbers up. The words start at 95% of the text
+color, but never drop below 10:1 against the ground: `getChatTextMix`
+(`theme/themes.ts`) gives a theme whose text is already soft more of it (up to the full color), and
 `applyApplicationTheme` hands the shares to the page as `--chat-text-mix` and the other `--chat-*-mix` variables.
-The quieter levels have floors of their own: `--chat-step` 3:1, `--chat-aside` 3.5:1 and `--chat-aside-faint` 3:1.
+The quieter levels have floors of their own: `--chat-step` 5:1, `--chat-aside` 4.5:1 and `--chat-aside-faint` 4:1.
 The high-contrast themes keep the words at full contrast. Paragraphs and lists sit 0.65rem apart, bold is 700, and
 links are told by their color alone (a dotted underline on hover). Headings are sized in `rem` (1.25, 1.125, 1 and
 0.875rem), with more space above them than below, so each sits with the section it opens. Reasoning keeps its own
 muted color. Inline code uses the code preview font at 0.88em in regular weight on a faint tint (it does not take
 on the bold of the text around it), and list items sit close together.
+
+The person's own messages sit on `--chat-bubble`: `active` on a dark theme and the lighter `hover` on a light one, where
+a darker bubble draws the eye off the reply.
 
 What a step of the agent's work was about (the command, the file of a row) uses `--chat-step`, a level below
 the words (full contrast in the high-contrast themes), and brightens when the row is hovered. The rest of an
@@ -3376,17 +3379,22 @@ button keeps its fixed red.
 
 ### Themes
 
-There are twenty application themes in two groups, which the Appearance setting lists as Dark and Light with a
-small swatch of each (panel, working area, accent). Dark: Slate, Ember, Frost, High contrast, Neutral Dark, Catppuccin Mocha,
-Tokyo Night, Dracula, Nord, One Dark and Gruvbox Dark. Light: Neutral Light, VS Code Light, One Light, Vitesse Light,
-GitHub Light, Solarized Light, Catppuccin Latte, Gruvbox Light and High contrast light. The first four are neutral
-white and gray grounds; Solarized, Catppuccin Latte and Gruvbox Light are warmer. The choice is saved with the terminal settings; an id that is no longer
-known falls back to Slate.
+There are twenty-one application themes in two groups, which the Appearance setting lists as Dark and Light with a
+small swatch of each (panel, working area, accent). Dark: Slate, Neutral Dark, Ember, Frost, Moss, Catppuccin Mocha,
+Tokyo Night, Violet, Nord, One Dark, Gruvbox Dark and High contrast. Light: Neutral Light, Classic Light, Cloud Light,
+Meadow, Blossom, Solarized Light, Catppuccin Latte, Gruvbox Light and High contrast light. The choice is saved with the
+terminal settings; an id that is no longer known falls back to Slate. A theme that is taken away gets a database step
+that moves its users to the closest one left (One Light to Cloud Light, Vitesse Light to Classic Light).
+
+A theme is never named after a trademark of another product. Violet, Classic Light and Cloud Light adapt the palettes of
+Dracula, Visual Studio Code and GitHub; their ids (`dracula`, `vscode-light`, `github-light`) stay, because people's
+settings hold them, and the credits say where the colors come from.
 
 Neutral Light and Neutral Dark are a pair built on one idea: the conversation is a lit sheet (`bg`) and the panels
 around it step back, to a soft gray on the light theme and a deeper one on the dark. Both use the same hues, with a
 petrol accent that is neither a status color nor a code keyword's, and their code colors are equally light, so none
-stands out by accident. The dark ground is a dark gray rather than black, so that shadows and code blocks show.
+stands out by accident. The dark ground is a dark gray rather than black, so that shadows and code blocks show; the
+light one is an off-white rather than white, which is calmer to read on and lets the white message box stand out.
 
 A theme (`src/renderer/theme/`) is a `mode` (`dark` or `light`), 18 application colors, a 16-color terminal
 palette with foreground, background, cursor and selection, and optionally its own syntax colors. Applying it sets
@@ -3401,19 +3409,21 @@ What a mode changes elsewhere: the code viewer's CodeMirror base rules and Merma
 come from the theme's own `syntax` block, or else from the terminal's bright ANSI colors on a dark theme and the
 normal ones on a light theme, where the bright ones fade; light terminals set xterm's `minimumContrastRatio`
 (4.5, and 7 for High contrast light) so the faint grays a program picks for a dark ground stay readable, and dark
-terminals use 3, which lifts only the deep reds and blues a palette leaves too dark for its ground; an
+terminals use 4.5 too, which touches only colors a program picks itself, since every palette's own clear it; an
 agent's own color in the composer is blended with the text color on a light theme (`--agent-color-strength`);
 and the native window gets the brightness of the panel color (see **Window chrome** above). The terminal's
 foreground and background still go to the PTY, so a program asking for the background color (OSC 11) hears that
 the ground is light and can pick its own light colors.
 
-`test/themes.test.ts` holds every theme to contrast floors (text on each surface, the accent and the text on it,
-status colors, syntax and terminal colors), so a new palette cannot ship unreadable. Ember and Frost predate
-those floors and are exempt from them; Slate, the default, is held to them.
+`test/themes.test.ts` holds every theme to contrast floors, so a new palette cannot ship unreadable. Text has three
+levels, `fg`, `fgMuted` and `fgSubtle`. WCAG's ratio rates light text on a dark ground better than it reads, so each
+level also has a floor of perceived contrast (APCA's Lc) on the working area: 90, 60 and 43. In WCAG terms no text color,
+accent, status, syntax or terminal color is below 4.5:1 on a surface it is drawn on. The same test fails when two themes
+of a mode have both nearly the same surfaces and nearly the same accent.
 
-Twelve of the themes adapt the palettes of other projects (Catppuccin, GitHub Primer, Solarized, Gruvbox, Tokyo
-Night, Dracula, Nord, One Dark, T3 Code, Visual Studio Code, One Light, Vitesse), all MIT licensed. A color that
-missed one of the contrast floors is darkened by the smallest step that clears it, keeping its hue, and the
+Ten of the themes adapt the palettes of other projects (Catppuccin, GitHub Primer, Solarized, Gruvbox, Tokyo
+Night, Dracula, Nord, One Dark, T3 Code, Visual Studio Code), all MIT licensed. A color that
+missed one of the contrast floors is moved in lightness by the smallest step that clears it, keeping its hue, and the
 credit says which ones. Their copyright lines and license texts are kept verbatim under
 `scripts/license-overrides/themes/`, listed with what MDE changed in `scripts/theme-credits.json`, and
 `npm run licenses` writes them into the **Color themes** section of `THIRD_PARTY_NOTICES.md`, which the About

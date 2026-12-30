@@ -22,7 +22,8 @@ function toHex(rgb: readonly number[]): string {
   return `#${rgb.map((value) => Math.round(Math.min(1, Math.max(0, value)) * 255).toString(16).padStart(2, '0')).join('')}`
 }
 
-function toOklab(hex: string): Lab {
+/** A color's lightness and its two hue axes in Oklab, where equal distances look about equally large. */
+export function toOklab(hex: string): Lab {
   const [r, g, b] = parseHex(hex).map(toLinear) as unknown as Rgb
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b)
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b)

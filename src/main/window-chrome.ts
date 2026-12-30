@@ -19,7 +19,7 @@ export interface TitleBarColors {
 /** The Slate theme's panel and muted text. The renderer sends the saved theme's colors once it loads. */
 export const DEFAULT_TITLE_BAR_COLORS: TitleBarColors = {
   color: '#10141b',
-  symbolColor: '#7b8698'
+  symbolColor: '#a7b3c6'
 }
 
 export interface WindowChromeOptions {

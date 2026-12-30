@@ -10,9 +10,9 @@
   --color-line: #222a36;
   --color-line-strong: #2e3846;
 
-  --color-fg: #d8dee9;
-  --color-fg-muted: #7b8698;
-  --color-fg-subtle: #646d7a;
+  --color-fg: #dfe5f0;
+  --color-fg-muted: #a7b3c6;
+  --color-fg-subtle: #8993a0;
 
   --color-accent: #5b8cff;
   --color-accent-hover: #6f9bff;
@@ -26,12 +26,12 @@
   --color-shade: #000000;
 
   /* Code viewer syntax; set from the theme's bright ANSI colors. */
-  --color-syntax-keyword: #ad7fa8;
-  --color-syntax-string: #8ae234;
-  --color-syntax-number: #fce94f;
-  --color-syntax-function: #729fcf;
-  --color-syntax-type: #34e2e2;
-  --color-syntax-property: #06989a;
+  --color-syntax-keyword: #e1aff1;
+  --color-syntax-string: #92d8a0;
+  --color-syntax-number: #f1cc7e;
+  --color-syntax-function: #a5c5ff;
+  --color-syntax-type: #65d8e4;
+  --color-syntax-property: #09bac9;
 
   --font-mono:
     'Cascadia Mono', 'JetBrains Mono', 'Iosevka Term', 'Fira Code', 'DejaVu Sans Mono', Menlo, Consolas, monospace;
@@ -56,19 +56,23 @@
  * too faint on that theme's ground. The fallbacks here are the usual shares on a dark theme.
  */
 :root {
-  --chat-text: color-mix(in oklab, var(--color-fg) var(--chat-text-mix, 82%), var(--color-bg));
+  --chat-text: color-mix(in oklab, var(--color-fg) var(--chat-text-mix, 95%), var(--color-bg));
   --chat-strong: color-mix(in oklab, var(--color-fg) 70%, #fff);
+  /* The ground of the person's own messages. */
+  --chat-bubble: var(--color-active);
   /* What a step of the agent's work was about (a command, a file): a level below its words, so a row reads as an aside. */
   --title-rest: color-mix(in oklab, var(--color-fg) var(--title-rest-mix, 75%), var(--color-panel));
-  --chat-step: color-mix(in oklab, var(--color-fg) var(--chat-step-mix, 52%), var(--color-bg));
+  --chat-step: color-mix(in oklab, var(--color-fg) var(--chat-step-mix, 62%), var(--color-bg));
   /* The muted and faint text of an activity line (.chat-aside-line), a step further back than elsewhere. */
-  --chat-aside: color-mix(in oklab, var(--color-fg-muted) var(--chat-aside-mix, 74%), var(--color-bg));
-  --chat-aside-faint: color-mix(in oklab, var(--color-fg-subtle) var(--chat-aside-faint-mix, 78%), var(--color-bg));
+  --chat-aside: color-mix(in oklab, var(--color-fg-muted) var(--chat-aside-mix, 80%), var(--color-bg));
+  --chat-aside-faint: color-mix(in oklab, var(--color-fg-subtle) var(--chat-aside-faint-mix, 85%), var(--color-bg));
 }
 
 :root[data-mode='light'] {
   /* Bold weight, not a darker ink, lifts the headings on a light ground. */
   --chat-strong: var(--color-fg);
+  /* A darker one draws the eye off the reply under it. */
+  --chat-bubble: var(--color-hover);
 }
 
 :root[data-theme^='high-contrast'] {

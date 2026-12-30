@@ -73,6 +73,11 @@ const STEPS: readonly ((db: Database) => void)[] = [
     DROP TABLE aside;
     -- Fancy mode is gone, and its choices with it.
     DELETE FROM window_setting WHERE key = 'mde.fancy-mode';
+    -- Two light themes were all but copies of others; whoever used one gets the theme closest to it.
+    UPDATE window_setting SET value = json_set(value, '$.theme',
+        CASE json_extract(value, '$.theme') WHEN 'one-light' THEN 'github-light' ELSE 'vscode-light' END)
+      WHERE key = 'mde.terminal-settings' AND json_valid(value)
+        AND json_extract(CASE WHEN json_valid(value) THEN value END, '$.theme') IN ('one-light', 'vitesse-light');
   `),
 ]
 

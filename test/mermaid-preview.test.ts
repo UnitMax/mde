@@ -45,7 +45,7 @@ describe('Mermaid preview security', () => {
       secure: expect.arrayContaining(['secure', 'securityLevel', 'htmlLabels', 'maxEdges', 'maxTextSize']),
     }))
     expect(first.querySelector('text')?.textContent).toBe('<script>')
-    expect(initialize.mock.calls[0]?.[0].themeVariables.primaryTextColor).toBe('#d8dee9')
+    expect(initialize.mock.calls[0]?.[0].themeVariables.primaryTextColor).toBe('#dfe5f0')
     expect(initialize.mock.calls[1]?.[0].themeVariables.primaryTextColor).toBe('#f5e6d3')
     expect(render.mock.calls[0]?.[0]).not.toBe(render.mock.calls[1]?.[0])
     expect(document.querySelector('svg')).toBeNull()

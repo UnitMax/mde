@@ -256,8 +256,8 @@ MDE's first-party source, documentation, scripts, and branding are licensed unde
 License in `LICENSE`. Third-party packages remain under their own licenses; the complete
 locked dependency inventory and available package license/notice text are recorded in
 `THIRD_PARTY_NOTICES.md`. The same file credits the color themes that adapt other projects' palettes
-(Catppuccin, GitHub Primer, Solarized, Gruvbox, Tokyo Night, Dracula, Nord, One Dark, T3 Code,
-Visual Studio Code, One Light and Vitesse, all MIT) and reproduces their license texts.
+(Catppuccin, GitHub Primer, Solarized, Gruvbox, Tokyo Night, Dracula, Nord, One Dark, T3 Code
+and Visual Studio Code, all MIT) and reproduces their license texts.
 
 Regenerate the notices after changing dependencies with:
 

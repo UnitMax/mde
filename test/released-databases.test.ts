@@ -103,4 +103,17 @@ describe('the databases of released versions', () => {
     old.close()
     expect(open('mde.db').all('SELECT key FROM window_setting ORDER BY key')).toEqual(kept)
   })
+
+  it.each([
+    ['{"theme":"one-light","size":15}', '{"theme":"github-light","size":15}'],
+    ['{"theme":"vitesse-light","size":15}', '{"theme":"vscode-light","size":15}'],
+    ['{"theme":"nord","size":15}', '{"theme":"nord","size":15}'],
+    ['not json', 'not json'],
+  ])('of 0.3.0: %s has its theme replaced when that is gone, and nothing else', (before, after) => {
+    writeFileSync(join(folder, 'mde.db'), gunzipSync(readFileSync(join(SAMPLES, '0.3.0.db.gz'))))
+    const old = new DatabaseSync(join(folder, 'mde.db'))
+    old.prepare("UPDATE window_setting SET value = ? WHERE key = 'mde.terminal-settings'").run(before)
+    old.close()
+    expect(open('mde.db').get("SELECT value FROM window_setting WHERE key = 'mde.terminal-settings'")).toEqual({ value: after })
+  })
 })

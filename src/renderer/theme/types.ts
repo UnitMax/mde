@@ -20,8 +20,9 @@ export type ApplicationThemeId =
   | 'neutral-light'
   | 'neutral-dark'
   | 'vscode-light'
-  | 'one-light'
-  | 'vitesse-light'
+  | 'moss'
+  | 'meadow'
+  | 'blossom'
 
 /** Whether a theme draws light text on a dark ground or dark text on a light one. */
 export type ThemeMode = 'dark' | 'light'
@@ -41,8 +42,6 @@ export type ThemeSourceKey =
   | 'one-dark'
   | 't3-code'
   | 'vscode'
-  | 'one-light'
-  | 'vitesse'
 
 export interface ApplicationPalette {
   bg: string

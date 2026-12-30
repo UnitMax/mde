@@ -82,6 +82,6 @@ describe('Settings → Appearance → Application theme', () => {
     expect(document.documentElement.style.getPropertyValue('--color-bg')).toBe('#fdf6e3')
     expect(document.documentElement.style.getPropertyValue('color-scheme')).toBe('light')
     expect(getTerminalSettings().theme).toBe('solarized-light')
-    expect(windowChromeSet).toHaveBeenCalledWith({ color: '#eee8d5', symbolColor: '#546a70' })
+    expect(windowChromeSet).toHaveBeenCalledWith({ color: '#eee8d5', symbolColor: '#485d63' })
   })
 })

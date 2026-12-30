@@ -7,6 +7,7 @@ import {
   FROST,
   GRUVBOX_DARK,
   HIGH_CONTRAST,
+  MOSS,
   NEUTRAL_DARK,
   NORD,
   ONE_DARK,
@@ -14,14 +15,14 @@ import {
   TOKYO_NIGHT
 } from './palettes-dark'
 import {
+  BLOSSOM,
   CATPPUCCIN_LATTE,
   GITHUB_LIGHT,
   GRUVBOX_LIGHT,
   HIGH_CONTRAST_LIGHT,
+  MEADOW,
   NEUTRAL_LIGHT,
-  ONE_LIGHT,
   SOLARIZED_LIGHT,
-  VITESSE_LIGHT,
   VSCODE_LIGHT
 } from './palettes-light'
 import { contrastRatio, mixStrengthForContrast } from './color'
@@ -46,25 +47,26 @@ export type {
 /** The dark themes in the order the settings list them. */
 export const DARK_THEMES: readonly ApplicationThemeOption[] = [
   SLATE,
+  NEUTRAL_DARK,
   EMBER,
   FROST,
-  HIGH_CONTRAST,
-  NEUTRAL_DARK,
+  MOSS,
   CATPPUCCIN_MOCHA,
   TOKYO_NIGHT,
   DRACULA,
   NORD,
   ONE_DARK,
-  GRUVBOX_DARK
+  GRUVBOX_DARK,
+  HIGH_CONTRAST
 ]
 
 /** The light themes in the order the settings list them. */
 export const LIGHT_THEMES: readonly ApplicationThemeOption[] = [
   NEUTRAL_LIGHT,
   VSCODE_LIGHT,
-  ONE_LIGHT,
-  VITESSE_LIGHT,
   GITHUB_LIGHT,
+  MEADOW,
+  BLOSSOM,
   SOLARIZED_LIGHT,
   CATPPUCCIN_LATTE,
   GRUVBOX_LIGHT,
@@ -132,10 +134,10 @@ export function getTerminalPalette(themeId: ApplicationThemeId): TerminalPalette
 }
 
 /**
- * A dark terminal still lifts the few ANSI colors a palette leaves too dark to read on its ground (a deep red or
- * blue), but only to a floor this low, so a program's chosen colors otherwise come through as asked.
+ * A dark terminal lifts text a program draws too dark for its ground (a deep blue, a dim gray) to WCAG AA. The
+ * theme's own sixteen colors clear it already, so only colors a program picks itself are touched.
  */
-const DARK_MINIMUM_CONTRAST = 3
+const DARK_MINIMUM_CONTRAST = 4.5
 
 /** The ratio xterm keeps between text and background for this theme. */
 export function getTerminalMinimumContrastRatio(themeId: ApplicationThemeId): number {
@@ -146,8 +148,8 @@ export function getTerminalMinimumContrastRatio(themeId: ApplicationThemeId): nu
 /**
  * How strongly each text level of a chat reply mixes its color into the ground (percent, for the `--chat-*-mix`
  * variables in index.css). Each level starts from a fixed share and takes more where that would fall below its
- * floor, so a theme whose text is already soft (One Dark) is not dimmed into the ground while a bright one keeps
- * its calmer words. The words aim for 9:1, or their own full color where the theme's text is softer than that.
+ * floor, so a theme whose text is already soft is not dimmed into the ground while a bright one keeps its calmer
+ * words. The words aim for 10:1, or their own full color where the theme's text is softer than that.
  */
 export interface ChatTextMix {
   text: number
@@ -156,16 +158,15 @@ export interface ChatTextMix {
   asideFaint: number
 }
 
-export const CHAT_TEXT_CONTRAST = { text: 9, step: 3, aside: 3.5, asideFaint: 3 } as const
+export const CHAT_TEXT_CONTRAST = { text: 10, step: 5, aside: 4.5, asideFaint: 4 } as const
 
 export function getChatTextMix(theme: ApplicationThemeOption): ChatTextMix {
   const { fg, fgMuted, fgSubtle, bg } = theme.application
-  const dark = theme.mode === 'dark'
   return {
-    text: mixStrengthForContrast(fg, bg, dark ? 82 : 90, CHAT_TEXT_CONTRAST.text),
-    step: mixStrengthForContrast(fg, bg, dark ? 52 : 58, CHAT_TEXT_CONTRAST.step),
-    aside: mixStrengthForContrast(fgMuted, bg, 74, CHAT_TEXT_CONTRAST.aside),
-    asideFaint: mixStrengthForContrast(fgSubtle, bg, 78, CHAT_TEXT_CONTRAST.asideFaint)
+    text: mixStrengthForContrast(fg, bg, 95, CHAT_TEXT_CONTRAST.text),
+    step: mixStrengthForContrast(fg, bg, 62, CHAT_TEXT_CONTRAST.step),
+    aside: mixStrengthForContrast(fgMuted, bg, 80, CHAT_TEXT_CONTRAST.aside),
+    asideFaint: mixStrengthForContrast(fgSubtle, bg, 85, CHAT_TEXT_CONTRAST.asideFaint)
   }
 }
 

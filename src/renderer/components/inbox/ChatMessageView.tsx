@@ -152,7 +152,7 @@ export function UserBubble({ message, pending = false }: { message: Extract<Chat
     <div
       className={cn(
         'max-w-[85%] whitespace-pre-wrap break-words rounded-2xl rounded-br-md border px-3.5 py-2 text-[14px] leading-[1.65]',
-        pending ? 'border-dashed border-line-strong bg-active/40 text-fg-muted' : 'border-transparent bg-active text-fg',
+        pending ? 'border-dashed border-line-strong bg-active/40 text-fg-muted' : 'border-transparent bg-[var(--chat-bubble)] text-fg',
       )}
     >
       {files.length ? <div className="flex flex-wrap justify-end gap-1.5 pb-2" aria-label="Files">{files.map((file) => file.thumbnail

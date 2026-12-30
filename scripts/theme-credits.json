@@ -3,7 +3,10 @@
     { "id": "slate", "label": "Slate" },
     { "id": "ember", "label": "Ember" },
     { "id": "frost", "label": "Frost" },
+    { "id": "moss", "label": "Moss" },
     { "id": "high-contrast", "label": "High contrast" },
+    { "id": "meadow", "label": "Meadow" },
+    { "id": "blossom", "label": "Blossom" },
     { "id": "high-contrast-light", "label": "High contrast light" }
   ],
   "sources": [
@@ -18,19 +21,19 @@
       "license": "MIT",
       "copyright": "Copyright (c) 2021 Catppuccin",
       "licenseFile": "themes/catppuccin-LICENSE",
-      "changes": "Mocha and Latte colors and their terminal color mapping. Surface shades between the published ones are derived, and Latte's green, yellow, magenta and gray are darkened so text reads on its light ground."
+      "changes": "Mocha and Latte colors and their terminal color mapping. Surface shades between the published ones are derived. Mocha's text and grays are lightened; Latte's text, grays, accent, green, yellow and magenta are darkened so text reads on its light ground."
     },
     {
       "key": "github",
       "name": "GitHub Primer",
       "themes": [
-        { "id": "github-light", "label": "GitHub Light" }
+        { "id": "github-light", "label": "Cloud Light" }
       ],
       "url": "https://github.com/primer/primitives",
       "license": "MIT",
       "copyright": "Copyright (c) 2018 GitHub Inc.",
       "licenseFile": "themes/github-LICENSE",
-      "changes": "The light color scheme and its terminal colors. Surface shades are derived, and some of the bright terminal colors are darkened so they read on the light ground."
+      "changes": "The light color scheme and its terminal colors, under a name of MDE's own. The surfaces are moved toward a cooler blue-gray, and the grays, the accent and some of the bright terminal colors are darkened so they read on the light ground."
     },
     {
       "key": "solarized",
@@ -55,7 +58,7 @@
       "license": "MIT",
       "copyright": "Copyright (c) 2018 Pavel Pertsev",
       "licenseFile": "themes/gruvbox-LICENSE",
-      "changes": "The dark and light palettes. Surface shades are derived, one dark syntax red is lightened, and the light theme's accents and bright terminal colors are darkened for contrast. The original repository states the MIT/X11 license in its README without a license file; the text below is the one published by the gruvbox-community fork (https://github.com/gruvbox-community/gruvbox), which carries the same copyright."
+      "changes": "The dark and light palettes. Surface shades are derived. The dark theme's text, grays and normal terminal colors are lightened, and the light theme's text, accents and bright terminal colors are darkened for contrast. The original repository states the MIT/X11 license in its README without a license file; the text below is the one published by the gruvbox-community fork (https://github.com/gruvbox-community/gruvbox), which carries the same copyright."
     },
     {
       "key": "tokyo-night",
@@ -67,19 +70,19 @@
       "license": "MIT",
       "copyright": "Copyright (c) 2018-present Enkia",
       "licenseFile": "themes/tokyo-night-LICENSE",
-      "changes": "The VS Code theme's colors. Surface shades, text grays and the bright terminal colors are derived."
+      "changes": "The VS Code theme's hues. The surfaces are deeper and bluer, the text and its grays lighter, and the bright terminal colors are derived."
     },
     {
       "key": "dracula",
       "name": "Dracula",
       "themes": [
-        { "id": "dracula", "label": "Dracula" }
+        { "id": "dracula", "label": "Violet" }
       ],
       "url": "https://github.com/dracula/dracula-theme",
       "license": "MIT",
       "copyright": "Copyright (c) 2023 Dracula Theme",
       "licenseFile": "themes/dracula-LICENSE",
-      "changes": "The Dracula palette and its terminal colors (https://spec.draculatheme.com). Surface shades between the background and the current-line color, and the text grays, are derived."
+      "changes": "The palette and its terminal colors (https://spec.draculatheme.com), under a name of MDE's own. The surfaces are moved toward violet, the accent is the palette's pink, and the text grays and some terminal colors are lightened."
     },
     {
       "key": "nord",
@@ -91,7 +94,7 @@
       "license": "MIT",
       "copyright": "Copyright (c) 2016-present Sven Greb <development@svengreb.de> (https://www.svengreb.de)",
       "licenseFile": "themes/nord-LICENSE",
-      "changes": "The Nord palette. Surface shades, the text grays and the bright terminal colors are derived."
+      "changes": "The Nord palette. The surfaces are a little deeper, the text and grays lighter, some terminal and syntax colors lightened, and the bright terminal colors derived."
     },
     {
       "key": "one-dark",
@@ -103,7 +106,7 @@
       "license": "MIT",
       "copyright": "Copyright (c) 2016 GitHub Inc.",
       "licenseFile": "themes/one-dark-LICENSE",
-      "changes": "The syntax colors of Atom's One Dark. Surface shades, the text grays and the bright terminal colors are derived."
+      "changes": "The syntax colors of Atom's One Dark. The surfaces are deeper, the text and its grays lighter, and the bright terminal colors derived."
     },
     {
       "key": "t3-code",
@@ -122,37 +125,13 @@
       "key": "vscode",
       "name": "Visual Studio Code",
       "themes": [
-        { "id": "vscode-light", "label": "VS Code Light" }
+        { "id": "vscode-light", "label": "Classic Light" }
       ],
       "url": "https://github.com/microsoft/vscode",
       "license": "MIT",
       "copyright": "Copyright (c) 2015 - present Microsoft Corporation",
       "licenseFile": "themes/vscode-LICENSE",
-      "changes": "The workbench colors of the Light Modern theme, the Light+ syntax colors and the default light terminal colors. Surface shades between the published ones are derived; the muted text, the warning color and the yellow, cyan and bright terminal colors are darkened so they read on the white ground."
-    },
-    {
-      "key": "one-light",
-      "name": "One Light (Atom)",
-      "themes": [
-        { "id": "one-light", "label": "One Light" }
-      ],
-      "url": "https://github.com/atom/one-light-syntax",
-      "license": "MIT",
-      "copyright": "Copyright (c) 2016 GitHub Inc.",
-      "licenseFile": "themes/one-light-LICENSE",
-      "changes": "The syntax colors of Atom's One Light. Surface shades follow the One Light UI's levels and are otherwise derived; the text grays, the accent, the green and several terminal and syntax colors are darkened for contrast."
-    },
-    {
-      "key": "vitesse",
-      "name": "Vitesse",
-      "themes": [
-        { "id": "vitesse-light", "label": "Vitesse Light" }
-      ],
-      "url": "https://github.com/antfu/vscode-theme-vitesse",
-      "license": "MIT",
-      "copyright": "Copyright (c) 2021 Anthony Fu",
-      "licenseFile": "themes/vitesse-LICENSE",
-      "changes": "The Vitesse Light colors. Surface shades and the text grays are derived from its foreground, and the yellow, cyan and dim gray terminal colors and a few syntax colors are darkened so they read on the white ground."
+      "changes": "The workbench colors of the Light Modern theme, the Light+ syntax colors and the default light terminal colors, under a name of MDE's own. Surface shades between the published ones are derived; the muted text, the status colors and the yellow, cyan and bright terminal colors are darkened so they read on the white ground."
     }
   ]
 }
