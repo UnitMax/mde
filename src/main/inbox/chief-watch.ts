@@ -22,6 +22,13 @@ export const CHIEF_FAILED_MS = 5 * 60_000
 const DAY_MS = 24 * 60 * 60_000
 /** How soon after its last message by itself the chief writes about threads it does not follow. */
 export const CHIEF_ALERT_GAP_MS = 10 * 60_000
+/** Nobody has talked to it for this long: a good moment to shorten its conversation. */
+export const CHIEF_QUIET_MS = 10 * 60_000
+/** One that failed, or did not help, is not tried again and again. */
+const TIDY_GAP_MS = 6 * 60 * 60_000
+/** How full its model's context may get before MDE has the conversation shortened, in a quiet moment and in the morning. */
+export const CHIEF_QUIET_SHARE = 0.5
+export const CHIEF_MORNING_SHARE = 0.15
 /** After a wake that did not get through. */
 const RETRY_MS = 5 * 60_000
 /** The morning, in the computer's time: MDE opened later that day needs no briefing. */
@@ -34,6 +41,8 @@ export interface ChiefWake {
   description: string
   /** Without a toast and sound: only a thread that waits long is worth one, the others had their own. */
   quiet: boolean
+  /** A new day: its conversation is shortened first. */
+  fresh?: true
   state: ChiefWatchState
 }
 
@@ -41,6 +50,8 @@ export interface ChiefWatchDependencies {
   threads(): readonly InboxThread[]
   /** Starts a turn of the chief with this, and keeps `state` and `quiet` once it did. */
   wake(chief: InboxThread, wake: ChiefWake): Promise<void>
+  /** Has the conversation shortened when it fills more than this share of the context. */
+  tidy?(chief: InboxThread, share: number): Promise<boolean>
   /** Keeps what changed without a turn. */
   keep(chief: InboxThread, state: ChiefWatchState): void
   now(): number
@@ -129,6 +140,7 @@ export function chiefNews(chief: InboxThread, threads: readonly InboxThread[], n
       text: `[MDE] This is from the MDE app itself, not typed by the user and not from another thread.\n${lines.join('\n')}`,
       description: said.join(', '),
       quiet: !(alerting && waiting.length > 0),
+      ...(morning ? { fresh: true as const } : {}),
       state: {
         ...state,
         // One that asks goes on afterwards, and is followed until it is done.
@@ -152,6 +164,8 @@ export class ChiefWatch {
   private stopped = false
   private lastAlertAt = -Infinity
   private retryAt = -Infinity
+  /** The chief's last activity that was looked at for its size, and when. */
+  private tidied = { activity: -1, at: -Infinity }
 
   constructor(private readonly dependencies: ChiefWatchDependencies) {}
 
@@ -188,8 +202,15 @@ export class ChiefWatch {
         } finally {
           this.waking = false
         }
-      } else if (state.follows !== chief.chiefWatch?.follows || state.told !== chief.chiefWatch?.told) {
-        if (state.follows?.length || state.told?.length || chief.chiefWatch) this.dependencies.keep(chief, state)
+      } else {
+        if ((state.follows !== chief.chiefWatch?.follows || state.told !== chief.chiefWatch?.told) &&
+          (state.follows?.length || state.told?.length || chief.chiefWatch)) this.dependencies.keep(chief, state)
+        if (this.dependencies.tidy && chief.status !== 'error' && now - chief.lastActivityAt >= CHIEF_QUIET_MS &&
+          this.tidied.activity !== chief.lastActivityAt && now - this.tidied.at >= TIDY_GAP_MS) {
+          this.tidied.activity = chief.lastActivityAt
+          // A conversation that is still short costs only the look.
+          if (await this.dependencies.tidy(chief, CHIEF_QUIET_SHARE).catch(() => false)) this.tidied.at = now
+        }
       }
     }
     this.schedule(CHIEF_CHECK_MS)

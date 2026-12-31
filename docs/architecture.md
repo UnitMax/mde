@@ -1030,17 +1030,16 @@ starts or is sent until the person approves it. It also writes by itself when th
 
 - **Setup.** Until there is one, the row says **Set up** and opens a dialog with its model and, where the MDE MCP is missing or
   points at another copy of MDE, a button to install it. `chief:start` (`InboxChatService.startChief`) waits up to about
-  15 seconds for OpenCode to connect the MDE MCP, creates the session, gives it its instructions as a synthetic message
-  (`CHIEF_NOTE` in `src/shared/chief.ts`) and sends the first briefing. It runs in the OpenCode of the project used last,
+  15 seconds for OpenCode to connect the MDE MCP, creates the session, gives it its instructions and sends the first briefing. It runs in the OpenCode of the project used last,
   in the home directory: a project's `AGENTS.md` and MCP servers are not meant for it. There is one at a time.
   Deleting its thread makes room for another.
 - **The thread** is an Inbox thread with `chief: true` in its record, and is opened, stopped, compacted and answered like any
   other. It counts in no list, project, unread count or **Needs you**, and has no fork, permission mode, pin, snooze or park.
-- **Its tools** are four on the MDE MCP (`src/main/mcp/chief-tools.ts`). `chief_list_threads` gives title, project, state and
+- **Its tools** are six on the MDE MCP (`src/main/mcp/chief-tools.ts`). `chief_list_threads` gives title, project, state and
   age of the threads that are not parked, what needs the person first, with what the waiting ones ask (read for at most 12).
   `chief_read_thread` gives up to 20 of a thread's last messages that say something, without tool calls, and why a run
   failed or that it was stopped, at most 3,000 characters each and about 24,000 in all. `chief_start_thread` and
-  `chief_message_thread` propose. Every other agent sees all four in the server's list and is refused.
+  `chief_message_thread` propose, and so does `chief_review_thread`; `chief_notes` changes its notes. Every other agent sees all six in the server's list and is refused.
 - **Proposals** (`src/main/inbox/chief-proposals.ts`) are a new thread in a project of the Inbox, in a new worktree of its
   current branch if asked, or a message to a thread of the same OpenCode. The tool only writes the proposal into the chief's record
   (`proposals`, at most 8 of up to 8,000 characters) and returns at once. Each is a card at the end of the chief's
@@ -1050,6 +1049,17 @@ starts or is sent until the person approves it. It also writes by itself when th
   came or moved. `chief:decide` carries out the main process's own copy, once; what fails stays, with the reason. A
   message to a busy agent is queued until it is done. The decision stays as a line (`outcomes`) until the
   chief's next message, before which it is told of it with a synthetic message.
+- **A second model** (`src/main/inbox/chief-review.ts`) can check a finished thread's work: a third kind of proposal, whose card has a
+  model picker and starts nothing until a model is chosen (the last reviewer is offered next time, `chiefReviewer`) and says when it is the
+  thread's own model. The review is a new read-only thread in the folder the thread worked in. As it cannot run Git, its first message
+  holds what was asked, the agent's last answer and the changes OpenCode recorded for the messages in sight (`session.diff`, at most 60,000 characters;
+  files beyond that are named). The chief follows it like any thread it started and reports the verdict.
+- **Notes** (`src/main/inbox/chief-notes.ts`, `chiefNotes` in its record, up to 6,000 characters) are its memory: a page the person reads
+  and changes under its message box, in the row's menu or from Go anywhere (`ChiefNotes.tsx`). The chief changes it a line at a time, so that a weak model cannot lose the
+  rest by rewriting it. A page saved over a change the chief made meanwhile is refused; the dialog shows that change first.
+- **Its conversation is shortened** by OpenCode's compaction, at moments MDE picks: before the morning briefing when it fills more than 15% of
+  the model's context, and after 10 quiet minutes when it fills more than half, at most every 6 hours. The latter is no news: the row's state and age
+  stay (`setTidying` in `recorder.ts`). The person sees one conversation throughout.
 - **It writes by itself** (`src/main/inbox/chief-watch.ts`). MDE looks at its records 3 seconds after a thread changed and every minute,
   without a model, and wakes the chief with a synthetic message (`[MDE] …`, threads by ID only) when:
   - a thread started or messaged through an approved proposal finished, failed or asks. Those that finish while others of
@@ -1064,9 +1074,11 @@ starts or is sent until the person approves it. It also writes by itself when th
   thread that waits long; the thread's own news had one. Each of the three can be turned off under its message box (`ChiefWritesMenu.tsx`).
 - **Links to threads.** Its tools give each thread as a link (`mde-thread:<id>`), which it copies into its reply. A click opens that thread
   if it is in the Inbox; the address leads nowhere else.
-- **Updates.** Before each message MDE sets the session's rules again, and gives the chief `CHIEF_NOTE` anew when
-  `CHIEF_NOTE_VERSION` went up, so a chief set up by an earlier version needs no new start.
-- **Limits.** The session's rules deny every tool, then allow Code Mode, these four, `list_projects` and `show_view`. Each answer repeats
+- **Instructions.** Its role (`CHIEF_NOTE` in `src/shared/chief.ts`) and its notes are entries of OpenCode's instructions for the session
+  (`session.instructions.put`), which are part of the system prompt: a compaction does not touch them, and OpenCode tells the model when one
+  changed. MDE sets both, and the session's rules, before each message, so a chief set up by an earlier version needs no new start. An OpenCode
+  without this route is refused with a request to update.
+- **Limits.** The session's rules deny every tool, then allow Code Mode, these six, `list_projects` and `show_view`. Each answer repeats
   the rules it works by, so they outlast a compaction. Of a sandbox thread it gets the state, project and branch only; of a
   thread in another WSL distro also the title. See "Chief of staff" in `docs/security.md`.
 - **Brief me** sends without touching what waits unsent in the thread's box (`keepDraft`).

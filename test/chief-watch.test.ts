@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
-  CHIEF_BATCH_MS, CHIEF_FAILED_MS, CHIEF_SETTLE_MS, CHIEF_WAITING_MS, ChiefWatch, chiefNews, localDay,
+  CHIEF_BATCH_MS, CHIEF_FAILED_MS, CHIEF_QUIET_MS, CHIEF_QUIET_SHARE, CHIEF_SETTLE_MS, CHIEF_WAITING_MS, ChiefWatch, chiefNews, localDay,
 } from '../src/main/inbox/chief-watch'
 import { validateInboxThread } from '../src/main/inbox/store'
 import type { ChiefWatchState } from '../src/shared/chief'
@@ -137,5 +137,32 @@ describe('the watch', () => {
     expect(kept).toMatchObject({ chiefQuiet: true, chiefWatch: { follows, told: [], muted: ['morning'] } })
     expect(kept!.chiefWatch).not.toHaveProperty('briefedOn')
     expect(validateInboxThread(thread('ses_a', { chiefWatch: { follows } }))).not.toHaveProperty('chiefWatch')
+  })
+})
+
+describe('a quiet moment', () => {
+  it('has the size of the conversation looked at once, and not again for hours after it was shortened', async () => {
+    let now = AFTERNOON
+    let record = chief({ briefedOn: localDay(AFTERNOON) }, { lastActivityAt: AFTERNOON, status: 'working' })
+    const tidy = vi.fn(async () => false)
+    const watch = new ChiefWatch({ threads: () => [record], wake: vi.fn(), keep: vi.fn(), tidy, now: () => now, setTimer: () => 1, clearTimer: () => {} })
+    const look = async (minutes: number, extra: Partial<InboxThread> = {}) => { now += minutes * MIN; record = { ...record, ...extra }; await watch.check() }
+    await look(60)
+    await look(0, { status: 'completed', lastActivityAt: now - CHIEF_QUIET_MS + 1 })
+    expect(tidy).not.toHaveBeenCalled()
+    await look(1)
+    await look(1)
+    expect(tidy).toHaveBeenCalledTimes(1)
+    expect(tidy).toHaveBeenCalledWith(record, CHIEF_QUIET_SHARE)
+    tidy.mockResolvedValue(true)
+    await look(60, { lastActivityAt: now })
+    expect(tidy).toHaveBeenCalledTimes(2)
+    await look(60, { lastActivityAt: now })
+    expect(tidy).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts the morning anew, and only the morning', () => {
+    expect(news({}, [thread('ses_a')], MORNING).wake).toMatchObject({ fresh: true })
+    expect(news({ follows: [{ threadId: 'ses_a', at: sent }] }, [thread('ses_a')]).wake).not.toHaveProperty('fresh')
   })
 })

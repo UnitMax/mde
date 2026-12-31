@@ -8,10 +8,12 @@ import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggest
 import type { InboxDraftStore } from './drafts'
 import { imageResponse, MAX_IMAGE_BYTES, readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
-import { CHIEF_BRIEF_PROMPT, CHIEF_NOTE, CHIEF_NOTE_VERSION, CHIEF_TITLE, CHIEF_TOPICS, CHIEF_WAKE_SOURCE, type ChiefMuteRequest, chiefPermissionRules, type ChiefStartRequest } from '@shared/chief'
+import { CHIEF_BRIEF_PROMPT, CHIEF_NOTE, CHIEF_NOTES_ENTRY, CHIEF_ROLE_ENTRY, CHIEF_TITLE, CHIEF_TOPICS, CHIEF_WAKE_SOURCE, type ChiefMuteRequest, type ChiefNotesRequest, chiefNotesText, chiefPermissionRules, type ChiefStartRequest } from '@shared/chief'
+import { changeChiefNotes, cleanChiefNotes } from './chief-notes'
+import { parseReviewedChanges, reviewPrompt, reviewStart } from './chief-review'
 import { MDE_MCP_SERVER_NAME } from '@shared/mde-mcp'
 import { ChiefProposals } from './chief-proposals'
-import { ChiefWatch, localDay, type ChiefWake } from './chief-watch'
+import { CHIEF_MORNING_SHARE, ChiefWatch, localDay, type ChiefWake } from './chief-watch'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
 import type { SandboxStack } from '@shared/sandbox'
 import type {
@@ -403,6 +405,7 @@ export class InboxChatService {
     this.chiefWatch = new ChiefWatch({
       threads: () => (dependencies.enabled() ? dependencies.store.list() : []),
       wake: (chief, wake) => this.wakeChief(chief, wake),
+      tidy: (chief, share) => this.tidyChief(chief, share),
       keep: (chief, chiefWatch) => { dependencies.recorder.updateChief(chief.id, { chiefWatch }) },
       now: dependencies.now,
     })
@@ -411,6 +414,7 @@ export class InboxChatService {
       recorder: dependencies.recorder,
       branch: async (folder) => (await this.gitInfo({ folderId: folder.id })).branch,
       create: (request, chiefId) => this.create(request, { spawnedBy: { threadId: chiefId } }),
+      reviewText: (thread, focus) => this.reviewText(thread, focus),
       send: (request) => this.send(request),
       now: dependencies.now,
       ...(dependencies.createId ? { createId: dependencies.createId } : {}),
@@ -1011,7 +1015,6 @@ export class InboxChatService {
     return boxed ? this.dependencies.sandboxes!.withThread(boxed.id, start) : start()
   }
 
-  /** Whether a folder is a Git repository, its current branch, and the branches a worktree can start from. */
   /** Starts the chief of staff with its first briefing. There is one at a time; it goes when its thread is deleted. */
   async startChief(request: ChiefStartRequest): Promise<InboxThread> {
     this.assertEnabled()
@@ -1033,10 +1036,7 @@ export class InboxChatService {
       body: { agent: 'build', model: modelBody(model), location: { directory }, permissions: chiefPermissionRules() },
     }))
     try {
-      await this.dependencies.client.request(target, 'session.synthetic', {
-        params: { sessionID: created.id },
-        body: { text: CHIEF_NOTE, description: 'How the chief of staff works', resume: false },
-      })
+      await this.instructChief(target, created.id, undefined)
     } catch (error) {
       await this.dependencies.client.request(target, 'session.remove', { params: { sessionID: created.id } }).catch(() => undefined)
       throw error
@@ -1064,18 +1064,30 @@ export class InboxChatService {
     return this.dependencies.store.get(thread.id) ?? thread
   }
 
+  /** Its role and notes, as instructions of its session; OpenCode does nothing when they are the same. */
+  private async instructChief(target: OpenCodeTarget, sessionID: string, notes: string | undefined): Promise<void> {
+    try {
+      for (const [key, value] of [[CHIEF_ROLE_ENTRY, CHIEF_NOTE], [CHIEF_NOTES_ENTRY, chiefNotesText(notes)]] as const) {
+        await this.dependencies.client.request(target, 'session.instructions.put', { params: { sessionID, key }, body: { value } })
+      }
+    } catch (error) {
+      // A route the service does not know answers 404 with no body; a missing session says so by name.
+      if (error instanceof OpenCodeServiceError && error.status === 404 && error.tag === undefined) {
+        throw new Error('This OpenCode is too old for the chief of staff. Update OpenCode and try again.')
+      }
+      throw error
+    }
+  }
+
   /**
-   * Before each message to the chief of staff: its rules as this MDE has them (one set up by an earlier version has fewer
-   * tools), its instructions when they changed, and what the person decided on its proposals.
+   * Before each message to the chief of staff: its rules, role and notes as this MDE has them, so that one set up by an
+   * earlier version is up to date, and what the person decided on its proposals.
    */
   private async prepareChief(thread: InboxThread): Promise<void> {
     const { client, recorder } = this.dependencies
     const params = { sessionID: thread.id }
     await client.request(thread.target, 'session.update', { params, body: { permissions: chiefPermissionRules() } })
-    if ((thread.chiefNote ?? 1) < CHIEF_NOTE_VERSION) {
-      await client.request(thread.target, 'session.synthetic', { params, body: { text: CHIEF_NOTE, description: 'How the chief of staff works', resume: false } })
-      recorder.updateChief(thread.id, { chiefNote: CHIEF_NOTE_VERSION })
-    }
+    await this.instructChief(thread.target, thread.id, this.dependencies.store.get(thread.id)?.chiefNotes)
     const outcomes = this.dependencies.store.get(thread.id)?.outcomes ?? []
     if (outcomes.length === 0) return
     await client.request(thread.target, 'session.synthetic', {
@@ -1091,6 +1103,8 @@ export class InboxChatService {
     this.assertEnabled()
     this.streams.ensure(chief.target)
     await this.prepareChief(chief)
+    // Today starts from the notes. OpenCode shortens first and then takes the message; without that it goes on as it is.
+    if (wake.fresh) await this.shortenChief(chief, CHIEF_MORNING_SHARE).catch(() => false)
     await this.dependencies.client.request(chief.target, 'session.synthetic', {
       params: { sessionID: chief.id }, body: { text: wake.text, description: wake.description, metadata: { source: CHIEF_WAKE_SOURCE }, resume: true },
     })
@@ -1104,9 +1118,64 @@ export class InboxChatService {
     this.dependencies.recorder.markStatus(chief.id, 'working')
   }
 
+  /** Has OpenCode shorten the chief's conversation when it fills more than this share of its model's context. */
+  private async shortenChief(chief: InboxThread, share: number): Promise<boolean> {
+    const params = { sessionID: chief.id }
+    const answer = await this.dependencies.client.request(chief.target, 'session.contextUsage', { params }) as
+      { data?: { estimatedTotal?: unknown; window?: { limit?: unknown } } } | null
+    const [used, limit] = [answer?.data?.estimatedTotal, answer?.data?.window?.limit]
+    if (typeof used !== 'number' || typeof limit !== 'number' || !(limit > 0) || used < limit * share) return false
+    await this.dependencies.client.request(chief.target, 'session.compact', { params, body: {} })
+    return true
+  }
+
+  /** The same while nobody waits for it, so that OpenCode need not do it in the middle of an answer. It is no news. */
+  private async tidyChief(chief: InboxThread, share: number): Promise<boolean> {
+    this.assertEnabled()
+    this.streams.ensure(chief.target)
+    await this.instructChief(chief.target, chief.id, chief.chiefNotes)
+    this.dependencies.recorder.setTidying(chief.id, true)
+    const asked = await this.shortenChief(chief, share).catch(() => false)
+    if (!asked) this.dependencies.recorder.setTidying(chief.id, false)
+    return asked
+  }
+
+  private chiefThread(): InboxThread | undefined {
+    return this.dependencies.store.list().find((thread) => thread.chief)
+  }
+
+  /** The chief changes its notes; it has the new ones in this answer, and in its instructions from its next turn. */
+  changeChiefNotes(change: { add?: string; remove?: string }): string {
+    const chief = this.chiefThread()
+    if (!chief) throw new Error('There is no chief of staff.')
+    const notes = changeChiefNotes(chief.chiefNotes ?? '', change)
+    this.dependencies.recorder.updateChief(chief.id, { chiefNotes: notes })
+    return notes
+  }
+
+  /** The person changes them. */
+  saveChiefNotes({ notes, base }: ChiefNotesRequest): InboxThread | null {
+    const chief = this.chiefThread()
+    if (!chief) return null
+    if ((chief.chiefNotes ?? '') !== base) throw new Error('The chief of staff changed its notes in the meantime.')
+    return this.dependencies.recorder.updateChief(chief.id, { chiefNotes: cleanChiefNotes(notes) })
+  }
+
+  /** What a reviewer of this thread is told. The changes are those of the messages in sight. */
+  private async reviewText(thread: InboxThread, focus: string): Promise<string> {
+    const page = await this.messages({ threadId: thread.id })
+    const from = reviewStart(page)
+    const to = page.messages.filter((message) => message.kind === 'user').at(-1)?.id
+    const changes = from && to
+      ? await this.dependencies.client.request(thread.target, 'session.diff', { params: { sessionID: thread.id }, query: { from, ...(to !== from ? { to } : {}), context: '5' } })
+        .then(parseReviewedChanges, () => null)
+      : null
+    return reviewPrompt(focus, page, changes)
+  }
+
   /** What the chief of staff may write about without being asked. */
   muteChief(request: ChiefMuteRequest): InboxThread | null {
-    const chief = this.dependencies.store.list().find((thread) => thread.chief)
+    const chief = this.chiefThread()
     if (!chief) return null
     return this.dependencies.recorder.updateChief(chief.id, {
       chiefWatch: { ...chief.chiefWatch, muted: CHIEF_TOPICS.filter((topic) => request.muted.includes(topic)) },

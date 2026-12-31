@@ -1,4 +1,3 @@
-import { CHIEF_NOTE_VERSION } from '@shared/chief'
 import type {
   InboxFolder,
   InboxThread,
@@ -126,7 +125,8 @@ function sameThread(a: InboxThread, b: InboxThread): boolean {
     a.permissionMode === b.permissionMode &&
     a.proposals === b.proposals &&
     a.outcomes === b.outcomes &&
-    a.chiefNote === b.chiefNote &&
+    a.chiefNotes === b.chiefNotes &&
+    sameModel(a.chiefReviewer, b.chiefReviewer) &&
     a.chiefWatch === b.chiefWatch &&
     Boolean(a.chiefQuiet) === Boolean(b.chiefQuiet) &&
     a.preview === b.preview
@@ -140,6 +140,8 @@ function sameThread(a: InboxThread, b: InboxThread): boolean {
  */
 export class InboxRecorder {
   private wakeTimer: unknown = null
+  /** See `setTidying`. */
+  private readonly tidying = new Set<string>()
   /** The thread list's preview line is on, as the renderer last said; until it says so, no previews are read. */
   private previewsEnabled = false
   /** Threads whose preview is being read, so one read at a time each. */
@@ -273,14 +275,15 @@ export class InboxRecorder {
     return this.save(thread, { ...rest, ...(mode !== 'default' ? { permissionMode: mode } : {}) })
   }
 
-  /** Records the chief of staff's waiting proposals, the decisions it has not heard of, or the instructions it has. */
-  updateChief(id: string, change: Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNote' | 'chiefWatch' | 'chiefQuiet'>): InboxThread | null {
+  /** Records the chief of staff's waiting proposals, the decisions it has not heard of, its notes or what it watches. */
+  updateChief(id: string, change: Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNotes' | 'chiefReviewer' | 'chiefWatch' | 'chiefQuiet'>): InboxThread | null {
     const thread = this.store.get(id)
     if (!thread?.chief) return null
     const next = { ...thread, ...change }
     if (!next.proposals?.length) delete next.proposals
     if (!next.outcomes?.length) delete next.outcomes
     if (!next.chiefQuiet) delete next.chiefQuiet
+    if (!next.chiefNotes) delete next.chiefNotes
     return this.save(thread, next)
   }
 
@@ -327,7 +330,7 @@ export class InboxRecorder {
       ...(input.spawnedBy ? { spawnedBy: input.spawnedBy } : {}),
       ...(input.automationId ? { automationId: input.automationId } : {}),
       // Its own name, which OpenCode's title from the first message does not replace.
-      ...(input.chief ? { chief: true as const, chiefNote: CHIEF_NOTE_VERSION, customTitle: input.title?.trim() || UNTITLED_THREAD } : {}),
+      ...(input.chief ? { chief: true as const, customTitle: input.title?.trim() || UNTITLED_THREAD } : {}),
       ...(input.worktree ? { worktree: input.worktree } : {}),
       ...(input.sandbox ? { sandbox: input.sandbox.info, branch: input.sandbox.info.branch } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {})
@@ -378,8 +381,15 @@ export class InboxRecorder {
     return created
   }
 
+  /** MDE has this thread's conversation shortened by itself: that run is no news. A message sent meanwhile makes it one. */
+  setTidying(id: string, on: boolean): void {
+    if (on) this.tidying.add(id)
+    else this.tidying.delete(id)
+  }
+
   /** Sets a known thread's status, e.g. working after the user sent it a message. */
   markStatus(id: string, status: 'working' | 'idle'): void {
+    this.tidying.delete(id)
     const thread = this.store.get(id)
     if (thread) this.transition(thread, { status })
   }
@@ -408,6 +418,10 @@ export class InboxRecorder {
     if (!id) return
     const thread = this.store.get(id)
     if (!thread) return
+    if (this.tidying.has(id) && event.type.startsWith('session.execution.')) {
+      if (event.type !== 'session.execution.started') this.tidying.delete(id)
+      return
+    }
     const report = serviceEventReport(event)
     if (!report) return
     // A reply only resumes a thread that was waiting for one.

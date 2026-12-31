@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, Check, GitBranch, LoaderCircle, MessageSquare, Plus, X } from 'lucide-react'
+import { ArrowUpRight, Check, GitBranch, LoaderCircle, MessageSquare, Plus, ScanSearch, X } from 'lucide-react'
 import { CHIEF_PROPOSAL_TEXT_LIMIT, type ChiefOutcome, type ChiefProposal } from '@shared/chief'
 import type { InboxThread } from '@shared/types'
 import { ChipPlaceContext } from '@/components/inbox/composer-toolbar'
+import { ModelPicker } from '@/components/inbox/ModelPicker'
 import { PermissionModePicker } from '@/components/inbox/PermissionModePicker'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { useHold } from '@/components/ToastCard'
@@ -28,12 +29,12 @@ export function ChiefProposalCard({ proposal, above }: {
   above: string
 }): JSX.Element {
   const folders = useInboxChat((state) => state.folders)
-  const target = useWorkspace((state) => (proposal.kind === 'message' ? state.inboxThreads.find((thread) => thread.id === proposal.threadId) : undefined))
+  const target = useWorkspace((state) => (proposal.kind !== 'start' ? state.inboxThreads.find((thread) => thread.id === proposal.threadId) : undefined))
   const project = proposal.kind === 'start' ? folders.find((folder) => folder.id === proposal.folderId) : target && inboxThreadFolder(target, folders)
-  const folderId = proposal.kind === 'start' && project ? project.id : undefined
+  const folderId = proposal.kind !== 'message' && project ? project.id : undefined
   const options = useInboxChat((state) => (folderId ? state.options[optionsKey({ folderId })] : undefined))
   const loadOptions = useInboxChat((state) => state.loadOptions)
-  // Only for the model's name; without it the card shows its ID.
+  // For the models' names, and those a reviewer can be.
   useEffect(() => { if (folderId) void loadOptions({ folderId }) }, [folderId, loadOptions])
   const edit = useProposalEdits((state) => state[proposal.id])
   const [pending, setPending] = useState<'approve' | 'reject' | null>(null)
@@ -41,6 +42,7 @@ export function ChiefProposalCard({ proposal, above }: {
   const holding = useHold(above)
   const text = edit?.text ?? proposal.text
   const mode = edit?.mode ?? (proposal.kind === 'start' ? proposal.permissionMode : undefined) ?? 'default'
+  const reviewer = proposal.kind === 'review' ? edit?.model ?? proposal.model ?? null : null
   const change = (next: ProposalEdit): void => {
     useProposalEdits.setState({ [proposal.id]: { ...edit, ...next } })
   }
@@ -55,20 +57,22 @@ export function ChiefProposalCard({ proposal, above }: {
     }
   }
   const starts = proposal.kind === 'start'
+  const reviews = proposal.kind === 'review'
   const gone = !project && starts ? 'This project is no longer in the Inbox.' : !target && !starts ? 'This thread no longer exists.' : null
   const place = starts ? project?.name ?? 'Unknown project' : target ? threadDisplayTitle(target) : 'Unknown thread'
   const busy = target?.status === 'working' || target?.status === 'attention'
-  const Icon = starts ? Plus : MessageSquare
+  const same = reviews && reviewer && target?.model?.id === reviewer.id && target.model.providerId === reviewer.providerId
+  const Icon = starts ? Plus : reviews ? ScanSearch : MessageSquare
   return (
     <section
       data-testid="chief-proposal"
       data-proposal={proposal.id}
-      aria-label={starts ? `Proposed thread in ${place}` : `Proposed message to ${place}`}
+      aria-label={starts ? `Proposed thread in ${place}` : reviews ? `Proposed review of ${place}` : `Proposed message to ${place}`}
       className="overflow-hidden rounded-[14px] border border-accent/40 bg-panel"
     >
       <h3 className="flex min-w-0 items-center gap-2 px-3.5 pt-2.5 text-[12px] font-normal text-fg-muted">
         <Icon aria-hidden className="h-[round(0.875rem,var(--device-pixel,1px))] w-[round(0.875rem,var(--device-pixel,1px))] shrink-0 text-accent" />
-        {starts ? 'Start a thread' : 'Send a message'}
+        {starts ? 'Start a thread' : reviews ? 'Have a second model check' : 'Send a message'}
       </h3>
       <div className="flex min-w-0 items-center gap-2 px-3.5 pt-1.5">
         <ProjectIcon icon={project?.icon} name={project?.name} />
@@ -79,7 +83,7 @@ export function ChiefProposalCard({ proposal, above }: {
       <div className="px-3.5 pb-3 pt-2">
         <textarea
           data-testid="chief-proposal-text"
-          aria-label={starts ? 'First message of the thread' : 'Message'}
+          aria-label={starts ? 'First message of the thread' : reviews ? 'What to look at' : 'Message'}
           className="block max-h-72 min-h-16 w-full resize-y rounded-lg border border-line bg-bg px-2.5 py-2 text-[13px] leading-[19px] text-fg outline-none [field-sizing:content] focus-visible:border-accent"
           value={text}
           maxLength={CHIEF_PROPOSAL_TEXT_LIMIT}
@@ -99,13 +103,18 @@ export function ChiefProposalCard({ proposal, above }: {
               </span>
             )}
           </>}
-          {busy && <span data-testid="chief-proposal-busy">Its agent is busy and gets this when it is done.</span>}
+          {reviews && <>
+            <ModelPicker models={options?.status === 'ready' ? options.value.models : []} value={reviewer} disabled={options?.status !== 'ready' || pending !== null} onChange={(model) => change({ model })} />
+            <span data-testid="chief-proposal-review">Only reads. Its provider gets the request, the answer and the changes.</span>
+            {same && <span className="text-warn" data-testid="chief-proposal-same-model">The thread used this model too. Another one is more likely to see its mistakes.</span>}
+          </>}
+          {busy && !reviews && <span data-testid="chief-proposal-busy">Its agent is busy and gets this when it is done.</span>}
         </div>
         {(error || gone) && <p role="alert" className="mt-2 text-[12.5px] text-danger" data-testid="chief-proposal-error">{error ?? gone}</p>}
         <div className="mt-2.5 flex flex-wrap gap-2">
-          <Button size="sm" data-testid="chief-proposal-approve" disabled={holding || pending !== null || gone !== null || !text.trim()} onClick={() => void decide(true)}>
+          <Button size="sm" data-testid="chief-proposal-approve" disabled={holding || pending !== null || gone !== null || !text.trim() || (reviews && !reviewer)} onClick={() => void decide(true)}>
             {pending === 'approve' && <LoaderCircle aria-hidden className="h-3.5 w-3.5 animate-spin motion-reduce:animate-none" />}
-            {starts ? 'Start thread' : 'Send message'}
+            {starts ? 'Start thread' : reviews ? 'Start review' : 'Send message'}
           </Button>
           <Button size="sm" variant="ghost" data-testid="chief-proposal-reject" disabled={holding || pending !== null} onClick={() => void decide(false)}>Reject</Button>
         </div>
@@ -116,11 +125,11 @@ export function ChiefProposalCard({ proposal, above }: {
 
 /** What was decided since the chief's last turn: one line each, until its next message tells it. */
 function Outcome({ outcome }: { outcome: ChiefOutcome }): JSX.Element {
-  const thread = useWorkspace((state) => state.inboxThreads.find((item) => item.id === outcome.threadId))
+  const thread = useWorkspace((state) => state.inboxThreads.find((item) => item.id === (outcome.threadId ?? outcome.reviewOf)))
   const project = useInboxChat((state) => state.folders.find((folder) => folder.id === outcome.folderId))
   const approved = outcome.decision === 'approved'
   const Icon = approved ? Check : X
-  const said = outcome.kind === 'start' ? (approved ? 'Started' : 'Rejected a thread in') : approved ? 'Sent to' : 'Rejected a message to'
+  const said = outcome.kind === 'review' ? (approved ? 'Started a review:' : 'Rejected a review of') : outcome.kind === 'start' ? (approved ? 'Started' : 'Rejected a thread in') : approved ? 'Sent to' : 'Rejected a message to'
   return (
     <li className="flex min-w-0 items-center gap-1.5 text-[12.5px] text-fg-muted" data-testid="chief-outcome">
       <Icon aria-hidden className={cn('h-3.5 w-3.5 shrink-0', approved ? 'text-ok' : 'text-fg-subtle')} />

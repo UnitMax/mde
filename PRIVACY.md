@@ -354,7 +354,11 @@ what they ask, and the last messages of those it looks into. What it reads becom
 OpenCode and is sent to the provider of the model you chose for it, which can be another than the thread's own. Parked threads are not
 listed. Of a sandbox thread it only gets the state, project and branch, never the title or the conversation. It reads while it
 answers a message of yours, and when MDE wakes it: when a thread you let it start or message is done, failed or asks, when a thread waits for you
-for 15 minutes or failed unseen, and once each morning. Each of these costs a turn of its model, and each can be turned off under its message box. Threads and messages it proposes are sent only when you approve them; it is told what you decided. Deleting it works as for any thread.
+for 15 minutes or failed unseen, and once each morning. Each of these costs a turn of its model, and each can be turned off under its message box. Threads and messages it proposes are sent only when you approve them; it is told what you decided.
+It keeps **notes**, a page of what you told it to remember, which you can read and change under its message box. MDE keeps them with its thread and gives them
+to OpenCode as part of the chief's instructions, so its model's provider gets them with every message. When its conversation gets long, and in the morning, MDE
+has OpenCode summarize it, which is a turn of its model too. A **review** you approve sends the request, last answer and changes of the reviewed thread to the provider of
+the model you chose for it. MDE remembers that model. Deleting the chief works as for any thread and deletes its notes in MDE; OpenCode keeps them with the conversation until that is deleted too.
 
 An agent can also open a pane in the Inbox terminal (`open_terminal`): the call carries the directory, an
 optional pane title and an optional command line. MDE starts a shell there like any terminal you open, shows

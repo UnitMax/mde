@@ -24,7 +24,7 @@ import type { InboxStore } from './store'
 
 export type ChiefProposalInput =
   | { kind: 'start'; folder: InboxFolder; text: string; worktree: boolean; permissionMode?: ThreadPermissionMode }
-  | { kind: 'message'; thread: InboxThread; text: string }
+  | { kind: 'message' | 'review'; thread: InboxThread; text: string }
 
 export interface ChiefProposalsDependencies {
   store: InboxStore
@@ -32,6 +32,8 @@ export interface ChiefProposalsDependencies {
   branch(folder: InboxFolder): Promise<string | null>
   create(request: ChatCreateRequest, chiefId: string): Promise<InboxThread>
   send(request: ChatSendRequest): Promise<unknown>
+  /** The first message of a reviewer: what to look at, and the thread's work. */
+  reviewText(thread: InboxThread, focus: string): Promise<string>
   now(): number
   createId?(): string
 }
@@ -80,10 +82,13 @@ export class ChiefProposals {
       const model = composer.model ?? chief.model
       if (!model) throw new Error('MDE does not know which model a new thread should use. The user has to start one first.')
       proposal = { ...head, kind: 'start', folderId: input.folder.id, model, agent: composer.agent ?? 'build', ...(base ? { base } : {}), ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}) }
+    } else if (input.kind === 'review') {
+      this.reviewFolder(input.thread)
+      proposal = { ...head, kind: 'review', threadId: input.thread.id, ...(chief.chiefReviewer ? { model: chief.chiefReviewer } : {}) }
     } else proposal = { ...head, kind: 'message', threadId: input.thread.id }
     const place = (item: ChiefProposal): string => (item.kind === 'start' ? item.folderId : item.threadId)
-    const same = waiting.find((item) => item.kind === proposal.kind && item.text === text && place(item) === place(proposal))
-    const options = (item: ChiefProposal): string => (item.kind === 'start' ? JSON.stringify([item.base, item.permissionMode, item.agent, item.model]) : '')
+    const same = waiting.find((item) => item.kind === proposal.kind && (item.kind === 'review' || item.text === text) && place(item) === place(proposal))
+    const options = (item: ChiefProposal): string => (item.kind === 'start' ? JSON.stringify([item.base, item.permissionMode, item.agent, item.model])  : item.text)
     if (same && (options(same) === options(proposal) || this.deciding.has(same.id))) throw new Error('The same proposal already waits for the user.')
     // Asked for again with other permissions, say: the new one takes its place.
     const others = waiting.filter((item) => item !== same)
@@ -109,7 +114,8 @@ export class ChiefProposals {
     try {
       const thread = proposal.kind === 'start'
         ? await this.start(chief, proposal, text, decision)
-        : await this.message(chief, proposal, text)
+        : proposal.kind === 'review' ? await this.review(chief, proposal, text, decision)
+          : await this.message(chief, proposal, text)
       this.settle(chief.id, proposal, { decision: 'approved', threadId: thread.id, ...(text !== proposal.text ? { edited: true as const } : {}) },
         // One whose first message did not go out has nothing to report.
         thread.sendError ? undefined : { threadId: thread.id, at })
@@ -130,6 +136,27 @@ export class ChiefProposals {
     }, chief.id)
   }
 
+  /** Where a review reads: the folder the thread worked in, which is a project or one of its worktrees. */
+  private reviewFolder(thread: InboxThread): InboxFolder {
+    if (thread.status === 'working' || thread.status === 'attention') throw new Error('This thread is still at work. Review it when it is done.')
+    const folder = this.dependencies.store.folders().find((item) => item.directory === thread.directory && serviceTargetKey(item.target) === serviceTargetKey(thread.target))
+    if (!folder) throw new Error('The folder this thread worked in is no longer in the Inbox, so it cannot be reviewed.')
+    return folder
+  }
+
+  private async review(chief: InboxThread, proposal: Extract<ChiefProposal, { kind: 'review' }>, text: string, decision: ChiefDecision): Promise<InboxThread> {
+    const thread = this.dependencies.store.get(proposal.threadId)
+    if (!thread || !chiefCanReach(chief, thread)) throw new Error('This thread can no longer be reviewed.')
+    const model = decision.model ?? proposal.model
+    if (!model) throw new Error('Choose the model that reviews.')
+    const folder = this.reviewFolder(thread)
+    const review = await this.dependencies.create({
+      folderId: folder.id, text: await this.dependencies.reviewText(thread, text), agent: 'build', model, permissionMode: 'read-only',
+    }, chief.id)
+    this.dependencies.recorder.updateChief(chief.id, { chiefReviewer: model })
+    return review
+  }
+
   private async message(chief: InboxThread, proposal: Extract<ChiefProposal, { kind: 'message' }>, text: string): Promise<InboxThread> {
     const thread = this.dependencies.store.get(proposal.threadId)
     if (!thread || !chiefCanReach(chief, thread)) throw new Error('This thread can no longer be sent a message.')
@@ -145,7 +172,7 @@ export class ChiefProposals {
     if (!chief) return
     const outcome: ChiefOutcome = {
       id: proposal.id, kind: proposal.kind, at: this.dependencies.now(),
-      ...(proposal.kind === 'start' ? { folderId: proposal.folderId } : { threadId: proposal.threadId }), ...result,
+      ...(proposal.kind === 'start' ? { folderId: proposal.folderId } : proposal.kind === 'review' ? { reviewOf: proposal.threadId } : { threadId: proposal.threadId }), ...result,
     }
     this.dependencies.recorder.updateChief(chiefId, {
       proposals: (chief.proposals ?? []).filter((item) => item.id !== proposal.id),
@@ -160,9 +187,9 @@ export class ChiefProposals {
       const thread = outcome.threadId ? this.dependencies.store.get(outcome.threadId) : undefined
       const folder = outcome.folderId ? this.dependencies.store.folder(outcome.folderId) : undefined
       const edited = outcome.edited ? ', after changing the text' : ''
-      const what = outcome.kind === 'start' ? `starting a thread in ${folder?.name ?? 'a project'}` : `the message to thread ${outcome.threadId}`
+      const what = outcome.kind === 'start' ? `starting a thread in ${folder?.name ?? 'a project'}` : outcome.kind === 'review' ? `the review of thread ${outcome.reviewOf}` : `the message to thread ${outcome.threadId}`
       if (outcome.decision === 'rejected') return `- Rejected: ${what}. Nothing happened. Do not propose it again unless asked.`
-      return `- Approved: ${what}${edited}.${outcome.kind === 'start' ? ` It is thread ${thread?.id ?? outcome.threadId}.` : ''}`
+      return `- Approved: ${what}${edited}.${outcome.kind === 'start' ? ` It is thread ${thread?.id ?? outcome.threadId}.` : outcome.kind === 'review' ? ` The reviewer is thread ${outcome.threadId}.` : ''}`
     })
     return `What the user decided on your proposals since your last turn:\n${lines.join('\n')}`
   }

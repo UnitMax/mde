@@ -1,4 +1,4 @@
-import { CHIEF_WAKE_SOURCE } from '@shared/chief'
+import { CHIEF_NOTES_ENTRY, CHIEF_ROLE_ENTRY, CHIEF_WAKE_SOURCE } from '@shared/chief'
 import { STATUS_CODES } from 'node:http'
 import { createHash } from 'node:crypto'
 import { CHAT_TEXT_LIMIT } from '@shared/chat-limits'
@@ -721,6 +721,13 @@ function modelLabel(model: OpenCodeModelRef): string {
   return `${model.providerId}/${model.id}`
 }
 
+/** OpenCode tells the chief of staff that MDE changed its instructions; in words for the person. */
+function chiefInstruction(metadata: unknown): string | undefined {
+  const sources = list(record(metadata)?.instructionSources)
+  if (sources.includes(`api/${CHIEF_NOTES_ENTRY}`)) return 'Told of its changed notes'
+  return sources.includes(`api/${CHIEF_ROLE_ENTRY}`) ? 'How the chief of staff works' : undefined
+}
+
 /** Maps one OpenCode message; types MDE does not show return null. */
 export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => string | undefined): ChatMessage | null {
   const message = record(value)
@@ -849,7 +856,7 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
         ? {
             kind: 'note', id, time: at, tone: 'info',
             ...(!fromGoal ? { activity: 'notice' as const } : {}),
-            text: description ?? (message.type === 'system' ? 'System note' : 'Added context'),
+            text: (message.type === 'system' ? chiefInstruction(message.metadata) : undefined) ?? description ?? (message.type === 'system' ? 'System note' : 'Added context'),
             ...(text ? { detail: text } : {}),
             ...(report ? { subagentReport: report } : {}),
           }

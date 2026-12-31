@@ -1,4 +1,4 @@
-import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_READ_TOOL, CHIEF_START_TOOL } from './chief'
+import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_NOTES_TOOL, CHIEF_READ_TOOL, CHIEF_REVIEW_TOOL, CHIEF_START_TOOL } from './chief'
 import { THREAD_PERMISSION_MODES } from './permission-modes'
 import type { TerminalPalette } from './ipc'
 import type { OpenCodeTarget } from './types'
@@ -227,6 +227,33 @@ export const MDE_MCP_TOOLS: McpToolDefinition[] = [
         text: { type: 'string', description: 'The message, up to 8,000 characters.' },
       },
       required: ['thread', 'text'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: CHIEF_REVIEW_TOOL,
+    title: 'Propose a review (chief of staff)',
+    description: 'Only for MDE’s chief of staff; refused to every other agent. Proposes that a second model checks the work of a finished thread, read-only. It starts only once the user approves it in MDE; this returns at once.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        thread: { type: 'string', description: `The thread’s \`id\` from ${CHIEF_LIST_TOOL}.` },
+        focus: { type: 'string', description: 'What the reviewer should look at. Leave it out for a general check. MDE adds the request, the answer and the changes.' },
+      },
+      required: ['thread'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: CHIEF_NOTES_TOOL,
+    title: 'Change its notes (chief of staff)',
+    description: 'Only for MDE’s chief of staff; refused to every other agent. Changes its notes, which it always has and the user can read and edit. Returns the notes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        add: { type: 'string', description: 'A new line: something the user said that should still hold tomorrow.' },
+        remove: { type: 'string', description: 'A line to take out, as it stands in the notes.' },
+      },
       additionalProperties: false,
     },
   },

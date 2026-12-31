@@ -1,4 +1,4 @@
-import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_READ_TOOL, CHIEF_RULES, CHIEF_START_TOOL, THREAD_LINK_SCHEME, type ChiefProposal } from '@shared/chief'
+import { CHIEF_LIST_TOOL, CHIEF_NOTES_TOOL, CHIEF_READ_TOOL, CHIEF_REVIEW_FOCUS, CHIEF_REVIEW_TOOL, CHIEF_RULES, CHIEF_START_TOOL, CHIEF_TOOLS, THREAD_LINK_SCHEME, type ChiefProposal } from '@shared/chief'
 import type { MdeMcpRequest, MdeMcpResponse } from '@shared/mde-mcp'
 import type { ChatMessagesPage, ChatRequests, InboxFolder, InboxThread } from '@shared/types'
 import { isThreadPermissionMode, THREAD_PERMISSION_MODES, type ThreadPermissionMode } from '@shared/permission-modes'
@@ -19,6 +19,8 @@ export interface ChiefToolsHost {
   isCalling(threadId: string, tool: string): Promise<boolean>
   /** Keeps a proposal for the person to decide on; throws with a reason the chief reads. */
   propose(input: ChiefProposalInput): Promise<ChiefProposal>
+  /** Changes the chief's notes and gives them back; throws with a reason the chief reads. */
+  note(change: { add?: string; remove?: string }): string
   now(): number
 }
 
@@ -35,7 +37,7 @@ const REFUSED = 'Only MDE’s chief of staff may use this tool.'
 export class ChiefToolError extends Error {}
 
 export function isChiefTool(tool: string): boolean {
-  return tool === CHIEF_LIST_TOOL || tool === CHIEF_READ_TOOL || tool === CHIEF_START_TOOL || tool === CHIEF_MESSAGE_TOOL
+  return CHIEF_TOOLS.includes(tool)
 }
 
 function cut(text: string, limit: number): string {
@@ -101,7 +103,9 @@ export class ChiefTools {
     const args = request.arguments
     const data = request.tool === CHIEF_LIST_TOOL ? await this.list(chief, args)
       : request.tool === CHIEF_READ_TOOL ? await this.read(chief, args)
-        : await this.propose(request.tool === CHIEF_START_TOOL ? this.newThread(chief, args) : this.message(chief, args))
+        : request.tool === CHIEF_NOTES_TOOL ? this.note(args)
+          : await this.propose(request.tool === CHIEF_START_TOOL ? this.newThread(chief, args)
+            : request.tool === CHIEF_REVIEW_TOOL ? this.review(chief, args) : this.message(chief, args))
     const answer = { rules: CHIEF_RULES, ...data }
     return { ok: true, text: JSON.stringify(answer, null, 2), data: answer }
   }
@@ -139,6 +143,32 @@ export class ChiefTools {
     const folder = this.host.folders().find((item) => item.directory === args.project && serviceTargetKey(item.target) === serviceTargetKey(chief.target))
     if (!folder) throw new ChiefToolError('`project` must be a `directory` from list_projects.')
     return { kind: 'start', folder, text: textArgument(args.prompt, 'prompt'), worktree: args.worktree === true, ...(args.permissions ? { permissionMode: args.permissions as ThreadPermissionMode } : {}) }
+  }
+
+  private review(chief: InboxThread, args: Record<string, unknown>): ChiefProposalInput {
+    onlyKeys(args, ['thread', 'focus'])
+    const thread = this.host.threads().find((item) => item.id === args.thread && !item.chief)
+    if (!thread) throw new ChiefToolError(`\`thread\` must be an \`id\` from ${CHIEF_LIST_TOOL}.`)
+    if (!chiefCanReach(chief, thread)) throw new ChiefToolError('This thread cannot be reviewed from here.')
+    const focus = args.focus === undefined || args.focus === null || args.focus === '' ? CHIEF_REVIEW_FOCUS : textArgument(args.focus, 'focus')
+    return { kind: 'review', thread, text: focus }
+  }
+
+  private note(args: Record<string, unknown>): Record<string, unknown> {
+    onlyKeys(args, ['add', 'remove'])
+    const line = (name: 'add' | 'remove'): string | undefined => {
+      const value = args[name]
+      if (value === undefined || value === null || value === '') return undefined
+      if (typeof value !== 'string') throw new ChiefToolError(`\`${name}\` must be one line of the notes.`)
+      return value
+    }
+    const [add, remove] = [line('add'), line('remove')]
+    if (!add && !remove) throw new ChiefToolError('Give `add`, `remove` or both.')
+    try {
+      return { status: 'Noted.', notes: this.host.note({ ...(add ? { add } : {}), ...(remove ? { remove } : {}) }) }
+    } catch (error) {
+      throw new ChiefToolError(error instanceof Error ? error.message : String(error))
+    }
   }
 
   private message(chief: InboxThread, args: Record<string, unknown>): ChiefProposalInput {
@@ -199,9 +229,9 @@ export class ChiefTools {
   }
 
   private proposal(item: ChiefProposal): Record<string, unknown> {
-    const thread = item.kind === 'message' ? this.host.threads().find((other) => other.id === item.threadId) : undefined
+    const thread = item.kind !== 'start' ? this.host.threads().find((other) => other.id === item.threadId) : undefined
     const project = item.kind === 'start' ? this.host.folders().find((folder) => folder.id === item.folderId)?.name : undefined
-    return { kind: item.kind === 'start' ? 'start a thread' : 'send a message', ...(thread ? { thread: this.title(thread) } : {}), ...(project ? { project } : {}), ...(item.kind === 'start' && item.permissionMode ? { permissions: item.permissionMode } : {}), text: cut(item.text, 200) }
+    return { kind: item.kind === 'start' ? 'start a thread' : item.kind === 'review' ? 'review a thread' : 'send a message', ...(thread ? { thread: this.title(thread) } : {}), ...(project ? { project } : {}), ...(item.kind === 'start' && item.permissionMode ? { permissions: item.permissionMode } : {}), text: cut(item.text, 200) }
   }
 
   private async read(chief: InboxThread, args: Record<string, unknown>): Promise<Record<string, unknown>> {

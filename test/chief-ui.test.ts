@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChiefProposals } from '../src/renderer/components/inbox/ChiefProposals'
+import { ChiefNotesDialog } from '../src/renderer/components/inbox/ChiefNotes'
 import { InboxChiefRow } from '../src/renderer/components/inbox/InboxChief'
 import { briefMe, useProposalEdits } from '../src/renderer/lib/chief'
 import { threadActions } from '../src/renderer/lib/go-anywhere-actions'
@@ -191,6 +192,44 @@ describe('the chief of staff’s proposals', () => {
     await type(all<HTMLTextAreaElement>('chief-proposal-text')[0]!, 'Other')
     await act(async () => all('chief-proposal-reject')[0]!.click())
     expect(decideChief).toHaveBeenLastCalledWith({ proposalId: 'prp_1', approve: false })
+  })
+
+  it('start a review only with a model, and say when it is the thread’s own', async () => {
+    const review = { id: 'prp_3', kind: 'review' as const, threadId: 'done', text: 'Look', at: 3 }
+    const showReview = async (extra: object) => {
+      const record = { ...chief, proposals: [{ ...review, ...extra }] }
+      useWorkspace.setState({ ready: true, inboxThreads: [record, thread('done', { model })], selectedInboxThreadId: null })
+      await act(async () => root.render(createElement(ChiefProposals, { chief: record })))
+      await wait(TOAST_HOLD_MS)
+    }
+    await showReview({})
+    expect(all('chief-proposal-approve')[0]!.disabled).toBe(true)
+    await showReview({ model })
+    expect(all('chief-proposal-same-model')).toHaveLength(1)
+    await act(async () => { useProposalEdits.setState({ prp_3: { model: { id: 'model-2', providerId: 'provider-1' } } }) })
+    expect(all('chief-proposal-same-model')).toHaveLength(0)
+    await act(async () => all('chief-proposal-approve')[0]!.click())
+    expect(decideChief).toHaveBeenCalledWith({ proposalId: 'prp_3', approve: true, model: { id: 'model-2', providerId: 'provider-1' } })
+  })
+
+  it('leave the notes to the person, who sees what the chief added meanwhile before replacing it', async () => {
+    const saveChiefNotes = vi.fn(async () => null)
+    vi.stubGlobal('api', { chat: { saveChiefNotes } })
+    const onClose = vi.fn()
+    const page = async (chiefNotes: string) => { await act(async () => root.render(createElement(ChiefNotesDialog, { chief: { ...chief, chiefNotes }, onClose }))) }
+    const find = <T extends HTMLElement>(id: string) => document.querySelector<T>(`[data-testid="${id}"]`)
+    await page('- Teal')
+    await page('- Teal\n- Orange')
+    expect(find<HTMLTextAreaElement>('chief-notes-text')!.value).toBe('- Teal\n- Orange')
+    expect(find<HTMLButtonElement>('chief-notes-save')!.disabled).toBe(true)
+    await type(find<HTMLTextAreaElement>('chief-notes-text')!, '- Mine')
+    expect(find('chief-notes-moved')).toBeNull()
+    await page('- Red')
+    expect(find<HTMLTextAreaElement>('chief-notes-text')!.value).toBe('- Mine')
+    expect(find('chief-notes-moved')!.textContent).toContain('- Red')
+    await act(async () => find<HTMLButtonElement>('chief-notes-save')!.click())
+    expect(saveChiefNotes).toHaveBeenCalledWith({ notes: '- Mine', base: '- Red' })
+    expect(onClose).toHaveBeenCalled()
   })
 
   it('leave a line behind, and cannot be approved for a thread that is gone', async () => {

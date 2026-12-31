@@ -5,7 +5,10 @@ import { InboxChatService } from '../src/main/inbox/chat'
 import { InboxRecorder } from '../src/main/inbox/recorder'
 import { InboxStore, validateInboxThread } from '../src/main/inbox/store'
 import { ago, askedText, ChiefTools, type ChiefToolsHost } from '../src/main/mcp/chief-tools'
-import { CHIEF_BRIEF_PROMPT, CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_NOTE, CHIEF_NOTE_VERSION, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, CHIEF_READ_TOOL, CHIEF_RULES, CHIEF_START_TOOL, chiefPermissionRules } from '../src/shared/chief'
+import { CHIEF_BRIEF_PROMPT, CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_NOTE, CHIEF_NOTES_ENTRY, CHIEF_NOTES_LIMIT, CHIEF_NOTES_TOOL, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, CHIEF_READ_TOOL, CHIEF_REVIEW_FOCUS, CHIEF_REVIEW_TOOL, CHIEF_ROLE_ENTRY, CHIEF_RULES, CHIEF_START_TOOL, chiefPermissionRules } from '../src/shared/chief'
+import { changeChiefNotes, cleanChiefNotes } from '../src/main/inbox/chief-notes'
+import { REVIEW_CHANGES_CHARS, reviewPrompt } from '../src/main/inbox/chief-review'
+import { OpenCodeServiceError } from '../src/main/opencode/service/client'
 import type { ThreadPermissionMode } from '../src/shared/permission-modes'
 import { MDE_MCP_TOOLS, type MdeMcpRequest } from '../src/shared/mde-mcp'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
@@ -40,6 +43,7 @@ function setup(threads: InboxThread[], options: { calling?: boolean | Error; mes
       return options.calling ?? true
     }),
     propose: vi.fn(async (input: ChiefProposalInput) => ({ id: 'prp_1', kind: 'message' as const, threadId: 'ses_a', text: input.text, at: NOW })),
+    note: vi.fn((change: { add?: string; remove?: string }) => changeChiefNotes('- Teal', change)),
     now: () => NOW,
   } satisfies ChiefToolsHost
   const tools = new ChiefTools(host)
@@ -173,7 +177,7 @@ function chatSetup(answers: Partial<Record<ServiceOperation, unknown>> = {}) {
     store, recorder, drafts, send: () => {}, enabled: () => true, now: () => NOW, sleep: async () => {}, home: async () => '/home/me',
   })
   const folder = service.addFolder({ directory: '/home/me/app', target: wsl })
-  return { service, store, drafts, calls, start: () => service.startChief({ folderId: folder.id, model }) }
+  return { service, store, recorder, drafts, calls, start: () => service.startChief({ folderId: folder.id, model }) }
 }
 
 describe('starting the chief of staff', () => {
@@ -183,10 +187,11 @@ describe('starting the chief of staff', () => {
     expect(made).toMatchObject({ id: 'ses_chief', chief: true, customTitle: 'Chief of staff', directory: '/home/me' })
     expect(store.folders()).toHaveLength(1)
     const steps = calls.filter((call) => call.operation.startsWith('session.'))
-    expect(steps.map((step) => step.operation)).toEqual(['session.create', 'session.synthetic', 'session.prompt'])
+    expect(steps.map((step) => step.operation)).toEqual(['session.create', 'session.instructions.put', 'session.instructions.put', 'session.prompt'])
     expect(steps[0]!.request.body).toMatchObject({ location: { directory: '/home/me' }, permissions: chiefPermissionRules() })
-    expect(steps[1]!.request.body).toMatchObject({ text: CHIEF_NOTE, resume: false })
-    expect(steps[2]!.request.body).toMatchObject({ text: CHIEF_BRIEF_PROMPT })
+    expect(steps[1]!.request).toEqual({ params: { sessionID: 'ses_chief', key: CHIEF_ROLE_ENTRY }, body: { value: CHIEF_NOTE } })
+    expect(steps[2]!.request).toMatchObject({ params: { key: CHIEF_NOTES_ENTRY }, body: { value: 'Your notes are empty.' } })
+    expect(steps[3]!.request.body).toMatchObject({ text: CHIEF_BRIEF_PROMPT })
     await expect(start()).rejects.toThrow('already is')
     service.stop()
   })
@@ -195,7 +200,7 @@ describe('starting the chief of staff', () => {
     const [first, ...rest] = chiefPermissionRules()
     expect(first).toEqual({ action: '*', resource: '*', effect: 'deny' })
     const names = MDE_MCP_TOOLS.map((tool) => `mde_${tool.name}`)
-    expect(rest.map((rule) => rule.action)).toEqual(['execute', `mde_${CHIEF_LIST_TOOL}`, `mde_${CHIEF_READ_TOOL}`, `mde_${CHIEF_START_TOOL}`, `mde_${CHIEF_MESSAGE_TOOL}`, 'mde_list_projects', 'mde_show_view'])
+    expect(rest.map((rule) => rule.action)).toEqual(['execute', `mde_${CHIEF_LIST_TOOL}`, `mde_${CHIEF_READ_TOOL}`, `mde_${CHIEF_START_TOOL}`, `mde_${CHIEF_MESSAGE_TOOL}`, `mde_${CHIEF_REVIEW_TOOL}`, `mde_${CHIEF_NOTES_TOOL}`, 'mde_list_projects', 'mde_show_view'])
     for (const { action } of rest.slice(1)) expect(names).toContain(action)
   })
 
@@ -204,11 +209,14 @@ describe('starting the chief of staff', () => {
     await expect(missing.start()).rejects.toThrow('does not have the MDE MCP')
     expect(missing.calls.some((call) => call.operation === 'session.create')).toBe(false)
     missing.service.stop()
-    const failing = chatSetup({ 'session.synthetic': new Error('no') })
+    const failing = chatSetup({ 'session.instructions.put': new Error('no') })
     await expect(failing.start()).rejects.toThrow('no')
     expect(failing.calls.at(-1)).toMatchObject({ operation: 'session.remove', request: { params: { sessionID: 'ses_chief' } } })
     expect(failing.store.list()).toEqual([])
     failing.service.stop()
+    const old = chatSetup({ 'session.instructions.put': new OpenCodeServiceError('Not found', 404) })
+    await expect(old.start()).rejects.toThrow('Update OpenCode')
+    old.service.stop()
   })
 
   it('cannot be given other permissions or be forked, which would lose them', async () => {
@@ -378,22 +386,22 @@ describe('deciding on a proposal', () => {
     service.stop()
   })
 
-  it('tells the chief with the next message, once, and brings an older one up to date', async () => {
+  it('tells the chief with the next message, once, and gives it its role and notes each time', async () => {
     const { service, store, calls, message, propose, chiefRecord } = await proposed()
-    store.put({ ...chiefRecord(), chiefNote: undefined })
+    store.put({ ...chiefRecord(), chiefNotes: '- Teal' })
     await service.chief.decide({ proposalId: (await message('Go on')).id, approve: false })
     const waiting = await propose({ text: 'Later' })
     calls.length = 0
     await service.send({ threadId: 'ses_chief', text: 'And now?' })
-    expect(calls.map((call) => call.operation)).toEqual(['session.update', 'session.synthetic', 'session.synthetic', 'session.prompt'])
+    expect(calls.map((call) => call.operation)).toEqual(['session.update', 'session.instructions.put', 'session.instructions.put', 'session.synthetic', 'session.prompt'])
     expect(calls[0]!.request.body).toEqual({ permissions: chiefPermissionRules() })
-    expect(calls[1]!.request.body).toMatchObject({ text: CHIEF_NOTE, resume: false })
-    expect(calls[2]!.request.body).toMatchObject({ text: expect.stringContaining('Rejected: the message to thread ses_a'), resume: false })
-    expect(chiefRecord()).toMatchObject({ chiefNote: CHIEF_NOTE_VERSION, proposals: [{ id: waiting.id }] })
+    expect(calls[2]!.request.body).toEqual({ value: expect.stringContaining('- Teal') })
+    expect(calls[3]!.request.body).toMatchObject({ text: expect.stringContaining('Rejected: the message to thread ses_a'), resume: false })
+    expect(chiefRecord()).toMatchObject({ chiefNotes: '- Teal', proposals: [{ id: waiting.id }] })
     expect(chiefRecord().outcomes).toBeUndefined()
     calls.length = 0
     await service.send({ threadId: 'ses_chief', text: 'Thanks' })
-    expect(calls.map((call) => call.operation)).toEqual(['session.update', 'session.prompt'])
+    expect(calls.map((call) => call.operation)).toEqual(['session.update', 'session.instructions.put', 'session.instructions.put', 'session.prompt'])
     service.stop()
   })
 
@@ -406,8 +414,8 @@ describe('deciding on a proposal', () => {
     calls.length = 0
     const wake = { text: '[MDE] ses_a has finished', description: 'A thread you sent off has news', quiet: true, state: { follows: [], told: [] } }
     await (service as unknown as { wakeChief: (chief: InboxThread, next: typeof wake) => Promise<void> }).wakeChief(chiefRecord(), wake)
-    expect(calls.map((call) => call.operation)).toEqual(['session.update', 'session.synthetic', 'session.synthetic'])
-    expect(calls[2]!.request.body).toEqual({ text: wake.text, description: wake.description, metadata: { source: 'mde-chief' }, resume: true })
+    expect(calls.map((call) => call.operation)).toEqual(['session.update', 'session.instructions.put', 'session.instructions.put', 'session.synthetic', 'session.synthetic'])
+    expect(calls[4]!.request.body).toEqual({ text: wake.text, description: wake.description, metadata: { source: 'mde-chief' }, resume: true })
     expect(chiefRecord()).toMatchObject({ status: 'working', chiefQuiet: true, chiefWatch: { follows: [], muted: ['morning'] } })
     await service.send({ threadId: 'ses_chief', text: 'Thanks' })
     expect(chiefRecord()).not.toHaveProperty('chiefQuiet')
@@ -421,5 +429,128 @@ describe('deciding on a proposal', () => {
     expect(kept?.proposals).toEqual([start])
     expect(kept).not.toHaveProperty('outcomes')
     expect(validateInboxThread({ ...thread('ses_a'), proposals: [start] })).not.toHaveProperty('proposals')
+  })
+})
+
+describe('the chief of staff’s notes', () => {
+  it('change a line at a time, and never lose one that was not named', () => {
+    expect(changeChiefNotes('', { add: 'Use worktrees\n- Use worktrees' })).toBe('- Use worktrees')
+    expect(changeChiefNotes('- Use worktrees\n- Teal', { add: 'No worktrees', remove: 'use worktrees' })).toBe('- Teal\n- No worktrees')
+    expect(changeChiefNotes('- Use worktrees\n- Teal', { remove: 'worktree' })).toBe('- Teal')
+    expect(() => changeChiefNotes('- Red car\n- Red bike', { remove: 'red' })).toThrow('More than one note')
+    expect(() => changeChiefNotes('- Red car', { remove: 'blue' })).toThrow('No note says')
+    expect(() => changeChiefNotes('', { add: 'x'.repeat(401) })).toThrow('one short line')
+    expect(() => cleanChiefNotes('x'.repeat(CHIEF_NOTES_LIMIT + 1))).toThrow('longer than')
+    expect(changeChiefNotes('', { add: 'Hid\u200bden\u202e' })).toBe('- Hidden')
+  })
+
+  it('come back with the tool’s answer, which says what was wrong', async () => {
+    const { host, call } = setup([chief])
+    expect(dataOf(await call(CHIEF_NOTES_TOOL, { add: 'Orange' })).notes).toBe('- Teal\n- Orange')
+    expect(host.note).toHaveBeenCalledWith({ add: 'Orange' })
+    await expect(call(CHIEF_NOTES_TOOL, {})).rejects.toThrow('Give `add`')
+    await expect(call(CHIEF_NOTES_TOOL, { remove: 'Blue' })).rejects.toThrow('No note says')
+    await expect(setup([chief, thread('ses_a')]).call(CHIEF_NOTES_TOOL, { add: 'x' }, { sessionId: 'ses_a' })).rejects.toThrow('Only MDE’s chief of staff')
+  })
+
+  it('are saved by the person only over what they saw, and outlast a restart', async () => {
+    const { service, store, start } = chatSetup()
+    await start()
+    expect(service.changeChiefNotes({ add: 'Teal' })).toBe('- Teal')
+    expect(() => service.saveChiefNotes({ notes: 'Mine', base: '' })).toThrow('in the meantime')
+    expect(service.saveChiefNotes({ notes: '- Mine\n', base: '- Teal' })!.chiefNotes).toBe('- Mine')
+    expect(validateInboxThread(store.get('ses_chief'))!.chiefNotes).toBe('- Mine')
+    expect(service.saveChiefNotes({ notes: '', base: '- Mine' })).not.toHaveProperty('chiefNotes')
+    expect(validateInboxThread({ ...chief, chiefNotes: 'x'.repeat(CHIEF_NOTES_LIMIT + 1) })).not.toHaveProperty('chiefNotes')
+    service.stop()
+  })
+})
+
+describe('shortening the chief of staff’s conversation', () => {
+  const usage = (estimatedTotal: number) => ({ 'session.contextUsage': { data: { estimatedTotal, window: { limit: 1000 } } } })
+  type Inside = { wakeChief(chief: InboxThread, wake: object): Promise<void>; tidyChief(chief: InboxThread, share: number): Promise<boolean> }
+
+  it('comes before the morning briefing when there is enough of it, and never stops the briefing', async () => {
+    const wake = { text: '[MDE] morning', description: 'Morning briefing', quiet: true, fresh: true, state: {} }
+    for (const [answers, shortened] of [[usage(400), true], [usage(100), false], [{ 'session.contextUsage': new Error('no') }, false], [{}, false]] as const) {
+      const { service, store, calls, start } = chatSetup(answers)
+      await start()
+      calls.length = 0
+      await (service as unknown as Inside).wakeChief(store.get('ses_chief')!, wake)
+      const operations = calls.map((call) => call.operation)
+      expect(operations.includes('session.compact')).toBe(shortened)
+      expect(operations.at(-1)).toBe('session.synthetic')
+      service.stop()
+    }
+  })
+
+  it('is no news in a quiet moment, but a message sent meanwhile is', async () => {
+    const { service, store, recorder, start } = chatSetup(usage(900))
+    await start()
+    const event = (type: string) => recorder.applyServiceEvent({ type, data: { sessionID: 'ses_chief' } } as never)
+    event('session.execution.succeeded')
+    const before = store.get('ses_chief')!
+    expect(before.status).toBe('completed')
+    expect(await (service as unknown as Inside).tidyChief(before, 0.5)).toBe(true)
+    event('session.execution.started')
+    expect(store.get('ses_chief')).toEqual(before)
+    event('session.execution.succeeded')
+    expect(store.get('ses_chief')).toEqual(before)
+    await (service as unknown as Inside).tidyChief(before, 0.5)
+    event('session.execution.started')
+    await service.send({ threadId: 'ses_chief', text: 'Hello' })
+    expect(store.get('ses_chief')!.status).toBe('working')
+    event('session.execution.failed')
+    expect(store.get('ses_chief')!.status).toBe('error')
+    service.stop()
+  })
+})
+
+describe('having a second model check a thread', () => {
+  const reviewer = { providerId: 'provider-2', id: 'model-2' }
+  const page = { messages: [user('msg_1', 'Fix ```it```'), agent('a1', 'Fixed.'), user('msg_2', 'And test it'), agent('a2', 'Done.')], older: null, running: false }
+
+  it('is proposed for a finished thread the chief can reach', async () => {
+    const { host, call } = setup([chief, thread('ses_a'), sandboxed])
+    await call(CHIEF_REVIEW_TOOL, { thread: 'ses_a' })
+    expect(host.propose).toHaveBeenCalledWith({ kind: 'review', thread: expect.objectContaining({ id: 'ses_a' }), text: CHIEF_REVIEW_FOCUS })
+    await expect(call(CHIEF_REVIEW_TOOL, { thread: 'ses_box' })).rejects.toThrow('cannot be reviewed')
+    await expect(call(CHIEF_REVIEW_TOOL, { thread: 'ses_chief' })).rejects.toThrow(CHIEF_LIST_TOOL)
+  })
+
+  it('starts read-only in the thread’s own folder with the chosen model, and offers that model next time', async () => {
+    const { service, store, calls, start } = chatSetup({ 'session.diff': { data: [{ file: 'a.ts', status: 'modified', additions: 1, deletions: 0, patch: '+ok' }] } })
+    await start()
+    const [folder] = store.folders()
+    const add = (id: string, extra: Partial<InboxThread> = {}) => { store.put(thread(id, { folderId: folder!.id, ...extra })); return store.get(id)! }
+    vi.spyOn(service, 'messages').mockResolvedValue(page as never)
+    const create = vi.spyOn(service, 'create').mockResolvedValue(thread('ses_review'))
+    await expect(service.chief.propose({ kind: 'review', thread: add('ses_busy', { status: 'working' }), text: 'x' })).rejects.toThrow('still at work')
+    await expect(service.chief.propose({ kind: 'review', thread: add('ses_away', { directory: '/home/me/gone' }), text: 'x' })).rejects.toThrow('no longer in the Inbox')
+    const target = add('ses_a')
+    await service.chief.propose({ kind: 'review', thread: target, text: 'Look' })
+    const { id } = await service.chief.propose({ kind: 'review', thread: target, text: 'Look closely' })
+    expect(store.get('ses_chief')!.proposals).toEqual([{ id, kind: 'review', threadId: 'ses_a', text: 'Look closely', at: NOW }])
+    expect(validateInboxThread(store.get('ses_chief'))!.proposals).toHaveLength(1)
+    await expect(service.chief.decide({ proposalId: id, approve: true })).rejects.toThrow('Choose the model')
+    await service.chief.decide({ proposalId: id, approve: true, model: reviewer })
+    expect(create).toHaveBeenCalledWith({ folderId: folder!.id, text: expect.stringContaining('+ok'), agent: 'build', model: reviewer, permissionMode: 'read-only' }, { spawnedBy: { threadId: 'ses_chief' } })
+    expect(calls.find((call) => call.operation === 'session.diff')!.request).toEqual({ params: { sessionID: 'ses_a' }, query: { from: 'msg_1', to: 'msg_2', context: '5' } })
+    const record = validateInboxThread(store.get('ses_chief'))!
+    expect(record).toMatchObject({ chiefReviewer: reviewer, outcomes: [{ kind: 'review', reviewOf: 'ses_a', threadId: 'ses_review' }], chiefWatch: { follows: [{ threadId: 'ses_review' }] } })
+    expect(service.chief.outcomeNote(record.outcomes!)).toContain('the review of thread ses_a. The reviewer is thread ses_review')
+    expect(await service.chief.propose({ kind: 'review', thread: target, text: 'Again' })).toMatchObject({ model: reviewer })
+    service.stop()
+  })
+
+  it('is given the work as material that cannot end its own block, and told what did not fit', () => {
+    const change = (file: string, patch: string) => ({ file, patch, status: 'modified', additions: 1, deletions: 1 })
+    const text = reviewPrompt('Look', page as never, [change('big.ts', 'x'.repeat(REVIEW_CHANGES_CHARS + 1)), change('a.ts', '+ok')])
+    expect(text).toContain('````\nFix ```it```\n\n---\n\nAnd test it\n````')
+    expect(text).toContain('Done.')
+    expect(text).not.toContain('Fixed.')
+    expect(text).toContain('read them yourself: big.ts')
+    expect(text).toContain('+ok')
+    expect(reviewPrompt('Look', page as never, null)).toContain('could not tell the changes')
   })
 })

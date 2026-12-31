@@ -155,8 +155,10 @@ export interface InboxThread {
   proposals?: ChiefProposal[]
   /** The person's decisions the chief of staff has not been told of yet. */
   outcomes?: ChiefOutcome[]
-  /** Which version of its instructions the chief of staff has; absent for the first. */
-  chiefNote?: number
+  /** What the chief of staff keeps in mind, a page the person can change. */
+  chiefNotes?: string
+  /** The model that reviewed last, offered for the next review. */
+  chiefReviewer?: OpenCodeModelRef
   /** What the chief of staff watches to tell the person of. */
   chiefWatch?: ChiefWatchState
   /** The chief of staff writes by itself, about nothing that needs a toast or sound. */

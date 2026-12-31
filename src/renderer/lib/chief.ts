@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { CHIEF_BRIEF_PROMPT, type ChiefProposal } from '@shared/chief'
 import type { ThreadPermissionMode } from '@shared/permission-modes'
-import type { InboxThread } from '@shared/types'
+import type { InboxThread, OpenCodeModelRef } from '@shared/types'
 import { notifyActionError } from '@/lib/toasts'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { useInboxChat } from '@/store/inbox-chat'
@@ -35,6 +35,8 @@ export async function briefMe(): Promise<void> {
 export interface ProposalEdit {
   text?: string
   mode?: ThreadPermissionMode
+  /** The reviewer. */
+  model?: OpenCodeModelRef
 }
 
 /** By proposal, kept while the window is open: its card in the thread and the one in Needs you show the same. */
@@ -54,9 +56,10 @@ export async function decideProposal(proposal: ChiefProposal, approve: boolean, 
     approve,
     ...(approve && edit.text !== undefined && edit.text !== proposal.text ? { text: edit.text } : {}),
     ...(approve && proposal.kind === 'start' && edit.mode ? { permissionMode: edit.mode } : {}),
+    ...(approve && proposal.kind === 'review' && edit.model ? { model: edit.model } : {}),
   })
   if (!thread) return
   useWorkspace.getState().upsertInboxThread(thread)
   // The thread is there, with the text in its box: the card is done, and this is what is left to do.
-  if (proposal.kind === 'start' && thread.sendError) notifyActionError({ label: 'Chief of staff', title: thread.sendError })
+  if (proposal.kind !== 'message' && thread.sendError) notifyActionError({ label: 'Chief of staff', title: thread.sendError })
 }

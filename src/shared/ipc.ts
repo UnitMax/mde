@@ -8,7 +8,7 @@ import type { DesktopToast } from './desktop-toasts'
 import type { ShortcutOverrides } from './shortcuts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
 import type { LiveActivity } from './live'
-import type { ChiefDecision, ChiefMuteRequest, ChiefStartRequest } from './chief'
+import type { ChiefDecision, ChiefMuteRequest, ChiefNotesRequest, ChiefStartRequest } from './chief'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
   AgentTerminalClaim,
@@ -225,6 +225,7 @@ export const IpcChannels = {
   chiefStart: 'chief:start',
   chiefDecide: 'chief:decide',
   chiefMute: 'chief:mute',
+  chiefNotes: 'chief:notes',
   inboxChanges: 'inbox:changes',
   inboxChangeDiff: 'inbox:change-diff',
   chatMessages: 'chat:messages',
@@ -768,6 +769,8 @@ export interface RendererApi {
     decideChief(req: ChiefDecision): Promise<InboxThread | null>
     /** What the chief of staff does not write about without being asked. */
     muteChief(req: ChiefMuteRequest): Promise<InboxThread | null>
+    /** The person's own change to the chief of staff's notes; refused when the chief changed them in the meantime. */
+    saveChiefNotes(req: ChiefNotesRequest): Promise<InboxThread | null>
     messages(req: ChatMessagesRequest): Promise<ChatMessagesPage>
     /**
      * Looks for text in the messages of every thread. The threads are read in the background, newest first, and kept in

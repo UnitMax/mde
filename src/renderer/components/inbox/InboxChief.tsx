@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Bot, ClipboardList, LoaderCircle, MailOpen, Trash2 } from 'lucide-react'
+import { Bot, ClipboardList, LoaderCircle, MailOpen, NotebookPen, Trash2 } from 'lucide-react'
 import { CHIEF_TITLE } from '@shared/chief'
 import type { MdeMcpStatus } from '@shared/mde-mcp'
 import type { InboxThread, OpenCodeModelRef } from '@shared/types'
 import { ModelPicker } from '@/components/inbox/ModelPicker'
+import { ChiefNotesDialog } from '@/components/inbox/ChiefNotes'
 import { DeleteThreadsDialog } from '@/components/inbox/DeleteThreadsDialog'
 import { InboxStatusBadge } from '@/components/InboxPanel'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,7 @@ export function InboxChiefRow({ threads, now }: { threads: readonly InboxThread[
   const selected = useWorkspace((state) => chief !== undefined && state.selectedInboxThreadId === chief.id)
   const setRead = useWorkspace((state) => state.setInboxThreadRead)
   const starting = useInboxDialogs((state) => state.chief)
+  const notes = useInboxDialogs((state) => state.chiefNotes)
   const [deleting, setDeleting] = useState(false)
   const needs = useMemo(() => needsYou(threads), [threads])
   const count = needsYouCount(needs)
@@ -54,6 +56,10 @@ export function InboxChiefRow({ threads, now }: { threads: readonly InboxThread[
             <ContextMenuItem disabled={busy} data-testid="inbox-chief-brief" onSelect={() => void briefMe()}>
               <ClipboardList aria-hidden="true" />
               Brief me
+            </ContextMenuItem>
+            <ContextMenuItem data-testid="inbox-chief-notes" onSelect={() => useInboxDialogs.getState().setChiefNotes(true)}>
+              <NotebookPen aria-hidden="true" />
+              Notes…
             </ContextMenuItem>
             {unread && (
               <ContextMenuItem onSelect={() => void setRead(chief.id, true)}>
@@ -85,6 +91,7 @@ export function InboxChiefRow({ threads, now }: { threads: readonly InboxThread[
         </button>
       )}
       {starting && <ChiefDialog onClose={() => useInboxDialogs.getState().setChief(false)} />}
+      {notes && chief && <ChiefNotesDialog chief={chief} onClose={() => useInboxDialogs.getState().setChiefNotes(false)} />}
       {deleting && chief && <DeleteThreadsDialog threads={[chief]} onClose={() => setDeleting(false)} />}
     </div>
   )
@@ -148,7 +155,8 @@ function ChiefDialog({ onClose }: { onClose: () => void }): JSX.Element {
         </DialogDescription>
         <ul className="mt-3 list-disc space-y-1 pl-4 text-[12.5px] leading-snug text-fg-muted">
           <li>It reads the messages of your threads, and its model’s provider gets what it reads.</li>
-          <li>It can propose new threads and messages. Nothing starts or is sent until you approve it.</li>
+          <li>It can propose new threads, messages, and a second model that checks finished work. Nothing starts or is sent until you approve it.</li>
+          <li>It keeps a page of notes on what you tell it to remember, which you can read and change.</li>
           <li>It writes to you when what it sent off is done, when a thread waits long or failed, and with a morning briefing. Each can be turned off under its message box.</li>
           <li>It cannot edit, run commands or answer permissions.</li>
           <li>Of sandbox threads it sees the state, never the title or the conversation.</li>

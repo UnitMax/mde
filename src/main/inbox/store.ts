@@ -1,4 +1,4 @@
-import { CHIEF_OUTCOME_LIMIT, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, CHIEF_TOPICS, type ChiefFollow, type ChiefOutcome, type ChiefProposal, type ChiefWatchState } from '@shared/chief'
+import { CHIEF_NOTES_LIMIT, CHIEF_OUTCOME_LIMIT, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, CHIEF_TOPICS, type ChiefFollow, type ChiefOutcome, type ChiefProposal, type ChiefWatchState } from '@shared/chief'
 import type {
   InboxSandbox,
   InboxComposerChoice,
@@ -161,7 +161,7 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
 }
 
 /** What waits for the person's approval is carried out from this record, so anything that is not whole is dropped. */
-function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNote' | 'chiefWatch' | 'chiefQuiet'> {
+function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNotes' | 'chiefReviewer' | 'chiefWatch' | 'chiefQuiet'> {
   const list = (value: unknown): Record<string, unknown>[] =>
     Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : []
   const proposals = list(record.proposals).flatMap((item): ChiefProposal[] => {
@@ -169,6 +169,7 @@ function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'prop
     const head = { id: item.id, text: item.text, at: item.at }
     if (item.kind === 'message') return isInboxThreadId(item.threadId) ? [{ ...head, kind: 'message', threadId: item.threadId }] : []
     const model = validateModel(item.model)
+    if (item.kind === 'review') return isInboxThreadId(item.threadId) ? [{ ...head, kind: 'review', threadId: item.threadId, ...(model ? { model } : {}) }] : []
     if (item.kind !== 'start' || !model || !isInboxFolderId(item.folderId) || !isChatAgentId(item.agent)) return []
     if (item.permissionMode !== undefined && !isThreadPermissionMode(item.permissionMode)) return []
     // Without its branch it would start in the folder itself, which is not what was proposed.
@@ -177,14 +178,16 @@ function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'prop
   }).slice(0, CHIEF_PROPOSAL_LIMIT)
   const outcomes = list(record.outcomes).flatMap((item): ChiefOutcome[] => {
     const { id, kind, decision, at } = item
-    if (!text(id, 64) || !timestamp(at) || (kind !== 'start' && kind !== 'message') || (decision !== 'approved' && decision !== 'rejected')) return []
+    if (!text(id, 64) || !timestamp(at) || (kind !== 'start' && kind !== 'message' && kind !== 'review') || (decision !== 'approved' && decision !== 'rejected')) return []
     return [{
       id, kind, decision, at,
       ...(isInboxFolderId(item.folderId) ? { folderId: item.folderId } : {}),
       ...(isInboxThreadId(item.threadId) ? { threadId: item.threadId } : {}),
+      ...(isInboxThreadId(item.reviewOf) ? { reviewOf: item.reviewOf } : {}),
       ...(item.edited === true ? { edited: true as const } : {}),
     }]
   }).slice(-CHIEF_OUTCOME_LIMIT)
+  const reviewer = validateModel(record.chiefReviewer)
   const watch = list([record.chiefWatch])[0]
   const follows = (value: unknown): ChiefFollow[] =>
     list(value).flatMap(({ threadId, at }) => (isInboxThreadId(threadId) && timestamp(at) ? [{ threadId, at }] : [])).slice(-200)
@@ -199,7 +202,8 @@ function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'prop
     ...(record.chiefQuiet === true ? { chiefQuiet: true as const } : {}),
     ...(proposals.length ? { proposals } : {}),
     ...(outcomes.length ? { outcomes } : {}),
-    ...(typeof record.chiefNote === 'number' && Number.isSafeInteger(record.chiefNote) ? { chiefNote: record.chiefNote } : {}),
+    ...(typeof record.chiefNotes === 'string' && record.chiefNotes && record.chiefNotes.length <= CHIEF_NOTES_LIMIT ? { chiefNotes: record.chiefNotes } : {}),
+    ...(reviewer ? { chiefReviewer: reviewer } : {}),
   }
 }
 
