@@ -118,7 +118,7 @@ export function ToastCard({
               </span>
             </div>
             {failure && <p className="pointer-events-none relative line-clamp-4 break-words px-3 pb-3 text-[12.5px] leading-[18px] text-fg-muted" data-testid="toast-detail">{failure}</p>}
-            {toast.details && <Details details={toast.details} openable={toast.openable} below={below} onOpen={onOpen} onAnswer={onAnswer} />}
+            {toast.details && <ToastDetailsBody details={toast.details} openable={toast.openable} below={below} onOpen={onOpen} onAnswer={onAnswer} />}
             <button
               type="button"
               className="mde-toast-close absolute right-2 top-[14px] grid h-6 w-6 place-items-center rounded-[7px] text-fg-muted opacity-0 outline-none transition-opacity hover:bg-hover hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
@@ -146,7 +146,8 @@ function useHold(below: string): boolean {
   return settled !== below
 }
 
-function Details({ details, openable, below, onOpen, onAnswer }: {
+/** What a toast says below its title, with its buttons; a card of the Needs you view has the same. */
+export function ToastDetailsBody({ details, openable, below, onOpen, onAnswer }: {
   details: ToastDetails
   openable: boolean
   below: string

@@ -39,7 +39,7 @@ export interface GoAction {
   run: () => void | Promise<unknown>
 }
 
-function showSidebar(tab: 'files' | 'browser' | 'changes'): void {
+function showSidebar(tab: 'files' | 'browser' | 'changes' | 'needs'): void {
   useTerminalPlace.getState().uncover()
   useInboxChanges.getState().setTab(tab)
   if (useWorkspace.getState().fileTreeCollapsed || panelSqueezedOut(useInboxRoom.getState())) toggleInboxSidebar()
@@ -127,6 +127,7 @@ export function appActions({ locked, thread, goToFile }: { locked: boolean; thre
     ...(goToFile ? [{ id: 'go-to-file', title: 'Go to file…', keywords: 'open find', icon: FileSearch, shortcut: 'go-to-file' as const, run: goToFile }] : []),
     terminal,
     todo,
+    { id: 'needs-you', title: 'Needs you', keywords: 'waiting questions permissions failed finished unread sidebar', icon: Inbox, run: () => showSidebar('needs') },
     { id: 'files', title: 'Files', keywords: 'tree folder sidebar', icon: Folder, run: () => showSidebar('files') },
     ...(useInboxBrowser.getState().state.enabled ? [{ id: 'browser', title: 'Browser', keywords: 'web page localhost sidebar', icon: Globe, run: () => showSidebar('browser') }] : []),
     ...(thread ? [{ id: 'side-chats', title: 'Side chats', keywords: 'btw question sidebar', icon: MessageCircleQuestionMark, run: () => useSideChats.getState().show(thread.id) }] : []),

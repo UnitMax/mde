@@ -969,7 +969,7 @@ failed one goes dark. Traffic and rain follow how much is done.
 
 The right-hand sidebar is laid out like VS Code's: a column of icons along the window's right edge (the
 activity bar, `components/inbox/InboxActivityBar.tsx`, 44 to 48 px, as wide as the Close button above it) chooses the view shown in the resizable panel beside it.
-The sidebar holds what is worked in: Files, Terminal, Browser and To Do (offered as described for each), and the
+The sidebar holds what is worked in: Files, Terminal, Browser, To Do and **Needs you** (offered as described for each), and the
 side chats of an open thread. Changes, Tools and
 Subagents, which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
 sidebar only when pinned there: after a line, in the order pinned. Being a column, it
@@ -998,6 +998,23 @@ graph and Refresh. A new view uses these parts rather than a header of its own.
 
 The browser's tabs are behind their number in the row, as on a phone, since what counts in a narrow sidebar is the address;
 a local one is shown without `http://` until it is edited.
+
+### Needs you
+
+**Needs you** in the sidebar (`components/inbox/InboxNeedsYou.tsx`) lists what waits for the person over all projects. MDE
+works it out from the threads' states (`lib/needs-you.ts`), without a model, and stores nothing for it:
+
+- **Waiting for you**: threads that asked a question or need a permission, the longest waiting first, until they are answered.
+- **Failed** and **Ready to look at** (finished, or back from a snooze): unread threads, the newest first. Opening one or
+  **Mark as read** takes it off the list; the tools row marks all of them read.
+
+Parked and snoozed threads are left out. Eight results are drawn at first, the rest behind a button, since the text of each
+card is read from OpenCode. A card says what the thread's toast says (`readThreadNews` and `answerDetails` in
+`lib/toast-details.ts`, `ToastDetailsBody`) and answers the same way: **Allow once** only for a request that is all in sight,
+sent with the revision shown and checked again in the main process, and off for a second after the card came or moved.
+Whatever does not fit is answered in the thread. The **Details in toasts** setting does not apply here.
+
+The icon's count is of all three groups, in the accent color while something waits or failed.
 
 ### Header peeks
 
