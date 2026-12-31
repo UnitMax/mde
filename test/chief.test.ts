@@ -119,6 +119,18 @@ describe('the chief of staff reading a thread', () => {
     ])
   })
 
+  it('says why a run ended when only its end tells, and once when the reply tells it too', async () => {
+    const ended = (extra: object): ChatMessage => ({ kind: 'note', id: 'n', time: NOW - 60_000, tone: 'error', text: '', ...extra }) as ChatMessage
+    const read = async (...messages: ChatMessage[]): Promise<unknown> =>
+      dataOf(await setup([chief, thread('ses_a')], { messages: [user('u1', 'Do it'), ...messages] }).call(CHIEF_READ_TOOL, { thread: 'ses_a' })).messages.slice(1)
+    const limit = 'Response still truncated after two output token limit continuations'
+    expect(await read(agent('a1', ''), ended({ runFailure: true, text: limit }))).toEqual([{ from: 'agent', at: '1 min ago', error: limit }])
+    expect(await read(agent('a1', '', { error: limit }), ended({ runFailure: true, text: limit }))).toEqual([{ from: 'agent', at: '1 min ago', error: limit }])
+    expect(await read(agent('a1', 'Started'), ended({ runStopped: true, text: 'Stopped' }))).toMatchObject([{ text: 'Started' }, { error: 'The run was stopped before it was done.' }])
+    expect(await read(agent('a1', '', { error: 'Step interrupted' }), ended({ runStopped: true, text: 'Stopped' }))).toHaveLength(1)
+    expect(await read(ended({ tone: 'info', text: 'Switched to the plan agent' }))).toEqual([])
+  })
+
   it('cuts long messages and keeps the newest when there is too much', async () => {
     const { call } = setup([chief, thread('ses_a')], { messages: Array.from({ length: 20 }, (_, index) => agent(`a${index}`, `${index}:${'x'.repeat(9000)}`)) })
     const { messages } = dataOf(await call(CHIEF_READ_TOOL, { thread: 'ses_a', messages: 20 }))

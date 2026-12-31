@@ -1038,8 +1038,8 @@ starts or is sent until the person approves it. It also writes by itself when th
   other. It counts in no list, project, unread count or **Needs you**, and has no fork, permission mode, pin, snooze or park.
 - **Its tools** are four on the MDE MCP (`src/main/mcp/chief-tools.ts`). `chief_list_threads` gives title, project, state and
   age of the threads that are not parked, what needs the person first, with what the waiting ones ask (read for at most 12).
-  `chief_read_thread` gives up to 20 of a thread's last messages that say something, without tool calls, at most 3,000
-  characters each and about 24,000 in all. `chief_start_thread` and
+  `chief_read_thread` gives up to 20 of a thread's last messages that say something, without tool calls, and why a run
+  failed or that it was stopped, at most 3,000 characters each and about 24,000 in all. `chief_start_thread` and
   `chief_message_thread` propose. Every other agent sees all four in the server's list and is refused.
 - **Proposals** (`src/main/inbox/chief-proposals.ts`) are a new thread in a project of the Inbox, in a new worktree of its
   current branch if asked, or a message to a thread of the same OpenCode. The tool only writes the proposal into the chief's record

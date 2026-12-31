@@ -228,6 +228,12 @@ export class ChiefTools {
         if (text || message.error) {
           said.push({ from: 'agent', at: ago(message.time, now), ...(text ? { text: cut(text, MESSAGE_CHARS) } : {}), ...(message.error ? { error: cut(message.error, 500) } : {}) })
         }
+      } else if (message.runFailure || message.runStopped) {
+        // OpenCode keeps how a run ended apart from the reply, and only sometimes repeats it there.
+        const reason = message.runStopped ? 'The run was stopped before it was done.' : cut(message.text, 500)
+        const before = said.at(-1)
+        if (before?.from === 'agent' && before.error && (message.runStopped || before.error === reason)) continue
+        said.push({ from: 'agent', at: ago(message.time, now), error: reason })
       }
     }
     // The newest matter most, so what does not fit is left out from the start.
