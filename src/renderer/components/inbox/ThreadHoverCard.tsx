@@ -5,7 +5,6 @@ import {
   Box,
   Cable,
   CalendarClock,
-  Car,
   Clock3,
   FolderGit2,
   FolderOpen,
@@ -15,6 +14,7 @@ import {
   PenLine,
   Pin,
   Sparkles,
+  SquareParking,
   TriangleAlert,
   type LucideIcon,
 } from 'lucide-react'
@@ -248,7 +248,7 @@ export function ThreadHoverCardBody({
   }
   if (thread.pinned) notes.push({ icon: Pin, testId: 'pinned', text: 'Pinned to the top of the list' })
   if (hasDraft) notes.push({ icon: PenLine, testId: 'draft', text: 'An unsent message waits in its box' })
-  if (thread.archived) notes.push({ icon: Car, testId: 'parked', text: 'Parked, out of the main list' })
+  if (thread.archived) notes.push({ icon: SquareParking, testId: 'parked', text: 'Parked, out of the main list' })
   if (thread.snoozedUntil !== undefined) {
     notes.push({ icon: Clock3, testId: 'snoozed', text: `Snoozed, back ${inboxSnoozeTime(thread.snoozedUntil, now)}` })
   }

@@ -31,7 +31,7 @@ export function InboxChiefRow({ threads, now }: { threads: readonly InboxThread[
   const unread = chief !== undefined && isInboxThreadUnread(chief)
   const busy = chief?.status === 'working' || chief?.status === 'attention'
   return (
-    <div className={cn('group flex h-9 shrink-0 items-center rounded-lg border', selected ? 'soft-card bg-elevated' : 'border-transparent hover:bg-hover')}>
+    <div className={cn('group flex h-9 shrink-0 items-center rounded-lg border', selected ? 'selected-row' : 'border-transparent hover:bg-hover')}>
       <ContextMenu>
         <ContextMenuTrigger asChild disabled={!chief}>
           <button

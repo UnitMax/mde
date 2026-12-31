@@ -620,8 +620,8 @@ hover card, which says each in words.
 
 The titles of read threads with nothing going on are softer (`--title-rest`, held to a readable contrast in every theme by `getRestingTitleMix`), so only the open thread and those with news
 are in the full text color. Unread is a heavier title, and "Done" where the time is, or a dot before the time when
-there is no state to name; there is no tint on the row. The open thread is a raised card
-(`.soft-card`, the message box's hairline and soft lift); every row has a clear border of the same width, so opening
+there is no state to name; there is no tint on the row. The open thread is a flat card
+(`.selected-row`: the raised color and a hairline, no shadow), as is an open draft or the chief of staff; every row has a clear border of the same width, so opening
 one moves nothing.
 
 Rows and panel are memoized: the list can hold hundreds of rows, and drawing them all again on every change in the window
@@ -661,8 +661,8 @@ mark is one of: Needs input or Needs permission, Done, Failed, or Working. The m
 shows how many threads have activity you have not opened. The
 list can be searched (see **Searching threads** below), and filtered to All, Unread or Parked (see **Toolbar** below).
 Unread includes threads waiting for an answer or permission even after they have been opened, until
-they no longer need input. Parked threads stay under Parked. Hovering or focusing a row shows a car icon and a "Park" label; parked threads offer
-"Move to Inbox" instead. The context menu pins or unpins a thread, marks it read or unread, snoozes it (see **Snooze** below), parks
+they no longer need input. Parked threads stay under Parked. Hovering or focusing a row shows its button where the state or time was: Park, with a parking sign, or
+To Inbox, with a tray, for a parked thread. It is drawn as a state's mark is (`RowActionMark`, `.row-action`), but gray so that it is not taken for one; pointed at, the parking sign turns blue. The context menu pins or unpins a thread, marks it read or unread, snoozes it (see **Snooze** below), parks
 it, forks it, or deletes it. Pinned threads are at the top, the most recent action first. Pins respect the
 status filter, so parked pinned threads stay under Parked. The optional `pinned` flag is saved in
 the thread's record through `inbox:set-pinned`; older records without it are unpinned.
@@ -773,7 +773,7 @@ when its page is left with something in it, whether by choosing New thread, open
 leaving the Inbox, and it stays until it is sent or deleted, so there can be any number of them, each
 for the folder it was written for. Rows look like thread rows: the first line of the text (or the
 first file's name), the folder, a paperclip with the file count, and how long ago it changed, newest
-first. Hovering a row says **Delete draft** where a thread says Park; a draft has nothing to park, so
+first. Hovering a row says **Delete draft** where a thread says Park, with a bin that turns red when pointed at; a draft has nothing to park, so
 the button asks first ("Delete this draft?") and then deletes the text and the files saved with it.
 Opening a draft puts it on the new-thread page in its own folder to carry on with, and the row stays
 in the list, marked as the open one, while New thread is not; choosing New thread then sets the

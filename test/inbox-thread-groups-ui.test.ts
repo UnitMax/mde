@@ -327,6 +327,10 @@ describe('Inbox thread list in groups', () => {
     await showInboxThreads(container, 'Parked')
     expect(groupIds()).toEqual(['Recent'])
     expect(idsIn('inbox-group-recent')).toEqual(['ses_parked'])
+    const back = q('inbox-thread-park-ses_parked')!
+    expect(back.textContent).toBe('To Inbox')
+    expect(back.getAttribute('aria-label')).toBe('Move to Inbox')
+    expect(back.querySelector('.status-tile[data-sign="tray"]')).not.toBeNull()
   })
 
   it('parks from the row with a pointer cursor on the button', async () => {

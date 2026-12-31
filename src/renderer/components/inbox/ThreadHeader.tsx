@@ -9,7 +9,6 @@ import {
   Bot,
   Box,
   CalendarClock,
-  Car,
   ChevronDown,
   ChevronRight,
   Code,
@@ -30,6 +29,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  SquareParking,
   Split,
   Wrench,
   type LucideIcon,
@@ -988,7 +988,7 @@ function ThreadInspector({
                 </DropdownMenu>
               )}
               <Action
-                icon={thread.archived ? Inbox : Car}
+                icon={thread.archived ? Inbox : SquareParking}
                 label={thread.archived ? 'To Inbox' : 'Park'}
                 testId="inbox-inspector-park"
                 onClick={() => {

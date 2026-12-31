@@ -221,6 +221,19 @@
   }
 
   /*
+   * What is open in the thread list: a thread, a draft or the chief of staff. It lies in the list rather than over it,
+   * so it is a flat card: the raised color and a hairline, with no lift.
+   */
+  .selected-row {
+    border-color: var(--color-line);
+    background-color: var(--color-elevated);
+  }
+
+  :root[data-theme^='high-contrast'] .selected-row {
+    border-color: var(--color-line-strong);
+  }
+
+  /*
    * Menus (dropdown, right-click and select lists): the same family as the message box, a hairline and a soft lift
    * rather than a dark halo, lifted a little more than a card since a menu lies over whatever is under it.
    */
@@ -1597,6 +1610,45 @@
   border-radius: inherit;
   background: var(--mark);
   animation: mde-status-ping 1.9s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/*
+ * A row's button (Park, To Inbox, Delete draft) drawn as a state's mark, in whose place it is. Gray until it is pointed at; then
+ * the parking sign turns the blue of one, the same on every theme, the bin the color of danger, and the tray the text color.
+ */
+.row-action {
+  color: var(--color-fg-muted);
+}
+
+.row-action > .status-tile {
+  color: var(--color-fg-muted);
+  background: color-mix(in srgb, var(--color-fg) 15%, transparent);
+  transition: color 100ms, background-color 100ms;
+}
+
+/* Easier to hit than it looks: out to the row's edge and a little to the left. */
+.row-action-button::after {
+  content: '';
+  position: absolute;
+  inset: 0 -0.625rem 0 -0.5rem;
+}
+
+.row-action-button:is(:hover, :focus-visible) > .row-action {
+  color: var(--color-fg);
+}
+
+.row-action-button:is(:hover, :focus-visible) > .row-action > .status-tile {
+  color: var(--color-panel);
+  background: var(--color-fg);
+}
+
+.row-action-button:is(:hover, :focus-visible) > .row-action > .status-tile[data-sign='park'] {
+  color: #fff;
+  background: #2f64e6;
+}
+
+.row-action-button:is(:hover, :focus-visible) > .row-action > .status-tile[data-sign='bin'] {
+  background: var(--color-danger);
 }
 
 @keyframes mde-status-ping {
