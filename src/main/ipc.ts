@@ -35,7 +35,7 @@ import type {
   MdeMcpTerminalSettings,
   MdeMcpTerminalSettingsUpdate,
 } from '@shared/mde-mcp'
-import type { ChiefStartRequest } from '@shared/chief'
+import type { ChiefDecision, ChiefStartRequest } from '@shared/chief'
 import type { TerminalReadAnswer, TerminalReferenceCreated, TerminalReferenceCreateRequest } from '@shared/terminal-references'
 import type { AgentTerminals } from './mcp/agent-terminals'
 import type { TerminalReferences } from './mcp/terminal-references'
@@ -881,6 +881,14 @@ export function registerIpcHandlers(
   handle<ChatOptionsRequest, ChatOptions>(IpcChannels.chatOptions, (req) => chat.chatOptions(req))
   handle<ChatCreateRequest, InboxThread>(IpcChannels.chatCreate, (req) => chat.create(req))
   handle<ChiefStartRequest, InboxThread>(IpcChannels.chiefStart, (req) => chat.startChief(req))
+  handle<ChiefDecision, InboxThread | null>(IpcChannels.chiefDecide, async (req) => {
+    const before = chat.folders().folders.length
+    const thread = await chat.chief.decide(req)
+    // A thread in a new worktree has a folder of its own in the chooser.
+    const contents = security.getWebContents()
+    if (chat.folders().folders.length !== before && contents && !contents.isDestroyed()) contents.send(IpcEvents.inboxFoldersChanged)
+    return thread
+  })
   const inboxGitRoot = (threadId: string): GitPlace => {
     const thread = inboxRecorder.list().find((item) => item.id === threadId)
     // A sandbox thread's checkout is in its container: Git runs there (read-only), never on this computer.

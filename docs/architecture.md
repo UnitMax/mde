@@ -1014,14 +1014,16 @@ card is read from OpenCode. A card says what the thread's toast says (`readThrea
 sent with the revision shown and checked again in the main process, and off for a second after the card came or moved.
 Whatever does not fit is answered in the thread. The **Details in toasts** setting does not apply here.
 
-The icon's count is of all three groups, in the accent color while something waits or failed.
+What the chief of staff proposed is a group of its own, with the cards of its thread (see **Chief of staff**).
+
+The icon's count is of all groups, in the accent color while something waits, is proposed or failed.
 
 ### Chief of staff
 
 One thread can keep an overview of all the others: the **chief of staff**, in a row of its own above the thread list
 (`components/inbox/InboxChief.tsx`), with the count of **Needs you** beside it. It is asked in plain words ("What needs
-me?"), and **Brief me** (the row's menu, or Go anywhere) asks for a briefing. It only reads and reports; it starts nothing
-by itself.
+me?"), and **Brief me** (the row's menu, or Go anywhere) asks for a briefing. It reads, reports and proposes; nothing
+starts or is sent until the person approves it.
 
 - **Setup.** Until there is one, the row says **Set up** and opens a dialog with its model and, where the MDE MCP is missing or
   points at another copy of MDE, a button to install it. `chief:start` (`InboxChatService.startChief`) waits up to about
@@ -1031,11 +1033,22 @@ by itself.
   Deleting its thread makes room for another.
 - **The thread** is an Inbox thread with `chief: true` in its record, and is opened, stopped, compacted and answered like any
   other. It counts in no list, project, unread count or **Needs you**, and has no fork, permission mode, pin, snooze or park.
-- **Its tools** are two on the MDE MCP (`src/main/mcp/chief-tools.ts`). `chief_list_threads` gives title, project, state and
+- **Its tools** are four on the MDE MCP (`src/main/mcp/chief-tools.ts`). `chief_list_threads` gives title, project, state and
   age of the threads that are not parked, what needs the person first, with what the waiting ones ask (read for at most 12).
   `chief_read_thread` gives up to 20 of a thread's last messages that say something, without tool calls, at most 3,000
-  characters each and about 24,000 in all. Every other agent sees both in the server's list and is refused.
-- **Limits.** The session's rules deny every tool, then allow Code Mode, these two and `show_view`. Each answer repeats
+  characters each and about 24,000 in all. `chief_start_thread` and
+  `chief_message_thread` propose. Every other agent sees all four in the server's list and is refused.
+- **Proposals** (`src/main/inbox/chief-proposals.ts`) are a new thread in a project of the Inbox, in a new worktree of its
+  current branch if asked, or a message to a thread of the same OpenCode. The tool only writes the proposal into the chief's record
+  (`proposals`, at most 8 of up to 8,000 characters) and returns at once. Each is a card at the end of the chief's
+  conversation and in **Needs you** (`ChiefProposals.tsx`): the whole text, which can be changed, the project, the model and
+  agent (those of the new-thread page), and the permission mode, which only the person chooses. The buttons work a second after the card
+  came or moved. `chief:decide` carries out the main process's own copy, once; what fails stays, with the reason. A
+  message to a busy agent is queued until it is done. The decision stays as a line (`outcomes`) until the
+  chief's next message, before which it is told of it with a synthetic message.
+- **Updates.** Before each message MDE sets the session's rules again, and gives the chief `CHIEF_NOTE` anew when
+  `CHIEF_NOTE_VERSION` went up, so a chief set up by an earlier version needs no new start.
+- **Limits.** The session's rules deny every tool, then allow Code Mode, these four, `list_projects` and `show_view`. Each answer repeats
   the rules it works by, so they outlast a compaction. Of a sandbox thread it gets the state, project and branch only; of a
   thread in another WSL distro also the title. See "Chief of staff" in `docs/security.md`.
 - **Brief me** sends without touching what waits unsent in the thread's box (`keepDraft`).

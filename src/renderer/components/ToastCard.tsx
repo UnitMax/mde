@@ -137,7 +137,7 @@ export function ToastCard({
 }
 
 /** True for a moment after the card came, or whenever something under it changed and it may have moved. */
-function useHold(below: string): boolean {
+export function useHold(below: string): boolean {
   const [settled, setSettled] = useState<string | null>(null)
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(below), TOAST_HOLD_MS)

@@ -8,8 +8,9 @@ import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggest
 import type { InboxDraftStore } from './drafts'
 import { imageResponse, MAX_IMAGE_BYTES, readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
-import { CHIEF_BRIEF_PROMPT, CHIEF_NOTE, CHIEF_TITLE, chiefPermissionRules, type ChiefStartRequest } from '@shared/chief'
+import { CHIEF_BRIEF_PROMPT, CHIEF_NOTE, CHIEF_NOTE_VERSION, CHIEF_TITLE, chiefPermissionRules, type ChiefStartRequest } from '@shared/chief'
 import { MDE_MCP_SERVER_NAME } from '@shared/mde-mcp'
+import { ChiefProposals } from './chief-proposals'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
 import type { SandboxStack } from '@shared/sandbox'
 import type {
@@ -392,8 +393,19 @@ export class InboxChatService {
   private readonly live: LiveActivityFeed
 
   private chiefStarting = false
+  /** What the chief of staff proposes, and the person's decisions on it. */
+  readonly chief: ChiefProposals
 
   constructor(private readonly dependencies: InboxChatDependencies) {
+    this.chief = new ChiefProposals({
+      store: dependencies.store,
+      recorder: dependencies.recorder,
+      branch: async (folder) => (await this.gitInfo({ folderId: folder.id })).branch,
+      create: (request, chiefId) => this.create(request, { spawnedBy: { threadId: chiefId } }),
+      send: (request) => this.send(request),
+      now: dependencies.now,
+      ...(dependencies.createId ? { createId: dependencies.createId } : {}),
+    })
     this.reviews = dependencies.reviews ?? new ReviewHistory(null)
     this.live = new LiveActivityFeed({
       threadOf: (target, sessionId) => this.sessionOwner(target, sessionId),
@@ -1039,6 +1051,28 @@ export class InboxChatService {
     return this.dependencies.store.get(thread.id) ?? thread
   }
 
+  /**
+   * Before each message to the chief of staff: its rules as this MDE has them (one set up by an earlier version has fewer
+   * tools), its instructions when they changed, and what the person decided on its proposals.
+   */
+  private async prepareChief(thread: InboxThread): Promise<void> {
+    const { client, recorder } = this.dependencies
+    const params = { sessionID: thread.id }
+    await client.request(thread.target, 'session.update', { params, body: { permissions: chiefPermissionRules() } })
+    if ((thread.chiefNote ?? 1) < CHIEF_NOTE_VERSION) {
+      await client.request(thread.target, 'session.synthetic', { params, body: { text: CHIEF_NOTE, description: 'How the chief of staff works', resume: false } })
+      recorder.updateChief(thread.id, { chiefNote: CHIEF_NOTE_VERSION })
+    }
+    const outcomes = this.dependencies.store.get(thread.id)?.outcomes ?? []
+    if (outcomes.length === 0) return
+    await client.request(thread.target, 'session.synthetic', {
+      params, body: { text: this.chief.outcomeNote(outcomes), description: outcomes.length === 1 ? 'Your decision on its proposal' : 'Your decisions on its proposals', resume: false },
+    })
+    // A decision made while this was on its way is told with the next message.
+    const told = new Set(outcomes.map((outcome) => outcome.id))
+    recorder.updateChief(thread.id, { outcomes: this.dependencies.store.get(thread.id)?.outcomes?.filter((outcome) => !told.has(outcome.id)) })
+  }
+
   /** Waits for OpenCode to connect the MDE MCP, which takes a moment after it was installed or a folder is first used. */
   private async awaitMdeMcp(target: OpenCodeTarget, directory: string): Promise<void> {
     for (let attempt = 1; ; attempt += 1) {
@@ -1332,6 +1366,7 @@ export class InboxChatService {
     const files = request.attachmentIds?.length ? await this.dependencies.drafts?.files(`thread:${thread.id}`, request.attachmentIds, request.draftRevision) : undefined
     await this.wake(thread)
     this.streams.ensure(thread.target)
+    if (thread.chief) await this.prepareChief(thread)
     await this.applyChoice(thread, request)
     const answer = await this.dependencies.client.request(thread.target, 'session.prompt', {
       params: { sessionID: thread.id },

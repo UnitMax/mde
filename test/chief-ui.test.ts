@@ -2,11 +2,14 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ChiefProposals } from '../src/renderer/components/inbox/ChiefProposals'
 import { InboxChiefRow } from '../src/renderer/components/inbox/InboxChief'
-import { briefMe } from '../src/renderer/lib/chief'
+import { briefMe, useProposalEdits } from '../src/renderer/lib/chief'
 import { threadActions } from '../src/renderer/lib/go-anywhere-actions'
+import { TOAST_HOLD_MS } from '../src/renderer/components/ToastCard'
+import { InboxNeedsYou } from '../src/renderer/components/inbox/InboxNeedsYou'
 import { countUnreadInboxThreads } from '../src/renderer/lib/inbox'
-import { needsYou, needsYouCount } from '../src/renderer/lib/needs-you'
+import { needsYou, needsYouCount, needsYouWords } from '../src/renderer/lib/needs-you'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useInboxChanges } from '../src/renderer/store/inbox-changes'
 import { useInboxDialogs } from '../src/renderer/store/inbox-dialogs'
@@ -109,5 +112,89 @@ describe('the chief of staff’s row', () => {
     expect(countUnreadInboxThreads([chief])).toBe(0)
     expect(needsYouCount(needsYou([chief]))).toBe(0)
     expect(threadActions(chief, () => {}).map((action) => action.id)).toEqual(['find', 'rename'])
+  })
+})
+
+describe('the chief of staff’s proposals', () => {
+  let root: Root
+  let container: HTMLElement
+  const decideChief = vi.fn(async (_request: unknown): Promise<InboxThread | null> => null)
+  const wait = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+  const all = <T extends HTMLElement = HTMLButtonElement>(id: string) => Array.from(container.querySelectorAll<T>(`[data-testid="${id}"]`))
+  const start = { id: 'prp_1', kind: 'start' as const, folderId: 'fld_app', agent: 'build', model, text: 'Fix the tests', at: 1, base: 'main' }
+  const message = { id: 'prp_2', kind: 'message' as const, threadId: 'busy', text: 'Go on', at: 2 }
+  const show = async (extra: Partial<InboxThread>) => {
+    const record = { ...chief, ...extra }
+    useWorkspace.setState({ ready: true, inboxThreads: [record, thread('busy', { status: 'working' })], selectedInboxThreadId: null })
+    // The thread and the sidebar's Needs you, side by side as in the window.
+    await act(async () => root.render(createElement('div', null, createElement(ChiefProposals, { chief: record }), createElement(InboxNeedsYou))))
+    await wait()
+  }
+  const type = async (field: HTMLTextAreaElement, value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field, value)
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    decideChief.mockReset().mockResolvedValue(null)
+    useProposalEdits.setState({}, true)
+    useInboxChat.setState({
+      folders: [{ id: 'fld_app', name: 'App', directory: '/home/me/app', target: { kind: 'native' }, createdAt: 1, lastUsedAt: 1 }], threads: {},
+      options: { 'folder:fld_app': { status: 'ready', value: { agents: [], models: [] } } } as never, loadOptions: async () => {},
+    })
+    vi.stubGlobal('api', { chat: { decideChief } })
+    container = document.createElement('div')
+    document.body.append(container)
+    root = createRoot(container)
+  })
+  afterEach(() => {
+    act(() => root.unmount())
+    container.remove()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('show in the thread and in Needs you, and take no click right after they came', async () => {
+    await show({ proposals: [start, message] })
+    expect(needsYouWords(needsYou(useWorkspace.getState().inboxThreads))).toBe('2 proposed')
+    expect(all('chief-proposal')).toHaveLength(4)
+    expect(all('chief-proposal-worktree')[0]!.textContent).toContain('New worktree from main')
+    expect(all('chief-proposal-busy')[0]!.textContent).toContain('when it is done')
+    expect(all('chief-proposal-approve')[0]!.disabled).toBe(true)
+    await wait(TOAST_HOLD_MS)
+    expect(all('chief-proposal-approve')[0]!.disabled).toBe(false)
+  })
+
+  it('approve the text as changed on either card', async () => {
+    await show({ proposals: [start] })
+    await wait(TOAST_HOLD_MS)
+    const fields = all<HTMLTextAreaElement>('chief-proposal-text')
+    await type(fields[0]!, 'Fix one test')
+    expect(fields[1]!.value).toBe('Fix one test')
+    await act(async () => all('chief-proposal-approve')[1]!.click())
+    expect(decideChief).toHaveBeenCalledWith({ proposalId: 'prp_1', approve: true, text: 'Fix one test' })
+  })
+
+  it('send no text along when nothing was changed or it is rejected, and say why one failed', async () => {
+    decideChief.mockRejectedValueOnce(new Error('This project is no longer in the Inbox.'))
+    await show({ proposals: [start] })
+    await wait(TOAST_HOLD_MS)
+    await act(async () => all('chief-proposal-approve')[0]!.click())
+    expect(decideChief).toHaveBeenLastCalledWith({ proposalId: 'prp_1', approve: true })
+    expect(all('chief-proposal-error')[0]!.textContent).toContain('no longer in the Inbox')
+    await type(all<HTMLTextAreaElement>('chief-proposal-text')[0]!, 'Other')
+    await act(async () => all('chief-proposal-reject')[0]!.click())
+    expect(decideChief).toHaveBeenLastCalledWith({ proposalId: 'prp_1', approve: false })
+  })
+
+  it('leave a line behind, and cannot be approved for a thread that is gone', async () => {
+    await show({ outcomes: [{ id: 'prp_0', kind: 'message', decision: 'approved', threadId: 'busy', at: 1 }], proposals: [{ ...message, threadId: 'gone' }] })
+    await wait(TOAST_HOLD_MS)
+    expect(all('chief-outcome')[0]!.textContent).toBe('Sent tobusy')
+    expect(all('chief-proposal-approve')[0]!.disabled).toBe(true)
+    expect(all('chief-proposal-reject')[0]!.disabled).toBe(false)
   })
 })

@@ -253,7 +253,7 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
   const host: MdeMcpHost = {
     chief: {
       threads: () => [...threads.values()], folders: () => folders, requests: async () => ({ permissions: [], forms: [] }),
-      messages: async () => ({ messages: [], older: null, running: false }), isCalling: async () => true, now: () => now,
+      messages: async () => ({ messages: [], older: null, running: false }), isCalling: async () => true, propose: async () => { throw new Error('unused') }, now: () => now,
     },
     available: () => true,
     targetAllowed: (target) => target.kind === 'wsl',

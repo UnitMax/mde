@@ -1,10 +1,11 @@
-import { CHIEF_LIST_TOOL, CHIEF_READ_TOOL, CHIEF_RULES } from '@shared/chief'
+import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_READ_TOOL, CHIEF_RULES, CHIEF_START_TOOL, type ChiefProposal } from '@shared/chief'
 import type { MdeMcpRequest, MdeMcpResponse } from '@shared/mde-mcp'
 import type { ChatMessagesPage, ChatRequests, InboxFolder, InboxThread } from '@shared/types'
+import { chiefCanReach, type ChiefProposalInput } from '../inbox/chief-proposals'
 import { serviceTargetKey } from '../opencode/service/discovery'
 
 /**
- * The tools of the chief of staff, which read other threads. They answer one session only: the recorded chief's own,
+ * The tools of the chief of staff, which read other threads and write down what it proposes. They answer one session only: the recorded chief's own,
  * and only while OpenCode shows that session making this very call, so naming its session ID is not enough.
  */
 
@@ -15,6 +16,8 @@ export interface ChiefToolsHost {
   messages(threadId: string): Promise<ChatMessagesPage>
   /** Whether OpenCode shows this session calling this tool of the MDE MCP now. */
   isCalling(threadId: string, tool: string): Promise<boolean>
+  /** Keeps a proposal for the person to decide on; throws with a reason the chief reads. */
+  propose(input: ChiefProposalInput): Promise<ChiefProposal>
   now(): number
 }
 
@@ -31,7 +34,7 @@ const REFUSED = 'Only MDE’s chief of staff may use this tool.'
 export class ChiefToolError extends Error {}
 
 export function isChiefTool(tool: string): boolean {
-  return tool === CHIEF_LIST_TOOL || tool === CHIEF_READ_TOOL
+  return tool === CHIEF_LIST_TOOL || tool === CHIEF_READ_TOOL || tool === CHIEF_START_TOOL || tool === CHIEF_MESSAGE_TOOL
 }
 
 function cut(text: string, limit: number): string {
@@ -79,6 +82,11 @@ function numberArgument(value: unknown, name: string, fallback: number, limit: n
   return Math.min(value, limit)
 }
 
+function textArgument(value: unknown, name: string): string {
+  if (typeof value !== 'string' || !value.trim()) throw new ChiefToolError(`\`${name}\` must be the text to send.`)
+  return value
+}
+
 function onlyKeys(args: Record<string, unknown>, keys: string[]): void {
   const unknown = Object.keys(args).find((key) => !keys.includes(key))
   if (unknown) throw new ChiefToolError(`Unknown argument \`${unknown}\`.`)
@@ -89,7 +97,10 @@ export class ChiefTools {
 
   async handle(request: MdeMcpRequest): Promise<MdeMcpResponse> {
     const chief = await this.caller(request)
-    const data = request.tool === CHIEF_LIST_TOOL ? await this.list(chief, request.arguments) : await this.read(chief, request.arguments)
+    const args = request.arguments
+    const data = request.tool === CHIEF_LIST_TOOL ? await this.list(chief, args)
+      : request.tool === CHIEF_READ_TOOL ? await this.read(chief, args)
+        : await this.propose(request.tool === CHIEF_START_TOOL ? this.newThread(chief, args) : this.message(chief, args))
     const answer = { rules: CHIEF_RULES, ...data }
     return { ok: true, text: JSON.stringify(answer, null, 2), data: answer }
   }
@@ -106,7 +117,32 @@ export class ChiefTools {
 
   /** A thread in the chief's own OpenCode. What others say, above all a sandbox's, is not carried over to its model. */
   private readable(chief: InboxThread, thread: InboxThread): boolean {
-    return serviceTargetKey(thread.target) === serviceTargetKey(chief.target) && thread.worktreeRemovedAt === undefined
+    return chiefCanReach(chief, thread)
+  }
+
+  private async propose(input: ChiefProposalInput): Promise<Record<string, unknown>> {
+    try {
+      await this.host.propose(input)
+    } catch (error) {
+      throw new ChiefToolError(error instanceof Error ? error.message : String(error))
+    }
+    return { status: 'Proposed. Nothing has happened yet: it waits for the person, who approves, changes or rejects it in MDE.' }
+  }
+
+  private newThread(chief: InboxThread, args: Record<string, unknown>): ChiefProposalInput {
+    onlyKeys(args, ['project', 'prompt', 'worktree'])
+    if (args.worktree !== undefined && args.worktree !== null && typeof args.worktree !== 'boolean') throw new ChiefToolError('`worktree` must be true or false.')
+    const folder = this.host.folders().find((item) => item.directory === args.project && serviceTargetKey(item.target) === serviceTargetKey(chief.target))
+    if (!folder) throw new ChiefToolError('`project` must be a `directory` from list_projects.')
+    return { kind: 'start', folder, text: textArgument(args.prompt, 'prompt'), worktree: args.worktree === true }
+  }
+
+  private message(chief: InboxThread, args: Record<string, unknown>): ChiefProposalInput {
+    onlyKeys(args, ['thread', 'text'])
+    const thread = this.host.threads().find((item) => item.id === args.thread && !item.chief)
+    if (!thread) throw new ChiefToolError(`\`thread\` must be an \`id\` from ${CHIEF_LIST_TOOL}.`)
+    if (!chiefCanReach(chief, thread)) throw new ChiefToolError('You cannot send this thread a message. The person can.')
+    return { kind: 'message', thread, text: textArgument(args.text, 'text') }
   }
 
   private title(thread: InboxThread): string {
@@ -152,7 +188,14 @@ export class ChiefTools {
         ...(this.readable(chief, thread) ? {} : { readable: false }),
       })),
       ...(all.length > shown.length ? { notShown: all.length - shown.length } : {}),
+      ...(chief.proposals?.length ? { proposalsWaitingForThePerson: chief.proposals.map((item) => this.proposal(item)) } : {}),
     }
+  }
+
+  private proposal(item: ChiefProposal): Record<string, unknown> {
+    const thread = item.kind === 'message' ? this.host.threads().find((other) => other.id === item.threadId) : undefined
+    const project = item.kind === 'start' ? this.host.folders().find((folder) => folder.id === item.folderId)?.name : undefined
+    return { kind: item.kind === 'start' ? 'start a thread' : 'send a message', ...(thread ? { thread: this.title(thread) } : {}), ...(project ? { project } : {}), text: cut(item.text, 200) }
   }
 
   private async read(chief: InboxThread, args: Record<string, unknown>): Promise<Record<string, unknown>> {

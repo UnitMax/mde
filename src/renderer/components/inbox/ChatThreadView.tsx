@@ -22,6 +22,7 @@ import { ThreadBranchChip } from '@/components/inbox/ThreadBranchChip'
 import { SideChatMarks } from '@/components/inbox/SideChatMarks'
 import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import type { DraftQuote, QuoteSource } from '@/components/inbox/ChatQuotePairs'
+import { ChiefProposals } from '@/components/inbox/ChiefProposals'
 import { PermissionCard } from '@/components/inbox/ChatRequestCards'
 import { QuestionCard } from '@/components/inbox/ChatQuestionCard'
 import { ChatRevertBanner } from '@/components/inbox/ChatRevertBanner'
@@ -842,6 +843,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           {active && requests?.forms.map((form) => (
             <QuestionCard key={form.id} form={form} onReply={(answer) => replyForm(thread.id, form.id, answer)} />
           ))}
+          {active && thread.chief && <ChiefProposals chief={thread} />}
           {active && thread.sandbox && <SandboxQuestions key={`sandbox:${thread.id}`} thread={thread} />}
           {thread.sendError && <p role="alert" className="text-xs text-danger">{thread.sendError}</p>}
           {state?.notice && <p role="alert" className="text-xs text-danger" data-testid="chat-notice">{state.notice}</p>}
@@ -934,7 +936,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           onRevealQuote={revealDraftQuote}
           place={<>
             {thread.sandbox ? <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />
-              : thread.chief ? <span className="px-1.5 text-xs text-fg-subtle" data-testid="chief-reads-only" title="It can read your threads and nothing else: no edits, commands or approvals">Only reads</span>
+              : thread.chief ? <span className="px-1.5 text-xs text-fg-subtle" data-testid="chief-reads-only" title="It reads your threads and proposes. Nothing starts or is sent until you approve it">Reads and proposes</span>
                 : <ThreadBranchChip thread={thread} />}
             {/* A stopped sandbox runs nothing, and its tasks cannot be read: the chip would only say "Tasks unknown". */}
             {!gate.shut && <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />}

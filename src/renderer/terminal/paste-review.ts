@@ -16,7 +16,7 @@
  *  - it has an invisible or text-direction character, always.
  */
 
-import { isHiddenCharacter } from '@/lib/hidden-characters'
+import { isHiddenCharacter } from '@shared/hidden-characters'
 
 export type PasteHazard = 'line-break' | 'control' | 'hidden'
 
@@ -81,7 +81,7 @@ function isEmojiPart(characters: readonly string[], index: number): boolean {
   return false
 }
 
-/** The hidden characters permission cards mark (`@/lib/hidden-characters`), less emoji parts and the controls above. */
+/** The hidden characters permission cards mark (`@shared/hidden-characters`), less emoji parts and the controls above. */
 function isHiddenAt(characters: readonly string[], index: number): boolean {
   return isHiddenCharacter(characters[index]!) && !isEmojiPart(characters, index)
 }

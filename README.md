@@ -7,7 +7,8 @@ Git changes and Markdown and Mermaid preview beside them. A terminal with tabs a
 Git changes in each pane's header, and To Do (F7) keeps a list for each of your projects in the sidebar, where a to-do
 can start a thread. **Needs you**, below it, lists every thread that asks something, failed or finished, over all projects;
 short questions and permissions can be answered there. The **chief of staff**, above the thread list, is one thread that reads
-all the others and tells you what needs you, what runs and what came out of it; it cannot change anything.
+all the others and tells you what needs you, what runs and what came out of it. It can propose new threads and messages, which start or are sent only once you
+approve them.
 **Live view** (F8, or the last button under the thread list) shows all agents at work at once, as a scene. In Storm
 every thread is a cloud and every tool call a bolt of lightning; in Night City threads are towers that grow with what is
 done. The clapperboard button changes the scene; click a thread's name to open it.

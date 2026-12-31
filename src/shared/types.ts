@@ -1,3 +1,4 @@
+import type { ChiefOutcome, ChiefProposal } from './chief'
 import type { SandboxStack } from './sandbox'
 import type { ChatPermissionReview } from './tool-reviewer'
 import type { ThreadPermissionMode } from './permission-modes'
@@ -150,6 +151,12 @@ export interface InboxThread {
   spawnedBy?: { threadId?: string }
   /** Set for the chief of staff, the one thread that looks after the others (see `shared/chief.ts`). */
   chief?: true
+  /** The chief of staff's proposals that wait for the person, the oldest first. */
+  proposals?: ChiefProposal[]
+  /** The person's decisions the chief of staff has not been told of yet. */
+  outcomes?: ChiefOutcome[]
+  /** Which version of its instructions the chief of staff has; absent for the first. */
+  chiefNote?: number
   /** Set when an automation started the thread on its schedule (`aut_…`); the automation may since have been deleted. */
   automationId?: string
   /** Set when the thread runs in a Git worktree MDE created; `directory` is then inside `root`. */

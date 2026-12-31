@@ -1,4 +1,4 @@
-import { CHIEF_LIST_TOOL, CHIEF_READ_TOOL } from './chief'
+import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_READ_TOOL, CHIEF_START_TOOL } from './chief'
 import type { TerminalPalette } from './ipc'
 import type { OpenCodeTarget } from './types'
 import { TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_LINE_LIMIT } from './terminal-references'
@@ -196,6 +196,35 @@ export const MDE_MCP_TOOLS: McpToolDefinition[] = [
         messages: { type: 'integer', minimum: 1, description: 'How many of the last messages, up to 20. Default 6.' },
       },
       required: ['thread'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: CHIEF_START_TOOL,
+    title: 'Propose a thread (chief of staff)',
+    description: 'Only for MDE’s chief of staff; refused to every other agent. Proposes a new thread in a project. It starts only once the person approves it in MDE; this returns at once.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'The project’s `directory` from list_projects.' },
+        prompt: { type: 'string', description: 'The first message of the new thread, up to 8,000 characters. Make it self-contained: the new thread does not see this conversation.' },
+        worktree: { type: 'boolean', description: 'Work in a new Git worktree cut from the project’s current branch, so its changes stay apart. Default false.' },
+      },
+      required: ['project', 'prompt'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: CHIEF_MESSAGE_TOOL,
+    title: 'Propose a message (chief of staff)',
+    description: 'Only for MDE’s chief of staff; refused to every other agent. Proposes a message to a thread. It is sent only once the person approves it in MDE; this returns at once.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        thread: { type: 'string', description: `The thread’s \`id\` from ${CHIEF_LIST_TOOL}.` },
+        text: { type: 'string', description: 'The message, up to 8,000 characters.' },
+      },
+      required: ['thread', 'text'],
       additionalProperties: false,
     },
   },

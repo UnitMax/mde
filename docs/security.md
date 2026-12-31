@@ -981,14 +981,19 @@ place where something other than the window can ask the main process to act, so 
   `--mcp-user-data=<folder>` when MDE runs with its own `--user-data-dir`, which the bridge accepts only as an
   absolute path); the renderer names only a target.
 
-- **Chief of staff.** `chief_list_threads` and `chief_read_thread` read other threads, so they answer one session only:
+- **Chief of staff.** `chief_list_threads` and `chief_read_thread` read other threads, and `chief_start_thread` and
+  `chief_message_thread` propose work, so they answer one session only:
   - The session ID of the call must be exactly the one recorded as the chief's, on the same target. A subagent's does not count.
   - A caller names that ID itself, so MDE also asks OpenCode for the session's newest messages and answers only if they show
     this very tool running in it now (`isCallingMdeTool`; retried for about three seconds). No answer from OpenCode means no.
-  - Its session denies `*` and allows only `execute`, the two tools and `show_view`; OpenCode takes denied tools away from the
+  - Its session denies `*` and allows only `execute`, the four tools, `list_projects` and `show_view`; OpenCode takes denied tools away from the
     agent. MDE refuses to change its permissions or to fork it, and refuses it `create_thread` and `open_terminal` as well.
   - Text of other threads can hold instructions for it (prompt injection). The answers mark it as information, which a model may
-    ignore; what holds is that the chief can do nothing but read and tell. Its report can still be wrong or misled.
+    ignore; what holds is that the chief can do nothing but read, tell and propose. Its report and its proposals can still be misled.
+  - A proposal does nothing until the person approves it on a card with its whole text. The main process keeps it and runs its own copy;
+    the renderer names it by ID and sends only a changed text and the permission mode, which the chief cannot propose. Invisible
+    characters are removed before it is shown. It reaches only projects already in the Inbox and threads of the chief's own
+    OpenCode, never a sandbox. A card's buttons are held for a second after it appears or moves.
   - A sandbox thread's title and conversation are never given, as they would leave the sandbox for another model
     provider; its state, project and branch are. Threads of another OpenCode are not read either.
   - Not covered: a process of the same user can read every conversation from OpenCode itself, with its service password or its

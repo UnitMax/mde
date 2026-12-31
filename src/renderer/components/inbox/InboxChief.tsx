@@ -12,7 +12,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { briefMe, openChief } from '@/lib/chief'
 import { inboxProjects, isInboxThreadUnread, shortAge } from '@/lib/inbox'
 import { ipcErrorMessage } from '@/lib/ipc-error'
-import { needsYou, needsYouCount, needsYouWords } from '@/lib/needs-you'
+import { needsYou, needsYouCount, needsYouUrgent, needsYouWords } from '@/lib/needs-you'
 import { showSidebar } from '@/lib/go-anywhere-actions'
 import { cn } from '@/lib/utils'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
@@ -78,7 +78,7 @@ export function InboxChiefRow({ threads, now }: { threads: readonly InboxThread[
           onClick={() => showSidebar('needs')}
           className={cn(
             'mr-1.5 flex h-5 min-w-5 shrink-0 cursor-pointer items-center justify-center rounded-md px-1.5 text-[11.5px] font-medium tabular-nums transition-colors',
-            needs.waiting.length + needs.failed.length > 0 ? 'bg-accent/15 text-accent hover:bg-accent/25' : 'bg-fg/7 text-fg-muted hover:bg-active hover:text-fg',
+            needsYouUrgent(needs) ? 'bg-accent/15 text-accent hover:bg-accent/25' : 'bg-fg/7 text-fg-muted hover:bg-active hover:text-fg',
           )}
         >
           {count}
@@ -148,7 +148,8 @@ function ChiefDialog({ onClose }: { onClose: () => void }): JSX.Element {
         </DialogDescription>
         <ul className="mt-3 list-disc space-y-1 pl-4 text-[12.5px] leading-snug text-fg-muted">
           <li>It reads the messages of your threads, and its model’s provider gets what it reads.</li>
-          <li>It only reads and reports: no edits, no commands, no approvals.</li>
+          <li>It can propose new threads and messages. Nothing starts or is sent until you approve it.</li>
+          <li>It cannot edit, run commands or answer permissions.</li>
           <li>Of sandbox threads it sees the state, never the title or the conversation.</li>
         </ul>
         {!folder ? (

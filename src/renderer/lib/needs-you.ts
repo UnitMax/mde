@@ -1,3 +1,4 @@
+import type { ChiefProposal } from '@shared/chief'
 import type { InboxThread } from '@shared/types'
 import { inboxThreadListed, isInboxThreadUnread } from './inbox'
 
@@ -5,6 +6,8 @@ import { inboxThreadListed, isInboxThreadUnread } from './inbox'
 export interface NeedsYou {
   /** Agents that asked and cannot go on without an answer, the longest waiting first. */
   waiting: InboxThread[]
+  /** What the chief of staff proposed, the oldest first. */
+  proposed: readonly ChiefProposal[]
   /** Failures not looked at yet, the newest first. */
   failed: InboxThread[]
   /** Finished, or back from a snooze, and not looked at yet, the newest first. */
@@ -22,19 +25,26 @@ export function needsYou(threads: readonly InboxThread[]): NeedsYou {
   const unread = listed.filter(isInboxThreadUnread)
   return {
     waiting: listed.filter((thread) => thread.status === 'attention').sort((a, b) => newestFirst(b, a)),
+    proposed: threads.find((thread) => thread.chief)?.proposals ?? [],
     failed: unread.filter((thread) => thread.status === 'error').sort(newestFirst),
     ready: unread.filter((thread) => thread.status === 'completed' || (thread.woke && thread.status === 'idle')).sort(newestFirst),
   }
 }
 
-export function needsYouCount({ waiting, failed, ready }: NeedsYou): number {
-  return waiting.length + failed.length + ready.length
+export function needsYouCount({ waiting, proposed, failed, ready }: NeedsYou): number {
+  return waiting.length + proposed.length + failed.length + ready.length
+}
+
+/** Whether something stands still until the person acts, or went wrong. */
+export function needsYouUrgent({ waiting, proposed, failed }: NeedsYou): boolean {
+  return waiting.length + proposed.length + failed.length > 0
 }
 
 /** What there is, in words: "2 waiting, 1 failed, 3 ready". */
-export function needsYouWords({ waiting, failed, ready }: NeedsYou): string {
+export function needsYouWords({ waiting, proposed, failed, ready }: NeedsYou): string {
   return [
     waiting.length > 0 && `${waiting.length} waiting`,
+    proposed.length > 0 && `${proposed.length} proposed`,
     failed.length > 0 && `${failed.length} failed`,
     ready.length > 0 && `${ready.length} ready`,
   ].filter(Boolean).join(', ') || 'All clear'

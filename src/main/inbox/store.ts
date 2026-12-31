@@ -1,3 +1,4 @@
+import { CHIEF_OUTCOME_LIMIT, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, type ChiefOutcome, type ChiefProposal } from '@shared/chief'
 import type {
   InboxSandbox,
   InboxComposerChoice,
@@ -146,7 +147,7 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
     // Only a pointer for the header, so a bad one is dropped instead of losing the thread.
     ...(isInboxThreadId(record.forkedFrom) ? { forkedFrom: record.forkedFrom } : {}),
     ...(spawnedBy ? { spawnedBy } : {}),
-    ...(record.chief === true && target.kind !== 'sandbox' ? { chief: true as const } : {}),
+    ...(record.chief === true && target.kind !== 'sandbox' ? { chief: true as const, ...validateChief(record) } : {}),
     ...(isAutomationId(record.automationId) ? { automationId: record.automationId } : {}),
     // Without its record the thread still works; only removing its worktree from the Inbox is lost.
     ...(worktree ? { worktree } : {}),
@@ -156,6 +157,37 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
     ...(isThreadPermissionMode(record.permissionMode) && record.permissionMode !== 'default' ? { permissionMode: record.permissionMode } : {}),
     // Only shown in the list, and read again after the next turn, so a bad one is dropped.
     ...(text(record.preview, INBOX_PREVIEW_MAX_LENGTH) ? { preview: record.preview } : {})
+  }
+}
+
+/** What waits for the person's approval is carried out from this record, so anything that is not whole is dropped. */
+function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNote'> {
+  const list = (value: unknown): Record<string, unknown>[] =>
+    Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : []
+  const proposals = list(record.proposals).flatMap((item): ChiefProposal[] => {
+    if (!text(item.id, 64) || !timestamp(item.at) || typeof item.text !== 'string' || !item.text.trim() || item.text.length > CHIEF_PROPOSAL_TEXT_LIMIT) return []
+    const head = { id: item.id, text: item.text, at: item.at }
+    if (item.kind === 'message') return isInboxThreadId(item.threadId) ? [{ ...head, kind: 'message', threadId: item.threadId }] : []
+    const model = validateModel(item.model)
+    if (item.kind !== 'start' || !model || !isInboxFolderId(item.folderId) || !isChatAgentId(item.agent)) return []
+    // Without its branch it would start in the folder itself, which is not what was proposed.
+    if (item.base !== undefined && !text(item.base, INBOX_SHORT_TEXT_MAX_LENGTH)) return []
+    return [{ ...head, kind: 'start', folderId: item.folderId, agent: item.agent, model, ...(item.base !== undefined ? { base: item.base } : {}) }]
+  }).slice(0, CHIEF_PROPOSAL_LIMIT)
+  const outcomes = list(record.outcomes).flatMap((item): ChiefOutcome[] => {
+    const { id, kind, decision, at } = item
+    if (!text(id, 64) || !timestamp(at) || (kind !== 'start' && kind !== 'message') || (decision !== 'approved' && decision !== 'rejected')) return []
+    return [{
+      id, kind, decision, at,
+      ...(isInboxFolderId(item.folderId) ? { folderId: item.folderId } : {}),
+      ...(isInboxThreadId(item.threadId) ? { threadId: item.threadId } : {}),
+      ...(item.edited === true ? { edited: true as const } : {}),
+    }]
+  }).slice(-CHIEF_OUTCOME_LIMIT)
+  return {
+    ...(proposals.length ? { proposals } : {}),
+    ...(outcomes.length ? { outcomes } : {}),
+    ...(typeof record.chiefNote === 'number' && Number.isSafeInteger(record.chiefNote) ? { chiefNote: record.chiefNote } : {}),
   }
 }
 

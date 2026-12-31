@@ -8,7 +8,7 @@ import type { DesktopToast } from './desktop-toasts'
 import type { ShortcutOverrides } from './shortcuts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
 import type { LiveActivity } from './live'
-import type { ChiefStartRequest } from './chief'
+import type { ChiefDecision, ChiefStartRequest } from './chief'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
   AgentTerminalClaim,
@@ -223,6 +223,7 @@ export const IpcChannels = {
   chatOptions: 'chat:options',
   chatCreate: 'chat:create',
   chiefStart: 'chief:start',
+  chiefDecide: 'chief:decide',
   inboxChanges: 'inbox:changes',
   inboxChangeDiff: 'inbox:change-diff',
   chatMessages: 'chat:messages',
@@ -762,6 +763,8 @@ export interface RendererApi {
     create(req: ChatCreateRequest): Promise<InboxThread>
     /** Starts the chief of staff with a first briefing; refused while there is one. */
     startChief(req: ChiefStartRequest): Promise<InboxThread>
+    /** The person's answer to one of the chief of staff's proposals; the thread it started or messaged, or null for a rejection. */
+    decideChief(req: ChiefDecision): Promise<InboxThread | null>
     messages(req: ChatMessagesRequest): Promise<ChatMessagesPage>
     /**
      * Looks for text in the messages of every thread. The threads are read in the background, newest first, and kept in

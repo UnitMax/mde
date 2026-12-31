@@ -5,6 +5,7 @@ import type { InboxThread } from '@shared/types'
 import { useInboxClock } from '@/components/InboxPanel'
 import { ToastDetailsBody } from '@/components/ToastCard'
 import { SIDEBAR_SAYS, SidebarTool, SidebarTools } from '@/components/ui/sidebar-sheet'
+import { ChiefProposalCard } from '@/components/inbox/ChiefProposals'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { inboxStatusChip, inboxThreadFolder, shortAge } from '@/lib/inbox'
 import { needsYou, needsYouWords } from '@/lib/needs-you'
@@ -117,7 +118,7 @@ function Card({ thread, now, above }: {
   )
 }
 
-function Group({ label, threads, now, above }: { label: string; threads: readonly InboxThread[]; now: number; above: readonly InboxThread[] }): JSX.Element | null {
+function Group({ label, threads, now, above }: { label: string; threads: readonly InboxThread[]; now: number; above: readonly { id: string }[] }): JSX.Element | null {
   if (threads.length === 0) return null
   return (
     <section className="min-w-0" aria-label={label}>
@@ -132,7 +133,8 @@ function Group({ label, threads, now, above }: { label: string; threads: readonl
 }
 
 /**
- * Everything that waits for the person, over all projects: the agents that asked, with buttons to answer them, what
+ * Everything that waits for the person, over all projects: the agents that asked, with buttons to answer them, what the
+ * chief of staff proposed, what
  * failed and what is ready to look at. MDE works it out from the threads' states; no model is asked.
  */
 export function InboxNeedsYou(): JSX.Element {
@@ -140,7 +142,7 @@ export function InboxNeedsYou(): JSX.Element {
   const now = useInboxClock()
   const [every, setEvery] = useState(false)
   const needs = useMemo(() => needsYou(threads), [threads])
-  const { waiting, failed, ready } = needs
+  const { waiting, proposed, failed, ready } = needs
   const shown = every ? ready : ready.slice(0, NEEDS_YOU_READY_SHOWN)
   const seen = [...failed, ...ready]
   return (
@@ -150,7 +152,7 @@ export function InboxNeedsYou(): JSX.Element {
         {seen.length > 0 && (
           <SidebarTool
             label="Mark all as read"
-            title={waiting.length > 0 ? 'Mark all as read. What waits for an answer stays' : 'Mark all as read'}
+            title={waiting.length + proposed.length > 0 ? 'Mark all as read. What waits for an answer stays' : 'Mark all as read'}
             data-testid="needs-you-read-all"
             onClick={() => seen.forEach(markRead)}
           >
@@ -158,7 +160,7 @@ export function InboxNeedsYou(): JSX.Element {
           </SidebarTool>
         )}
       </SidebarTools>
-      {waiting.length + seen.length === 0 ? (
+      {waiting.length + proposed.length + seen.length === 0 ? (
         <div data-testid="needs-you-empty" className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-10 text-center">
           <Inbox aria-hidden className="h-5 w-5 text-fg-subtle" />
           <p className="text-[13px] text-fg-muted">Nothing needs you.</p>
@@ -167,8 +169,18 @@ export function InboxNeedsYou(): JSX.Element {
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto px-2.5 pb-3" data-testid="needs-you-list">
           <Group label="Waiting for you" threads={waiting} now={now} above={[]} />
-          <Group label="Failed" threads={failed} now={now} above={waiting} />
-          <Group label="Ready to look at" threads={shown} now={now} above={[...waiting, ...failed]} />
+          {proposed.length > 0 && (
+            <section className="min-w-0" aria-label="Proposed">
+              <h4 className="px-1 pb-1.5 pt-3 text-[11px] font-medium text-fg-subtle">Proposed by your chief of staff</h4>
+              <div className="flex min-w-0 flex-col gap-2">
+                {proposed.map((proposal, index) => (
+                  <ChiefProposalCard key={proposal.id} proposal={proposal} above={[...waiting, ...proposed.slice(0, index)].map((item) => item.id).join()} />
+                ))}
+              </div>
+            </section>
+          )}
+          <Group label="Failed" threads={failed} now={now} above={[...waiting, ...proposed]} />
+          <Group label="Ready to look at" threads={shown} now={now} above={[...waiting, ...proposed, ...failed]} />
           {shown.length < ready.length && (
             <button type="button" className="mde-toast-button mt-2" data-testid="needs-you-more" onClick={() => setEvery(true)}>
               Show {ready.length - shown.length} more

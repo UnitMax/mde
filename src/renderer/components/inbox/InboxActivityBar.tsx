@@ -12,7 +12,7 @@ import { useWorkspace } from '@/store/workspace'
 import { subagentTally } from '@/lib/subagent-list'
 import { countThreadImages } from '@/lib/chat-images'
 import { toolCallCount } from '@/lib/tool-review'
-import { needsYou, needsYouCount, needsYouWords } from '@/lib/needs-you'
+import { needsYou, needsYouCount, needsYouUrgent, needsYouWords } from '@/lib/needs-you'
 import { cn } from '@/lib/utils'
 import { sideChatList } from '@/lib/side-chats'
 import { useShortcutLabel } from '@/store/shortcuts'
@@ -71,7 +71,7 @@ export function InboxActivityBar({ threadId, tabs, tab, collapsed }: {
   const sideChats = useMemo(() => (sideState ? sideChatList(sideState.turns, sideState.asking).length : 0), [sideState])
   const threads = useWorkspace((s) => s.inboxThreads)
   const needs = useMemo(() => needsYou(threads), [threads])
-  const urgent = needs.waiting.length + needs.failed.length > 0
+  const urgent = needsYouUrgent(needs)
   const sideNews = (sideState?.unseen.length ?? 0) > 0
   const counts: Partial<Record<SidebarTab, number>> = { needs: needsYouCount(needs), side: sideChats, changes: changed, tools: calls, subagents: helpers, images: pictures }
   const spoken = (item: SidebarTab, count: number): string => {

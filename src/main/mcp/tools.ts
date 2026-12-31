@@ -277,8 +277,8 @@ export class MdeMcpTools {
       // mode, so it is not started. Only a caller known to be outside the Inbox gets the configuration.
       throw new ToolError('MDE could not tell which thread is asking, so it cannot tell which permissions the new thread should have, and did not start it.')
     }
-    // OpenCode already takes this tool from it; its threads would run with more permissions than it has.
-    if (parent?.chief) throw new ToolError('The chief of staff cannot start threads.')
+    // OpenCode already takes this tool from it; a thread of its own starts only once the person approves it.
+    if (parent?.chief) throw new ToolError('The chief of staff proposes threads with its own tool.')
     if (this.depth(parent) + 1 > MDE_MCP_MAX_DEPTH) {
       throw new ToolError(`Threads started by agents may only go ${MDE_MCP_MAX_DEPTH} levels deep, and this one is already at the limit.`)
     }

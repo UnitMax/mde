@@ -1,5 +1,5 @@
 import type { ChatSavedPermission } from '@shared/types'
-import { HIDDEN_CHARACTER_CLASS } from './hidden-characters'
+import { HIDDEN_CHARACTER_CLASS } from '@shared/hidden-characters'
 
 /** What kind of tool a saved approval is for; the sidebar picks the icon by it. */
 export type SavedPermissionKind = 'shell' | 'edit' | 'read' | 'outside' | 'web' | 'mcp' | 'code' | 'other'

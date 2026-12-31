@@ -76,6 +76,7 @@ export async function startMdeMcp(options: MdeMcpOptions): Promise<McpListener |
       requests: (threadId) => chat.requests(threadId),
       messages: (threadId) => chat.messages({ threadId }),
       isCalling: (threadId, tool) => chat.isCallingMdeTool(threadId, tool),
+      propose: (input) => chat.chief.propose(input),
       now: options.now,
     },
     now: options.now,

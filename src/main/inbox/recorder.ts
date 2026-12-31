@@ -1,3 +1,4 @@
+import { CHIEF_NOTE_VERSION } from '@shared/chief'
 import type {
   InboxFolder,
   InboxThread,
@@ -123,6 +124,9 @@ function sameThread(a: InboxThread, b: InboxThread): boolean {
     a.folderId === b.folderId &&
     a.worktreeRemovedAt === b.worktreeRemovedAt &&
     a.permissionMode === b.permissionMode &&
+    a.proposals === b.proposals &&
+    a.outcomes === b.outcomes &&
+    a.chiefNote === b.chiefNote &&
     a.preview === b.preview
 }
 
@@ -267,6 +271,16 @@ export class InboxRecorder {
     return this.save(thread, { ...rest, ...(mode !== 'default' ? { permissionMode: mode } : {}) })
   }
 
+  /** Records the chief of staff's waiting proposals, the decisions it has not heard of, or the instructions it has. */
+  updateChief(id: string, change: Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNote'>): InboxThread | null {
+    const thread = this.store.get(id)
+    if (!thread?.chief) return null
+    const next = { ...thread, ...change }
+    if (!next.proposals?.length) delete next.proposals
+    if (!next.outcomes?.length) delete next.outcomes
+    return this.save(thread, next)
+  }
+
   /** Forgets MDE's record only; later events for the removed thread are ignored. */
   remove(id: string): void {
     this.store.remove(id)
@@ -310,7 +324,7 @@ export class InboxRecorder {
       ...(input.spawnedBy ? { spawnedBy: input.spawnedBy } : {}),
       ...(input.automationId ? { automationId: input.automationId } : {}),
       // Its own name, which OpenCode's title from the first message does not replace.
-      ...(input.chief ? { chief: true as const, customTitle: input.title?.trim() || UNTITLED_THREAD } : {}),
+      ...(input.chief ? { chief: true as const, chiefNote: CHIEF_NOTE_VERSION, customTitle: input.title?.trim() || UNTITLED_THREAD } : {}),
       ...(input.worktree ? { worktree: input.worktree } : {}),
       ...(input.sandbox ? { sandbox: input.sandbox.info, branch: input.sandbox.info.branch } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {})
