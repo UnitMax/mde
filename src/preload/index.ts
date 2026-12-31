@@ -171,6 +171,7 @@ const api: RendererApi = {
     create: (req) => ipcRenderer.invoke(IpcChannels.chatCreate, req),
     startChief: (req) => ipcRenderer.invoke(IpcChannels.chiefStart, req),
     decideChief: (req) => ipcRenderer.invoke(IpcChannels.chiefDecide, req),
+    muteChief: (req) => ipcRenderer.invoke(IpcChannels.chiefMute, req),
     messages: (req) => ipcRenderer.invoke(IpcChannels.chatMessages, req),
     search: (req) => ipcRenderer.invoke(IpcChannels.chatSearch, req),
     files: (req) => ipcRenderer.invoke(IpcChannels.chatFiles, req),

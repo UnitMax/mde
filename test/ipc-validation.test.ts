@@ -93,6 +93,7 @@ const validPayloads = {
   [IpcChannels.chatDrafts]: undefined,
   [IpcChannels.chatCreate]: { folderId: 'fld_1234', text: 'Fix the login\n\tplease', agent: 'build', model },
   [IpcChannels.chiefStart]: { folderId: 'fld_1234', model },
+  [IpcChannels.chiefMute]: { muted: ['morning'] },
   [IpcChannels.chiefDecide]: { proposalId: 'prp_1', approve: true, text: 'Do it', permissionMode: 'ask' },
   [IpcChannels.inboxChangeDiff]: { threadId: 'ses_thread', path: 'src/app.ts' },
   [IpcChannels.gitGraph]: { threadId: 'ses_thread', limit: 400, scope: 'all' },

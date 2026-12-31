@@ -8,6 +8,9 @@ import { briefMe, useProposalEdits } from '../src/renderer/lib/chief'
 import { threadActions } from '../src/renderer/lib/go-anywhere-actions'
 import { TOAST_HOLD_MS } from '../src/renderer/components/ToastCard'
 import { InboxNeedsYou } from '../src/renderer/components/inbox/InboxNeedsYou'
+import { startsTurn, turnStats } from '../src/renderer/lib/chat'
+import { parseMessage } from '../src/main/opencode/service/parse'
+import { linkedThread } from '../src/renderer/lib/markdown-extensions'
 import { countUnreadInboxThreads } from '../src/renderer/lib/inbox'
 import { needsYou, needsYouCount, needsYouWords } from '../src/renderer/lib/needs-you'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
@@ -196,5 +199,24 @@ describe('the chief of staff’s proposals', () => {
     expect(all('chief-outcome')[0]!.textContent).toBe('Sent tobusy')
     expect(all('chief-proposal-approve')[0]!.disabled).toBe(true)
     expect(all('chief-proposal-reject')[0]!.disabled).toBe(false)
+  })
+})
+
+describe('a link to a thread', () => {
+  it('names a thread and nothing else', () => {
+    expect(linkedThread('mde-thread:ses_abc')).toBe('ses_abc')
+    for (const url of ['mde-thread:', 'mde-thread:https://example.com', 'mde-thread:ses_a/../b', 'https://example.com', 'javascript:alert(1)']) expect(linkedThread(url)).toBeNull()
+  })
+})
+
+describe('what the chief of staff writes by itself', () => {
+  it('is a turn of its own, so that the answer before it stays in sight', () => {
+    const wake = parseMessage({ id: 'msg_1', type: 'synthetic', time: { created: 5000 }, text: '[MDE] news', description: 'A thread you sent off has news', metadata: { source: 'mde-chief' } })!
+    expect(wake).toMatchObject({ kind: 'note', wake: true, text: 'A thread you sent off has news' })
+    expect(startsTurn(wake)).toBe(true)
+    const other = parseMessage({ id: 'msg_2', type: 'synthetic', time: { created: 5000 }, text: '[MDE] news', description: 'x' })!
+    expect(startsTurn(other)).toBe(false)
+    const reply = { kind: 'assistant' as const, id: 'msg_3', time: 6000, agent: 'build', model, completed: true, completedAt: 8000, parts: [] }
+    expect(turnStats([{ kind: 'user', id: 'msg_0', time: 1000, text: 'Hi' }, { ...reply, id: 'msg_0a', completedAt: 2000 }, wake, reply] as never, false).finished.get('msg_3')?.ms).toBe(3000)
   })
 })

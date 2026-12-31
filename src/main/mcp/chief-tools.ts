@@ -1,4 +1,4 @@
-import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_READ_TOOL, CHIEF_RULES, CHIEF_START_TOOL, type ChiefProposal } from '@shared/chief'
+import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_READ_TOOL, CHIEF_RULES, CHIEF_START_TOOL, THREAD_LINK_SCHEME, type ChiefProposal } from '@shared/chief'
 import type { MdeMcpRequest, MdeMcpResponse } from '@shared/mde-mcp'
 import type { ChatMessagesPage, ChatRequests, InboxFolder, InboxThread } from '@shared/types'
 import { chiefCanReach, type ChiefProposalInput } from '../inbox/chief-proposals'
@@ -161,6 +161,8 @@ export class ChiefTools {
     return {
       id: thread.id,
       title: this.title(thread),
+      // Without brackets, which would end the link's text.
+      link: `[${this.title(thread).replace(/[[\]\\\n]/g, ' ').trim() || 'Untitled'}](${THREAD_LINK_SCHEME}${thread.id})`,
       project: this.project(thread),
       state: stateOf(thread),
       ...(thread.status === 'working' && thread.workingSince !== undefined ? { started: ago(thread.workingSince, now) } : { lastActivity: ago(thread.lastActivityAt, now) }),

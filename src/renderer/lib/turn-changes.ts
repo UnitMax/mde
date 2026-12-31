@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatPart } from '@shared/types'
-import { displayPath } from '@/lib/chat'
+import { displayPath, startsTurn } from '@/lib/chat'
 import { patchFileChanges, splitPath, toolKind } from '@/lib/chat-tools'
 import { toolFileChanges, type FileChange } from '@/lib/diff'
 
@@ -84,7 +84,7 @@ export function turnChanges(messages: readonly ChatMessage[], directory: string,
     steps = []
   }
   for (const message of messages) {
-    if (message.kind === 'user' || (message.kind === 'note' && message.goal !== undefined)) close()
+    if (startsTurn(message)) close()
     else if (message.kind === 'assistant') steps.push(message)
   }
   if (!running) close()

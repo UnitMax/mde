@@ -994,6 +994,8 @@ place where something other than the window can ask the main process to act, so 
     the renderer names it by ID and sends only a changed text and the permission mode, which the chief cannot propose. Invisible
     characters are removed before it is shown. It reaches only projects already in the Inbox and threads of the chief's own
     OpenCode, never a sandbox. A card's buttons are held for a second after it appears or moves.
+  - MDE wakes the chief by itself (`chief-watch.ts`). That message holds only thread IDs and states, never a title or text of
+    another agent, and what the chief can do in such a turn is the same: a proposal still waits for the person.
   - A sandbox thread's title and conversation are never given, as they would leave the sandbox for another model
     provider; its state, project and branch are. Threads of another OpenCode are not read either.
   - Not covered: a process of the same user can read every conversation from OpenCode itself, with its service password or its

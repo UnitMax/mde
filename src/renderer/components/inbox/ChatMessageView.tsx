@@ -1,5 +1,5 @@
 import { createContext, Fragment, memo, useContext, useMemo, useState, type ReactNode } from 'react'
-import { BookOpen, ChevronRight, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
+import { BellRing, BookOpen, ChevronRight, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
 import type { ChatFileMention, ChatMessage, ChatModel } from '@shared/types'
 import { ActivityGroup, NoteRow, ThoughtRow } from '@/components/inbox/ChatActivity'
 import { ChatNotice } from '@/components/inbox/ChatNotice'
@@ -271,6 +271,14 @@ export const ChatMessageView = memo(function ChatMessageView({
   }
   if (message.kind === 'note' && message.compaction?.status === 'completed' && message.detail) {
     return <CompactionDivider message={message} detail={message.detail} />
+  }
+  if (message.kind === 'note' && message.wake) {
+    // Stands where the person's message would: it is why the chief of staff writes now.
+    return (
+      <div data-testid={`chat-message-${message.id}`} data-chat-message={message.id} data-chief-wake className="pt-4" {...flowAttrs('step', 'step', true)}>
+        <ActivityRow icon={BellRing} iconClassName="text-accent" verb={message.text} />
+      </div>
+    )
   }
   if (message.kind === 'note' && message.goal) {
     // What the goal wrote into the conversation: the objective when it was set or resumed, and what the reviewer found

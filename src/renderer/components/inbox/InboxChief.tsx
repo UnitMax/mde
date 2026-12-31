@@ -149,6 +149,7 @@ function ChiefDialog({ onClose }: { onClose: () => void }): JSX.Element {
         <ul className="mt-3 list-disc space-y-1 pl-4 text-[12.5px] leading-snug text-fg-muted">
           <li>It reads the messages of your threads, and its model’s provider gets what it reads.</li>
           <li>It can propose new threads and messages. Nothing starts or is sent until you approve it.</li>
+          <li>It writes to you when what it sent off is done, when a thread waits long or failed, and with a morning briefing. Each can be turned off under its message box.</li>
           <li>It cannot edit, run commands or answer permissions.</li>
           <li>Of sandbox threads it sees the state, never the title or the conversation.</li>
         </ul>

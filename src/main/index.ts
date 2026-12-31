@@ -36,6 +36,7 @@ import { readThreadPreview } from './inbox/preview'
 import { SideChats } from './inbox/side-chats'
 import { ReviewHistory } from './inbox/review-history'
 import { InboxAutomations } from './inbox/automations'
+import { CHIEF_START_DELAY_MS } from './inbox/chief-watch'
 import { InboxDraftStore } from './inbox/drafts'
 import { InboxChatService } from './inbox/chat'
 import { InboxWorktrees } from './inbox/worktree'
@@ -498,6 +499,7 @@ if (bridgeLaunch) {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(IpcEvents.inboxChanged, thread)
         }
+        inboxChat?.chiefWatch.changed()
       }
     })
     // Snoozes that ran out while MDE was closed wake now; the rest on time, and on waking from sleep.
@@ -677,6 +679,8 @@ if (bridgeLaunch) {
       automations.start()
       powerMonitor.on('resume', () => inboxAutomations?.check())
     }
+    inboxChat.chiefWatch.start(CHIEF_START_DELAY_MS)
+    powerMonitor.on('resume', () => inboxChat?.chiefWatch.changed())
     // The MDE browser has its own session, so its pages share no cookies, storage or permissions with the window.
     browser = new MdeBrowser({
       session: session.fromPartition(BROWSER_PARTITION),

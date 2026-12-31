@@ -1026,7 +1026,7 @@ The icon's count is of all groups, in the accent color while something waits, is
 One thread can keep an overview of all the others: the **chief of staff**, in a row of its own above the thread list
 (`components/inbox/InboxChief.tsx`), with the count of **Needs you** beside it. It is asked in plain words ("What needs
 me?"), and **Brief me** (the row's menu, or Go anywhere) asks for a briefing. It reads, reports and proposes; nothing
-starts or is sent until the person approves it.
+starts or is sent until the person approves it. It also writes by itself when there is something to tell.
 
 - **Setup.** Until there is one, the row says **Set up** and opens a dialog with its model and, where the MDE MCP is missing or
   points at another copy of MDE, a button to install it. `chief:start` (`InboxChatService.startChief`) waits up to about
@@ -1049,6 +1049,20 @@ starts or is sent until the person approves it.
   came or moved. `chief:decide` carries out the main process's own copy, once; what fails stays, with the reason. A
   message to a busy agent is queued until it is done. The decision stays as a line (`outcomes`) until the
   chief's next message, before which it is told of it with a synthetic message.
+- **It writes by itself** (`src/main/inbox/chief-watch.ts`). MDE looks at its records 3 seconds after a thread changed and every minute,
+  without a model, and wakes the chief with a synthetic message (`[MDE] …`, threads by ID only) when:
+  - a thread started or messaged through an approved proposal finished, failed or asks. Those that finish while others of
+    them still work are told together, after 2 minutes at the latest;
+  - any other thread has waited for an answer for 15 minutes, or failed and was not looked at for 5. Once per state, and not within 10
+    minutes of its last message by itself;
+  - it is between 8 and 12 and there was no briefing that day, if a thread did something in the last 24 hours.
+
+  Such a message starts a turn of its own in the conversation (`startsTurn` in `lib/chat.ts`), so the answer before it does not fold away.
+  What it follows and told is in its record (`chiefWatch`), so a restart neither loses nor repeats it. It waits while the chief is at
+  work, and for 5 minutes after OpenCode did not answer. These turns make no toast or sound (`chiefQuiet`), except for a
+  thread that waits long; the thread's own news had one. Each of the three can be turned off under its message box (`ChiefWritesMenu.tsx`).
+- **Links to threads.** Its tools give each thread as a link (`mde-thread:<id>`), which it copies into its reply. A click opens that thread
+  if it is in the Inbox; the address leads nowhere else.
 - **Updates.** Before each message MDE sets the session's rules again, and gives the chief `CHIEF_NOTE` anew when
   `CHIEF_NOTE_VERSION` went up, so a chief set up by an earlier version needs no new start.
 - **Limits.** The session's rules deny every tool, then allow Code Mode, these four, `list_projects` and `show_view`. Each answer repeats

@@ -1,4 +1,4 @@
-import { CHIEF_OUTCOME_LIMIT, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, type ChiefOutcome, type ChiefProposal } from '@shared/chief'
+import { CHIEF_OUTCOME_LIMIT, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, CHIEF_TOPICS, type ChiefFollow, type ChiefOutcome, type ChiefProposal, type ChiefWatchState } from '@shared/chief'
 import type {
   InboxSandbox,
   InboxComposerChoice,
@@ -161,7 +161,7 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
 }
 
 /** What waits for the person's approval is carried out from this record, so anything that is not whole is dropped. */
-function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNote'> {
+function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNote' | 'chiefWatch' | 'chiefQuiet'> {
   const list = (value: unknown): Record<string, unknown>[] =>
     Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : []
   const proposals = list(record.proposals).flatMap((item): ChiefProposal[] => {
@@ -184,7 +184,18 @@ function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'prop
       ...(item.edited === true ? { edited: true as const } : {}),
     }]
   }).slice(-CHIEF_OUTCOME_LIMIT)
+  const watch = list([record.chiefWatch])[0]
+  const follows = (value: unknown): ChiefFollow[] =>
+    list(value).flatMap(({ threadId, at }) => (isInboxThreadId(threadId) && timestamp(at) ? [{ threadId, at }] : [])).slice(-200)
+  const chiefWatch: ChiefWatchState | undefined = watch && {
+    follows: follows(watch.follows),
+    told: follows(watch.told),
+    ...(typeof watch.briefedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(watch.briefedOn) ? { briefedOn: watch.briefedOn } : {}),
+    muted: CHIEF_TOPICS.filter((topic) => Array.isArray(watch.muted) && watch.muted.includes(topic)),
+  }
   return {
+    ...(chiefWatch ? { chiefWatch } : {}),
+    ...(record.chiefQuiet === true ? { chiefQuiet: true as const } : {}),
     ...(proposals.length ? { proposals } : {}),
     ...(outcomes.length ? { outcomes } : {}),
     ...(typeof record.chiefNote === 'number' && Number.isSafeInteger(record.chiefNote) ? { chiefNote: record.chiefNote } : {}),

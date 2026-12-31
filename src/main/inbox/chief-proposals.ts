@@ -4,6 +4,7 @@ import {
   CHIEF_PROPOSAL_LIMIT,
   CHIEF_PROPOSAL_TEXT_LIMIT,
   type ChiefDecision,
+  type ChiefFollow,
   type ChiefOutcome,
   type ChiefProposal,
 } from '@shared/chief'
@@ -102,11 +103,14 @@ export class ChiefProposals {
     if (!text.trim() || text.length > CHIEF_PROPOSAL_TEXT_LIMIT || PROMPT_CONTROL_CHARACTERS.test(text)) throw new Error('The text is empty, too long or holds control characters.')
     if (decision.permissionMode !== undefined && !isThreadPermissionMode(decision.permissionMode)) throw new Error('Choose a permission mode.')
     this.deciding.add(proposal.id)
+    const at = this.dependencies.now()
     try {
       const thread = proposal.kind === 'start'
         ? await this.start(chief, proposal, text, decision)
         : await this.message(chief, proposal, text)
-      this.settle(chief.id, proposal, { decision: 'approved', threadId: thread.id, ...(text !== proposal.text ? { edited: true as const } : {}) })
+      this.settle(chief.id, proposal, { decision: 'approved', threadId: thread.id, ...(text !== proposal.text ? { edited: true as const } : {}) },
+        // One whose first message did not go out has nothing to report.
+        thread.sendError ? undefined : { threadId: thread.id, at })
       return thread
     } finally {
       this.deciding.delete(proposal.id)
@@ -132,7 +136,7 @@ export class ChiefProposals {
     return this.dependencies.store.get(thread.id) ?? thread
   }
 
-  private settle(chiefId: string, proposal: ChiefProposal, result: Pick<ChiefOutcome, 'decision' | 'threadId' | 'edited'>): void {
+  private settle(chiefId: string, proposal: ChiefProposal, result: Pick<ChiefOutcome, 'decision' | 'threadId' | 'edited'>, follow?: ChiefFollow): void {
     // The chief may have proposed more, or been deleted, in the meantime.
     const chief = this.dependencies.store.get(chiefId)
     if (!chief) return
@@ -143,6 +147,7 @@ export class ChiefProposals {
     this.dependencies.recorder.updateChief(chiefId, {
       proposals: (chief.proposals ?? []).filter((item) => item.id !== proposal.id),
       outcomes: [...(chief.outcomes ?? []), outcome].slice(-CHIEF_OUTCOME_LIMIT),
+      ...(follow ? { chiefWatch: { ...chief.chiefWatch, follows: [...(chief.chiefWatch?.follows ?? []).filter((item) => item.threadId !== follow.threadId), follow] } } : {}),
     })
   }
 

@@ -4,7 +4,7 @@ import type { ChatForm, ChatMessage, ChatPermission, InboxThread } from '@shared
 import { useInboxChat } from '@/store/inbox-chat'
 import { useToasts, type Toast, type ToastInput } from '@/store/toasts'
 import { getAlertSettings } from './alert-settings'
-import { formAnswer, permissionTitle, turnStats } from './chat'
+import { formAnswer, permissionTitle, startsTurn, turnStats } from './chat'
 import { choicesOf, wording } from './chat-question'
 import { formatDuration } from './duration'
 import { ipcErrorMessage } from './ipc-error'
@@ -45,7 +45,7 @@ function shownCode(resource: string): string {
 function lastTurn(messages: readonly ChatMessage[]): { turn: ChatMessage[]; whole: boolean } {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]!
-    if (message.kind === 'user' || (message.kind === 'note' && message.goal !== undefined)) return { turn: messages.slice(index), whole: true }
+    if (startsTurn(message)) return { turn: messages.slice(index), whole: true }
   }
   return { turn: [...messages], whole: false }
 }

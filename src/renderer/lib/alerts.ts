@@ -20,6 +20,8 @@ export function alertKind(previous: InboxThread | undefined, next: InboxThread):
   if (!previous) return null
   const changed = previous.status !== next.status || previous.attentionReason !== next.attentionReason
   if (!changed) return null
+  // What the chief of staff writes by itself waits in its thread; what it is about had its own sound and toast.
+  if (next.chiefQuiet && next.status !== 'attention') return null
   if (next.status === 'completed') return 'done'
   if (next.status === 'error') return 'failed'
   return next.status === 'attention' ? 'input' : null

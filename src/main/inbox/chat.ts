@@ -8,9 +8,10 @@ import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggest
 import type { InboxDraftStore } from './drafts'
 import { imageResponse, MAX_IMAGE_BYTES, readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
-import { CHIEF_BRIEF_PROMPT, CHIEF_NOTE, CHIEF_NOTE_VERSION, CHIEF_TITLE, chiefPermissionRules, type ChiefStartRequest } from '@shared/chief'
+import { CHIEF_BRIEF_PROMPT, CHIEF_NOTE, CHIEF_NOTE_VERSION, CHIEF_TITLE, CHIEF_TOPICS, CHIEF_WAKE_SOURCE, type ChiefMuteRequest, chiefPermissionRules, type ChiefStartRequest } from '@shared/chief'
 import { MDE_MCP_SERVER_NAME } from '@shared/mde-mcp'
 import { ChiefProposals } from './chief-proposals'
+import { ChiefWatch, localDay, type ChiefWake } from './chief-watch'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
 import type { SandboxStack } from '@shared/sandbox'
 import type {
@@ -395,8 +396,16 @@ export class InboxChatService {
   private chiefStarting = false
   /** What the chief of staff proposes, and the person's decisions on it. */
   readonly chief: ChiefProposals
+  /** Wakes the chief of staff when there is something to tell. Started with the app. */
+  readonly chiefWatch: ChiefWatch
 
   constructor(private readonly dependencies: InboxChatDependencies) {
+    this.chiefWatch = new ChiefWatch({
+      threads: () => (dependencies.enabled() ? dependencies.store.list() : []),
+      wake: (chief, wake) => this.wakeChief(chief, wake),
+      keep: (chief, chiefWatch) => { dependencies.recorder.updateChief(chief.id, { chiefWatch }) },
+      now: dependencies.now,
+    })
     this.chief = new ChiefProposals({
       store: dependencies.store,
       recorder: dependencies.recorder,
@@ -522,6 +531,7 @@ export class InboxChatService {
     this.streams.stopAll()
     this.searcher.stop()
     this.hold.stop()
+    this.chiefWatch.stop()
     this.subagentParents.clear()
     this.subagentCalls.clear()
     this.sessionOwners.clear()
@@ -1040,6 +1050,8 @@ export class InboxChatService {
       model,
       chief: true,
     })
+    // It starts with a briefing, which is today's.
+    this.dependencies.recorder.updateChief(thread.id, { chiefWatch: { briefedOn: localDay(now) } })
     try {
       await this.dependencies.client.request(target, 'session.prompt', {
         params: { sessionID: created.id }, body: await this.promptBody({ target, directory }, CHIEF_BRIEF_PROMPT, undefined),
@@ -1072,6 +1084,33 @@ export class InboxChatService {
     // A decision made while this was on its way is told with the next message.
     const told = new Set(outcomes.map((outcome) => outcome.id))
     recorder.updateChief(thread.id, { outcomes: this.dependencies.store.get(thread.id)?.outcomes?.filter((outcome) => !told.has(outcome.id)) })
+  }
+
+  /** A turn of the chief of staff that MDE asks for, not the person. */
+  private async wakeChief(chief: InboxThread, wake: ChiefWake): Promise<void> {
+    this.assertEnabled()
+    this.streams.ensure(chief.target)
+    await this.prepareChief(chief)
+    await this.dependencies.client.request(chief.target, 'session.synthetic', {
+      params: { sessionID: chief.id }, body: { text: wake.text, description: wake.description, metadata: { source: CHIEF_WAKE_SOURCE }, resume: true },
+    })
+    // What the person muted, or approved, while this was on its way stays.
+    const now = this.dependencies.store.get(chief.id)?.chiefWatch
+    const added = (now?.follows ?? []).filter((item) => !chief.chiefWatch?.follows?.some((old) => old.threadId === item.threadId && old.at === item.at))
+    this.dependencies.recorder.updateChief(chief.id, {
+      chiefWatch: { ...wake.state, muted: now?.muted, follows: [...(wake.state.follows ?? []), ...added] },
+      chiefQuiet: wake.quiet ? true : undefined,
+    })
+    this.dependencies.recorder.markStatus(chief.id, 'working')
+  }
+
+  /** What the chief of staff may write about without being asked. */
+  muteChief(request: ChiefMuteRequest): InboxThread | null {
+    const chief = this.dependencies.store.list().find((thread) => thread.chief)
+    if (!chief) return null
+    return this.dependencies.recorder.updateChief(chief.id, {
+      chiefWatch: { ...chief.chiefWatch, muted: CHIEF_TOPICS.filter((topic) => request.muted.includes(topic)) },
+    })
   }
 
   /** Waits for OpenCode to connect the MDE MCP, which takes a moment after it was installed or a folder is first used. */
@@ -1367,7 +1406,11 @@ export class InboxChatService {
     const files = request.attachmentIds?.length ? await this.dependencies.drafts?.files(`thread:${thread.id}`, request.attachmentIds, request.draftRevision) : undefined
     await this.wake(thread)
     this.streams.ensure(thread.target)
-    if (thread.chief) await this.prepareChief(thread)
+    if (thread.chief) {
+      await this.prepareChief(thread)
+      // Asked by the person, its answer is told like any thread's.
+      this.dependencies.recorder.updateChief(thread.id, { chiefQuiet: undefined })
+    }
     await this.applyChoice(thread, request)
     const answer = await this.dependencies.client.request(thread.target, 'session.prompt', {
       params: { sessionID: thread.id },

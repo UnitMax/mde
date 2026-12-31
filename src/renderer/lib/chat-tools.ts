@@ -1,5 +1,5 @@
 import type { ChatMessage, ChatPart, ChatToolStatus } from '@shared/types'
-import { displayPath, isSubagentCall, type MessageBlock } from '@/lib/chat'
+import { displayPath, isSubagentCall, startsTurn, type MessageBlock } from '@/lib/chat'
 import { countChanges, type DiffHunk, type DiffLine, type FileChange } from '@/lib/diff'
 import { isShownView } from '@/lib/chat-views'
 
@@ -1170,7 +1170,7 @@ export function turnFolds(
     members = []
   }
   for (const message of messages) {
-    if (message.kind === 'user' || (message.kind === 'note' && message.goal !== undefined)) {
+    if (startsTurn(message)) {
       close()
       if (starts.has(message.id)) start = message.id
       continue

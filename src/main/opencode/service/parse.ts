@@ -1,3 +1,4 @@
+import { CHIEF_WAKE_SOURCE } from '@shared/chief'
 import { STATUS_CODES } from 'node:http'
 import { createHash } from 'node:crypto'
 import { CHAT_TEXT_LIMIT } from '@shared/chat-limits'
@@ -840,6 +841,9 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
       const fromGoal = message.type === 'synthetic' && record(message.metadata)?.source === 'goal'
       const goal = fromGoal ? goalNote(text) : null
       if (goal) return { kind: 'note', id, time: at, tone: 'info', ...goal }
+      if (message.type === 'synthetic' && record(message.metadata)?.source === CHIEF_WAKE_SOURCE) {
+        return { kind: 'note', id, time: at, tone: 'info', wake: true, text: description ?? 'News', ...(text ? { detail: text } : {}) }
+      }
       const report = message.type === 'synthetic' ? subagentReport(message.metadata) : null
       return text || description
         ? {

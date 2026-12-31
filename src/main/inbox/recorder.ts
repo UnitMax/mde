@@ -127,6 +127,8 @@ function sameThread(a: InboxThread, b: InboxThread): boolean {
     a.proposals === b.proposals &&
     a.outcomes === b.outcomes &&
     a.chiefNote === b.chiefNote &&
+    a.chiefWatch === b.chiefWatch &&
+    Boolean(a.chiefQuiet) === Boolean(b.chiefQuiet) &&
     a.preview === b.preview
 }
 
@@ -272,12 +274,13 @@ export class InboxRecorder {
   }
 
   /** Records the chief of staff's waiting proposals, the decisions it has not heard of, or the instructions it has. */
-  updateChief(id: string, change: Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNote'>): InboxThread | null {
+  updateChief(id: string, change: Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNote' | 'chiefWatch' | 'chiefQuiet'>): InboxThread | null {
     const thread = this.store.get(id)
     if (!thread?.chief) return null
     const next = { ...thread, ...change }
     if (!next.proposals?.length) delete next.proposals
     if (!next.outcomes?.length) delete next.outcomes
+    if (!next.chiefQuiet) delete next.chiefQuiet
     return this.save(thread, next)
   }
 
@@ -425,11 +428,11 @@ export class InboxRecorder {
     const attentionReason = report.status ? report.attentionReason : existing.attentionReason
     const changedStatus = existing.status !== status || existing.attentionReason !== attentionReason
     const activity = changedStatus && isInboxActivity(status)
+    // A run that was stopped is the last thing that happened, but no news: a read thread stays read.
+    const stopped = isBusy(existing.status) && status === 'idle'
     // A run goes on while the agent waits for an answer, so only a thread that was idle starts the clock.
     const busy = isBusy(status)
     const workingSince = busy ? (isBusy(existing.status) ? existing.workingSince ?? now : now) : undefined
-    // A run that was stopped is the last thing that happened, but no news: a read thread stays read.
-    const stopped = isBusy(existing.status) && status === 'idle'
     // New activity brings a snoozed thread back early, like a reply to a snoozed mail, and anything that happens
     // in a thread that woke up replaces "Woke up".
     const { attentionReason: _previousReason, workingSince: _previousSince, backgroundTasks, snoozedUntil, woke, ...rest } = existing

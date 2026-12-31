@@ -1,3 +1,4 @@
+import { CHIEF_TOPICS } from '@shared/chief'
 import { JOB_ID } from './opencode/service/client'
 import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack, sandboxNumberValid } from '@shared/sandbox'
 import { REVIEW_SAMPLES, TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
@@ -486,6 +487,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.chatDrafts]: noPayload,
   [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional(draftId), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(sandboxTarget), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
   [IpcChannels.chiefStart]: object({ folderId: inboxFolderId, model: modelRef }),
+  [IpcChannels.chiefMute]: object({ muted: array(oneOf(...CHIEF_TOPICS), CHIEF_TOPICS.length) }),
   [IpcChannels.chiefDecide]: object({ proposalId: string(64), approve: (value) => typeof value === 'boolean', text: optional(promptText), permissionMode: optional(permissionMode) }),
   [IpcChannels.chatMessages]: object({
     threadId: opencodeSessionId,

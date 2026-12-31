@@ -4,11 +4,17 @@ import { Markdown } from '@tiptap/markdown'
 import { Table, TableKit } from '@tiptap/extension-table'
 import { OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
 import type { MarkdownTokenizer } from '@tiptap/core'
+import { THREAD_LINK_SCHEME } from '@shared/chief'
 import { FencedCodeBlock } from '@/lib/fenced-code-block'
 import { MathBlock, MathInline } from '@/lib/math-markdown'
 import { MermaidCodeBlock } from '@/lib/mermaid-code-block'
 
 const starterKitOptions = { link: { openOnClick: false } }
+
+/** The thread a link of the chief of staff's names. It only ever opens a thread that is in the Inbox. */
+export function linkedThread(url: string): string | null {
+  return url.startsWith(THREAD_LINK_SCHEME) ? /^ses_[A-Za-z0-9_-]{1,200}$/.exec(url.slice(THREAD_LINK_SCHEME.length))?.[0] ?? null : null
+}
 
 /**
  * Read-only Markdown also keeps links to files written as `file://…` or `C:\…`, which a chat reply uses to name a
@@ -18,7 +24,7 @@ const starterKitOptions = { link: { openOnClick: false } }
 const previewLinkOptions = {
   openOnClick: false,
   isAllowedUri: (url: string, context: { defaultValidate: (url: string) => boolean }) =>
-    context.defaultValidate(url) || /^file:\/\//i.test(url) || /^[a-z]:[\\/]/i.test(url),
+    context.defaultValidate(url) || /^file:\/\//i.test(url) || /^[a-z]:[\\/]/i.test(url) || linkedThread(url) !== null,
 }
 
 /**

@@ -30,6 +30,11 @@ function thread(patch: Partial<InboxThread> = {}): InboxThread {
 }
 
 describe('alertKind', () => {
+  it('leaves what the chief of staff writes by itself to its thread, but not its questions', () => {
+    expect(alertKind(thread({ status: 'working' }), thread({ status: 'completed', chiefQuiet: true }))).toBeNull()
+    expect(alertKind(thread({ status: 'working' }), thread({ status: 'attention', attentionReason: 'question', chiefQuiet: true }))).toBe('input')
+  })
+
   it('names the three states a thread can move into', () => {
     expect(alertKind(thread(), thread({ status: 'completed' }))).toBe('done')
     expect(alertKind(thread(), thread({ status: 'error' }))).toBe('failed')

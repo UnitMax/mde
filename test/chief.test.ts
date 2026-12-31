@@ -84,6 +84,7 @@ describe('the chief of staff’s list', () => {
     expect(threads[0]).toMatchObject({ project: 'App', state: 'waits for a permission', asks: ['Permission for shell: npm test'] })
     expect(threads[3]).toMatchObject({ state: 'working', started: '5 min ago' })
     expect(rules).toBe(CHIEF_RULES)
+    expect(threads[0].link).toBe('[ses_asks](mde-thread:ses_asks)')
   })
 
   it('says how many threads a limit left out, and refuses a wrong one', async () => {
@@ -359,6 +360,24 @@ describe('deciding on a proposal', () => {
     calls.length = 0
     await service.send({ threadId: 'ses_chief', text: 'Thanks' })
     expect(calls.map((call) => call.operation)).toEqual(['session.update', 'session.prompt'])
+    service.stop()
+  })
+
+  it('follows what was approved, and is woken with its instructions and the decision first', async () => {
+    const { service, store, calls, message, chiefRecord } = await proposed()
+    await service.chief.decide({ proposalId: (await message('Go on')).id, approve: true })
+    expect(chiefRecord().chiefWatch?.follows).toEqual([{ threadId: 'ses_a', at: NOW }])
+    store.put({ ...store.get('ses_a')!, status: 'completed', lastActivityAt: NOW + 1 })
+    store.put({ ...chiefRecord(), status: 'completed', chiefWatch: { ...chiefRecord().chiefWatch, briefedOn: '1970-01-01', muted: ['morning'] } })
+    calls.length = 0
+    const wake = { text: '[MDE] ses_a has finished', description: 'A thread you sent off has news', quiet: true, state: { follows: [], told: [] } }
+    await (service as unknown as { wakeChief: (chief: InboxThread, next: typeof wake) => Promise<void> }).wakeChief(chiefRecord(), wake)
+    expect(calls.map((call) => call.operation)).toEqual(['session.update', 'session.synthetic', 'session.synthetic'])
+    expect(calls[2]!.request.body).toEqual({ text: wake.text, description: wake.description, metadata: { source: 'mde-chief' }, resume: true })
+    expect(chiefRecord()).toMatchObject({ status: 'working', chiefQuiet: true, chiefWatch: { follows: [], muted: ['morning'] } })
+    await service.send({ threadId: 'ses_chief', text: 'Thanks' })
+    expect(chiefRecord()).not.toHaveProperty('chiefQuiet')
+    expect(service.muteChief({ muted: ['alerts'] })!.chiefWatch!.muted).toEqual(['alerts'])
     service.stop()
   })
 

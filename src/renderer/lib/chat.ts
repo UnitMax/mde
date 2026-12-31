@@ -17,6 +17,11 @@ import type {
   OpenCodeModelRef,
 } from '@shared/types'
 
+/** Whether a turn of the agent begins with this: the person's message, a goal's note, or MDE waking the chief of staff. */
+export function startsTurn(message: ChatMessage): boolean {
+  return message.kind === 'user' || (message.kind === 'note' && (message.goal !== undefined || message.wake === true))
+}
+
 /** Build first, then Plan, then any other agents alphabetically. */
 export function orderAgents(agents: readonly ChatAgent[]): ChatAgent[] {
   const rank = (agent: ChatAgent): number => (agent.id === 'build' ? 0 : agent.id === 'plan' ? 1 : 2)
@@ -340,7 +345,7 @@ export function turnStats(messages: readonly ChatMessage[], running = false): Tu
   }
 
   for (const message of messages) {
-    if (message.kind === 'user' || (message.kind === 'note' && message.goal !== undefined)) {
+    if (startsTurn(message)) {
       close()
       // A message without a time (0) says nothing about when the turn began.
       startedAt = message.time > 0 ? message.time : null
@@ -486,7 +491,7 @@ export function hideRepeatedRunFailures(messages: ChatMessage[]): ChatMessage[] 
   let step: Extract<ChatMessage, { kind: 'assistant' }> | undefined
   return messages.filter((message) => {
     if (message.kind === 'assistant') step = message
-    else if (message.kind === 'user' || message.goal) step = undefined
+    else if (message.kind === 'user' || startsTurn(message)) step = undefined
     else if (message.runFailure) {
       const error = step?.error?.trim()
       const known = step?.providerError

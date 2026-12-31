@@ -35,7 +35,7 @@ import type {
   MdeMcpTerminalSettings,
   MdeMcpTerminalSettingsUpdate,
 } from '@shared/mde-mcp'
-import type { ChiefDecision, ChiefStartRequest } from '@shared/chief'
+import type { ChiefDecision, ChiefMuteRequest, ChiefStartRequest } from '@shared/chief'
 import type { TerminalReadAnswer, TerminalReferenceCreated, TerminalReferenceCreateRequest } from '@shared/terminal-references'
 import type { AgentTerminals } from './mcp/agent-terminals'
 import type { TerminalReferences } from './mcp/terminal-references'
@@ -881,6 +881,7 @@ export function registerIpcHandlers(
   handle<ChatOptionsRequest, ChatOptions>(IpcChannels.chatOptions, (req) => chat.chatOptions(req))
   handle<ChatCreateRequest, InboxThread>(IpcChannels.chatCreate, (req) => chat.create(req))
   handle<ChiefStartRequest, InboxThread>(IpcChannels.chiefStart, (req) => chat.startChief(req))
+  handle<ChiefMuteRequest, InboxThread | null>(IpcChannels.chiefMute, (req) => chat.muteChief(req))
   handle<ChiefDecision, InboxThread | null>(IpcChannels.chiefDecide, async (req) => {
     const before = chat.folders().folders.length
     const thread = await chat.chief.decide(req)

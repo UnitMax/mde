@@ -1,4 +1,4 @@
-import type { ChiefOutcome, ChiefProposal } from './chief'
+import type { ChiefOutcome, ChiefProposal, ChiefWatchState } from './chief'
 import type { SandboxStack } from './sandbox'
 import type { ChatPermissionReview } from './tool-reviewer'
 import type { ThreadPermissionMode } from './permission-modes'
@@ -157,6 +157,10 @@ export interface InboxThread {
   outcomes?: ChiefOutcome[]
   /** Which version of its instructions the chief of staff has; absent for the first. */
   chiefNote?: number
+  /** What the chief of staff watches to tell the person of. */
+  chiefWatch?: ChiefWatchState
+  /** The chief of staff writes by itself, about nothing that needs a toast or sound. */
+  chiefQuiet?: true
   /** Set when an automation started the thread on its schedule (`aut_…`); the automation may since have been deleted. */
   automationId?: string
   /** Set when the thread runs in a Git worktree MDE created; `directory` is then inside `root`. */
@@ -609,6 +613,8 @@ export type ChatMessage =
       runStopped?: boolean
       compaction?: ChatCompaction
       goal?: ChatGoalNote
+      /** MDE woke the chief of staff with this, which starts a turn. */
+      wake?: true
       /** Routine work or context notifications that can join a compact activity group. */
       activity?: 'shell' | 'skill' | 'notice'
       /** A background subagent reporting back: its session and the state it reached. The answer is the detail. */

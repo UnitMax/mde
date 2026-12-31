@@ -189,6 +189,7 @@
     "src/renderer/lib/chief.ts",
     "src/renderer/components/inbox/InboxChief.tsx",
     "src/renderer/components/inbox/ChiefProposals.tsx",
+    "src/renderer/components/inbox/ChiefWritesMenu.tsx",
     "src/renderer/components/inbox/InboxNeedsYou.tsx",
     "src/renderer/lib/chat-question.ts",
     "src/renderer/store/toasts.ts",
