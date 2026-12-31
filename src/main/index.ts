@@ -575,6 +575,12 @@ if (bridgeLaunch) {
       recorder: inboxRecorder,
       now: () => Date.now(),
       enabled: inboxEnabled,
+      home: async (target) => {
+        if (target.kind === 'sandbox') throw new Error('The chief of staff does not run in a sandbox.')
+        const home = await openCodeConfig.home(target)
+        if (!home) throw new Error('Could not find the home folder OpenCode runs in.')
+        return home
+      },
       ignored: readGitIgnoredPaths,
       send: (event) => {
         if (mainWindow && !mainWindow.isDestroyed()) {

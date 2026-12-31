@@ -29,9 +29,9 @@ export function isInboxThreadSnoozed(thread: InboxThread): boolean {
   return thread.snoozedUntil !== undefined && !thread.archived
 }
 
-/** A thread the list shows: neither parked nor snoozed. */
+/** A thread the list shows: neither parked nor snoozed, nor the chief of staff, which has a place of its own. */
 export function inboxThreadListed(thread: InboxThread): boolean {
-  return !thread.archived && !isInboxThreadSnoozed(thread)
+  return !thread.chief && !thread.archived && !isInboxThreadSnoozed(thread)
 }
 
 /** Unread threads that are neither parked nor snoozed, for the tab badge. */

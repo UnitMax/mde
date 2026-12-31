@@ -485,6 +485,7 @@ export const ipcPayloadValidators = {
   },
   [IpcChannels.chatDrafts]: noPayload,
   [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional(draftId), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(sandboxTarget), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
+  [IpcChannels.chiefStart]: object({ folderId: inboxFolderId, model: modelRef }),
   [IpcChannels.chatMessages]: object({
     threadId: opencodeSessionId,
     sessionId: optional(opencodeSessionId),
@@ -495,7 +496,7 @@ export const ipcPayloadValidators = {
     exactlyOnePlace(value),
   [IpcChannels.chatFilesCheck]: (value) => object({ folderId: optional(inboxFolderId), threadId: optional(opencodeSessionId), paths: array(string(1000), 20) })(value) &&
     exactlyOnePlace(value),
-  [IpcChannels.chatSend]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), threadId: opencodeSessionId, text: promptText, agent: optional(agentId), model: optional(modelRef), delivery: optional(oneOf('steer', 'queue')) }),
+  [IpcChannels.chatSend]: object({ keepDraft: optional((value) => value === true), attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), threadId: opencodeSessionId, text: promptText, agent: optional(agentId), model: optional(modelRef), delivery: optional(oneOf('steer', 'queue')) }),
   [IpcChannels.chatDiscardPending]: object({ threadId: opencodeSessionId, messageId }),
   [IpcChannels.chatSetDelivery]: object({ threadId: opencodeSessionId, messageId, delivery: oneOf('steer', 'queue') }),
   [IpcChannels.chatSideAsk]: object({ threadId: opencodeSessionId, chatId: sideChatId, question: (value) => promptText(value) && String(value).trim().length > 0, messageId: optional(messageId), sourceId: optional(messageId) }),

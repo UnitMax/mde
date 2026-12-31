@@ -1016,6 +1016,30 @@ Whatever does not fit is answered in the thread. The **Details in toasts** setti
 
 The icon's count is of all three groups, in the accent color while something waits or failed.
 
+### Chief of staff
+
+One thread can keep an overview of all the others: the **chief of staff**, in a row of its own above the thread list
+(`components/inbox/InboxChief.tsx`), with the count of **Needs you** beside it. It is asked in plain words ("What needs
+me?"), and **Brief me** (the row's menu, or Go anywhere) asks for a briefing. It only reads and reports; it starts nothing
+by itself.
+
+- **Setup.** Until there is one, the row says **Set up** and opens a dialog with its model and, where the MDE MCP is missing or
+  points at another copy of MDE, a button to install it. `chief:start` (`InboxChatService.startChief`) waits up to about
+  15 seconds for OpenCode to connect the MDE MCP, creates the session, gives it its instructions as a synthetic message
+  (`CHIEF_NOTE` in `src/shared/chief.ts`) and sends the first briefing. It runs in the OpenCode of the project used last,
+  in the home directory: a project's `AGENTS.md` and MCP servers are not meant for it. There is one at a time.
+  Deleting its thread makes room for another.
+- **The thread** is an Inbox thread with `chief: true` in its record, and is opened, stopped, compacted and answered like any
+  other. It counts in no list, project, unread count or **Needs you**, and has no fork, permission mode, pin, snooze or park.
+- **Its tools** are two on the MDE MCP (`src/main/mcp/chief-tools.ts`). `chief_list_threads` gives title, project, state and
+  age of the threads that are not parked, what needs the person first, with what the waiting ones ask (read for at most 12).
+  `chief_read_thread` gives up to 20 of a thread's last messages that say something, without tool calls, at most 3,000
+  characters each and about 24,000 in all. Every other agent sees both in the server's list and is refused.
+- **Limits.** The session's rules deny every tool, then allow Code Mode, these two and `show_view`. Each answer repeats
+  the rules it works by, so they outlast a compaction. Of a sandbox thread it gets the state, project and branch only; of a
+  thread in another WSL distro also the title. See "Chief of staff" in `docs/security.md`.
+- **Brief me** sends without touching what waits unsent in the thread's box (`keepDraft`).
+
 ### Header peeks
 
 The counts in the thread header's tool cluster (the changes' `+a −d`, the wrench with the number of tool calls, the

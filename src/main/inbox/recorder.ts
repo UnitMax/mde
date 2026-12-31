@@ -288,6 +288,7 @@ export class InboxRecorder {
     spawnedBy?: InboxThread['spawnedBy']
     automationId?: string
     permissionMode?: InboxThread['permissionMode']
+    chief?: true
   }): InboxThread {
     const now = this.dependencies.now()
     const existing = this.store.get(input.id)
@@ -308,6 +309,8 @@ export class InboxRecorder {
       folderId: input.folder.id,
       ...(input.spawnedBy ? { spawnedBy: input.spawnedBy } : {}),
       ...(input.automationId ? { automationId: input.automationId } : {}),
+      // Its own name, which OpenCode's title from the first message does not replace.
+      ...(input.chief ? { chief: true as const, customTitle: input.title?.trim() || UNTITLED_THREAD } : {}),
       ...(input.worktree ? { worktree: input.worktree } : {}),
       ...(input.sandbox ? { sandbox: input.sandbox.info, branch: input.sandbox.info.branch } : {}),
       ...(input.permissionMode ? { permissionMode: input.permissionMode } : {})

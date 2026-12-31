@@ -657,11 +657,11 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     () => slashCommands({
       ask: (question) => startSideChat(thread.id, { question }),
       sideChats: () => showSideChats(thread.id),
-      fork: forkAll,
+      ...(thread.chief ? {} : { fork: forkAll }),
       compact: compactAll,
       goal: changeGoal,
     }),
-    [startSideChat, showSideChats, forkAll, compactAll, changeGoal, thread.id],
+    [startSideChat, showSideChats, forkAll, compactAll, changeGoal, thread.id, thread.chief],
   )
   // The MCP servers of the folder the thread runs in; the chip in the composer keeps this list current.
   const mcpPlace = useMemo<McpPlace>(
@@ -808,7 +808,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
                     working={running && message.id === lastAssistantId}
                     plan={folding.planFor(message.id)}
                     onRevert={message.kind === 'user' ? askRevert : undefined}
-                    onFork={message.kind === 'user' ? forkFrom : undefined}
+                    onFork={message.kind === 'user' && !thread.chief ? forkFrom : undefined}
                   />
                   {took !== undefined && <TurnDuration ms={took.ms} tokensPerSecond={took.tokensPerSecond} {...folding.toggleFor(message.id)} />}
                   {running && message.id === turns.openStart && <WorkingFor since={busySince ?? turns.openSince} />}
@@ -919,6 +919,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           onModelChange={setModel}
           optionsErrorShown={!gate.shut && options?.status === 'error' && options.error === state?.error}
           onRetryOptions={() => void loadOptions({ threadId: thread.id }, true)}
+          {...(thread.chief ? { placeholder: 'Ask about your threads' } : {})}
           {...(gate.shut && options?.status !== 'ready' ? {
             unavailable: gate.starting ? { text: 'Starting the sandbox…', busy: true } : { text: 'Sandbox stopped' },
             placeholder: 'Start the sandbox to continue this thread',
@@ -932,17 +933,19 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           onQuotesChange={setDraftQuotes}
           onRevealQuote={revealDraftQuote}
           place={<>
-            {thread.sandbox ? <SandboxChip key={`sandbox:${thread.id}`} thread={thread} /> : <ThreadBranchChip thread={thread} />}
+            {thread.sandbox ? <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />
+              : thread.chief ? <span className="px-1.5 text-xs text-fg-subtle" data-testid="chief-reads-only" title="It can read your threads and nothing else: no edits, commands or approvals">Only reads</span>
+                : <ThreadBranchChip thread={thread} />}
             {/* A stopped sandbox runs nothing, and its tasks cannot be read: the chip would only say "Tasks unknown". */}
             {!gate.shut && <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />}
           </>}
           status={<>
-            <PermissionModePicker
+            {!thread.chief && <PermissionModePicker
               value={thread.permissionMode ?? 'default'}
               {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})}
               running={running}
               onChange={(mode) => setPermissionMode(thread.id, mode)}
-            />
+            />}
             <McpChip place={mcpPlace} running={running} messages={shown} complete={!state?.older} />
           </>}
           onStop={() => void interrupt(thread.id)}

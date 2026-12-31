@@ -251,6 +251,10 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
   const reads: { ref: string; lines: number }[] = []
   const lookups: string[] = []
   const host: MdeMcpHost = {
+    chief: {
+      threads: () => [...threads.values()], folders: () => folders, requests: async () => ({ permissions: [], forms: [] }),
+      messages: async () => ({ messages: [], older: null, running: false }), isCalling: async () => true, now: () => now,
+    },
     available: () => true,
     targetAllowed: (target) => target.kind === 'wsl',
     thread: (id) => threads.get(id),

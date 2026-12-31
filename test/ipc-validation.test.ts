@@ -92,6 +92,7 @@ const validPayloads = {
   [IpcChannels.chatImage]: { kind: 'tool', threadId: 'ses_one', messageId: 'msg_one', partId: 'call-1', index: 1 },
   [IpcChannels.chatDrafts]: undefined,
   [IpcChannels.chatCreate]: { folderId: 'fld_1234', text: 'Fix the login\n\tplease', agent: 'build', model },
+  [IpcChannels.chiefStart]: { folderId: 'fld_1234', model },
   [IpcChannels.inboxChangeDiff]: { threadId: 'ses_thread', path: 'src/app.ts' },
   [IpcChannels.gitGraph]: { threadId: 'ses_thread', limit: 400, scope: 'all' },
   [IpcChannels.gitCommit]: { terminalId: 'session-1:tab:tab-1:pane:pane-1', hash: 'a'.repeat(40) },

@@ -66,6 +66,11 @@ export class OpenCodeConfigService {
   }
 
   /** Whether the MDE MCP is in this target's configuration, and whether it starts `command` (this copy of MDE). */
+  /** The home directory of the target's user; null when it cannot be told. */
+  home(target: OpenCodeConfigTarget): Promise<string | null> {
+    return this.dependencies.fileSystem(target).home()
+  }
+
   async mdeMcpStatus(target: OpenCodeConfigTarget, command: string[]): Promise<MdeMcpStatus> {
     const files = this.dependencies.fileSystem(target)
     const [loaded, home] = await Promise.all([this.load(files), files.home().catch(() => null)])

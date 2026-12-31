@@ -8,6 +8,8 @@ import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggest
 import type { InboxDraftStore } from './drafts'
 import { imageResponse, MAX_IMAGE_BYTES, readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
+import { CHIEF_BRIEF_PROMPT, CHIEF_NOTE, CHIEF_TITLE, chiefPermissionRules, type ChiefStartRequest } from '@shared/chief'
+import { MDE_MCP_SERVER_NAME } from '@shared/mde-mcp'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
 import type { SandboxStack } from '@shared/sandbox'
 import type {
@@ -199,6 +201,13 @@ export const TITLE_TIMEOUT_MS = 120_000
  */
 export const USAGE_TIMEOUT_MS = 180_000
 
+/** How long the chief of staff's start waits for the MDE MCP to connect: about 15 seconds. */
+const CHIEF_MCP_ATTEMPTS = 20
+const CHIEF_MCP_RETRY_MS = 750
+/** How long a call may take to show in OpenCode's own record of the session: about 3 seconds. */
+const CALLING_ATTEMPTS = 15
+const CALLING_RETRY_MS = 200
+
 export interface InboxChatDependencies {
   drafts?: InboxDraftStore
   /** Where side chats are kept; without it they are not kept. */
@@ -217,6 +226,8 @@ export interface InboxChatDependencies {
   onMcpServers?(target: OpenCodeTarget, directory: string, servers: readonly ChatMcpServer[]): void
   /** Whether the Inbox can be used on this platform (macOS, or Windows with WSL). */
   enabled(): boolean
+  /** The home directory where a target's OpenCode runs; the chief of staff works there. */
+  home?(target: OpenCodeTarget): Promise<string>
   now(): number
   createId?(): string
   /** Waits between agent list attempts; tests replace it. */
@@ -379,6 +390,8 @@ export class InboxChatService {
   private readonly reviews: ReviewHistory
   /** Tells the live view, while it is open, of the tool calls of every thread. */
   private readonly live: LiveActivityFeed
+
+  private chiefStarting = false
 
   constructor(private readonly dependencies: InboxChatDependencies) {
     this.reviews = dependencies.reviews ?? new ReviewHistory(null)
@@ -976,6 +989,92 @@ export class InboxChatService {
   }
 
   /** Whether a folder is a Git repository, its current branch, and the branches a worktree can start from. */
+  /** Starts the chief of staff with its first briefing. There is one at a time; it goes when its thread is deleted. */
+  async startChief(request: ChiefStartRequest): Promise<InboxThread> {
+    this.assertEnabled()
+    if (this.chiefStarting || this.dependencies.store.list().some((thread) => thread.chief)) throw new Error('There already is a chief of staff.')
+    this.chiefStarting = true
+    try {
+      return await this.createChief(this.folder(request.folderId).target, request.model)
+    } finally {
+      this.chiefStarting = false
+    }
+  }
+
+  private async createChief(target: OpenCodeTarget, model: OpenCodeModelRef): Promise<InboxThread> {
+    if (!this.dependencies.home) throw new Error('The chief of staff is not available here.')
+    // Not in a project, whose instructions for coding agents and MCP servers would then be its own.
+    const directory = await this.dependencies.home(target)
+    await this.awaitMdeMcp(target, directory)
+    const created = parseCreatedSession(await this.dependencies.client.request(target, 'session.create', {
+      body: { agent: 'build', model: modelBody(model), location: { directory }, permissions: chiefPermissionRules() },
+    }))
+    try {
+      await this.dependencies.client.request(target, 'session.synthetic', {
+        params: { sessionID: created.id },
+        body: { text: CHIEF_NOTE, description: 'How the chief of staff works', resume: false },
+      })
+    } catch (error) {
+      await this.dependencies.client.request(target, 'session.remove', { params: { sessionID: created.id } }).catch(() => undefined)
+      throw error
+    }
+    const now = this.dependencies.now()
+    const thread = this.dependencies.recorder.recordChatThread({
+      id: created.id,
+      title: CHIEF_TITLE,
+      // The home directory is no project, so the folder is not kept.
+      folder: { id: `fld_${(this.dependencies.createId ?? randomUUID)()}`, name: CHIEF_TITLE, directory, target, createdAt: now, lastUsedAt: now },
+      model,
+      chief: true,
+    })
+    try {
+      await this.dependencies.client.request(target, 'session.prompt', {
+        params: { sessionID: created.id }, body: await this.promptBody({ target, directory }, CHIEF_BRIEF_PROMPT, undefined),
+      })
+    } catch {
+      this.dependencies.recorder.markStatus(thread.id, 'idle')
+      await this.dependencies.drafts?.text(`thread:${thread.id}`, CHIEF_BRIEF_PROMPT).catch(() => undefined)
+      return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: 'Could not send the first message. It is in the box; try sending it again.' }
+    }
+    return this.dependencies.store.get(thread.id) ?? thread
+  }
+
+  /** Waits for OpenCode to connect the MDE MCP, which takes a moment after it was installed or a folder is first used. */
+  private async awaitMdeMcp(target: OpenCodeTarget, directory: string): Promise<void> {
+    for (let attempt = 1; ; attempt += 1) {
+      const { servers } = await this.loadMcp({ target, directory }, `${serviceTargetKey(target)}\n${directory}`)
+      const server = servers.find((item) => item.name === MDE_MCP_SERVER_NAME)
+      if (server?.status === 'connected') return
+      if (attempt >= CHIEF_MCP_ATTEMPTS) {
+        throw new Error(server
+          ? 'OpenCode has not connected the MDE MCP server, which the chief of staff needs. Look at it in Settings → MCP server, then try again.'
+          : 'OpenCode does not have the MDE MCP server yet, which the chief of staff needs. Install it and try again in a moment.')
+      }
+      await this.pause(CHIEF_MCP_RETRY_MS)
+    }
+  }
+
+  /**
+   * Whether OpenCode shows this session calling this tool of the MDE MCP right now. A call names its session itself, so
+   * a program with the bridge's token could name any; what it cannot do that way is make OpenCode show the call.
+   */
+  async isCallingMdeTool(threadId: string, tool: string): Promise<boolean> {
+    const thread = this.thread(threadId)
+    for (let attempt = 1; ; attempt += 1) {
+      const page = parseMessagesPage(await this.dependencies.client.request(thread.target, 'session.message.list', {
+        params: { sessionID: threadId }, query: { order: 'desc', limit: '5' },
+      }), true, 5, this.dependencies.thumbnail)
+      const calling = page.messages.some((message) => message.kind === 'assistant' && message.parts.some((part) =>
+        part.kind === 'tool' && part.status === 'running' && (
+          part.name === `${MDE_MCP_SERVER_NAME}_${tool}` ||
+          // Code Mode: the script is the tool, and lists what it calls.
+          part.calls?.some((call) => call.tool === `${MDE_MCP_SERVER_NAME}.${tool}` && call.status === 'running'))))
+      // The call can reach MDE a moment before OpenCode has written it down.
+      if (calling || attempt >= CALLING_ATTEMPTS) return calling
+      await this.pause(CALLING_RETRY_MS)
+    }
+  }
+
   async gitInfo(request: InboxGitInfoRequest): Promise<InboxGitInfo> {
     this.assertEnabled()
     const folder = this.folder(request.folderId)
@@ -1238,7 +1337,7 @@ export class InboxChatService {
       params: { sessionID: thread.id },
       body: { ...await this.promptBody(thread, text, files), ...(request.delivery ? { delivery: request.delivery } : {}) },
     })
-    await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
+    if (!request.keepDraft) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
     this.dependencies.recorder.markStatus(thread.id, 'working')
     return parsePromptAnswer(answer, this.dependencies.thumbnail)
   }
@@ -1541,6 +1640,7 @@ export class InboxChatService {
   async fork(request: ChatForkRequest): Promise<ChatForkResult> {
     this.assertEnabled()
     const source = this.liveThread(request.threadId)
+    if (source.chief) throw new Error('The chief of staff cannot be forked.')
     if (source.target.kind === 'sandbox') {
       const sandboxes = this.dependencies.sandboxes
       if (!sandboxes) throw new Error('Sandboxes are not available here.')
@@ -1626,6 +1726,8 @@ export class InboxChatService {
     this.assertEnabled()
     if (!isThreadPermissionMode(request.mode)) throw new Error('Choose a permission mode.')
     const thread = this.liveThread(request.threadId)
+    // A mode replaces the session's rules, which are what holds it to reading.
+    if (thread.chief) throw new Error('The chief of staff’s permissions cannot be changed.')
     if (thread.target.kind === 'sandbox' && request.mode === 'reviewed') await this.assertSandboxReviewer()
     this.streams.ensure(thread.target)
     const leaving = request.mode !== 'reviewed'

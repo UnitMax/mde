@@ -1,0 +1,195 @@
+import { CHIEF_LIST_TOOL, CHIEF_READ_TOOL, CHIEF_RULES } from '@shared/chief'
+import type { MdeMcpRequest, MdeMcpResponse } from '@shared/mde-mcp'
+import type { ChatMessagesPage, ChatRequests, InboxFolder, InboxThread } from '@shared/types'
+import { serviceTargetKey } from '../opencode/service/discovery'
+
+/**
+ * The tools of the chief of staff, which read other threads. They answer one session only: the recorded chief's own,
+ * and only while OpenCode shows that session making this very call, so naming its session ID is not enough.
+ */
+
+export interface ChiefToolsHost {
+  threads(): InboxThread[]
+  folders(): InboxFolder[]
+  requests(threadId: string): Promise<ChatRequests>
+  messages(threadId: string): Promise<ChatMessagesPage>
+  /** Whether OpenCode shows this session calling this tool of the MDE MCP now. */
+  isCalling(threadId: string, tool: string): Promise<boolean>
+  now(): number
+}
+
+const LIST_DEFAULT = 40
+const LIST_LIMIT = 100
+/** Waiting threads whose question is read for a list; each is a request to OpenCode. */
+const ASKING_READ = 12
+const READ_DEFAULT = 6
+const READ_LIMIT = 20
+const MESSAGE_CHARS = 3000
+const ANSWER_CHARS = 24_000
+const REFUSED = 'Only MDE’s chief of staff may use this tool.'
+
+export class ChiefToolError extends Error {}
+
+export function isChiefTool(tool: string): boolean {
+  return tool === CHIEF_LIST_TOOL || tool === CHIEF_READ_TOOL
+}
+
+function cut(text: string, limit: number): string {
+  return text.length > limit ? `${text.slice(0, limit)}… (cut)` : text
+}
+
+export function ago(at: number, now: number): string {
+  const minutes = Math.max(0, Math.floor((now - at) / 60_000))
+  if (minutes < 1) return 'just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 48) return `${hours} h ago`
+  return `${Math.floor(hours / 24)} days ago`
+}
+
+function stateOf(thread: InboxThread): string {
+  const unread = thread.lastActivityAt > thread.readAt
+  if (thread.status === 'attention') return thread.attentionReason === 'permission' ? 'waits for a permission' : 'waits for an answer'
+  if (thread.status === 'working') return 'working'
+  if (thread.status === 'error') return unread ? 'failed, not seen yet' : 'failed, seen'
+  if (thread.status === 'completed') return unread ? 'finished, not seen yet' : 'finished, seen'
+  return 'idle'
+}
+
+/** What the person has to deal with comes first, then what runs, then the rest; the newest first within each. */
+function rank(thread: InboxThread): number {
+  if (thread.status === 'attention') return 0
+  const unread = thread.lastActivityAt > thread.readAt
+  if (thread.status === 'error' && unread) return 1
+  if (unread && thread.status !== 'working') return 2
+  return thread.status === 'working' ? 3 : 4
+}
+
+/** What a thread asks, in a few lines. */
+export function askedText({ permissions, forms }: ChatRequests): string[] {
+  return [
+    ...permissions.map((item) => cut(`Permission for ${item.action}: ${item.message ?? item.resources.join(', ')}`, 500)),
+    ...forms.map((form) => cut(`Question: ${[form.title, ...form.fields.map((field) => field.title ?? field.description ?? '')].filter(Boolean).join(' / ')}`, 500)),
+  ]
+}
+
+function numberArgument(value: unknown, name: string, fallback: number, limit: number): number {
+  if (value === undefined || value === null) return fallback
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1) throw new ChiefToolError(`\`${name}\` must be a whole number from 1.`)
+  return Math.min(value, limit)
+}
+
+function onlyKeys(args: Record<string, unknown>, keys: string[]): void {
+  const unknown = Object.keys(args).find((key) => !keys.includes(key))
+  if (unknown) throw new ChiefToolError(`Unknown argument \`${unknown}\`.`)
+}
+
+export class ChiefTools {
+  constructor(private readonly host: ChiefToolsHost) {}
+
+  async handle(request: MdeMcpRequest): Promise<MdeMcpResponse> {
+    const chief = await this.caller(request)
+    const data = request.tool === CHIEF_LIST_TOOL ? await this.list(chief, request.arguments) : await this.read(chief, request.arguments)
+    const answer = { rules: CHIEF_RULES, ...data }
+    return { ok: true, text: JSON.stringify(answer, null, 2), data: answer }
+  }
+
+  private async caller(request: MdeMcpRequest): Promise<InboxThread> {
+    const chief = this.host.threads().find((thread) => thread.chief)
+    // The session itself, never a subagent's: the chief has none.
+    if (!chief || request.sessionId !== chief.id || serviceTargetKey(request.target) !== serviceTargetKey(chief.target)) throw new ChiefToolError(REFUSED)
+    if (!await this.host.isCalling(chief.id, request.tool).catch(() => false)) {
+      throw new ChiefToolError('MDE could not confirm with OpenCode that its chief of staff is asking, so it did not answer. Try once more.')
+    }
+    return chief
+  }
+
+  /** A thread in the chief's own OpenCode. What others say, above all a sandbox's, is not carried over to its model. */
+  private readable(chief: InboxThread, thread: InboxThread): boolean {
+    return serviceTargetKey(thread.target) === serviceTargetKey(chief.target) && thread.worktreeRemovedAt === undefined
+  }
+
+  private title(thread: InboxThread): string {
+    if (thread.target.kind !== 'sandbox') return thread.customTitle ?? thread.title
+    // The title was written inside the sandbox, from the conversation there.
+    return `Sandbox thread on ${thread.sandbox?.branch ?? 'its own branch'}`
+  }
+
+  private project(thread: InboxThread): string {
+    const folder = this.host.folders().find((item) => item.id === thread.folderId)
+    return folder?.name ?? thread.directory.split(/[\\/]+/).filter(Boolean).at(-1) ?? thread.directory
+  }
+
+  private summary(thread: InboxThread): Record<string, unknown> {
+    const now = this.host.now()
+    return {
+      id: thread.id,
+      title: this.title(thread),
+      project: this.project(thread),
+      state: stateOf(thread),
+      ...(thread.status === 'working' && thread.workingSince !== undefined ? { started: ago(thread.workingSince, now) } : { lastActivity: ago(thread.lastActivityAt, now) }),
+      ...(thread.backgroundTasks ? { backgroundTasks: thread.backgroundTasks } : {}),
+      ...(thread.branch && thread.target.kind !== 'sandbox' ? { branch: thread.branch } : {}),
+      ...(thread.pinned ? { pinned: true } : {}),
+      ...(thread.snoozedUntil !== undefined ? { snoozed: true } : {}),
+    }
+  }
+
+  private async list(chief: InboxThread, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    onlyKeys(args, ['limit'])
+    const limit = numberArgument(args.limit, 'limit', LIST_DEFAULT, LIST_LIMIT)
+    const all = this.host.threads().filter((thread) => !thread.chief && !thread.archived)
+      .sort((a, b) => rank(a) - rank(b) || b.lastActivityAt - a.lastActivityAt)
+    const shown = all.slice(0, limit)
+    const asking = shown.filter((thread) => thread.status === 'attention' && this.readable(chief, thread)).slice(0, ASKING_READ)
+    const asked = new Map(await Promise.all(asking.map(async (thread) =>
+      // A question that cannot be read leaves the thread listed as waiting.
+      [thread.id, askedText(await this.host.requests(thread.id).catch(() => ({ permissions: [], forms: [] })))] as const)))
+    return {
+      threads: shown.map((thread) => ({
+        ...this.summary(thread),
+        ...(asked.get(thread.id)?.length ? { asks: asked.get(thread.id) } : {}),
+        ...(this.readable(chief, thread) ? {} : { readable: false }),
+      })),
+      ...(all.length > shown.length ? { notShown: all.length - shown.length } : {}),
+    }
+  }
+
+  private async read(chief: InboxThread, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    onlyKeys(args, ['thread', 'messages'])
+    const count = numberArgument(args.messages, 'messages', READ_DEFAULT, READ_LIMIT)
+    const thread = this.host.threads().find((item) => item.id === args.thread && !item.chief)
+    if (!thread) throw new ChiefToolError(`\`thread\` must be an \`id\` from ${CHIEF_LIST_TOOL}.`)
+    if (!this.readable(chief, thread)) {
+      throw new ChiefToolError(thread.target.kind === 'sandbox'
+        ? 'This is a sandbox thread: its conversation stays in the sandbox. Only its state can be told.'
+        : 'This thread’s conversation cannot be read from here. Only its state can be told.')
+    }
+    const [page, requests] = await Promise.all([
+      this.host.messages(thread.id),
+      thread.status === 'attention' ? this.host.requests(thread.id).catch(() => null) : null,
+    ])
+    // OpenCode makes a message of every round of tool calls; only those that say something are worth telling.
+    const said: { from: 'person' | 'agent'; at: string; text?: string; error?: string }[] = []
+    const now = this.host.now()
+    for (const message of page.messages) {
+      if (message.kind === 'user') said.push({ from: 'person', at: ago(message.time, now), text: cut(message.text, MESSAGE_CHARS) })
+      else if (message.kind === 'assistant') {
+        const text = message.parts.flatMap((part) => (part.kind === 'text' ? [part.text] : [])).join('\n\n').trim()
+        if (text || message.error) {
+          said.push({ from: 'agent', at: ago(message.time, now), ...(text ? { text: cut(text, MESSAGE_CHARS) } : {}), ...(message.error ? { error: cut(message.error, 500) } : {}) })
+        }
+      }
+    }
+    // The newest matter most, so what does not fit is left out from the start.
+    const kept: typeof said = []
+    let size = 0
+    for (const item of said.slice(-count).reverse()) {
+      size += (item.text?.length ?? 0) + (item.error?.length ?? 0)
+      if (kept.length > 0 && size > ANSWER_CHARS) break
+      kept.unshift(item)
+    }
+    const asks = requests ? askedText(requests) : []
+    return { thread: this.summary(thread), ...(asks.length ? { asks } : {}), messages: kept }
+  }
+}

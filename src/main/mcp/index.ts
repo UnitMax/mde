@@ -70,6 +70,14 @@ export async function startMdeMcp(options: MdeMcpOptions): Promise<McpListener |
       return { command: outcome.command, directory: place.directory }
     },
     readTerminal: (ref, lines) => options.references.read(ref, lines),
+    chief: {
+      threads: () => store.list(),
+      folders: () => store.folders(),
+      requests: (threadId) => chat.requests(threadId),
+      messages: (threadId) => chat.messages({ threadId }),
+      isCalling: (threadId, tool) => chat.isCallingMdeTool(threadId, tool),
+      now: options.now,
+    },
     now: options.now,
   })
   try {

@@ -187,6 +187,8 @@
     "src/renderer/lib/toasts.ts",
     "src/renderer/lib/toast-details.ts",
     "src/renderer/lib/needs-you.ts",
+    "src/renderer/lib/chief.ts",
+    "src/renderer/components/inbox/InboxChief.tsx",
     "src/renderer/components/inbox/InboxNeedsYou.tsx",
     "src/renderer/lib/chat-question.ts",
     "src/renderer/store/toasts.ts",

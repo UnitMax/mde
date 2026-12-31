@@ -1,3 +1,4 @@
+import { CHIEF_LIST_TOOL, CHIEF_READ_TOOL } from './chief'
 import type { TerminalPalette } from './ipc'
 import type { OpenCodeTarget } from './types'
 import { TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_LINE_LIMIT } from './terminal-references'
@@ -171,6 +172,30 @@ export const MDE_MCP_TOOLS: McpToolDefinition[] = [
         },
       },
       required: ['root', 'elements'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: CHIEF_LIST_TOOL,
+    title: 'List all threads (chief of staff)',
+    description: 'Only for MDE’s chief of staff; refused to every other agent. Lists the threads in MDE: project, state, how long ago, and what each waits for.',
+    inputSchema: {
+      type: 'object',
+      properties: { limit: { type: 'integer', minimum: 1, description: 'The most threads to list, up to 100. Default 40. Those that need the person come first.' } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: CHIEF_READ_TOOL,
+    title: 'Read a thread (chief of staff)',
+    description: 'Only for MDE’s chief of staff; refused to every other agent. Reads the last messages of one thread in MDE, without its tool calls.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        thread: { type: 'string', description: `The thread’s \`id\` from ${CHIEF_LIST_TOOL}.` },
+        messages: { type: 'integer', minimum: 1, description: 'How many of the last messages, up to 20. Default 6.' },
+      },
+      required: ['thread'],
       additionalProperties: false,
     },
   },

@@ -146,6 +146,7 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
     // Only a pointer for the header, so a bad one is dropped instead of losing the thread.
     ...(isInboxThreadId(record.forkedFrom) ? { forkedFrom: record.forkedFrom } : {}),
     ...(spawnedBy ? { spawnedBy } : {}),
+    ...(record.chief === true && target.kind !== 'sandbox' ? { chief: true as const } : {}),
     ...(isAutomationId(record.automationId) ? { automationId: record.automationId } : {}),
     // Without its record the thread still works; only removing its worktree from the Inbox is lost.
     ...(worktree ? { worktree } : {}),

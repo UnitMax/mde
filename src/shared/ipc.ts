@@ -8,6 +8,7 @@ import type { DesktopToast } from './desktop-toasts'
 import type { ShortcutOverrides } from './shortcuts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
 import type { LiveActivity } from './live'
+import type { ChiefStartRequest } from './chief'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
   AgentTerminalClaim,
@@ -221,6 +222,7 @@ export const IpcChannels = {
   chatConfigure: 'chat:configure',
   chatOptions: 'chat:options',
   chatCreate: 'chat:create',
+  chiefStart: 'chief:start',
   inboxChanges: 'inbox:changes',
   inboxChangeDiff: 'inbox:change-diff',
   chatMessages: 'chat:messages',
@@ -758,6 +760,8 @@ export interface RendererApi {
     configure(req: ChatConfigureRequest): Promise<void>
     options(req: ChatOptionsRequest): Promise<ChatOptions>
     create(req: ChatCreateRequest): Promise<InboxThread>
+    /** Starts the chief of staff with a first briefing; refused while there is one. */
+    startChief(req: ChiefStartRequest): Promise<InboxThread>
     messages(req: ChatMessagesRequest): Promise<ChatMessagesPage>
     /**
      * Looks for text in the messages of every thread. The threads are read in the background, newest first, and kept in

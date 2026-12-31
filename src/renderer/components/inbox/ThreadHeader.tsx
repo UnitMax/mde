@@ -438,7 +438,7 @@ export function ThreadHeader({ thread }: { thread: InboxThread }): JSX.Element {
             className="thread-capsule soft-card pointer-events-auto flex h-9 min-w-0 max-w-[min(40rem,100%)] items-center gap-2 justify-self-center rounded-full border bg-elevated py-0 pl-1.5 pr-3 text-left transition-colors hover:bg-hover data-[state=open]:bg-hover"
           >
             <StatusRing thread={thread}>
-              <ProjectIcon icon={project?.icon} name={project?.name} size="md" testId="inbox-thread-project-icon" />
+              {thread.chief ? <Bot aria-hidden className="h-4 w-4 text-accent" /> : <ProjectIcon icon={project?.icon} name={project?.name} size="md" testId="inbox-thread-project-icon" />}
               {badge && (
                 <span
                   title={badge.label}
@@ -811,6 +811,8 @@ function ThreadInspector({
             </div>
 
             <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-y-0.5 px-2 py-2.5" data-testid="inbox-inspector-facts">
+              {/* The chief of staff works in no project. */}
+              {!thread.chief && <>
               <Fact label="Project" action={{ label: 'Manage', title: 'Open the projects', testId: 'inbox-inspector-project', onClick: () => setManaging('projects') }}>
                 <ProjectIcon icon={project?.icon} name={project?.name} size="md" />
                 <span className="min-w-0 truncate" data-testid="inbox-thread-folder" title={`${thread.directory}${wsl ? ` (${wsl})` : ''}`}>
@@ -865,6 +867,7 @@ function ThreadInspector({
                     : <span className="text-fg-muted">Not on a branch</span>}
                 </Fact>
               )}
+              </>}
               <Fact label="Runs on">
                 <MonitorSmartphone aria-hidden className={cn(ICON, 'text-fg-subtle')} />
                 <span className="min-w-0 truncate">{where}</span>
@@ -938,7 +941,7 @@ function ThreadInspector({
               )}
             </div>
 
-            <div className="grid grid-cols-4 gap-1.5 border-t border-line px-3.5 py-3">
+            {!thread.chief && <div className="grid grid-cols-4 gap-1.5 border-t border-line px-3.5 py-3">
               <Action icon={GitFork} label={forking ? 'Forking…' : 'Fork'} testId="inbox-inspector-fork" disabled={forking || removed} onClick={startFork} />
               <Action
                 icon={thread.pinned ? PinOff : Pin}
@@ -993,9 +996,9 @@ function ThreadInspector({
                   onClose()
                 }}
               />
-            </div>
+            </div>}
 
-            {!removed && thread.target.kind !== 'sandbox' && (
+            {!removed && !thread.chief && thread.target.kind !== 'sandbox' && (
               <div className="flex gap-2 px-3.5 pb-3.5">
                 <button
                   type="button"

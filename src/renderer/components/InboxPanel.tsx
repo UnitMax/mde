@@ -33,6 +33,7 @@ import { refreshSandboxStatus, useRunningSandboxes, useSandboxStatus, useSandbox
 import { DeleteThreadsDialog } from '@/components/inbox/DeleteThreadsDialog'
 import { InboxDraftsSection, SECTION_HEADER } from '@/components/inbox/InboxDrafts'
 import { InboxSearchResults, type SearchRow } from '@/components/inbox/InboxSearchResults'
+import { InboxChiefRow } from '@/components/inbox/InboxChief'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { SearchMarks } from '@/components/inbox/SearchMarks'
 import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
@@ -741,8 +742,10 @@ function InboxSnoozedSection(rows: ThreadSectionRows): JSX.Element {
  * (the sidebar's width, say) does not draw it again.
  */
 export const InboxPanel = memo(function InboxPanel(): JSX.Element {
-  const threads = useWorkspace((state) => state.inboxThreads)
-  useEffect(() => useInboxChanges.getState().prune(threads.map((thread) => thread.id)), [threads])
+  const allThreads = useWorkspace((state) => state.inboxThreads)
+  // The chief of staff has a row of its own above the list.
+  const threads = useMemo(() => allThreads.filter((thread) => !thread.chief), [allThreads])
+  useEffect(() => useInboxChanges.getState().prune(allThreads.map((thread) => thread.id)), [allThreads])
   const selectedId = useWorkspace((state) => state.selectedInboxThreadId)
   const selectThread = useWorkspace((state) => state.selectInboxThread)
   const lock = useInboxLock()
@@ -992,6 +995,7 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
         unread={countUnreadInboxThreads(threads)}
         onProjectChange={(value) => { clearSelection(); setProjectFilter(value) }}
       />
+      <InboxChiefRow threads={allThreads} now={now} />
       {runningSandboxes.length > 0 && (
         <RunningSandboxesLine
           count={runningSandboxes.length}

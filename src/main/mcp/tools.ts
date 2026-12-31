@@ -27,6 +27,7 @@ import type {
 } from '@shared/types'
 import { worktreeBranchProblem } from '@shared/worktree-branch'
 import { serviceTargetKey } from '../opencode/service/discovery'
+import { ChiefToolError, ChiefTools, isChiefTool, type ChiefToolsHost } from './chief-tools'
 import { parseWslUncPath } from '../wsl/paths'
 
 /**
@@ -56,6 +57,8 @@ export interface McpThreadOptions {
 }
 
 export interface MdeMcpHost {
+  /** What the chief of staff's tools read. */
+  chief: ChiefToolsHost
   /** False where the Inbox is not offered (Linux), or before it is ready. */
   available(): boolean
   /** Whether threads for this OpenCode can be started here: WSL on Windows, native on macOS. */
@@ -154,8 +157,11 @@ export function callerDirectory(target: OpenCodeTarget, cwd: string): string | n
 export class MdeMcpTools {
   private spawns: number[] = []
   private terminals: number[] = []
+  private readonly chief: ChiefTools
 
-  constructor(private readonly host: MdeMcpHost) {}
+  constructor(private readonly host: MdeMcpHost) {
+    this.chief = new ChiefTools(host.chief)
+  }
 
   async handle(request: MdeMcpRequest): Promise<MdeMcpResponse> {
     if (!this.host.available()) return { ok: false, error: 'The MDE Inbox is not available on this computer, so MDE cannot start threads.' }
@@ -165,9 +171,10 @@ export class MdeMcpTools {
       if (request.tool === 'create_thread') return await this.createThread(request)
       if (request.tool === 'open_terminal') return await this.openTerminal(request)
       if (request.tool === 'read_terminal') return await this.readTerminal(request)
+      if (isChiefTool(request.tool)) return await this.chief.handle(request)
       return { ok: false, error: `Unknown tool: ${request.tool}` }
     } catch (error) {
-      if (error instanceof ToolError) return { ok: false, error: error.message }
+      if (error instanceof ToolError || error instanceof ChiefToolError) return { ok: false, error: error.message }
       throw error
     }
   }
@@ -270,6 +277,8 @@ export class MdeMcpTools {
       // mode, so it is not started. Only a caller known to be outside the Inbox gets the configuration.
       throw new ToolError('MDE could not tell which thread is asking, so it cannot tell which permissions the new thread should have, and did not start it.')
     }
+    // OpenCode already takes this tool from it; its threads would run with more permissions than it has.
+    if (parent?.chief) throw new ToolError('The chief of staff cannot start threads.')
     if (this.depth(parent) + 1 > MDE_MCP_MAX_DEPTH) {
       throw new ToolError(`Threads started by agents may only go ${MDE_MCP_MAX_DEPTH} levels deep, and this one is already at the limit.`)
     }
@@ -348,6 +357,7 @@ export class MdeMcpTools {
     const target = request.target
     // The caller only names the pane's origin and its default directory here, so a failed lookup is no reason to refuse.
     const parent = await this.parent(request).catch(() => undefined)
+    if (parent?.chief) throw new ToolError('The chief of staff cannot open terminals.')
     const directory = directoryText
       ? directoryArgument(target, directoryText)
       : parent?.directory ?? callerDirectory(target, request.cwd)

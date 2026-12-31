@@ -148,6 +148,8 @@ export interface InboxThread {
    * asked (it may since have been removed), absent when the caller was not an Inbox thread.
    */
   spawnedBy?: { threadId?: string }
+  /** Set for the chief of staff, the one thread that looks after the others (see `shared/chief.ts`). */
+  chief?: true
   /** Set when an automation started the thread on its schedule (`aut_…`); the automation may since have been deleted. */
   automationId?: string
   /** Set when the thread runs in a Git worktree MDE created; `directory` is then inside `root`. */
@@ -1056,6 +1058,8 @@ export interface ChatSendRequest {
   model?: OpenCodeModelRef
   /** How the message reaches an agent that is busy; an idle agent takes it up at once either way. OpenCode steers when this is left out. */
   delivery?: ChatDelivery
+  /** The text did not come from the thread's message box, so what waits unsent there stays. */
+  keepDraft?: true
 }
 
 export interface ChatDiscardPendingRequest {
