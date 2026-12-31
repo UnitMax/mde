@@ -442,10 +442,11 @@ export class InboxChatService {
     dependencies.store.onEvicted((threadId) => this.forgetEvicted(threadId))
     this.hold = new BackgroundHold({
       thread: (id) => dependencies.store.get(id),
-      countJobs: async (thread) => {
+      now: () => dependencies.now(),
+      jobs: async (thread) => {
         const state = await listBackgroundTasks(dependencies.client, thread)
         if (!state.supported) throw new Error('This OpenCode lists no background tasks.')
-        return state.tasks.filter((task) => !task.persistent).length
+        return state.tasks.filter((task) => !task.persistent).map((task) => ({ id: task.id, shell: task.kind === 'shell' }))
       },
       apply: (event) => dependencies.recorder.applyServiceEvent(event),
       setBackground: (id, count) => dependencies.recorder.markBackground(id, count),

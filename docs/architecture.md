@@ -832,7 +832,9 @@ thread and applies the OpenCode service events of the threads it holds:
   ends a turn while subagents or shells it started in the background still run, and starts a new
   turn when one reports back, so taken as they come a thread would go done and unread, working,
   done and unread again. When a working thread's turn succeeds, the main process first reads its
-  running jobs (the list the background tasks chip shows, subagents' jobs included, which the chip leaves out). Shells marked `persistent: true` stay visible as Persistent but do not count toward this wait. With no remaining work the
+  running jobs (the list the background tasks chip shows, subagents' jobs included, which the chip leaves out). Shells marked `persistent: true` stay visible as Persistent but do not count toward this wait. Any other shell is waited for
+  30 seconds at most, once: a server never ends, and agents forget to mark it. The thread is then done, with its running task still
+  on the chip, and works again when a longer command reports back. With no remaining work the
   thread finishes at once; with some it stays working, and its status reads "Working · N in
   background" (`backgroundTasks`, never kept across a restart). The list is read again on each
   `experimental.job.updated` event for the thread and every 5 seconds. Once it is empty, the thread
