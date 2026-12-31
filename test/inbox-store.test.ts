@@ -153,6 +153,10 @@ describe('inbox thread validation', () => {
       ['ses_old', 'completed']
     ])
     expect(threads.every((item) => !('workingSince' in item))).toBe(true)
+    // A run that MDE did not see end was still the last thing that happened, and leaves a read thread read.
+    const cut = { id: 'ses_cut', status: 'working' as const, lastActivityAt: 100, workingSince: 800 }
+    expect(normalizeInboxFile({ threads: [thread({ ...cut, readAt: 200 })] })[0]).toMatchObject({ status: 'idle', lastActivityAt: 800, readAt: 800 })
+    expect(normalizeInboxFile({ threads: [thread({ ...cut, readAt: 50 })] })[0]).toMatchObject({ lastActivityAt: 800, readAt: 50 })
     expect(normalizeInboxFile({ threads: 'nope' })).toEqual([])
     expect(normalizeInboxFile(null)).toEqual([])
 

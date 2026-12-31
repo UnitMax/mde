@@ -428,6 +428,8 @@ export class InboxRecorder {
     // A run goes on while the agent waits for an answer, so only a thread that was idle starts the clock.
     const busy = isBusy(status)
     const workingSince = busy ? (isBusy(existing.status) ? existing.workingSince ?? now : now) : undefined
+    // A run that was stopped is the last thing that happened, but no news: a read thread stays read.
+    const stopped = isBusy(existing.status) && status === 'idle'
     // New activity brings a snoozed thread back early, like a reply to a snoozed mail, and anything that happens
     // in a thread that woke up replaces "Woke up".
     const { attentionReason: _previousReason, workingSince: _previousSince, backgroundTasks, snoozedUntil, woke, ...rest } = existing
@@ -441,7 +443,8 @@ export class InboxRecorder {
       ...(report.model ?? existing.model ? { model: report.model ?? existing.model } : {}),
       ...(snoozedUntil !== undefined && !activity ? { snoozedUntil } : {}),
       ...(woke && !changedStatus ? { woke } : {}),
-      ...(activity ? { lastActivityAt: now, archived: false } : {})
+      ...(activity ? { lastActivityAt: now, archived: false } : {}),
+      ...(stopped ? { lastActivityAt: now, ...(isInboxThreadUnread(existing) ? {} : { readAt: Math.max(existing.readAt, now) }) } : {})
     }
     const saved = this.save(existing, next)
     if (saved !== existing && activity) this.refreshBranch(saved)

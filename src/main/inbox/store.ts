@@ -284,7 +284,8 @@ function byRecentActivity(a: InboxThread, b: InboxThread): number {
 
 /**
  * The valid ones of the stored threads, most recent activity first. Nothing is live right after a start, so a thread
- * that was still working when MDE closed is shown as idle.
+ * that was still working when MDE closed is shown as idle. Its last activity is then the start of that run, all that is
+ * known of it, and is news to nobody who had read the thread.
  */
 export function normalizeInboxFile(raw: unknown): InboxThread[] {
   const list = raw && typeof raw === 'object' && !Array.isArray(raw)
@@ -295,7 +296,14 @@ export function normalizeInboxFile(raw: unknown): InboxThread[] {
   for (const item of list) {
     const thread = validateInboxThread(item)
     if (!thread || threads.has(thread.id)) continue
-    threads.set(thread.id, thread.status === 'working' ? { ...thread, status: 'idle' } : thread)
+    if (thread.status !== 'working') {
+      threads.set(thread.id, thread)
+      continue
+    }
+    const { workingSince } = item as Record<string, unknown>
+    const began = timestamp(workingSince) ? Math.max(workingSince, thread.lastActivityAt) : thread.lastActivityAt
+    const read = thread.lastActivityAt <= thread.readAt
+    threads.set(thread.id, { ...thread, status: 'idle', lastActivityAt: began, readAt: read ? Math.max(thread.readAt, began) : thread.readAt })
   }
   return [...threads.values()].sort(byRecentActivity).slice(0, INBOX_MAX_THREADS)
 }

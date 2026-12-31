@@ -827,7 +827,8 @@ thread and applies the OpenCode service events of the threads it holds:
 
 - Finishing, failing, or asking for input or permission moves the thread to the top, marks it
   unread, and brings it back from Parked, as a reply does in mail. Starting work changes only
-  the status chip, so a busy thread does not keep moving.
+  the status chip, so a busy thread does not keep moving. A run that is stopped sets the thread's time as well, and one MDE
+  was closed during counts from its start; neither marks the thread unread.
 - A finish waits for the thread's background work (`src/main/inbox/background-hold.ts`). OpenCode
   ends a turn while subagents or shells it started in the background still run, and starts a new
   turn when one reports back, so taken as they come a thread would go done and unread, working,
