@@ -6,6 +6,7 @@ import { InboxRecorder } from '../src/main/inbox/recorder'
 import { InboxStore, validateInboxThread } from '../src/main/inbox/store'
 import { ago, askedText, ChiefTools, type ChiefToolsHost } from '../src/main/mcp/chief-tools'
 import { CHIEF_BRIEF_PROMPT, CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_NOTE, CHIEF_NOTE_VERSION, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, CHIEF_READ_TOOL, CHIEF_RULES, CHIEF_START_TOOL, chiefPermissionRules } from '../src/shared/chief'
+import type { ThreadPermissionMode } from '../src/shared/permission-modes'
 import { MDE_MCP_TOOLS, type MdeMcpRequest } from '../src/shared/mde-mcp'
 import type { ServiceOperation, ServiceRequest } from '../src/main/opencode/service/client'
 import type { ChatMessage, ChatRequests, InboxThread } from '../src/shared/types'
@@ -112,7 +113,7 @@ describe('the chief of staff reading a thread', () => {
     ] })
     const { messages } = dataOf(await call(CHIEF_READ_TOOL, { thread: 'ses_a', messages: 3 }))
     expect(messages).toEqual([
-      { from: 'person', at: '2 min ago', text: 'Fix it' },
+      { from: 'user', at: '2 min ago', text: 'Fix it' },
       { from: 'agent', at: '1 min ago', text: 'Fixed.' },
       { from: 'agent', at: '1 min ago', error: 'Rate limited' },
     ])
@@ -250,7 +251,8 @@ describe('the chief of staff proposing', () => {
     expect(host.propose).toHaveBeenLastCalledWith({ kind: 'message', thread: expect.objectContaining({ id: 'ses_a' }), text: 'Go on' })
     host.propose.mockClear()
     for (const project of ['/home/me/other', '/home/me/app/', undefined]) await expect(call(CHIEF_START_TOOL, { project, prompt: 'x' })).rejects.toThrow('list_projects')
-    await expect(call(CHIEF_START_TOOL, { project: '/home/me/app', prompt: 'x', permission_mode: 'full' })).rejects.toThrow('Unknown argument')
+    await expect(call(CHIEF_START_TOOL, { project: '/home/me/app', prompt: 'x', permissions: 'root' })).rejects.toThrow('must be one of: default, read-only, ask')
+    await expect(call(CHIEF_START_TOOL, { project: '/home/me/app', prompt: 'x', model: 'm' })).rejects.toThrow('Unknown argument')
     for (const id of ['ses_box', 'ses_far', 'ses_cut']) await expect(call(CHIEF_MESSAGE_TOOL, { thread: id, text: 'x' })).rejects.toThrow('cannot send')
     await expect(call(CHIEF_MESSAGE_TOOL, { thread: 'ses_chief', text: 'x' })).rejects.toThrow(CHIEF_LIST_TOOL)
     expect(host.propose).not.toHaveBeenCalled()
@@ -265,7 +267,7 @@ describe('the chief of staff proposing', () => {
 
   it('sees what still waits in its list', async () => {
     const { call } = setup([{ ...chief, proposals: [{ id: 'prp_1', kind: 'start', folderId: 'fld_app', agent: 'build', model, text: 'Do it', at: 1 }] }])
-    expect(dataOf(await call(CHIEF_LIST_TOOL)).proposalsWaitingForThePerson).toEqual([{ kind: 'start a thread', project: 'App', text: 'Do it' }])
+    expect(dataOf(await call(CHIEF_LIST_TOOL)).proposalsWaitingForTheUser).toEqual([{ kind: 'start a thread', project: 'App', text: 'Do it' }])
   })
 })
 
@@ -276,7 +278,7 @@ describe('deciding on a proposal', () => {
     const folder = setup.store.folders()[0]!
     setup.store.put(thread('ses_a', { folderId: folder.id, status: 'idle' }))
     setup.calls.length = 0
-    const propose = (input: { text: string; worktree?: boolean }) => setup.service.chief.propose({ kind: 'start', folder, worktree: false, ...input })
+    const propose = (input: { text: string; worktree?: boolean; permissionMode?: ThreadPermissionMode }) => setup.service.chief.propose({ kind: 'start', folder, worktree: false, ...input })
     const message = (text: string) => setup.service.chief.propose({ kind: 'message', thread: setup.store.get('ses_a')!, text })
     return { ...setup, folder, propose, message, chiefRecord: () => setup.store.get('ses_chief')! }
   }
@@ -316,6 +318,26 @@ describe('deciding on a proposal', () => {
     expect(chiefRecord().outcomes).toMatchObject([{ kind: 'start', decision: 'approved', threadId: 'ses_new' }])
     expect(calls).toEqual([])
     service.stop()
+  })
+
+  it('starts with the permissions that were asked for, unless the card was changed, and takes a second try as a change', async () => {
+    const { service, propose, chiefRecord } = await proposed()
+    const create = vi.spyOn(service, 'create').mockResolvedValue(thread('ses_new'))
+    await propose({ text: 'Look around' })
+    const { id } = await propose({ text: 'Look around', permissionMode: 'read-only' })
+    expect(chiefRecord().proposals).toMatchObject([{ id, permissionMode: 'read-only' }])
+    expect(validateInboxThread(chiefRecord())?.proposals).toMatchObject([{ permissionMode: 'read-only' }])
+    await expect(propose({ text: 'Look around', permissionMode: 'read-only' })).rejects.toThrow('already waits')
+    await service.chief.decide({ proposalId: id, approve: true })
+    expect(create.mock.lastCall![0]).toMatchObject({ permissionMode: 'read-only' })
+    const second = await propose({ text: 'Again', permissionMode: 'full' })
+    await service.chief.decide({ proposalId: second.id, approve: true, permissionMode: 'default' })
+    expect(create.mock.lastCall![0]).toMatchObject({ permissionMode: 'default' })
+    service.stop()
+  })
+
+  it('never calls the user anything but “you” in what it is told to say', () => {
+    for (const text of [CHIEF_NOTE.replace(/never "the user" or "the person"/, ''), CHIEF_RULES]) expect(text).not.toMatch(/\bperson\b/i)
   })
 
   it('carries one out once however often it is clicked, and keeps one that failed', async () => {

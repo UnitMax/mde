@@ -40,7 +40,7 @@ export function ChiefProposalCard({ proposal, above }: {
   const [error, setError] = useState<string | null>(null)
   const holding = useHold(above)
   const text = edit?.text ?? proposal.text
-  const mode = edit?.mode ?? 'default'
+  const mode = edit?.mode ?? (proposal.kind === 'start' ? proposal.permissionMode : undefined) ?? 'default'
   const change = (next: ProposalEdit): void => {
     useProposalEdits.setState({ [proposal.id]: { ...edit, ...next } })
   }

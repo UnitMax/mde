@@ -10,7 +10,7 @@ import {
 } from '@shared/chief'
 import { HIDDEN_CHARACTER_CLASS } from '@shared/hidden-characters'
 import { cleanPromptText, PROMPT_CONTROL_CHARACTERS } from '@shared/prompt-text'
-import { isThreadPermissionMode } from '@shared/permission-modes'
+import { isThreadPermissionMode, type ThreadPermissionMode } from '@shared/permission-modes'
 import type { ChatCreateRequest, ChatSendRequest, InboxFolder, InboxThread } from '@shared/types'
 import { serviceTargetKey } from '../opencode/service/discovery'
 import type { InboxRecorder } from './recorder'
@@ -23,7 +23,7 @@ import type { InboxStore } from './store'
  */
 
 export type ChiefProposalInput =
-  | { kind: 'start'; folder: InboxFolder; text: string; worktree: boolean }
+  | { kind: 'start'; folder: InboxFolder; text: string; worktree: boolean; permissionMode?: ThreadPermissionMode }
   | { kind: 'message'; thread: InboxThread; text: string }
 
 export interface ChiefProposalsDependencies {
@@ -78,15 +78,17 @@ export class ChiefProposals {
     if (input.kind === 'start') {
       const composer = this.dependencies.store.composer()
       const model = composer.model ?? chief.model
-      if (!model) throw new Error('MDE does not know which model a new thread should use. The person has to start one first.')
-      proposal = { ...head, kind: 'start', folderId: input.folder.id, model, agent: composer.agent ?? 'build', ...(base ? { base } : {}) }
+      if (!model) throw new Error('MDE does not know which model a new thread should use. The user has to start one first.')
+      proposal = { ...head, kind: 'start', folderId: input.folder.id, model, agent: composer.agent ?? 'build', ...(base ? { base } : {}), ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}) }
     } else proposal = { ...head, kind: 'message', threadId: input.thread.id }
     const place = (item: ChiefProposal): string => (item.kind === 'start' ? item.folderId : item.threadId)
-    if (waiting.some((item) => item.kind === proposal.kind && item.text === text && place(item) === place(proposal))) {
-      throw new Error('The same proposal already waits for the person.')
-    }
-    if (waiting.length >= CHIEF_PROPOSAL_LIMIT) throw new Error(`${CHIEF_PROPOSAL_LIMIT} proposals already wait for the person. Ask them to decide on those first.`)
-    this.dependencies.recorder.updateChief(chief.id, { proposals: [...waiting, proposal] })
+    const same = waiting.find((item) => item.kind === proposal.kind && item.text === text && place(item) === place(proposal))
+    const options = (item: ChiefProposal): string => (item.kind === 'start' ? JSON.stringify([item.base, item.permissionMode, item.agent, item.model]) : '')
+    if (same && (options(same) === options(proposal) || this.deciding.has(same.id))) throw new Error('The same proposal already waits for the user.')
+    // Asked for again with other permissions, say: the new one takes its place.
+    const others = waiting.filter((item) => item !== same)
+    if (others.length >= CHIEF_PROPOSAL_LIMIT) throw new Error(`${CHIEF_PROPOSAL_LIMIT} proposals already wait for the user. Ask them to decide on those first.`)
+    this.dependencies.recorder.updateChief(chief.id, { proposals: [...others, proposal] })
     return proposal
   }
 
@@ -120,9 +122,10 @@ export class ChiefProposals {
   private async start(chief: InboxThread, proposal: Extract<ChiefProposal, { kind: 'start' }>, text: string, decision: ChiefDecision): Promise<InboxThread> {
     const folder = this.dependencies.store.folder(proposal.folderId)
     if (!folder || serviceTargetKey(folder.target) !== serviceTargetKey(chief.target)) throw new Error('This project is no longer in the Inbox.')
+    const permissionMode = decision.permissionMode ?? proposal.permissionMode
     return this.dependencies.create({
       folderId: folder.id, text, agent: proposal.agent, model: proposal.model,
-      ...(decision.permissionMode ? { permissionMode: decision.permissionMode } : {}),
+      ...(permissionMode ? { permissionMode } : {}),
       ...(proposal.base ? { worktree: { base: proposal.base } } : {}),
     }, chief.id)
   }
@@ -161,6 +164,6 @@ export class ChiefProposals {
       if (outcome.decision === 'rejected') return `- Rejected: ${what}. Nothing happened. Do not propose it again unless asked.`
       return `- Approved: ${what}${edited}.${outcome.kind === 'start' ? ` It is thread ${thread?.id ?? outcome.threadId}.` : ''}`
     })
-    return `What the person decided on your proposals since your last turn:\n${lines.join('\n')}`
+    return `What the user decided on your proposals since your last turn:\n${lines.join('\n')}`
   }
 }

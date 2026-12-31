@@ -1045,7 +1045,8 @@ starts or is sent until the person approves it. It also writes by itself when th
   current branch if asked, or a message to a thread of the same OpenCode. The tool only writes the proposal into the chief's record
   (`proposals`, at most 8 of up to 8,000 characters) and returns at once. Each is a card at the end of the chief's
   conversation and in **Needs you** (`ChiefProposals.tsx`): the whole text, which can be changed, the project, the model and
-  agent (those of the new-thread page), and the permission mode, which only the person chooses. The buttons work a second after the card
+  agent (those of the new-thread page), and the permission mode, which starts as the one the person asked the chief for and can be changed there. The same text
+  proposed again with other choices replaces the card. The buttons work a second after the card
   came or moved. `chief:decide` carries out the main process's own copy, once; what fails stays, with the reason. A
   message to a busy agent is queued until it is done. The decision stays as a line (`outcomes`) until the
   chief's next message, before which it is told of it with a synthetic message.

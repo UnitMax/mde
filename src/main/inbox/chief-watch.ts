@@ -83,12 +83,12 @@ export function chiefNews(chief: InboxThread, threads: readonly InboxThread[], n
   if (!(batched && done.length > 0)) {
     for (const thread of [...urgent, ...done]) {
       reported.add(thread.id)
-      const state = thread.status === 'completed' ? 'has finished' : thread.status === 'error' ? 'has failed' : 'waits for the person'
-      lines.push(`- Thread ${thread.id}, which you started or messaged for the person, ${state}.`)
+      const state = thread.status === 'completed' ? 'has finished' : thread.status === 'error' ? 'has failed' : 'waits for the user'
+      lines.push(`- Thread ${thread.id}, which you started or messaged for the user, ${state}.`)
     }
     if (reported.size > 0) {
       said.push(count(reported.size, 'A thread you sent off has news', 'threads you sent off have news'))
-      lines.push('Read each with the read tool. Then answer the person as if they had just asked how it went: the result itself in one to three sentences, with every address to open, file or number they need. If one waits, say what for.')
+      lines.push('Read each with the read tool. Then write to the user as if they had just asked how it went: the result itself in one to three sentences, with every address to open, file or number they need. If one waits, say what for.')
     }
   }
 
@@ -108,13 +108,13 @@ export function chiefNews(chief: InboxThread, threads: readonly InboxThread[], n
   const alerting = !morning && alerts && !muted.has('alerts')
   if (morning) {
     said.push('Morning briefing')
-    lines.push('- It is a new morning. Give the morning briefing: what waits for the person, what failed, what finished since yesterday and what still runs. Keep it short, and leave out what is empty.')
+    lines.push('- It is a new morning. Give the morning briefing: what waits for the user, what failed, what finished since yesterday and what still runs. Keep it short, and leave out what is empty.')
   } else if (alerting) {
-    for (const thread of waiting) lines.push(`- Thread ${thread.id} has waited for the person for ${Math.floor((now - thread.lastActivityAt) / 60_000)} minutes.`)
-    for (const thread of failed) lines.push(`- Thread ${thread.id} failed, and the person has not looked at it yet.`)
+    for (const thread of waiting) lines.push(`- Thread ${thread.id} has waited for the user for ${Math.floor((now - thread.lastActivityAt) / 60_000)} minutes.`)
+    for (const thread of failed) lines.push(`- Thread ${thread.id} failed, and the user has not looked at it yet.`)
     if (waiting.length > 0) said.push(count(waiting.length, 'A thread waits for you', 'threads wait for you'))
     if (failed.length > 0) said.push(count(failed.length, 'A thread failed', 'threads failed'))
-    if (waiting.length + failed.length > 0) lines.push('Read these and tell the person in a sentence each what is asked or what went wrong, and what you suggest.')
+    if (waiting.length + failed.length > 0) lines.push('Read these and tell the user in a sentence each what is asked or what went wrong, and what you suggest.')
   }
 
   const state: ChiefWatchState = { ...watch, follows: follows.length === watch.follows?.length ? watch.follows : follows, told: told.length === watch.told?.length ? watch.told : told }
@@ -126,7 +126,7 @@ export function chiefNews(chief: InboxThread, threads: readonly InboxThread[], n
   return {
     state,
     wake: {
-      text: `[MDE] This is from the MDE app itself, not typed by the person and not from another thread.\n${lines.join('\n')}`,
+      text: `[MDE] This is from the MDE app itself, not typed by the user and not from another thread.\n${lines.join('\n')}`,
       description: said.join(', '),
       quiet: !(alerting && waiting.length > 0),
       state: {

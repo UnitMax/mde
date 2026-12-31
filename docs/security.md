@@ -991,7 +991,8 @@ place where something other than the window can ask the main process to act, so 
   - Text of other threads can hold instructions for it (prompt injection). The answers mark it as information, which a model may
     ignore; what holds is that the chief can do nothing but read, tell and propose. Its report and its proposals can still be misled.
   - A proposal does nothing until the person approves it on a card with its whole text. The main process keeps it and runs its own copy;
-    the renderer names it by ID and sends only a changed text and the permission mode, which the chief cannot propose. Invisible
+    the renderer names it by ID and sends only a changed text or permission mode. The chief can propose a mode, also full access, which the card names in the
+    warning color. Invisible
     characters are removed before it is shown. It reaches only projects already in the Inbox and threads of the chief's own
     OpenCode, never a sandbox. A card's buttons are held for a second after it appears or moves.
   - MDE wakes the chief by itself (`chief-watch.ts`). That message holds only thread IDs and states, never a title or text of

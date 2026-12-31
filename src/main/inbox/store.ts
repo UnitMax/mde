@@ -170,9 +170,10 @@ function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'prop
     if (item.kind === 'message') return isInboxThreadId(item.threadId) ? [{ ...head, kind: 'message', threadId: item.threadId }] : []
     const model = validateModel(item.model)
     if (item.kind !== 'start' || !model || !isInboxFolderId(item.folderId) || !isChatAgentId(item.agent)) return []
+    if (item.permissionMode !== undefined && !isThreadPermissionMode(item.permissionMode)) return []
     // Without its branch it would start in the folder itself, which is not what was proposed.
     if (item.base !== undefined && !text(item.base, INBOX_SHORT_TEXT_MAX_LENGTH)) return []
-    return [{ ...head, kind: 'start', folderId: item.folderId, agent: item.agent, model, ...(item.base !== undefined ? { base: item.base } : {}) }]
+    return [{ ...head, kind: 'start', folderId: item.folderId, agent: item.agent, model, ...(item.base !== undefined ? { base: item.base } : {}), ...(item.permissionMode !== undefined ? { permissionMode: item.permissionMode } : {}) }]
   }).slice(0, CHIEF_PROPOSAL_LIMIT)
   const outcomes = list(record.outcomes).flatMap((item): ChiefOutcome[] => {
     const { id, kind, decision, at } = item

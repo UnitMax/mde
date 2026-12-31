@@ -1,4 +1,5 @@
 import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_READ_TOOL, CHIEF_START_TOOL } from './chief'
+import { THREAD_PERMISSION_MODES } from './permission-modes'
 import type { TerminalPalette } from './ipc'
 import type { OpenCodeTarget } from './types'
 import { TERMINAL_READ_DEFAULT_LINES, TERMINAL_READ_LINE_LIMIT } from './terminal-references'
@@ -181,7 +182,7 @@ export const MDE_MCP_TOOLS: McpToolDefinition[] = [
     description: 'Only for MDE’s chief of staff; refused to every other agent. Lists the threads in MDE: project, state, how long ago, and what each waits for.',
     inputSchema: {
       type: 'object',
-      properties: { limit: { type: 'integer', minimum: 1, description: 'The most threads to list, up to 100. Default 40. Those that need the person come first.' } },
+      properties: { limit: { type: 'integer', minimum: 1, description: 'The most threads to list, up to 100. Default 40. Those that need the user come first.' } },
       additionalProperties: false,
     },
   },
@@ -202,13 +203,14 @@ export const MDE_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: CHIEF_START_TOOL,
     title: 'Propose a thread (chief of staff)',
-    description: 'Only for MDE’s chief of staff; refused to every other agent. Proposes a new thread in a project. It starts only once the person approves it in MDE; this returns at once.',
+    description: 'Only for MDE’s chief of staff; refused to every other agent. Proposes a new thread in a project. It starts only once the user approves it in MDE; this returns at once.',
     inputSchema: {
       type: 'object',
       properties: {
         project: { type: 'string', description: 'The project’s `directory` from list_projects.' },
         prompt: { type: 'string', description: 'The first message of the new thread, up to 8,000 characters. Make it self-contained: the new thread does not see this conversation.' },
         worktree: { type: 'boolean', description: 'Work in a new Git worktree cut from the project’s current branch, so its changes stay apart. Default false.' },
+        permissions: { type: 'string', enum: [...THREAD_PERMISSION_MODES], description: 'How much the thread may do without asking. Only when the user said so; they can change it before approving.' },
       },
       required: ['project', 'prompt'],
       additionalProperties: false,
@@ -217,7 +219,7 @@ export const MDE_MCP_TOOLS: McpToolDefinition[] = [
   {
     name: CHIEF_MESSAGE_TOOL,
     title: 'Propose a message (chief of staff)',
-    description: 'Only for MDE’s chief of staff; refused to every other agent. Proposes a message to a thread. It is sent only once the person approves it in MDE; this returns at once.',
+    description: 'Only for MDE’s chief of staff; refused to every other agent. Proposes a message to a thread. It is sent only once the user approves it in MDE; this returns at once.',
     inputSchema: {
       type: 'object',
       properties: {

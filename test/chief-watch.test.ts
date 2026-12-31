@@ -26,7 +26,7 @@ describe('what the chief of staff reports by itself', () => {
   it('tells once how a thread it sent off ended, by ID and without a toast', () => {
     const { wake } = news({ follows: [{ threadId: 'ses_a', at: sent }] }, [thread('ses_a')])
     expect(wake).toMatchObject({ quiet: true, description: 'A thread you sent off has news', state: { follows: [] } })
-    expect(wake!.text).toContain('Thread ses_a, which you started or messaged for the person, has finished')
+    expect(wake!.text).toContain('Thread ses_a, which you started or messaged for the user, has finished')
     // A title is another agent's text, which must not come with MDE's own voice.
     expect(wake!.text).not.toContain('Title of')
     expect(news(wake!.state, [thread('ses_a')]).wake).toBeNull()
@@ -41,7 +41,7 @@ describe('what the chief of staff reports by itself', () => {
 
   it('follows one that asks until it is done, and forgets a stopped or deleted one', () => {
     const asked = news({ follows: [{ threadId: 'ses_a', at: sent }] }, [thread('ses_a', { status: 'attention', attentionReason: 'permission' })])
-    expect(asked.wake!.text).toContain('ses_a, which you started or messaged for the person, waits')
+    expect(asked.wake!.text).toContain('ses_a, which you started or messaged for the user, waits')
     expect(asked.wake!.state.follows).toEqual([{ threadId: 'ses_a', at: AFTERNOON - MIN }])
     expect(news(asked.wake!.state, [thread('ses_a', { status: 'attention' })], AFTERNOON + CHIEF_WAITING_MS).wake).toBeNull()
     expect(news(asked.wake!.state, [thread('ses_a', { lastActivityAt: AFTERNOON + MIN })], AFTERNOON + 2 * MIN).wake!.text).toContain('has finished')
@@ -65,7 +65,7 @@ describe('what else the chief of staff writes about', () => {
   it('tells of a long wait, with a toast, and of an unseen failure, without, each once', () => {
     const { wake } = news({}, [waiting, failed])
     expect(wake).toMatchObject({ quiet: false, description: 'A thread waits for you, A thread failed' })
-    expect(wake!.text).toContain('ses_w has waited for the person for 15 minutes')
+    expect(wake!.text).toContain('ses_w has waited for the user for 15 minutes')
     expect(news({}, [failed]).wake!.quiet).toBe(true)
     expect(news(wake!.state, [waiting, failed]).wake).toBeNull()
     // Answered, and then it asked again.

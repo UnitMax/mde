@@ -1,6 +1,7 @@
 import { CHIEF_LIST_TOOL, CHIEF_MESSAGE_TOOL, CHIEF_READ_TOOL, CHIEF_RULES, CHIEF_START_TOOL, THREAD_LINK_SCHEME, type ChiefProposal } from '@shared/chief'
 import type { MdeMcpRequest, MdeMcpResponse } from '@shared/mde-mcp'
 import type { ChatMessagesPage, ChatRequests, InboxFolder, InboxThread } from '@shared/types'
+import { isThreadPermissionMode, THREAD_PERMISSION_MODES, type ThreadPermissionMode } from '@shared/permission-modes'
 import { chiefCanReach, type ChiefProposalInput } from '../inbox/chief-proposals'
 import { serviceTargetKey } from '../opencode/service/discovery'
 
@@ -126,22 +127,25 @@ export class ChiefTools {
     } catch (error) {
       throw new ChiefToolError(error instanceof Error ? error.message : String(error))
     }
-    return { status: 'Proposed. Nothing has happened yet: it waits for the person, who approves, changes or rejects it in MDE.' }
+    return { status: 'Proposed. Nothing has happened yet: it waits for the user, who approves, changes or rejects it in MDE.' }
   }
 
   private newThread(chief: InboxThread, args: Record<string, unknown>): ChiefProposalInput {
-    onlyKeys(args, ['project', 'prompt', 'worktree'])
+    onlyKeys(args, ['project', 'prompt', 'worktree', 'permissions'])
     if (args.worktree !== undefined && args.worktree !== null && typeof args.worktree !== 'boolean') throw new ChiefToolError('`worktree` must be true or false.')
+    if (args.permissions !== undefined && args.permissions !== null && !isThreadPermissionMode(args.permissions)) {
+      throw new ChiefToolError(`\`permissions\` must be one of: ${THREAD_PERMISSION_MODES.join(', ')}.`)
+    }
     const folder = this.host.folders().find((item) => item.directory === args.project && serviceTargetKey(item.target) === serviceTargetKey(chief.target))
     if (!folder) throw new ChiefToolError('`project` must be a `directory` from list_projects.')
-    return { kind: 'start', folder, text: textArgument(args.prompt, 'prompt'), worktree: args.worktree === true }
+    return { kind: 'start', folder, text: textArgument(args.prompt, 'prompt'), worktree: args.worktree === true, ...(args.permissions ? { permissionMode: args.permissions as ThreadPermissionMode } : {}) }
   }
 
   private message(chief: InboxThread, args: Record<string, unknown>): ChiefProposalInput {
     onlyKeys(args, ['thread', 'text'])
     const thread = this.host.threads().find((item) => item.id === args.thread && !item.chief)
     if (!thread) throw new ChiefToolError(`\`thread\` must be an \`id\` from ${CHIEF_LIST_TOOL}.`)
-    if (!chiefCanReach(chief, thread)) throw new ChiefToolError('You cannot send this thread a message. The person can.')
+    if (!chiefCanReach(chief, thread)) throw new ChiefToolError('You cannot send this thread a message. The user can.')
     return { kind: 'message', thread, text: textArgument(args.text, 'text') }
   }
 
@@ -190,14 +194,14 @@ export class ChiefTools {
         ...(this.readable(chief, thread) ? {} : { readable: false }),
       })),
       ...(all.length > shown.length ? { notShown: all.length - shown.length } : {}),
-      ...(chief.proposals?.length ? { proposalsWaitingForThePerson: chief.proposals.map((item) => this.proposal(item)) } : {}),
+      ...(chief.proposals?.length ? { proposalsWaitingForTheUser: chief.proposals.map((item) => this.proposal(item)) } : {}),
     }
   }
 
   private proposal(item: ChiefProposal): Record<string, unknown> {
     const thread = item.kind === 'message' ? this.host.threads().find((other) => other.id === item.threadId) : undefined
     const project = item.kind === 'start' ? this.host.folders().find((folder) => folder.id === item.folderId)?.name : undefined
-    return { kind: item.kind === 'start' ? 'start a thread' : 'send a message', ...(thread ? { thread: this.title(thread) } : {}), ...(project ? { project } : {}), text: cut(item.text, 200) }
+    return { kind: item.kind === 'start' ? 'start a thread' : 'send a message', ...(thread ? { thread: this.title(thread) } : {}), ...(project ? { project } : {}), ...(item.kind === 'start' && item.permissionMode ? { permissions: item.permissionMode } : {}), text: cut(item.text, 200) }
   }
 
   private async read(chief: InboxThread, args: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -215,10 +219,10 @@ export class ChiefTools {
       thread.status === 'attention' ? this.host.requests(thread.id).catch(() => null) : null,
     ])
     // OpenCode makes a message of every round of tool calls; only those that say something are worth telling.
-    const said: { from: 'person' | 'agent'; at: string; text?: string; error?: string }[] = []
+    const said: { from: 'user' | 'agent'; at: string; text?: string; error?: string }[] = []
     const now = this.host.now()
     for (const message of page.messages) {
-      if (message.kind === 'user') said.push({ from: 'person', at: ago(message.time, now), text: cut(message.text, MESSAGE_CHARS) })
+      if (message.kind === 'user') said.push({ from: 'user', at: ago(message.time, now), text: cut(message.text, MESSAGE_CHARS) })
       else if (message.kind === 'assistant') {
         const text = message.parts.flatMap((part) => (part.kind === 'text' ? [part.text] : [])).join('\n\n').trim()
         if (text || message.error) {
