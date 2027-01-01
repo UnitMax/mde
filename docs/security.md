@@ -1155,7 +1155,7 @@ The builder and universal merger use the named minimatch API. Older callers in
 dir-compare and filelist keep their callable CommonJS exports. The archive
 crawler in @electron/asar 4 uses the promise API provided by current glob.
 The Squirrel installer dependency still brings in rimraf 2 through temp. Its
-literal file cleanup uses glob's `hasMagic` and `sync` APIs. Glob 14 lacks the
+literal file cleanup uses glob's `hasMagic` and `sync` APIs. Glob 15 lacks the
 old callback API for wildcard expansion. MDE does not build Squirrel installers.
 
 `test/packager-globs.test.ts` checks matching, ASAR creation and extraction, and
@@ -1166,7 +1166,7 @@ packaging remain release checks.
 | --- | --- | --- |
 | app-builder-lib → semver 7.8.6 for v7 | Its 7.7.x range excludes the range parser fix. Older major versions retain their own patches. | The builder accepts a patched semver version. |
 | minimatch 7 through 11.0.30 → 11.0.31 | Updates modern matchers while preserving legacy callable APIs. | Packager dependencies adopt patched modern versions. |
-| @electron/asar → 4.3.4 and glob → 14.0.9 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
+| @electron/asar → 4.3.4 and glob → 15.0.14 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
 | tar 7 → 8.2.3 | Updates archive handling in the builder. | The builder accepts patched tar releases. |
 | @electron/rebuild → node-gyp 13.2.0 | Uses the tar 8 streaming API when downloading uncached Electron headers. | The rebuild tool selects a compatible node-gyp version. |
 | plist → 5.2.2 | The builder pins 3.1.0, and its signing and universal-merge tools ask for 3.x, all inside the range of the [binary parser advisory](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). 5.1.2 completes the 5.0.1 fix, and 5.2 writes whole-second dates as 3.1.0 did. plist 5 is ESM only; the packagers `require()` it, which needs Node 20.19, 22.12 or later. | The builder, `@electron/osx-sign` and `@electron/universal` accept a patched plist release. |
