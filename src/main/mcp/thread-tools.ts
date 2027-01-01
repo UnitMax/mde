@@ -216,7 +216,7 @@ export class ThreadTools {
       const why = always === 'permissions' ? ' (that thread may do things this one has to ask for)' : always === 'chain' ? ' (many messages between agents led here)' : ''
       return { status: `Not sent yet: it waits for the user to approve it in MDE${why}. You learn at your next turn what they decided.${later}` }
     }
-    return { status: `${outcome === 'sent' ? 'Sent.' : 'That agent is busy and gets it when it is done.'}${later}` }
+    return { status: `${outcome === 'sent' ? 'Sent.' : outcome === 'waits-for-sender' ? 'That agent wants to be told when you are done, and gets this then.' : 'That agent is busy and gets it when it is done.'}${later}` }
   }
 
   private watch(from: InboxThread, args: Record<string, unknown>): Record<string, unknown> {

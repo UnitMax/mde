@@ -15,6 +15,7 @@ import {
   THREAD_NOTE_SOURCE,
   THREAD_READS_LIMIT,
   THREAD_WATCH_LIMIT,
+  waitsForSender,
   type ThreadAsk,
   type ThreadAskDecision,
   type ThreadAskReason,
@@ -73,8 +74,8 @@ export interface ThreadLinksDependencies {
   clearTimer?(timer: unknown): void
 }
 
-/** What a message became: on its way, waiting for a busy agent, or waiting for the person. */
-export type ThreadMessageOutcome = 'sent' | 'waits-for-agent' | 'waits-for-user'
+/** What a message became: on its way, or waiting for a busy agent, for its sender to be done, or for the person. */
+export type ThreadMessageOutcome = 'sent' | 'waits-for-agent' | 'waits-for-sender' | 'waits-for-user'
 
 /** The text as the person is shown it and the agent gets it: without characters that show as nothing. */
 export function threadMessageText(text: string): string {
@@ -88,6 +89,10 @@ export function threadName(thread: InboxThread): string {
 
 const busy = (thread: InboxThread): boolean => thread.status === 'working' || thread.status === 'attention'
 
+/** Mail is about to start the thread's agent. What waits for another thread to stop is not: two could wait for each other. */
+const startsSoon = ({ links }: InboxThread): boolean =>
+  Boolean(links && !links.held && links.mail?.some((mail) => mailWakes(mail) && !waitsForSender(links, mail)))
+
 const STOPS: Record<ThreadStop, { agent: string; person: string }> = {
   finished: { agent: 'has finished', person: 'is done' },
   failed: { agent: 'has failed', person: 'failed' },
@@ -96,10 +101,13 @@ const STOPS: Record<ThreadStop, { agent: string; person: string }> = {
   deleted: { agent: 'is no longer in MDE', person: 'is gone' },
 }
 
-/** A piece of mail as it goes into the conversation. */
-export function threadNote(mail: ThreadMail): Omit<ThreadNote, 'resume'> {
+/**
+ * A piece of mail as it goes into the conversation. `wakes`: it starts a turn. `senderTold`: the thread that wrote a
+ * message hears when this one is done.
+ */
+export function threadNote(mail: ThreadMail, { wakes = mailWakes(mail), senderTold = false } = {}): Omit<ThreadNote, 'resume'> {
   const name = JSON.stringify(mail.title)
-  const metadata = { source: THREAD_NOTE_SOURCE, kind: mail.kind, threadId: mail.threadId, wakes: mailWakes(mail) }
+  const metadata = { source: THREAD_NOTE_SOURCE, kind: mail.kind, threadId: mail.threadId, wakes }
   if (mail.kind === 'message') {
     return {
       metadata,
@@ -109,7 +117,7 @@ export function threadNote(mail: ThreadMail): Omit<ThreadNote, 'resume'> {
         '',
         quoteThreadMessage(mail.text),
         '',
-        `[MDE] End of the message. To answer that thread, use the message_thread tool with thread ${JSON.stringify(mail.threadId)}; what you write here only the user sees.`,
+        `[MDE] End of the message. To answer that thread, use the message_thread tool with thread ${JSON.stringify(mail.threadId)}; what you write here only the user sees.${senderTold ? ' It is told when you are done, so do not write only to say that. If it needs a result from you, send it once, at the end.' : ''}`,
       ].join('\n'),
     }
   }
@@ -117,7 +125,7 @@ export function threadNote(mail: ThreadMail): Omit<ThreadNote, 'resume'> {
     return {
       metadata,
       description: `“${mail.title}” ${STOPS[mail.state].person}`,
-      text: `[MDE] This is from the MDE app, not from the user. Thread ${name} (${mail.threadId}), which you wanted to be told about, ${STOPS[mail.state].agent}. You are told once.${mail.state === 'deleted' ? '' : ' To see what it says, use the read_thread tool.'} Then go on with what you were doing for the user.`,
+      text: `[MDE] This is from the MDE app, not from the user. Thread ${name} (${mail.threadId}), which you wanted to be told about, ${STOPS[mail.state].agent}. You are told once.${mail.state === 'deleted' ? '' : !wakes ? ' What it wrote to you follows.' : ' To see what it says, use the read_thread tool.'} Then go on with what you were doing for the user.`,
     }
   }
   const what = mail.about === 'read' ? `reading thread ${name} (${mail.threadId})` : `your message to thread ${name} (${mail.threadId})`
@@ -222,14 +230,15 @@ export class ThreadLinksService {
     }
     this.post(to, { kind: 'message', ...this.head(), threadId: from.id, title: threadName(from), text, hops, ...(notify ? { notify } : {}) })
     this.sent.push(now)
-    return { outcome: busy(to) ? 'waits-for-agent' : 'sent' }
+    const told = this.dependencies.thread(to.id)?.links?.watches?.some((watch) => watch.threadId === from.id)
+    return { outcome: told ? 'waits-for-sender' : busy(to) ? 'waits-for-agent' : 'sent' }
   }
 
   /** Has a thread told once when another stops. False when that one is not at work, so there is nothing to wait for. */
   watch(fromId: string, toId: string): boolean {
     const { from, to } = this.pair(fromId, toId)
     // A message that is about to start it counts as work.
-    if (to.status !== 'working' && !to.links?.mail?.some(mailWakes)) return false
+    if (to.status !== 'working' && !startsSoon(to)) return false
     this.addWatch(from, to.id)
     return true
   }
@@ -279,6 +288,8 @@ export class ThreadLinksService {
     if (!thread) return
     if (kind === 'watch') {
       this.dependencies.update(threadId, { watches: thread.links?.watches?.filter((watch) => watch.threadId !== id) })
+      // A message of that thread may have waited with it.
+      this.schedule(0)
       return
     }
     const mail = thread.links?.mail?.find((item) => item.id === id)
@@ -358,7 +369,9 @@ export class ThreadLinksService {
     const still = watches?.filter((watch) => {
       const other = this.dependencies.thread(watch.threadId)
       // One that is about to get a message is not done yet.
-      if (other && (other.status === 'working' || (other.links?.mail?.some(mailWakes) && !other.links.held))) return true
+      if (other && (other.status === 'working' || startsSoon(other))) return true
+      // Nor is one whose message to this thread the person has yet to approve: it comes together with the news.
+      if (other?.links?.asks?.some((ask) => ask.kind === 'message' && ask.threadId === thread.id)) return true
       if (other && !this.settled(other)) {
         this.schedule(THREAD_SETTLE_MS)
         return true
@@ -376,8 +389,7 @@ export class ThreadLinksService {
 
   private async deliver(id: string): Promise<void> {
     const thread = this.dependencies.thread(id)
-    const mail = thread?.links?.mail
-    if (!thread || !mail) return
+    if (!thread?.links?.mail) return
     if (thread.worktreeRemovedAt !== undefined) {
       this.dependencies.update(id, { mail: undefined })
       return
@@ -388,13 +400,19 @@ export class ThreadLinksService {
       return
     }
     this.retryAt.delete(id)
+    const { links: now } = thread
+    const mail = thread.links.mail.filter((item) => !waitsForSender(now, item))
+    const order = (item: ThreadMail): number => !mailWakes(item) ? 0 : item.kind === 'stop' ? 1 : 2
+    const sorted = [...mail].sort((a, b) => order(a) - order(b))
     // What starts no turn goes first, so that the turn the others start has it.
-    for (const item of [...mail].sort((a, b) => Number(mailWakes(a)) - Number(mailWakes(b)))) {
+    for (const [index, item] of sorted.entries()) {
       // Taken back while the one before it was on its way.
       if (!this.dependencies.thread(id)?.links?.mail?.some((other) => other.id === item.id)) continue
-      const resume = mailWakes(item)
+      // Of several things from one thread only the last starts a turn, which then has them all.
+      const resume = mailWakes(item) && !sorted.slice(index + 1).some((later) => later.threadId === item.threadId && mailWakes(later))
+      const senderTold = item.kind === 'message' && (item.notify === true || Boolean(this.dependencies.thread(item.threadId)?.links?.watches?.some((watch) => watch.threadId === id)))
       try {
-        await this.dependencies.tell(thread, { ...threadNote(item), resume })
+        await this.dependencies.tell(thread, { ...threadNote(item, { wakes: resume, senderTold }), resume })
       } catch {
         // OpenCode is not there, say. It waits, and is tried again later.
         this.retryAt.set(id, this.dependencies.now() + THREAD_RETRY_MS)

@@ -117,6 +117,14 @@ export function mailWakes(mail: ThreadMail): boolean {
   return mail.kind !== 'answer' || (mail.about === 'read' && mail.allowed)
 }
 
+/**
+ * Whether a message waits until the thread that wrote it stops, because this one is told about that anyway: both then
+ * come at once, and wake the agent once instead of twice with the same news.
+ */
+export function waitsForSender(links: ThreadLinks, mail: ThreadMail): boolean {
+  return mail.kind === 'message' && Boolean(links.watches?.some((watch) => watch.threadId === mail.threadId))
+}
+
 const sameTarget = (a: OpenCodeTarget, b: OpenCodeTarget): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /** Whether a thread's agent can reach another thread: it is in the same OpenCode, not parked, and its folder is there. */

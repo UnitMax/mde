@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { BellRing, BookOpen, Hourglass, LoaderCircle, MessagesSquare, X } from 'lucide-react'
-import type { ThreadAsk, ThreadAskDecisionKind, ThreadLinks } from '@shared/thread-links'
+import { waitsForSender, type ThreadAsk, type ThreadAskDecisionKind, type ThreadLinks } from '@shared/thread-links'
 import type { InboxThread } from '@shared/types'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { useHold } from '@/components/ToastCard'
@@ -128,7 +128,7 @@ export function ThreadLinksCards({ thread, links }: { thread: InboxThread; links
         <ul className="flex min-w-0 flex-col gap-1">
           {messages.map((mail) => (
             <Waiting key={mail.id} thread={thread} kind="mail" id={mail.id} title={mail.text}>
-              {`Message from “${mail.title}” ${links.held ? 'waits until you write here, as you stopped the agent' : 'waits until the agent is free'}`}
+              {`Message from “${mail.title}” ${links.held ? 'waits until you write here, as you stopped the agent' : waitsForSender(links, mail) ? 'waits until that thread is done' : 'waits until the agent is free'}`}
             </Waiting>
           ))}
           {watches.map((watch) => (

@@ -465,7 +465,9 @@ OpenCode that are not parked and still have their folder (`canReachThread`), so 
 No tool call waits for the person: it says at once that it waits. What is open is kept in the thread's record
 (`InboxThread.links`): its questions (`asks`), what it may read (`reads`), whom it waits for (`watches`) and what waits to be
 written into it (`mail`). `ThreadLinksService` looks 3 seconds after any thread changed, and each minute while something
-waits. It writes only into a thread whose agent is not at work, through OpenCode's `session.synthetic` with
+waits. A message from a thread this one waits for is held until that one stops (`waitsForSender`), and the wait lasts while
+the person has yet to approve such a message: the news and the message then arrive together and start one turn, not two.
+It writes only into a thread whose agent is not at work, through OpenCode's `session.synthetic` with
 `metadata.source: mde-thread`, and retries after 5 minutes when OpenCode does not answer. `parseMessage` turns such a text
 into a note with `thread`, which starts a turn (`startsTurn`) when it woke the agent. The questions are cards at the end of
 the conversation (`ThreadLinksCards`), above them what waits, with a way to take it back. A thread with a question says

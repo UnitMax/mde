@@ -204,6 +204,66 @@ describe('being told when a thread stops', () => {
     expect(world.told.at(-1)!.note.text).toContain('no longer in MDE')
   })
 
+  it('comes together with what the thread wrote, in one turn', async () => {
+    const { links, look, world, ends, get } = setup([thread('ses_a'), thread('ses_b')])
+    links.setSettings({ messages: 'send' })
+    links.message('ses_a', 'ses_b', 'Run it', true)
+    await look()
+    expect(world.told.splice(0)[0]!.note.text).toContain('It is told when you are done')
+    expect(links.message('ses_b', 'ses_a', 'Started', false)).toEqual({ outcome: 'waits-for-sender' })
+    links.message('ses_b', 'ses_a', 'It passed', false)
+    await look()
+    expect(world.told).toEqual([])
+    ends('ses_b')
+    await look()
+    await look()
+    expect(world.told.map(({ id, note }) => [id, note.metadata.kind, note.resume, note.metadata.wakes])).toEqual([
+      ['ses_a', 'stop', false, false], ['ses_a', 'message', false, false], ['ses_a', 'message', true, true],
+    ])
+    expect(get('ses_a').links).toEqual({ hops: 2 })
+  })
+
+  it('waits for the approval of what the thread wrote, and comes alone when it is refused', async () => {
+    for (const decision of ['allow', 'deny'] as const) {
+      const { links, look, world, ends, ask } = setup([thread('ses_a'), thread('ses_b', { status: 'working' })])
+      links.watch('ses_a', 'ses_b')
+      links.message('ses_b', 'ses_a', 'It passed', false)
+      ends('ses_b')
+      await look()
+      expect(world.told).toEqual([])
+      links.decide({ threadId: 'ses_b', askId: ask('ses_b').id, decision })
+      await look()
+      const toA = world.told.filter((item) => item.id === 'ses_a').map(({ note }) => [note.metadata.kind, note.resume])
+      expect(toA).toEqual(decision === 'allow' ? [['stop', false], ['message', true]] : [['stop', true]])
+    }
+  })
+
+  it('does not hold messages for ever when two threads wait for each other, or when the wait is taken back', async () => {
+    const { links, look, world, ends } = setup([thread('ses_a', { status: 'working' }), thread('ses_b', { status: 'working' })])
+    links.setSettings({ messages: 'send' })
+    links.watch('ses_a', 'ses_b')
+    links.watch('ses_b', 'ses_a')
+    links.message('ses_a', 'ses_b', 'From A', false)
+    links.message('ses_b', 'ses_a', 'From B', false)
+    ends('ses_a')
+    ends('ses_b')
+    await look()
+    const woken = () => world.told.filter(({ note }) => note.resume).map(({ id }) => id)
+    // One goes on with what the other wrote; the other does once that one is done.
+    expect(woken()).toHaveLength(1)
+    ends(woken()[0]!)
+    await look()
+    await look()
+    expect(woken().sort()).toEqual(['ses_a', 'ses_b'])
+    const other = setup([thread('ses_a'), thread('ses_b', { status: 'working' })])
+    other.links.setSettings({ messages: 'send' })
+    other.links.watch('ses_a', 'ses_b')
+    other.links.message('ses_b', 'ses_a', 'Halfway', false)
+    other.links.cancel({ threadId: 'ses_a', kind: 'watch', id: 'ses_b' })
+    await other.look()
+    expect(other.world.told).toMatchObject([{ id: 'ses_a', note: { resume: true, metadata: { kind: 'message' } } }])
+  })
+
   it('needs a thread that is at work, and ends when the person stops the one that waits', () => {
     const { links, recorder, get } = setup([thread('ses_a'), thread('ses_b'), thread('ses_c', { status: 'working' })])
     expect(links.watch('ses_a', 'ses_b')).toBe(false)
