@@ -780,7 +780,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
         data-testid="chat-transcript"
         data-chat-scroller=""
       >
-        <div ref={contentRef} className={cn('chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]', railGutter)}>
+        <div ref={contentRef} data-chat-loading={!state || (state.loading && state.messages.length === 0) ? '' : undefined} className={cn('chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]', railGutter)}>
           {(first > 0 || state?.older) && (
             <button
               type="button"

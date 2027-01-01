@@ -242,7 +242,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
         data-testid="subagent-transcript"
         data-chat-scroller=""
       >
-        <div className="chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]">
+        <div data-chat-loading={conversation.loading && messages.length === 0 ? '' : undefined} className="chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]">
           {conversation.older && (
             <button
               type="button"

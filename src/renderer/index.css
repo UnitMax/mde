@@ -350,6 +350,21 @@
   }
 
   /*
+   * What a conversation scrolls in. Chromium settles what a trackpad gesture scrolls by its first step: at the end, one
+   * step further down (or one sideways, anywhere) went to nothing, and the rest of the gesture with it, also once it
+   * went up. With an overscroll behavior of its own the conversation gets every gesture that starts over it. `none`
+   * rather than `contain`, so that no bounce at the end has to be undone first either.
+   */
+  [data-chat-scroller] {
+    overscroll-behavior: none;
+  }
+  /* Only what overflows gets a gesture, so a conversation that is being read does, by a pixel: a gesture started then
+     goes on in the messages when they come. */
+  [data-chat-loading] {
+    min-height: calc(100% + 1px);
+  }
+
+  /*
    * The conversation's column, centered in the pane (its `@container`) rather than in what the scrollbar leaves of it.
    * With `margin: auto` a conversation long enough to scroll sat half a scrollbar to the left of the message box.
    */

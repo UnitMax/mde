@@ -268,7 +268,7 @@ function Turns({ thread, chat, readOnly, onCopy }: { thread: InboxThread; chat: 
       onWheel={stopFollowing}
       onPointerDown={stopFollowing}
       onKeyDown={stopFollowing}
-      className="chat-selectable min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2"
+      className="chat-selectable min-h-0 flex-1 overflow-y-auto overscroll-none focus-visible:-outline-offset-2"
     >
       <div ref={content} className="flex flex-col gap-3.5 px-4 pb-3 pt-3.5">
         {turns.map((turn, index) => (
