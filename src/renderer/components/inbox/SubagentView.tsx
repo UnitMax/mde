@@ -17,7 +17,9 @@ import { useSubagentConversation } from '@/components/inbox/use-subagent-convers
 import { attachSubagentReports, turnStats } from '@/lib/chat'
 import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import { activityPlans, type RenderBlock } from '@/lib/chat-tools'
+import { AT_END_PX, distanceFromEnd, followsAfterScroll } from '@/lib/chat-follow'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
+import { useGesturesPastWideBoxes } from '@/lib/sideways-scroll'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxView } from '@/store/inbox-view'
 import { SubagentOpenContext, useSubagentNav, type SubagentCrumb } from '@/store/subagent-nav'
@@ -189,6 +191,10 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
   // from a subagent opened in it, it opens where it was left instead, once its messages are drawn.
   const restore = useRef(SUBAGENT_PLACES.get(placeKey(thread.id, crumb.sessionId)) ?? null)
   const stick = useRef(restore.current?.stick ?? true)
+  // Where the view was last scrolled to, and where the end was when it was last there (see ChatThreadView).
+  const lastTop = useRef(0)
+  const atEnd = useRef({ top: 0, height: 0 })
+  useGesturesPastWideBoxes(scrollRef)
   useEffect(() => {
     SUBAGENT_PLACES.delete(placeKey(thread.id, crumb.sessionId))
   }, [thread.id, crumb.sessionId])
@@ -203,11 +209,18 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
         return
       }
     }
-    if (stick.current) element.scrollTop = element.scrollHeight
+    if (!stick.current) return
+    element.scrollTop = element.scrollHeight
+    atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
   }, [messages, running])
   const onScroll = useCallback(() => {
     const element = scrollRef.current
-    if (element) stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24
+    if (!element) return
+    // Nothing here scrolls down by itself, so a move down is the person's also when a step they opened made it taller.
+    const end = { top: atEnd.current.top, height: element.scrollHeight }
+    stick.current = followsAfterScroll(element, { following: stick.current, top: lastTop.current, end })
+    lastTop.current = element.scrollTop
+    if (distanceFromEnd(element) <= AT_END_PX) atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
   }, [])
 
   return (

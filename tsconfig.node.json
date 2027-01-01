@@ -209,6 +209,8 @@
     "src/renderer/lib/subagent-list.ts",
     "src/renderer/lib/shell-command.ts",
     "src/renderer/lib/hover-scrollbar.ts",
+    "src/renderer/lib/chat-follow.ts",
+    "src/renderer/lib/sideways-scroll.ts",
     "src/renderer/lib/diff-highlight.ts",
     "src/renderer/lib/git-graph.ts",
     "src/renderer/store/terminal-git-graph.ts",

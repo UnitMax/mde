@@ -2295,7 +2295,11 @@ stop (Shift+Tab from the message box reaches it): Up, Down or Enter opens the ca
 current prompt, Up, Down, Home and End move, Enter jumps, Escape closes it. Only the loaded
 messages are listed, and held (steered or queued) messages are not prompts yet. While the view is
 scrolled up (more than 80 px from the newest message), a **Scroll to bottom** button floats above the
-message box; it takes the reader to the newest message and following new output again. While the view follows the end it goes with
+message box; it takes the reader to the newest message and following new output again. Any scroll up, however small, stops the
+following, and only coming back down to the end (within 24 px) starts it again (`lib/chat-follow.ts`): a trackpad moves a few pixels at a
+time, and a view that still followed the end that near to it was pulled back by every word of a reply. A trackpad gesture that starts
+a little sideways over a wide table, diff or diagram still scrolls the conversation (`lib/sideways-scroll.ts`): Chromium would give
+the whole gesture to the table. While the view follows the end it goes with
 every change of the conversation's height, not only with new messages (a reply's text is drawn a moment after it
 arrives, and file chips, math and the changed-files panel later still); a change within a second of a click or a
 key press in the conversation is taken to be a step the reader opened or closed, and leaves the view where it is. In a pane narrower than 54 rem, where the centred column would come within reach of the
