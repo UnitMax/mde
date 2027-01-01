@@ -75,7 +75,8 @@ export function StatusMark({
 }
 
 /** The glyph for a thread's state. */
-export function statusGlyph({ status, attentionReason, woke }: Pick<InboxThread, 'status' | 'attentionReason' | 'woke'>): StatusGlyph {
+export function statusGlyph({ status, attentionReason, woke, links }: Pick<InboxThread, 'status' | 'attentionReason' | 'woke' | 'links'>): StatusGlyph {
+  if (links?.asks?.length && status !== 'attention') return 'lock'
   if (status === 'working') return 'spinner'
   if (status === 'attention') return attentionReason === 'permission' ? 'lock' : 'question'
   // Back from a snooze says so before it says how it ended, as its label does (inboxStatusChip).

@@ -5,23 +5,22 @@ Cross-platform desktop app for working with coding agents, with first-class WSL 
 The Inbox starts and continues OpenCode conversations as chats, through OpenCode's API, with the project's files,
 Git changes and Markdown and Mermaid preview beside them. A terminal with tabs and split panes is one key away, with
 Git changes in each pane's header, and To Do (F7) keeps a list for each of your projects in the sidebar, where a to-do
-can start a thread. **Needs you**, below it, lists every thread that asks something, failed or finished, over all projects;
-short questions and permissions can be answered there. The **chief of staff**, above the thread list, is one thread that reads
-all the others and tells you what needs you, what runs and what came out of it. It can propose new threads and messages, which start or are sent only once you
-approve them, and it writes to you when they are done, when a thread waits long or failed, and in the morning.
+can start a thread.
 **Live view** (F8, or the last button under the thread list) shows all agents at work at once, as a scene. In Storm
 every thread is a cloud and every tool call a bolt of lightning; in Night City threads are towers that grow with what is
 done. The clapperboard button changes the scene; click a thread's name to open it.
 To run something again and again, pick a schedule from the calendar menu under the new-thread message box
 (every hour, every day at 9:00, weekdays, or your own): sending then saves an automation that starts a new
-thread each time, while MDE is open; a run missed while it was closed is made up once. The calendar-clock
+thread each time (or, if you choose so on its page, goes on in the same one), while MDE is open; a run missed while it was closed is made up once. The calendar-clock
 button under the thread list shows what runs when and how each run went, and is where you make, change, pause and
 delete them.
 Add, rename, remove and give icons to the folders threads start in from Projects (the folder button
 beside the Inbox settings); the icon shows beside each project's threads. On macOS and in WSL,
 Settings → OpenCode → Edit configuration changes OpenCode's own configuration file: permission rules,
 custom OpenAI-compatible providers and disabled providers, and Settings → MDE MCP → Install
-lets agents start new Inbox threads themselves (`tools.mde.create_thread`) and open panes in the Inbox
+lets agents start new Inbox threads themselves (`tools.mde.create_thread`), list your other threads, read one
+once you allow it, send one a message (which you approve first unless you choose otherwise there) and be told
+when one is done (`list_threads`, `read_thread`, `message_thread`, `watch_thread`), and open panes in the Inbox
 terminal (`tools.mde.open_terminal`, for example to run a dev server; commands wait for your approval unless
 you choose otherwise there), read an Inbox terminal pane you put into a message (hold Ctrl+Shift and drag
 the pane into the message box; `tools.mde.read_terminal`), and show you charts, tables and small dashboards

@@ -22,10 +22,8 @@ import { ThreadBranchChip } from '@/components/inbox/ThreadBranchChip'
 import { SideChatMarks } from '@/components/inbox/SideChatMarks'
 import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import type { DraftQuote, QuoteSource } from '@/components/inbox/ChatQuotePairs'
-import { ChiefNotesChip } from '@/components/inbox/ChiefNotes'
-import { ChiefWritesMenu } from '@/components/inbox/ChiefWritesMenu'
-import { ChiefProposals } from '@/components/inbox/ChiefProposals'
 import { PermissionCard } from '@/components/inbox/ChatRequestCards'
+import { ThreadLinksCards } from '@/components/inbox/ThreadLinksCards'
 import { QuestionCard } from '@/components/inbox/ChatQuestionCard'
 import { ChatRevertBanner } from '@/components/inbox/ChatRevertBanner'
 import { ChatRevertDialog } from '@/components/inbox/ChatRevertDialog'
@@ -662,11 +660,11 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     () => slashCommands({
       ask: (question) => startSideChat(thread.id, { question }),
       sideChats: () => showSideChats(thread.id),
-      ...(thread.chief ? {} : { fork: forkAll }),
+      fork: forkAll,
       compact: compactAll,
       goal: changeGoal,
     }),
-    [startSideChat, showSideChats, forkAll, compactAll, changeGoal, thread.id, thread.chief],
+    [startSideChat, showSideChats, forkAll, compactAll, changeGoal, thread.id],
   )
   // The MCP servers of the folder the thread runs in; the chip in the composer keeps this list current.
   const mcpPlace = useMemo<McpPlace>(
@@ -813,7 +811,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
                     working={running && message.id === lastAssistantId}
                     plan={folding.planFor(message.id)}
                     onRevert={message.kind === 'user' ? askRevert : undefined}
-                    onFork={message.kind === 'user' && !thread.chief ? forkFrom : undefined}
+                    onFork={message.kind === 'user' ? forkFrom : undefined}
                   />
                   {took !== undefined && <TurnDuration ms={took.ms} tokensPerSecond={took.tokensPerSecond} {...folding.toggleFor(message.id)} />}
                   {running && message.id === turns.openStart && <WorkingFor since={busySince ?? turns.openSince} />}
@@ -847,7 +845,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           {active && requests?.forms.map((form) => (
             <QuestionCard key={form.id} form={form} onReply={(answer) => replyForm(thread.id, form.id, answer)} />
           ))}
-          {active && thread.chief && <ChiefProposals chief={thread} />}
+          {active && thread.links && <ThreadLinksCards thread={thread} links={thread.links} />}
           {active && thread.sandbox && <SandboxQuestions key={`sandbox:${thread.id}`} thread={thread} />}
           {thread.sendError && <p role="alert" className="text-xs text-danger">{thread.sendError}</p>}
           {state?.notice && <p role="alert" className="text-xs text-danger" data-testid="chat-notice">{state.notice}</p>}
@@ -925,7 +923,6 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           onModelChange={setModel}
           optionsErrorShown={!gate.shut && options?.status === 'error' && options.error === state?.error}
           onRetryOptions={() => void loadOptions({ threadId: thread.id }, true)}
-          {...(thread.chief ? { placeholder: 'Ask about your threads' } : {})}
           {...(gate.shut && options?.status !== 'ready' ? {
             unavailable: gate.starting ? { text: 'Starting the sandbox…', busy: true } : { text: 'Sandbox stopped' },
             placeholder: 'Start the sandbox to continue this thread',
@@ -939,19 +936,17 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           onQuotesChange={setDraftQuotes}
           onRevealQuote={revealDraftQuote}
           place={<>
-            {thread.sandbox ? <SandboxChip key={`sandbox:${thread.id}`} thread={thread} />
-              : thread.chief ? <><ChiefWritesMenu chief={thread} /><ChiefNotesChip /></>
-                : <ThreadBranchChip thread={thread} />}
+            {thread.sandbox ? <SandboxChip key={`sandbox:${thread.id}`} thread={thread} /> : <ThreadBranchChip thread={thread} />}
             {/* A stopped sandbox runs nothing, and its tasks cannot be read: the chip would only say "Tasks unknown". */}
             {!gate.shut && <ChatBackgroundTasks key={`background:${thread.id}`} threadId={thread.id} watched={background} />}
           </>}
           status={<>
-            {!thread.chief && <PermissionModePicker
+            <PermissionModePicker
               value={thread.permissionMode ?? 'default'}
               {...(sandboxReviewer ? { unavailable: { reviewed: sandboxReviewer } } : {})}
               running={running}
               onChange={(mode) => setPermissionMode(thread.id, mode)}
-            />}
+            />
             <McpChip place={mcpPlace} running={running} messages={shown} complete={!state?.older} />
           </>}
           onStop={() => void interrupt(thread.id)}

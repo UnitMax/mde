@@ -13,7 +13,7 @@ import { ThreadRenameDialog, useThreadRename } from '@/components/inbox/ThreadRe
 import { changeTheme } from '@/lib/apply-settings'
 import { matchEntries, startingThreads, titleQuality } from '@/lib/go-anywhere'
 import { appActions, threadActions, type GoAction } from '@/lib/go-anywhere-actions'
-import { inboxFolderLabel, inboxThreadFolder, inboxThreadHome, inboxThreadListed, isInboxThreadSnoozed, isInboxThreadUnread, shortAge } from '@/lib/inbox'
+import { inboxFolderLabel, inboxThreadAsks, inboxThreadFolder, inboxThreadHome, inboxThreadListed, isInboxThreadSnoozed, isInboxThreadUnread, shortAge } from '@/lib/inbox'
 import { filePickerRows } from '@/lib/inbox-file-picker'
 import { goToThread } from '@/lib/inbox-navigation'
 import { useInboxLock } from '@/lib/inbox-root'
@@ -477,7 +477,7 @@ function ThreadTitle({ thread, terms, hint }: { thread: InboxThread; terms: Sear
 function ThreadEnd({ thread, open }: { thread: InboxThread; open: boolean }): JSX.Element {
   const place = open ? 'Open' : thread.archived ? 'Parked' : isInboxThreadSnoozed(thread) ? 'Snoozed' : null
   if (place) return <span className="text-xs text-fg-subtle">{place}</span>
-  if (thread.woke || ['working', 'attention', 'error'].includes(thread.status)) return <InboxStatusBadge thread={thread} hideDone />
+  if (thread.woke || inboxThreadAsks(thread) || ['working', 'attention', 'error'].includes(thread.status)) return <InboxStatusBadge thread={thread} hideDone />
   return <span className="text-xs tabular-nums text-fg-subtle">{shortAge(thread.lastActivityAt)}</span>
 }
 

@@ -1,6 +1,7 @@
 import type { OpenCodeTarget } from '@shared/types'
 import type { InboxChatService } from '../inbox/chat'
 import type { InboxStore } from '../inbox/store'
+import type { ThreadLinksService } from '../inbox/thread-links'
 import { serviceTargetKey } from '../opencode/service/discovery'
 import type { AgentTerminals } from './agent-terminals'
 import type { TerminalReferences } from './terminal-references'
@@ -21,6 +22,8 @@ export interface MdeMcpOptions {
   checkFolder(target: OpenCodeTarget, directory: string): Promise<{ directory: string; target: OpenCodeTarget }>
   /** Tells the window its projects changed. */
   foldersChanged(): void
+  /** What agents do with other threads. */
+  links: ThreadLinksService
   /** Opens agents' panes in the Inbox terminal. */
   terminals: AgentTerminals
   /** Inbox terminal panes the person put into messages, which agents may read. */
@@ -35,6 +38,11 @@ export async function startMdeMcp(options: MdeMcpOptions): Promise<McpListener |
     available: options.available,
     targetAllowed: (target) => options.platform === 'win32' ? target.kind === 'wsl' : target.kind === 'native',
     thread: (id) => store.get(id),
+    threads: () => store.list(),
+    links: options.links,
+    requests: (threadId) => chat.requests(threadId),
+    messages: (threadId) => chat.messages({ threadId }),
+    isCalling: (target, sessionId, tool) => chat.isCallingMdeTool(target, sessionId, tool),
     threadOfSession: (target, sessionId) => chat.threadOfSession(target, sessionId),
     folders: () => store.folders(),
     composer: () => store.composer(),
@@ -50,7 +58,9 @@ export async function startMdeMcp(options: MdeMcpOptions): Promise<McpListener |
     create: async (request, { parentId }) => {
       const before = store.folders().length
       try {
-        return await chat.create(request, { spawnedBy: parentId ? { threadId: parentId } : {} })
+        const thread = await chat.create(request, { spawnedBy: parentId ? { threadId: parentId } : {} })
+        if (parentId) options.links.spawned(parentId, thread.id)
+        return thread
       } finally {
         // A worktree thread adds the worktree as a project.
         if (store.folders().length !== before) options.foldersChanged()
@@ -70,16 +80,6 @@ export async function startMdeMcp(options: MdeMcpOptions): Promise<McpListener |
       return { command: outcome.command, directory: place.directory }
     },
     readTerminal: (ref, lines) => options.references.read(ref, lines),
-    chief: {
-      threads: () => store.list(),
-      folders: () => store.folders(),
-      requests: (threadId) => chat.requests(threadId),
-      messages: (threadId) => chat.messages({ threadId }),
-      isCalling: (threadId, tool) => chat.isCallingMdeTool(threadId, tool),
-      propose: (input) => chat.chief.propose(input),
-      note: (change) => chat.changeChiefNotes(change),
-      now: options.now,
-    },
     now: options.now,
   })
   try {

@@ -35,8 +35,8 @@ import { InboxRecorder } from './inbox/recorder'
 import { readThreadPreview } from './inbox/preview'
 import { SideChats } from './inbox/side-chats'
 import { ReviewHistory } from './inbox/review-history'
-import { InboxAutomations } from './inbox/automations'
-import { CHIEF_START_DELAY_MS } from './inbox/chief-watch'
+import { AUTOMATION_START_DELAY_MS, InboxAutomations } from './inbox/automations'
+import { ThreadLinksService } from './inbox/thread-links'
 import { InboxDraftStore } from './inbox/drafts'
 import { InboxChatService } from './inbox/chat'
 import { InboxWorktrees } from './inbox/worktree'
@@ -77,6 +77,7 @@ let inboxStore: InboxStore | null = null
 let inboxRecorder: InboxRecorder | null = null
 let inboxDrafts: InboxDraftStore | null = null
 let inboxAutomations: InboxAutomations | null = null
+let threadLinks: ThreadLinksService | null = null
 let inboxChat: InboxChatService | null = null
 let toolReviewerSettings: ToolReviewerSettingsStore | null = null
 let sandboxes: SandboxManager | null = null
@@ -136,6 +137,7 @@ async function prepareQuit(): Promise<void> {
   inboxChat?.stop()
   inboxRecorder?.dispose()
   inboxAutomations?.dispose()
+  threadLinks?.stop()
   sandboxes?.dispose()
   browser?.dispose()
   void mdeMcp?.close()
@@ -499,7 +501,7 @@ if (bridgeLaunch) {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(IpcEvents.inboxChanged, thread)
         }
-        inboxChat?.chiefWatch.changed()
+        threadLinks?.changed()
       }
     })
     // Snoozes that ran out while MDE was closed wake now; the rest on time, and on waking from sleep.
@@ -577,12 +579,6 @@ if (bridgeLaunch) {
       recorder: inboxRecorder,
       now: () => Date.now(),
       enabled: inboxEnabled,
-      home: async (target) => {
-        if (target.kind === 'sandbox') throw new Error('The chief of staff does not run in a sandbox.')
-        const home = await openCodeConfig.home(target)
-        if (!home) throw new Error('Could not find the home folder OpenCode runs in.')
-        return home
-      },
       ignored: readGitIgnoredPaths,
       send: (event) => {
         if (mainWindow && !mainWindow.isDestroyed()) {
@@ -625,6 +621,19 @@ if (bridgeLaunch) {
       void bridgeStandby.resume()
     }
     const agentTerminals = new AgentTerminals(db)
+    const links = threadLinks = new ThreadLinksService(db, {
+      threads: () => store.list(),
+      thread: (id) => store.get(id),
+      update: (id, change, news) => inboxRecorder?.updateLinks(id, change, news),
+      tell: (thread, note) => inboxChat!.tell(thread, note),
+      working: (id) => inboxRecorder?.markStatus(id, 'working'),
+      now: () => Date.now(),
+    })
+    // What waited when MDE last quit goes on, once OpenCode has had a moment to be found.
+    if (inboxEnabled()) {
+      links.start(AUTOMATION_START_DELAY_MS)
+      powerMonitor.on('resume', () => threadLinks?.changed())
+    }
     const terminalReferences = new TerminalReferences()
     // Agents can only start threads where the Inbox runs; elsewhere nothing listens and no token is made.
     mdeMcp = !inboxEnabled() ? null : await startMdeMcp({
@@ -640,6 +649,7 @@ if (bridgeLaunch) {
       foldersChanged: () => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.inboxFoldersChanged)
       },
+      links,
       terminals: agentTerminals,
       references: terminalReferences,
       now: () => Date.now(),
@@ -656,6 +666,12 @@ if (bridgeLaunch) {
           return status === 'working' || status === 'attention'
         },
         run: async (automation) => {
+          const thread = automation.continues ? store.get(automation.continues) : undefined
+          // One whose worktree was deleted can only be read, so the run begins a new thread, as the first did.
+          if (thread && thread.worktreeRemovedAt === undefined) {
+            await chat.send({ threadId: thread.id, text: automation.text, agent: automation.agent, model: automation.model }, { automation: true })
+            return store.get(thread.id) ?? thread
+          }
           const before = store.folders().length
           try {
             return await chat.create({
@@ -679,8 +695,6 @@ if (bridgeLaunch) {
       automations.start()
       powerMonitor.on('resume', () => inboxAutomations?.check())
     }
-    inboxChat.chiefWatch.start(CHIEF_START_DELAY_MS)
-    powerMonitor.on('resume', () => inboxChat?.chiefWatch.changed())
     // The MDE browser has its own session, so its pages share no cookies, storage or permissions with the window.
     browser = new MdeBrowser({
       session: session.fromPartition(BROWSER_PARTITION),
@@ -702,7 +716,7 @@ if (bridgeLaunch) {
       mainPage,
       ptyManager,
       titleBar,
-      { db, dataFolder, roamingFolder, recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, saveWindowSetting: (setting, value) => {
+      { db, dataFolder, roamingFolder, recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, threadLinks: links, terminalReferences, saveWindowSetting: (setting, value) => {
         windowSettings.save(setting, value)
         if (setting === THEME_SETTING) toastWindows.webContents()?.send(ToastWindowEvents.settings, value)
       }, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },

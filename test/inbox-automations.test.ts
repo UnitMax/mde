@@ -380,6 +380,25 @@ describe('InboxAutomations', () => {
     expect(await automations.runNow('aut_missing')).toBeNull()
   })
 
+  it('goes on in the thread of the first run when asked to, until it is changed to run somewhere else', async () => {
+    const { world, open } = setup()
+    const { automations } = open()
+    const saved = automations.save(request({ sameThread: true }))
+    await automations.runNow(saved.id)
+    expect(world.runs[0]).not.toHaveProperty('continues')
+    await automations.runNow(saved.id)
+    expect(world.runs[1]).toMatchObject({ sameThread: true, continues: 'ses_run1' })
+    const again = open().automations
+    again.load()
+    const [kept] = again.list()
+    expect(kept).toMatchObject({ continues: 'ses_run2' })
+    world.busy.add('ses_run2')
+    await expect(again.runNow(saved.id)).rejects.toThrow('still at work')
+    expect(again.save(request({ id: saved.id, sameThread: true, text: 'Other words' }))).toMatchObject({ continues: 'ses_run2' })
+    expect(again.save(request({ id: saved.id, sameThread: true, permissionMode: 'full' }))).not.toHaveProperty('continues')
+    expect(again.save(request({ id: saved.id }))).not.toHaveProperty('sameThread')
+  })
+
   it('counts a changed schedule from now, keeps the rest, and forgets a thread that left the Inbox', async () => {
     const { world, open } = setup(at(2026, 11, 16, 8))
     const { automations, tick, changes } = open()

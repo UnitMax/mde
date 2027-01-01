@@ -8,12 +8,7 @@ import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggest
 import type { InboxDraftStore } from './drafts'
 import { imageResponse, MAX_IMAGE_BYTES, readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
-import { CHIEF_BRIEF_PROMPT, CHIEF_NOTE, CHIEF_NOTES_ENTRY, CHIEF_ROLE_ENTRY, CHIEF_TITLE, CHIEF_TOPICS, CHIEF_WAKE_SOURCE, type ChiefMuteRequest, type ChiefNotesRequest, chiefNotesText, chiefPermissionRules, type ChiefStartRequest } from '@shared/chief'
-import { changeChiefNotes, cleanChiefNotes } from './chief-notes'
-import { parseReviewedChanges, reviewPrompt, reviewStart } from './chief-review'
 import { MDE_MCP_SERVER_NAME } from '@shared/mde-mcp'
-import { ChiefProposals } from './chief-proposals'
-import { CHIEF_MORNING_SHARE, ChiefWatch, localDay, type ChiefWake } from './chief-watch'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
 import type { SandboxStack } from '@shared/sandbox'
 import type {
@@ -134,6 +129,7 @@ import { isMentionablePath } from '@shared/file-mentions'
 import { SIDE_CHAT_SOURCE, sideChatTitle } from '@shared/side-chats'
 import { mentionAttachments, resolveFile } from './file-mentions'
 import { LiveActivityFeed } from './live-activity'
+import type { ThreadNote } from './thread-links'
 import type { InboxRecorder } from './recorder'
 import { SandboxStoppedError } from '../sandbox/stopped'
 import { InboxSearch } from './search'
@@ -205,9 +201,6 @@ export const TITLE_TIMEOUT_MS = 120_000
  */
 export const USAGE_TIMEOUT_MS = 180_000
 
-/** How long the chief of staff's start waits for the MDE MCP to connect: about 15 seconds. */
-const CHIEF_MCP_ATTEMPTS = 20
-const CHIEF_MCP_RETRY_MS = 750
 /** How long a call may take to show in OpenCode's own record of the session: about 3 seconds. */
 const CALLING_ATTEMPTS = 15
 const CALLING_RETRY_MS = 200
@@ -230,8 +223,6 @@ export interface InboxChatDependencies {
   onMcpServers?(target: OpenCodeTarget, directory: string, servers: readonly ChatMcpServer[]): void
   /** Whether the Inbox can be used on this platform (macOS, or Windows with WSL). */
   enabled(): boolean
-  /** The home directory where a target's OpenCode runs; the chief of staff works there. */
-  home?(target: OpenCodeTarget): Promise<string>
   now(): number
   createId?(): string
   /** Waits between agent list attempts; tests replace it. */
@@ -395,30 +386,7 @@ export class InboxChatService {
   /** Tells the live view, while it is open, of the tool calls of every thread. */
   private readonly live: LiveActivityFeed
 
-  private chiefStarting = false
-  /** What the chief of staff proposes, and the person's decisions on it. */
-  readonly chief: ChiefProposals
-  /** Wakes the chief of staff when there is something to tell. Started with the app. */
-  readonly chiefWatch: ChiefWatch
-
   constructor(private readonly dependencies: InboxChatDependencies) {
-    this.chiefWatch = new ChiefWatch({
-      threads: () => (dependencies.enabled() ? dependencies.store.list() : []),
-      wake: (chief, wake) => this.wakeChief(chief, wake),
-      tidy: (chief, share) => this.tidyChief(chief, share),
-      keep: (chief, chiefWatch) => { dependencies.recorder.updateChief(chief.id, { chiefWatch }) },
-      now: dependencies.now,
-    })
-    this.chief = new ChiefProposals({
-      store: dependencies.store,
-      recorder: dependencies.recorder,
-      branch: async (folder) => (await this.gitInfo({ folderId: folder.id })).branch,
-      create: (request, chiefId) => this.create(request, { spawnedBy: { threadId: chiefId } }),
-      reviewText: (thread, focus) => this.reviewText(thread, focus),
-      send: (request) => this.send(request),
-      now: dependencies.now,
-      ...(dependencies.createId ? { createId: dependencies.createId } : {}),
-    })
     this.reviews = dependencies.reviews ?? new ReviewHistory(null)
     this.live = new LiveActivityFeed({
       threadOf: (target, sessionId) => this.sessionOwner(target, sessionId),
@@ -535,7 +503,6 @@ export class InboxChatService {
     this.streams.stopAll()
     this.searcher.stop()
     this.hold.stop()
-    this.chiefWatch.stop()
     this.subagentParents.clear()
     this.subagentCalls.clear()
     this.sessionOwners.clear()
@@ -1015,209 +982,7 @@ export class InboxChatService {
     return boxed ? this.dependencies.sandboxes!.withThread(boxed.id, start) : start()
   }
 
-  /** Starts the chief of staff with its first briefing. There is one at a time; it goes when its thread is deleted. */
-  async startChief(request: ChiefStartRequest): Promise<InboxThread> {
-    this.assertEnabled()
-    if (this.chiefStarting || this.dependencies.store.list().some((thread) => thread.chief)) throw new Error('There already is a chief of staff.')
-    this.chiefStarting = true
-    try {
-      return await this.createChief(this.folder(request.folderId).target, request.model)
-    } finally {
-      this.chiefStarting = false
-    }
-  }
-
-  private async createChief(target: OpenCodeTarget, model: OpenCodeModelRef): Promise<InboxThread> {
-    if (!this.dependencies.home) throw new Error('The chief of staff is not available here.')
-    // Not in a project, whose instructions for coding agents and MCP servers would then be its own.
-    const directory = await this.dependencies.home(target)
-    await this.awaitMdeMcp(target, directory)
-    const created = parseCreatedSession(await this.dependencies.client.request(target, 'session.create', {
-      body: { agent: 'build', model: modelBody(model), location: { directory }, permissions: chiefPermissionRules() },
-    }))
-    try {
-      await this.instructChief(target, created.id, undefined)
-    } catch (error) {
-      await this.dependencies.client.request(target, 'session.remove', { params: { sessionID: created.id } }).catch(() => undefined)
-      throw error
-    }
-    const now = this.dependencies.now()
-    const thread = this.dependencies.recorder.recordChatThread({
-      id: created.id,
-      title: CHIEF_TITLE,
-      // The home directory is no project, so the folder is not kept.
-      folder: { id: `fld_${(this.dependencies.createId ?? randomUUID)()}`, name: CHIEF_TITLE, directory, target, createdAt: now, lastUsedAt: now },
-      model,
-      chief: true,
-    })
-    // It starts with a briefing, which is today's.
-    this.dependencies.recorder.updateChief(thread.id, { chiefWatch: { briefedOn: localDay(now) } })
-    try {
-      await this.dependencies.client.request(target, 'session.prompt', {
-        params: { sessionID: created.id }, body: await this.promptBody({ target, directory }, CHIEF_BRIEF_PROMPT, undefined),
-      })
-    } catch {
-      this.dependencies.recorder.markStatus(thread.id, 'idle')
-      await this.dependencies.drafts?.text(`thread:${thread.id}`, CHIEF_BRIEF_PROMPT).catch(() => undefined)
-      return { ...(this.dependencies.store.get(thread.id) ?? thread), sendError: 'Could not send the first message. It is in the box; try sending it again.' }
-    }
-    return this.dependencies.store.get(thread.id) ?? thread
-  }
-
-  /** Its role and notes, as instructions of its session; OpenCode does nothing when they are the same. */
-  private async instructChief(target: OpenCodeTarget, sessionID: string, notes: string | undefined): Promise<void> {
-    try {
-      for (const [key, value] of [[CHIEF_ROLE_ENTRY, CHIEF_NOTE], [CHIEF_NOTES_ENTRY, chiefNotesText(notes)]] as const) {
-        await this.dependencies.client.request(target, 'session.instructions.put', { params: { sessionID, key }, body: { value } })
-      }
-    } catch (error) {
-      // A route the service does not know answers 404 with no body; a missing session says so by name.
-      if (error instanceof OpenCodeServiceError && error.status === 404 && error.tag === undefined) {
-        throw new Error('This OpenCode is too old for the chief of staff. Update OpenCode and try again.')
-      }
-      throw error
-    }
-  }
-
-  /**
-   * Before each message to the chief of staff: its rules, role and notes as this MDE has them, so that one set up by an
-   * earlier version is up to date, and what the person decided on its proposals.
-   */
-  private async prepareChief(thread: InboxThread): Promise<void> {
-    const { client, recorder } = this.dependencies
-    const params = { sessionID: thread.id }
-    await client.request(thread.target, 'session.update', { params, body: { permissions: chiefPermissionRules() } })
-    await this.instructChief(thread.target, thread.id, this.dependencies.store.get(thread.id)?.chiefNotes)
-    const outcomes = this.dependencies.store.get(thread.id)?.outcomes ?? []
-    if (outcomes.length === 0) return
-    await client.request(thread.target, 'session.synthetic', {
-      params, body: { text: this.chief.outcomeNote(outcomes), description: outcomes.length === 1 ? 'Your decision on its proposal' : 'Your decisions on its proposals', resume: false },
-    })
-    // A decision made while this was on its way is told with the next message.
-    const told = new Set(outcomes.map((outcome) => outcome.id))
-    recorder.updateChief(thread.id, { outcomes: this.dependencies.store.get(thread.id)?.outcomes?.filter((outcome) => !told.has(outcome.id)) })
-  }
-
-  /** A turn of the chief of staff that MDE asks for, not the person. */
-  private async wakeChief(chief: InboxThread, wake: ChiefWake): Promise<void> {
-    this.assertEnabled()
-    this.streams.ensure(chief.target)
-    await this.prepareChief(chief)
-    // Today starts from the notes. OpenCode shortens first and then takes the message; without that it goes on as it is.
-    if (wake.fresh) await this.shortenChief(chief, CHIEF_MORNING_SHARE).catch(() => false)
-    await this.dependencies.client.request(chief.target, 'session.synthetic', {
-      params: { sessionID: chief.id }, body: { text: wake.text, description: wake.description, metadata: { source: CHIEF_WAKE_SOURCE }, resume: true },
-    })
-    // What the person muted, or approved, while this was on its way stays.
-    const now = this.dependencies.store.get(chief.id)?.chiefWatch
-    const added = (now?.follows ?? []).filter((item) => !chief.chiefWatch?.follows?.some((old) => old.threadId === item.threadId && old.at === item.at))
-    this.dependencies.recorder.updateChief(chief.id, {
-      chiefWatch: { ...wake.state, muted: now?.muted, follows: [...(wake.state.follows ?? []), ...added] },
-      chiefQuiet: wake.quiet ? true : undefined,
-    })
-    this.dependencies.recorder.markStatus(chief.id, 'working')
-  }
-
-  /** Has OpenCode shorten the chief's conversation when it fills more than this share of its model's context. */
-  private async shortenChief(chief: InboxThread, share: number): Promise<boolean> {
-    const params = { sessionID: chief.id }
-    const answer = await this.dependencies.client.request(chief.target, 'session.contextUsage', { params }) as
-      { data?: { estimatedTotal?: unknown; window?: { limit?: unknown } } } | null
-    const [used, limit] = [answer?.data?.estimatedTotal, answer?.data?.window?.limit]
-    if (typeof used !== 'number' || typeof limit !== 'number' || !(limit > 0) || used < limit * share) return false
-    await this.dependencies.client.request(chief.target, 'session.compact', { params, body: {} })
-    return true
-  }
-
-  /** The same while nobody waits for it, so that OpenCode need not do it in the middle of an answer. It is no news. */
-  private async tidyChief(chief: InboxThread, share: number): Promise<boolean> {
-    this.assertEnabled()
-    this.streams.ensure(chief.target)
-    await this.instructChief(chief.target, chief.id, chief.chiefNotes)
-    this.dependencies.recorder.setTidying(chief.id, true)
-    const asked = await this.shortenChief(chief, share).catch(() => false)
-    if (!asked) this.dependencies.recorder.setTidying(chief.id, false)
-    return asked
-  }
-
-  private chiefThread(): InboxThread | undefined {
-    return this.dependencies.store.list().find((thread) => thread.chief)
-  }
-
-  /** The chief changes its notes; it has the new ones in this answer, and in its instructions from its next turn. */
-  changeChiefNotes(change: { add?: string; remove?: string }): string {
-    const chief = this.chiefThread()
-    if (!chief) throw new Error('There is no chief of staff.')
-    const notes = changeChiefNotes(chief.chiefNotes ?? '', change)
-    this.dependencies.recorder.updateChief(chief.id, { chiefNotes: notes })
-    return notes
-  }
-
-  /** The person changes them. */
-  saveChiefNotes({ notes, base }: ChiefNotesRequest): InboxThread | null {
-    const chief = this.chiefThread()
-    if (!chief) return null
-    if ((chief.chiefNotes ?? '') !== base) throw new Error('The chief of staff changed its notes in the meantime.')
-    return this.dependencies.recorder.updateChief(chief.id, { chiefNotes: cleanChiefNotes(notes) })
-  }
-
-  /** What a reviewer of this thread is told. The changes are those of the messages in sight. */
-  private async reviewText(thread: InboxThread, focus: string): Promise<string> {
-    const page = await this.messages({ threadId: thread.id })
-    const from = reviewStart(page)
-    const to = page.messages.filter((message) => message.kind === 'user').at(-1)?.id
-    const changes = from && to
-      ? await this.dependencies.client.request(thread.target, 'session.diff', { params: { sessionID: thread.id }, query: { from, ...(to !== from ? { to } : {}), context: '5' } })
-        .then(parseReviewedChanges, () => null)
-      : null
-    return reviewPrompt(focus, page, changes)
-  }
-
-  /** What the chief of staff may write about without being asked. */
-  muteChief(request: ChiefMuteRequest): InboxThread | null {
-    const chief = this.chiefThread()
-    if (!chief) return null
-    return this.dependencies.recorder.updateChief(chief.id, {
-      chiefWatch: { ...chief.chiefWatch, muted: CHIEF_TOPICS.filter((topic) => request.muted.includes(topic)) },
-    })
-  }
-
-  /** Waits for OpenCode to connect the MDE MCP, which takes a moment after it was installed or a folder is first used. */
-  private async awaitMdeMcp(target: OpenCodeTarget, directory: string): Promise<void> {
-    for (let attempt = 1; ; attempt += 1) {
-      const { servers } = await this.loadMcp({ target, directory }, `${serviceTargetKey(target)}\n${directory}`)
-      const server = servers.find((item) => item.name === MDE_MCP_SERVER_NAME)
-      if (server?.status === 'connected') return
-      if (attempt >= CHIEF_MCP_ATTEMPTS) {
-        throw new Error(server
-          ? 'OpenCode has not connected the MDE MCP server, which the chief of staff needs. Look at it in Settings → MCP server, then try again.'
-          : 'OpenCode does not have the MDE MCP server yet, which the chief of staff needs. Install it and try again in a moment.')
-      }
-      await this.pause(CHIEF_MCP_RETRY_MS)
-    }
-  }
-
-  /**
-   * Whether OpenCode shows this session calling this tool of the MDE MCP right now. A call names its session itself, so
-   * a program with the bridge's token could name any; what it cannot do that way is make OpenCode show the call.
-   */
-  async isCallingMdeTool(threadId: string, tool: string): Promise<boolean> {
-    const thread = this.thread(threadId)
-    for (let attempt = 1; ; attempt += 1) {
-      const page = parseMessagesPage(await this.dependencies.client.request(thread.target, 'session.message.list', {
-        params: { sessionID: threadId }, query: { order: 'desc', limit: '5' },
-      }), true, 5, this.dependencies.thumbnail)
-      const calling = page.messages.some((message) => message.kind === 'assistant' && message.parts.some((part) =>
-        part.kind === 'tool' && part.status === 'running' && (
-          part.name === `${MDE_MCP_SERVER_NAME}_${tool}` ||
-          // Code Mode: the script is the tool, and lists what it calls.
-          part.calls?.some((call) => call.tool === `${MDE_MCP_SERVER_NAME}.${tool}` && call.status === 'running'))))
-      // The call can reach MDE a moment before OpenCode has written it down.
-      if (calling || attempt >= CALLING_ATTEMPTS) return calling
-      await this.pause(CALLING_RETRY_MS)
-    }
-  }
-
+  /** Whether a folder is a Git repository, its current branch, and the branches a worktree can start from. */
   async gitInfo(request: InboxGitInfoRequest): Promise<InboxGitInfo> {
     this.assertEnabled()
     const folder = this.folder(request.folderId)
@@ -1467,31 +1232,56 @@ export class InboxChatService {
   /**
    * Sends a message to a thread. Returns the message as OpenCode took it, which is how the reader learns,
    * when the agent was busy, that it is being held; null when OpenCode's answer cannot be read.
+   * An automation's message leaves what the person has written and last chosen as it is.
    */
-  async send(request: ChatSendRequest): Promise<ChatPendingMessage | null> {
+  async send(request: ChatSendRequest, { automation = false } = {}): Promise<ChatPendingMessage | null> {
     this.assertEnabled()
     const thread = this.liveThread(request.threadId)
     const text = this.promptText(request.text, request.attachmentIds)
     const files = request.attachmentIds?.length ? await this.dependencies.drafts?.files(`thread:${thread.id}`, request.attachmentIds, request.draftRevision) : undefined
     await this.wake(thread)
     this.streams.ensure(thread.target)
-    if (thread.chief) {
-      await this.prepareChief(thread)
-      // Asked by the person, its answer is told like any thread's.
-      this.dependencies.recorder.updateChief(thread.id, { chiefQuiet: undefined })
-    }
-    await this.applyChoice(thread, request)
+    await this.applyChoice(thread, request, !automation)
     const answer = await this.dependencies.client.request(thread.target, 'session.prompt', {
       params: { sessionID: thread.id },
       body: { ...await this.promptBody(thread, text, files), ...(request.delivery ? { delivery: request.delivery } : {}) },
     })
-    if (!request.keepDraft) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
+    if (!automation) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
+    this.dependencies.recorder.personWrote(thread.id)
     this.dependencies.recorder.markStatus(thread.id, 'working')
     return parsePromptAnswer(answer, this.dependencies.thumbnail)
   }
 
+  /** Writes something into a thread that the person did not type, for another thread. Without `resume` its agent reads it at its next turn. */
+  async tell(thread: InboxThread, note: ThreadNote): Promise<void> {
+    this.assertEnabled()
+    this.streams.ensure(thread.target)
+    await this.dependencies.client.request(thread.target, 'session.synthetic', { params: { sessionID: thread.id }, body: note })
+  }
+
+  /**
+   * Whether OpenCode shows this session calling this tool of the MDE MCP right now. A call names its session itself, so
+   * a program with the bridge's token could name any; what it cannot do that way is make OpenCode show the call.
+   */
+  async isCallingMdeTool(target: OpenCodeTarget, sessionId: string, tool: string): Promise<boolean> {
+    for (let attempt = 1; ; attempt += 1) {
+      const page = parseMessagesPage(await this.dependencies.client.request(target, 'session.message.list', {
+        params: { sessionID: sessionId }, query: { order: 'desc', limit: '5' },
+      }), true, 5, this.dependencies.thumbnail)
+      const calling = page.messages.some((message) => message.kind === 'assistant' && message.parts.some((part) =>
+        part.kind === 'tool' && part.status === 'running' && (
+          part.name === `${MDE_MCP_SERVER_NAME}_${tool}` ||
+          // Code Mode: the script is the tool. OpenCode writes down what it called only once it is over, so while it
+          // runs there is its code to go by.
+          (part.name === 'execute' && new RegExp(`\\b${tool}\\b`).test(part.input)))))
+      // The call can reach MDE a moment before OpenCode has written it down.
+      if (calling || attempt >= CALLING_ATTEMPTS) return calling
+      await this.pause(CALLING_RETRY_MS)
+    }
+  }
+
   /** Switches the thread to the agent and model the composer shows, when it shows others, and remembers them for the next thread. */
-  private async applyChoice(thread: InboxThread, choice: { agent?: string; model?: OpenCodeModelRef }): Promise<void> {
+  private async applyChoice(thread: InboxThread, choice: { agent?: string; model?: OpenCodeModelRef }, remember = true): Promise<void> {
     if (choice.agent === undefined && choice.model === undefined) return
     const session = parseSessionInfo(await this.dependencies.client.request(thread.target, 'session.get', {
       params: { sessionID: thread.id },
@@ -1507,7 +1297,7 @@ export class InboxChatService {
         params: { sessionID: thread.id }, body: { model: modelBody(choice.model) },
       })
     }
-    this.dependencies.store.setComposer(rememberChoice(this.dependencies.store.composer(), thread.target.kind === 'sandbox', choice))
+    if (remember) this.dependencies.store.setComposer(rememberChoice(this.dependencies.store.composer(), thread.target.kind === 'sandbox', choice))
   }
 
   /**
@@ -1714,6 +1504,7 @@ export class InboxChatService {
 
   async interrupt(threadId: string): Promise<void> {
     const thread = this.thread(threadId)
+    this.dependencies.recorder.personStopped(thread.id)
     await this.dependencies.client.request(thread.target, 'session.interrupt', { params: { sessionID: thread.id } })
   }
 
@@ -1788,7 +1579,6 @@ export class InboxChatService {
   async fork(request: ChatForkRequest): Promise<ChatForkResult> {
     this.assertEnabled()
     const source = this.liveThread(request.threadId)
-    if (source.chief) throw new Error('The chief of staff cannot be forked.')
     if (source.target.kind === 'sandbox') {
       const sandboxes = this.dependencies.sandboxes
       if (!sandboxes) throw new Error('Sandboxes are not available here.')
@@ -1874,8 +1664,6 @@ export class InboxChatService {
     this.assertEnabled()
     if (!isThreadPermissionMode(request.mode)) throw new Error('Choose a permission mode.')
     const thread = this.liveThread(request.threadId)
-    // A mode replaces the session's rules, which are what holds it to reading.
-    if (thread.chief) throw new Error('The chief of staff’s permissions cannot be changed.')
     if (thread.target.kind === 'sandbox' && request.mode === 'reviewed') await this.assertSandboxReviewer()
     this.streams.ensure(thread.target)
     const leaving = request.mode !== 'reviewed'

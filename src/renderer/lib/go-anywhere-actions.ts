@@ -1,12 +1,11 @@
 import {
-  Activity, AlarmClock, AlarmClockOff, ArrowLeft, ArrowRight, Bot, Box, CalendarClock, ChartColumn, ClipboardList, Code, FileDiff, FileSearch, Folder,
-  FolderCog, FolderOpen, GitFork, GitGraph, Globe, Inbox, ListTodo, MailOpen, NotebookPen, MessageCircleQuestionMark, PanelLeftClose, PanelLeftOpen,
+  Activity, AlarmClock, AlarmClockOff, ArrowLeft, ArrowRight, Box, CalendarClock, ChartColumn, Code, FileDiff, FileSearch, Folder,
+  FolderCog, FolderOpen, GitFork, GitGraph, Globe, Inbox, ListTodo, MailOpen, MessageCircleQuestionMark, PanelLeftClose, PanelLeftOpen,
   PanelRightClose, PanelRightOpen, PenLine, Pin, PinOff, RefreshCw, Search, Settings2, SquareParking, SquarePen, SquareTerminal, type LucideIcon,
 } from 'lucide-react'
 import type { ShortcutId } from '@shared/shortcuts'
 import type { InboxFolder, InboxThread } from '@shared/types'
 import { toggleTerminal } from '@/components/inbox/TerminalOverlay'
-import { briefMe, chiefThread, openChief } from '@/lib/chief'
 import { inboxProjects, inboxSnoozeOptions, isInboxThreadSnoozed, isInboxThreadUnread } from '@/lib/inbox'
 import { focusComposer, newThread } from '@/lib/inbox-navigation'
 import { useInboxAutomations } from '@/store/inbox-automations'
@@ -40,22 +39,14 @@ export interface GoAction {
   run: () => void | Promise<unknown>
 }
 
-export function showSidebar(tab: 'files' | 'browser' | 'changes' | 'needs'): void {
+function showSidebar(tab: 'files' | 'browser' | 'changes'): void {
   useTerminalPlace.getState().uncover()
   useInboxChanges.getState().setTab(tab)
   if (useWorkspace.getState().fileTreeCollapsed || panelSqueezedOut(useInboxRoom.getState())) toggleInboxSidebar()
 }
 
 /** What can be done to the open thread. */
-const CHIEF_ACTIONS = new Set(['find', 'rename', 'unread'])
-
 export function threadActions(thread: InboxThread, rename: () => void): GoAction[] {
-  const actions = allThreadActions(thread, rename)
-  // The chief of staff has no project, and its place in the list is fixed.
-  return thread.chief ? actions.filter((action) => CHIEF_ACTIONS.has(action.id)) : actions
-}
-
-function allThreadActions(thread: InboxThread, rename: () => void): GoAction[] {
   const workspace = useWorkspace.getState()
   const changes = useInboxChanges.getState()
   const checkout = changes.entries[inboxChangesKey(thread.id)]?.value
@@ -136,9 +127,6 @@ export function appActions({ locked, thread, goToFile }: { locked: boolean; thre
     ...(goToFile ? [{ id: 'go-to-file', title: 'Go to file…', keywords: 'open find', icon: FileSearch, shortcut: 'go-to-file' as const, run: goToFile }] : []),
     terminal,
     todo,
-    { id: 'needs-you', title: 'Needs you', keywords: 'waiting questions permissions failed finished unread sidebar', icon: Inbox, run: () => showSidebar('needs') },
-    { id: 'chief', title: 'Chief of staff', keywords: 'overview assistant orchestrate all threads', icon: Bot, run: openChief },
-    ...(chiefThread() ? [{ id: 'chief-brief', title: 'Brief me', keywords: 'chief of staff briefing overview status report', icon: ClipboardList, run: briefMe }, { id: 'chief-notes', title: 'Notes of the chief of staff', keywords: 'memory remember preferences priorities', icon: NotebookPen, run: () => useInboxDialogs.getState().setChiefNotes(true) }] : []),
     { id: 'files', title: 'Files', keywords: 'tree folder sidebar', icon: Folder, run: () => showSidebar('files') },
     ...(useInboxBrowser.getState().state.enabled ? [{ id: 'browser', title: 'Browser', keywords: 'web page localhost sidebar', icon: Globe, run: () => showSidebar('browser') }] : []),
     ...(thread ? [{ id: 'side-chats', title: 'Side chats', keywords: 'btw question sidebar', icon: MessageCircleQuestionMark, run: () => useSideChats.getState().show(thread.id) }] : []),

@@ -4,14 +4,14 @@ import { Markdown } from '@tiptap/markdown'
 import { Table, TableKit } from '@tiptap/extension-table'
 import { OrderedList, TaskItem, TaskList } from '@tiptap/extension-list'
 import type { MarkdownTokenizer } from '@tiptap/core'
-import { THREAD_LINK_SCHEME } from '@shared/chief'
+import { THREAD_LINK_SCHEME } from '@shared/thread-links'
 import { FencedCodeBlock } from '@/lib/fenced-code-block'
 import { MathBlock, MathInline } from '@/lib/math-markdown'
 import { MermaidCodeBlock } from '@/lib/mermaid-code-block'
 
 const starterKitOptions = { link: { openOnClick: false } }
 
-/** The thread a link of the chief of staff's names. It only ever opens a thread that is in the Inbox. */
+/** The thread a link of an agent's names. It only ever opens a thread that is in the Inbox. */
 export function linkedThread(url: string): string | null {
   return url.startsWith(THREAD_LINK_SCHEME) ? /^ses_[A-Za-z0-9_-]{1,200}$/.exec(url.slice(THREAD_LINK_SCHEME.length))?.[0] ?? null : null
 }

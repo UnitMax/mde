@@ -1,4 +1,5 @@
 import type { InboxThread } from '@shared/types'
+import { inboxThreadAsks } from './inbox'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useToasts } from '@/store/toasts'
 import { useWorkspace } from '@/store/workspace'
@@ -45,7 +46,7 @@ export function startToasts(): () => void {
           useToasts.getState().retitle(threadToastKey(thread.id), threadDisplayTitle(thread))
         }
         // Answered in the conversation or elsewhere: a toast that still asks would be out of date.
-        if (!toast && previous.status === 'attention' && thread.status !== 'attention') withdrawRequest(threadToastKey(thread.id))
+        if (!toast && ((previous.status === 'attention' && thread.status !== 'attention') || (inboxThreadAsks(previous) && !inboxThreadAsks(thread)))) withdrawRequest(threadToastKey(thread.id))
         continue
       }
       const parentId = thread.spawnedBy?.threadId

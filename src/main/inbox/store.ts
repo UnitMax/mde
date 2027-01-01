@@ -1,4 +1,3 @@
-import { CHIEF_NOTES_LIMIT, CHIEF_OUTCOME_LIMIT, CHIEF_PROPOSAL_LIMIT, CHIEF_PROPOSAL_TEXT_LIMIT, CHIEF_TOPICS, type ChiefFollow, type ChiefOutcome, type ChiefProposal, type ChiefWatchState } from '@shared/chief'
 import type {
   InboxSandbox,
   InboxComposerChoice,
@@ -14,7 +13,12 @@ import { INBOX_PREVIEW_MAX_LENGTH } from '@shared/types'
 import { normalizeInboxFolderIcon } from '@shared/inbox-folder-icons'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { isAutomationId } from '@shared/automations'
+import { PROMPT_CONTROL_CHARACTERS } from '@shared/prompt-text'
 import { isSandboxStack } from '@shared/sandbox'
+import {
+  isThreadAskId, THREAD_ASKS_LIMIT, THREAD_MAIL_LIMIT, THREAD_MESSAGE_LIMIT, THREAD_READS_LIMIT, THREAD_WATCH_LIMIT,
+  type ThreadAsk, type ThreadLinks, type ThreadMail, type ThreadStop, type ThreadWatch,
+} from '@shared/thread-links'
 import { parsed, type Database } from '../store/database'
 
 /** Oldest threads (by last activity) are dropped beyond this many. */
@@ -125,6 +129,8 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
   if (!isInboxFolderId(record.folderId)) return null
   const worktree = validateWorktree(record.worktree)
   const spawnedBy = validateSpawnedBy(record.spawnedBy)
+  // A sandbox's agent has nothing to do with other threads.
+  const links = target.kind === 'sandbox' ? null : validateThreadLinks(record.links)
   return {
     id: record.id,
     title: record.title,
@@ -147,7 +153,6 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
     // Only a pointer for the header, so a bad one is dropped instead of losing the thread.
     ...(isInboxThreadId(record.forkedFrom) ? { forkedFrom: record.forkedFrom } : {}),
     ...(spawnedBy ? { spawnedBy } : {}),
-    ...(record.chief === true && target.kind !== 'sandbox' ? { chief: true as const, ...validateChief(record) } : {}),
     ...(isAutomationId(record.automationId) ? { automationId: record.automationId } : {}),
     // Without its record the thread still works; only removing its worktree from the Inbox is lost.
     ...(worktree ? { worktree } : {}),
@@ -156,55 +161,62 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
     // Only the mark the chip shows: OpenCode keeps the rules themselves, so a bad one is dropped and the chip says Default.
     ...(isThreadPermissionMode(record.permissionMode) && record.permissionMode !== 'default' ? { permissionMode: record.permissionMode } : {}),
     // Only shown in the list, and read again after the next turn, so a bad one is dropped.
-    ...(text(record.preview, INBOX_PREVIEW_MAX_LENGTH) ? { preview: record.preview } : {})
+    ...(text(record.preview, INBOX_PREVIEW_MAX_LENGTH) ? { preview: record.preview } : {}),
+    ...(links ? { links } : {})
   }
 }
 
-/** What waits for the person's approval is carried out from this record, so anything that is not whole is dropped. */
-function validateChief(record: Record<string, unknown>): Pick<InboxThread, 'proposals' | 'outcomes' | 'chiefNotes' | 'chiefReviewer' | 'chiefWatch' | 'chiefQuiet'> {
-  const list = (value: unknown): Record<string, unknown>[] =>
-    Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : []
-  const proposals = list(record.proposals).flatMap((item): ChiefProposal[] => {
-    if (!text(item.id, 64) || !timestamp(item.at) || typeof item.text !== 'string' || !item.text.trim() || item.text.length > CHIEF_PROPOSAL_TEXT_LIMIT) return []
-    const head = { id: item.id, text: item.text, at: item.at }
-    if (item.kind === 'message') return isInboxThreadId(item.threadId) ? [{ ...head, kind: 'message', threadId: item.threadId }] : []
-    const model = validateModel(item.model)
-    if (item.kind === 'review') return isInboxThreadId(item.threadId) ? [{ ...head, kind: 'review', threadId: item.threadId, ...(model ? { model } : {}) }] : []
-    if (item.kind !== 'start' || !model || !isInboxFolderId(item.folderId) || !isChatAgentId(item.agent)) return []
-    if (item.permissionMode !== undefined && !isThreadPermissionMode(item.permissionMode)) return []
-    // Without its branch it would start in the folder itself, which is not what was proposed.
-    if (item.base !== undefined && !text(item.base, INBOX_SHORT_TEXT_MAX_LENGTH)) return []
-    return [{ ...head, kind: 'start', folderId: item.folderId, agent: item.agent, model, ...(item.base !== undefined ? { base: item.base } : {}), ...(item.permissionMode !== undefined ? { permissionMode: item.permissionMode } : {}) }]
-  }).slice(0, CHIEF_PROPOSAL_LIMIT)
-  const outcomes = list(record.outcomes).flatMap((item): ChiefOutcome[] => {
-    const { id, kind, decision, at } = item
-    if (!text(id, 64) || !timestamp(at) || (kind !== 'start' && kind !== 'message' && kind !== 'review') || (decision !== 'approved' && decision !== 'rejected')) return []
-    return [{
-      id, kind, decision, at,
-      ...(isInboxFolderId(item.folderId) ? { folderId: item.folderId } : {}),
-      ...(isInboxThreadId(item.threadId) ? { threadId: item.threadId } : {}),
-      ...(isInboxThreadId(item.reviewOf) ? { reviewOf: item.reviewOf } : {}),
-      ...(item.edited === true ? { edited: true as const } : {}),
-    }]
-  }).slice(-CHIEF_OUTCOME_LIMIT)
-  const reviewer = validateModel(record.chiefReviewer)
-  const watch = list([record.chiefWatch])[0]
-  const follows = (value: unknown): ChiefFollow[] =>
-    list(value).flatMap(({ threadId, at }) => (isInboxThreadId(threadId) && timestamp(at) ? [{ threadId, at }] : [])).slice(-200)
-  const chiefWatch: ChiefWatchState | undefined = watch && {
-    follows: follows(watch.follows),
-    told: follows(watch.told),
-    ...(typeof watch.briefedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(watch.briefedOn) ? { briefedOn: watch.briefedOn } : {}),
-    muted: CHIEF_TOPICS.filter((topic) => Array.isArray(watch.muted) && watch.muted.includes(topic)),
+const THREAD_STOPS: readonly ThreadStop[] = ['finished', 'failed', 'asks', 'stopped', 'deleted']
+
+/** What agents asked of other threads, and what waits for this one. Anything malformed is left out, never approved. */
+function validateThreadLinks(raw: unknown): ThreadLinks | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  const each = <T>(value: unknown, limit: number, read: (item: Record<string, unknown>) => T | null): T[] =>
+    (Array.isArray(value) ? value : []).slice(0, limit).flatMap((item) => {
+      const result = item && typeof item === 'object' && !Array.isArray(item) ? read(item as Record<string, unknown>) : null
+      return result === null ? [] : [result]
+    })
+  const head = (item: Record<string, unknown>): { id: string; at: number; threadId: string } | null =>
+    isThreadAskId(item.id) && timestamp(item.at) && isInboxThreadId(item.threadId) ? { id: item.id, at: item.at, threadId: item.threadId } : null
+  const said = (value: unknown): value is string =>
+    typeof value === 'string' && value.trim().length > 0 && value.length <= THREAD_MESSAGE_LIMIT && !PROMPT_CONTROL_CHARACTERS.test(value)
+  const count = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
+  const asks = each(record.asks, THREAD_ASKS_LIMIT, (item): ThreadAsk | null => {
+    const base = head(item)
+    if (!base) return null
+    if (item.kind === 'read') return { kind: 'read', ...base }
+    if (item.kind !== 'message' || !said(item.text)) return null
+    return {
+      kind: 'message', ...base, text: item.text, ...(item.notify === true ? { notify: true } : {}),
+      // Any reason keeps it from being approved for an hour.
+      ...(item.always !== undefined ? { always: item.always === 'chain' ? 'chain' : 'permissions' } : {}),
+    }
+  })
+  const mail = each(record.mail, THREAD_MAIL_LIMIT * 2, (item): ThreadMail | null => {
+    const base = head(item)
+    if (!base || !text(item.title, INBOX_TITLE_MAX_LENGTH)) return null
+    const titled = { ...base, title: item.title }
+    if (item.kind === 'answer') {
+      return (item.about === 'read' || item.about === 'message') && typeof item.allowed === 'boolean' ? { kind: 'answer', ...titled, about: item.about, allowed: item.allowed } : null
+    }
+    if (!count(item.hops)) return null
+    if (item.kind === 'stop') return THREAD_STOPS.includes(item.state as ThreadStop) ? { kind: 'stop', ...titled, state: item.state as ThreadStop, hops: item.hops } : null
+    return item.kind === 'message' && said(item.text)
+      ? { kind: 'message', ...titled, text: item.text, hops: item.hops, ...(item.notify === true ? { notify: true } : {}) } : null
+  })
+  const watches = each(record.watches, THREAD_WATCH_LIMIT, (item): ThreadWatch | null =>
+    isInboxThreadId(item.threadId) && timestamp(item.at) ? { threadId: item.threadId, at: item.at } : null)
+  const reads = record.reads === 'all' ? 'all' as const : Array.isArray(record.reads) ? record.reads.filter(isInboxThreadId).slice(-THREAD_READS_LIMIT) : []
+  const links: ThreadLinks = {
+    ...(asks.length ? { asks } : {}),
+    ...(reads.length ? { reads } : {}),
+    ...(watches.length ? { watches } : {}),
+    ...(mail.length ? { mail } : {}),
+    ...(count(record.hops) && record.hops > 0 ? { hops: record.hops } : {}),
+    ...(record.held === true && mail.length ? { held: true } : {}),
   }
-  return {
-    ...(chiefWatch ? { chiefWatch } : {}),
-    ...(record.chiefQuiet === true ? { chiefQuiet: true as const } : {}),
-    ...(proposals.length ? { proposals } : {}),
-    ...(outcomes.length ? { outcomes } : {}),
-    ...(typeof record.chiefNotes === 'string' && record.chiefNotes && record.chiefNotes.length <= CHIEF_NOTES_LIMIT ? { chiefNotes: record.chiefNotes } : {}),
-    ...(reviewer ? { chiefReviewer: reviewer } : {}),
-  }
+  return Object.keys(links).length ? links : null
 }
 
 /** Only a pointer for the header too; a parent id that is not one is dropped and the thread stays marked. */

@@ -90,6 +90,7 @@ export function NewAutomation({ draft, onChange, escape, first, onCreated }: {
       model,
       ...(draft.permissionMode && draft.permissionMode !== 'default' ? { permissionMode: draft.permissionMode } : {}),
       ...(draft.worktree ? { worktree: draft.worktree } : {}),
+      ...(draft.sameThread ? { sameThread: draft.sameThread } : {}),
       schedule: schedule.schedule,
     })
       .then(onCreated, (reason: unknown) => setError(ipcErrorMessage(reason, 'Could not save the automation.')))
@@ -99,7 +100,7 @@ export function NewAutomation({ draft, onChange, escape, first, onCreated }: {
   return (
     <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 pb-5 pt-5" data-testid={first ? 'inbox-automations-empty' : 'automation-new'}>
       <h2 className="pr-9 text-[17px] font-semibold tracking-[-0.01em] text-fg">New automation</h2>
-      <p className="pr-9 pt-0.5 text-[13px] text-fg-muted">A message that starts a new thread on a schedule, while MDE is open.</p>
+      <p className="pr-9 pt-0.5 text-[13px] text-fg-muted">A message that goes to an agent on a schedule, while MDE is open.</p>
       {!folder ? (
         <p className="mt-4 text-[13px] text-fg-muted">Add a project to the Inbox first: every run works in one.</p>
       ) : (
@@ -117,7 +118,7 @@ export function NewAutomation({ draft, onChange, escape, first, onCreated }: {
           />
           <div className="mt-3">
             <AutomationSentence
-              setup={{ folderId: folder.id, agent, model, schedule: lastSchedule.current, ...(draft.permissionMode ? { permissionMode: draft.permissionMode } : {}), ...(draft.worktree ? { worktree: draft.worktree } : {}) }}
+              setup={{ folderId: folder.id, agent, model, schedule: lastSchedule.current, ...(draft.permissionMode ? { permissionMode: draft.permissionMode } : {}), ...(draft.worktree ? { worktree: draft.worktree } : {}), ...(draft.sameThread ? { sameThread: draft.sameThread } : {}) }}
               scheduleOpen={scheduling}
               onToggleSchedule={() => setScheduling(!scheduling)}
               onChange={({ schedule: _schedule, agent: nextAgent, ...patch }) => onChange({ ...draft, folderId: folder.id, ...patch, ...(nextAgent ? { agent: nextAgent } : {}) })}

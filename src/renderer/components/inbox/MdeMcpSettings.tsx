@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import type { OpenCodeConfigTarget } from '@shared/opencode-config'
 import type { MdeMcpStatus, MdeMcpTerminalCommands, MdeMcpTerminalSettings } from '@shared/mde-mcp'
+import type { ThreadMessageMode, ThreadMessageSettings } from '@shared/thread-links'
 import { SettingRow, SettingsGroup } from '@/components/settings/settings-ui'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -10,7 +11,7 @@ import { useWorkspace } from '@/store/workspace'
 
 const STATE_TEXT: Record<MdeMcpStatus['state'], string> = {
   missing: 'Not installed.',
-  installed: 'Installed. Agents can start threads with tools.mde.create_thread and open terminals with tools.mde.open_terminal.',
+  installed: 'Installed. Agents can start threads, read and write to other threads once you allow it, and open terminals.',
   outdated: 'Installed for another copy of MDE, or changed by hand. Update it to point at this one.',
 }
 
@@ -134,6 +135,9 @@ export function MdeMcpSettings(): JSX.Element {
       <SettingsGroup title="Terminals agents open">
         <AgentTerminalCommandsSetting />
       </SettingsGroup>
+      <SettingsGroup title="Agents and other threads">
+        <ThreadMessagesSetting />
+      </SettingsGroup>
     </>
   )
 }
@@ -198,6 +202,68 @@ function AgentTerminalCommandsSetting(): JSX.Element {
         <p className="mt-1 flex items-center gap-2 text-[11px] text-fg-muted" data-testid="mde-mcp-terminal-allowed">
           Commands run without asking until {until}.
           <Button type="button" variant="ghost" size="sm" onClick={() => void change({ commands: settings.commands, allowedUntil: null })}>
+            Ask again now
+          </Button>
+        </p>
+      )}
+      {error && <p className="mt-1 text-[11px] text-danger">{error}</p>}
+    </SettingRow>
+  )
+}
+
+const MESSAGE_CHOICES: Record<ThreadMessageMode, string> = {
+  ask: 'Ask me first',
+  send: 'Send without asking',
+}
+
+/** Whether a message an agent writes to another thread is sent at once or waits on a card in the sender's thread. */
+function ThreadMessagesSetting(): JSX.Element {
+  const [settings, setSettings] = useState<ThreadMessageSettings | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let live = true
+    window.api.mdeMcp.threadSettings()
+      .then((value) => { if (live) setSettings(value) })
+      .catch((failure: unknown) => { if (live) setError(ipcErrorMessage(failure, 'MDE could not read this setting.')) })
+    return () => { live = false }
+  }, [])
+
+  const change = async (update: Parameters<typeof window.api.mdeMcp.setThreadSettings>[0]): Promise<void> => {
+    setError(null)
+    try {
+      setSettings(await window.api.mdeMcp.setThreadSettings(update))
+    } catch (failure) {
+      setError(ipcErrorMessage(failure, 'MDE could not change this setting.'))
+    }
+  }
+
+  const until = settings?.messages === 'ask' && settings.allowedUntil !== null
+    ? new Date(settings.allowedUntil).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null
+  return (
+    <SettingRow
+      testId="mde-mcp-thread-messages"
+      title="Messages agents send to other threads"
+      description="MDE always asks when the other thread may do more without asking than the sender, or when agents keep writing to each other. Reading another thread is always asked about, once for each."
+      keywords="agent thread message send ask approval mcp"
+      control={
+        <Select value={settings?.messages ?? ''} disabled={!settings} onValueChange={(value) => void change({ messages: value as ThreadMessageMode })}>
+          <SelectTrigger id="mde-mcp-thread-messages" className="w-56" data-testid="mde-mcp-thread-messages-select" aria-label="Messages agents send to other threads">
+            <SelectValue placeholder="…" />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(MESSAGE_CHOICES) as ThreadMessageMode[]).map((choice) => (
+              <SelectItem key={choice} value={choice}>{MESSAGE_CHOICES[choice]}</SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      }
+    >
+      {until && settings && (
+        <p className="mt-1 flex items-center gap-2 text-[11px] text-fg-muted" data-testid="mde-mcp-thread-allowed">
+          Messages are sent without asking until {until}.
+          <Button type="button" variant="ghost" size="sm" onClick={() => void change({ messages: settings.messages, allowedUntil: null })}>
             Ask again now
           </Button>
         </p>

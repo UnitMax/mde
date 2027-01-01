@@ -26,9 +26,11 @@ import type {
   OpenCodeTarget,
 } from '@shared/types'
 import { worktreeBranchProblem } from '@shared/worktree-branch'
+import { THREAD_LINK_TOOLS } from '@shared/thread-links'
 import { serviceTargetKey } from '../opencode/service/discovery'
-import { ChiefToolError, ChiefTools, isChiefTool, type ChiefToolsHost } from './chief-tools'
 import { parseWslUncPath } from '../wsl/paths'
+import { flagArgument, ThreadTools, type ThreadToolsHost } from './thread-tools'
+import { ToolError } from './tool-error'
 
 /**
  * What the MDE MCP's tools do inside MDE. Every request has already passed the listener's token check; what it
@@ -56,20 +58,16 @@ export interface McpThreadOptions {
   parentId?: string
 }
 
-export interface MdeMcpHost {
-  /** What the chief of staff's tools read. */
-  chief: ChiefToolsHost
+export interface MdeMcpHost extends ThreadToolsHost {
   /** False where the Inbox is not offered (Linux), or before it is ready. */
   available(): boolean
   /** Whether threads for this OpenCode can be started here: WSL on Windows, native on macOS. */
   targetAllowed(target: OpenCodeTarget): boolean
-  thread(id: string): InboxThread | undefined
   /**
    * The Inbox thread an OpenCode session belongs to: itself, or the thread a subagent's session runs under. Null
    * only for a session whose chain of parents ends without reaching a thread; throws when that cannot be told.
    */
   threadOfSession(target: OpenCodeTarget, sessionId: string): Promise<InboxThread | null>
-  folders(): InboxFolder[]
   composer(): InboxComposerState
   /**
    * Resolves and checks a directory on the target (a Windows path is translated into WSL), then adds it as a
@@ -88,16 +86,13 @@ export interface MdeMcpHost {
    * the agent reads when there is no such ref or the pane cannot be read.
    */
   readTerminal(ref: string, lines: number): Promise<TerminalReading>
-  now(): number
 }
 
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/
-const CREATE_KEYS = new Set(['prompt', 'directory', 'agent', 'model', 'worktree'])
+const CREATE_KEYS = new Set(['prompt', 'directory', 'agent', 'model', 'worktree', 'notify'])
 const TERMINAL_KEYS = new Set(['command', 'directory', 'title'])
 const READ_KEYS = new Set(['terminal', 'lines'])
-
-class ToolError extends Error {}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -157,10 +152,11 @@ export function callerDirectory(target: OpenCodeTarget, cwd: string): string | n
 export class MdeMcpTools {
   private spawns: number[] = []
   private terminals: number[] = []
-  private readonly chief: ChiefTools
+
+  private readonly threads: ThreadTools
 
   constructor(private readonly host: MdeMcpHost) {
-    this.chief = new ChiefTools(host.chief)
+    this.threads = new ThreadTools(host)
   }
 
   async handle(request: MdeMcpRequest): Promise<MdeMcpResponse> {
@@ -171,10 +167,10 @@ export class MdeMcpTools {
       if (request.tool === 'create_thread') return await this.createThread(request)
       if (request.tool === 'open_terminal') return await this.openTerminal(request)
       if (request.tool === 'read_terminal') return await this.readTerminal(request)
-      if (isChiefTool(request.tool)) return await this.chief.handle(request)
+      if (THREAD_LINK_TOOLS.includes(request.tool)) return await this.threads.handle(request, () => this.parent(request))
       return { ok: false, error: `Unknown tool: ${request.tool}` }
     } catch (error) {
-      if (error instanceof ToolError || error instanceof ChiefToolError) return { ok: false, error: error.message }
+      if (error instanceof ToolError) return { ok: false, error: error.message }
       throw error
     }
   }
@@ -266,6 +262,7 @@ export class MdeMcpTools {
       const problem = worktreeBranchProblem(branch)
       if (problem) throw new ToolError(`\`worktree.branch\`: ${problem}`)
     }
+    const notify = flagArgument(args.notify, 'notify')
     const baseText = worktreeArgs ? optionalText(worktreeArgs, 'base', 256) : undefined
     if (agentText && !AGENT_ID.test(agentText)) throw new ToolError('`agent` is not an agent name.')
 
@@ -277,11 +274,10 @@ export class MdeMcpTools {
       // mode, so it is not started. Only a caller known to be outside the Inbox gets the configuration.
       throw new ToolError('MDE could not tell which thread is asking, so it cannot tell which permissions the new thread should have, and did not start it.')
     }
-    // OpenCode already takes this tool from it; a thread of its own starts only once the person approves it.
-    if (parent?.chief) throw new ToolError('The chief of staff proposes threads with its own tool.')
     if (this.depth(parent) + 1 > MDE_MCP_MAX_DEPTH) {
       throw new ToolError(`Threads started by agents may only go ${MDE_MCP_MAX_DEPTH} levels deep, and this one is already at the limit.`)
     }
+    if (notify && !parent) throw new ToolError('`notify` only works for a thread in the MDE Inbox, and this is none.')
     this.checkSpawnLimit()
 
     const target = request.target
@@ -326,12 +322,13 @@ export class MdeMcpTools {
     if (thread.sendError) {
       return { ok: false, error: `MDE started thread ${thread.id} in ${thread.directory}, but could not send it the prompt. Its prompt is kept as a draft in MDE.` }
     }
+    const told = notify && parent ? this.threads.tellWhenDone(parent, thread) : ''
     const permissions = thread.permissionMode
       ? `It has the same permissions as this thread (${data.permissions}).`
       : 'Its permissions are the OpenCode settings.'
     return {
       ok: true,
-      text: `Started thread ${thread.id} in ${thread.directory}${thread.worktree ? ` (new worktree on branch ${thread.worktree.branch})` : ''}. It works on its own; the person follows it in MDE. ${permissions}\n${JSON.stringify(data, null, 2)}`,
+      text: `Started thread ${thread.id} in ${thread.directory}${thread.worktree ? ` (new worktree on branch ${thread.worktree.branch})` : ''}. It works on its own; the person follows it in MDE. ${permissions}${told}\n${JSON.stringify(data, null, 2)}`,
       data,
     }
   }
@@ -357,7 +354,6 @@ export class MdeMcpTools {
     const target = request.target
     // The caller only names the pane's origin and its default directory here, so a failed lookup is no reason to refuse.
     const parent = await this.parent(request).catch(() => undefined)
-    if (parent?.chief) throw new ToolError('The chief of staff cannot open terminals.')
     const directory = directoryText
       ? directoryArgument(target, directoryText)
       : parent?.directory ?? callerDirectory(target, request.cwd)

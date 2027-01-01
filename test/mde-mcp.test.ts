@@ -250,11 +250,8 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
   const terminals: McpTerminalRequest[] = []
   const reads: { ref: string; lines: number }[] = []
   const lookups: string[] = []
+  const watched: [string, string][] = []
   const host: MdeMcpHost = {
-    chief: {
-      threads: () => [...threads.values()], folders: () => folders, requests: async () => ({ permissions: [], forms: [] }),
-      messages: async () => ({ messages: [], older: null, running: false }), isCalling: async () => true, propose: async () => { throw new Error('unused') }, note: () => '', now: () => now,
-    },
     available: () => true,
     targetAllowed: (target) => target.kind === 'wsl',
     thread: (id) => threads.get(id),
@@ -298,6 +295,11 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
       if (options.reading instanceof Error) throw options.reading
       return options.reading ?? { title: 'Dev server', directory: '/home/me/app', running: true, totalLines: 3, text: 'a\nb\nc' }
     },
+    threads: () => [...threads.values()],
+    requests: async () => ({ permissions: [], forms: [] }),
+    messages: async () => ({ messages: [], older: null, running: false }),
+    isCalling: async () => true,
+    links: { mayRead: () => false, askToRead: () => {}, message: () => ({ outcome: 'sent' }), watch: (from, to) => { watched.push([from, to]); return true } },
     now: () => now,
   }
   const instance = new MdeMcpTools(host)
@@ -306,8 +308,20 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
     instance.handle({ version: 1, token: 't', target: wsl, cwd: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\app', tool: 'create_thread', arguments: args, sessionId: 'ses_tui', ...extra })
   const openTerminal = (args: Record<string, unknown>, extra: Partial<MdeMcpRequest> = {}) => call(args, { tool: 'open_terminal', ...extra })
   const readTerminal = (args: Record<string, unknown>) => call(args, { tool: 'read_terminal' })
-  return { host, created, added, terminals, reads, lookups, call, openTerminal, readTerminal, folders, advance: (ms: number) => { now += ms } }
+  return { host, watched, created, added, terminals, reads, lookups, call, openTerminal, readTerminal, folders, advance: (ms: number) => { now += ms } }
 }
+
+describe('MDE MCP create_thread with notify', () => {
+  it('has the calling thread told when the new one is done, and is refused to a caller outside the Inbox', async () => {
+    const { call, watched, created } = tools({ threads: [thread('ses_parent')] })
+    const response = await call({ prompt: 'Go', notify: true }, { sessionId: 'ses_parent' })
+    expect(response.ok && response.text).toContain('new turn when it is done')
+    expect(watched).toEqual([['ses_parent', 'ses_new1']])
+    expect(await call({ prompt: 'Go', notify: true })).toMatchObject({ ok: false })
+    expect(await call({ prompt: 'Go', notify: 'yes' }, { sessionId: 'ses_parent' })).toMatchObject({ ok: false })
+    expect(created).toHaveLength(1)
+  })
+})
 
 describe('MDE MCP open_terminal', () => {
   it('opens a pane in the calling thread\'s directory and says the command waits for approval', async () => {

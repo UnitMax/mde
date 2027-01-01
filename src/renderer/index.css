@@ -221,7 +221,7 @@
   }
 
   /*
-   * What is open in the thread list: a thread, a draft or the chief of staff. It lies in the list rather than over it,
+   * What is open in the thread list: a thread or a draft. It lies in the list rather than over it,
    * so it is a flat card: the raised color and a hairline, with no lift.
    */
   .selected-row {

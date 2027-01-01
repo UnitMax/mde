@@ -1,8 +1,9 @@
 import { createContext, Fragment, memo, useContext, useMemo, useState, type ReactNode } from 'react'
-import { BellRing, BookOpen, ChevronRight, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
+import { BellRing, BookOpen, Check, ChevronRight, CornerDownRight, FoldVertical, GitFork, MessagesSquare, Target, Undo2, X } from 'lucide-react'
 import type { ChatFileMention, ChatMessage, ChatModel } from '@shared/types'
 import { ActivityGroup, NoteRow, ThoughtRow } from '@/components/inbox/ChatActivity'
 import { ChatNotice } from '@/components/inbox/ChatNotice'
+import { openThreadFromToast } from '@/lib/toasts'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
@@ -272,11 +273,25 @@ export const ChatMessageView = memo(function ChatMessageView({
   if (message.kind === 'note' && message.compaction?.status === 'completed' && message.detail) {
     return <CompactionDivider message={message} detail={message.detail} />
   }
-  if (message.kind === 'note' && message.wake) {
-    // Stands where the person's message would: it is why the chief of staff writes now.
+  if (message.kind === 'note' && message.thread) {
+    const { kind, threadId, wakes } = message.thread
+    // What starts a turn stands where the person's message would. A message is shown whole: another agent wrote it.
     return (
-      <div data-testid={`chat-message-${message.id}`} data-chat-message={message.id} data-chief-wake className="pt-4" {...flowAttrs('step', 'step', true)}>
-        <ActivityRow icon={BellRing} iconClassName="text-accent" verb={message.text} />
+      <div data-testid={`chat-message-${message.id}`} data-chat-message={message.id} data-thread-note={kind} className={wakes ? 'pt-4' : undefined} {...flowAttrs('step', 'step', true)}>
+        <ActivityRow
+          icon={kind === 'message' ? MessagesSquare : kind === 'stop' ? BellRing : message.text.startsWith('You did not') ? X : Check}
+          iconClassName={wakes ? 'text-accent' : undefined}
+          verb={message.text}
+          {...(message.detail ? {
+            defaultOpen: true,
+            detail: (
+              <Surface>
+                <p className="chat-selectable max-h-60 overflow-y-auto whitespace-pre-wrap break-words px-2.5 py-2 text-[12.5px] leading-5 text-fg-muted" data-testid="chat-thread-message">{message.detail}</p>
+                <button type="button" className="px-2.5 pb-2 text-[12px] text-accent hover:underline" data-testid="chat-thread-open" onClick={() => openThreadFromToast(threadId)}>Open that thread</button>
+              </Surface>
+            ),
+          } : { onActivate: () => openThreadFromToast(threadId) })}
+        />
       </div>
     )
   }

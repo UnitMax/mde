@@ -30,11 +30,6 @@ function thread(patch: Partial<InboxThread> = {}): InboxThread {
 }
 
 describe('alertKind', () => {
-  it('leaves what the chief of staff writes by itself to its thread, but not its questions', () => {
-    expect(alertKind(thread({ status: 'working' }), thread({ status: 'completed', chiefQuiet: true }))).toBeNull()
-    expect(alertKind(thread({ status: 'working' }), thread({ status: 'attention', attentionReason: 'question', chiefQuiet: true }))).toBe('input')
-  })
-
   it('names the three states a thread can move into', () => {
     expect(alertKind(thread(), thread({ status: 'completed' }))).toBe('done')
     expect(alertKind(thread(), thread({ status: 'error' }))).toBe('failed')
@@ -54,6 +49,18 @@ describe('alertKind', () => {
   it('tells about a second question after a permission, since it needs the person again', () => {
     const permission = thread({ status: 'attention', attentionReason: 'permission' })
     expect(alertKind(permission, thread({ status: 'attention', attentionReason: 'question' }))).toBe('input')
+  })
+})
+
+describe('a thread whose agent asks about another thread', () => {
+  const asks = (id: string): InboxThread['links'] => ({ asks: [{ kind: 'read', id, at: 1, threadId: 'ses_other' }] })
+  it('alerts once for each question and counts until it is answered, whatever its agent does meanwhile', () => {
+    const working = thread({ id: 'ses_asks', status: 'working' })
+    const asking = { ...working, links: asks('lnk_1') }
+    expect(alertKind(working, asking)).toBe('input')
+    expect(alertKind(asking, { ...asking, readAt: 5 })).toBeNull()
+    expect(taskbarIndicator([asking])).toEqual({ tone: 'input', count: 1 })
+    expect(taskbarIndicator([working])).toBeNull()
   })
 })
 

@@ -8,7 +8,7 @@ import type { DesktopToast } from './desktop-toasts'
 import type { ShortcutOverrides } from './shortcuts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
 import type { LiveActivity } from './live'
-import type { ChiefDecision, ChiefMuteRequest, ChiefNotesRequest, ChiefStartRequest } from './chief'
+import type { ThreadAskDecision, ThreadLinkCancel, ThreadMessageSettings, ThreadMessageSettingsUpdate } from './thread-links'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
   AgentTerminalClaim,
@@ -222,10 +222,6 @@ export const IpcChannels = {
   chatConfigure: 'chat:configure',
   chatOptions: 'chat:options',
   chatCreate: 'chat:create',
-  chiefStart: 'chief:start',
-  chiefDecide: 'chief:decide',
-  chiefMute: 'chief:mute',
-  chiefNotes: 'chief:notes',
   inboxChanges: 'inbox:changes',
   inboxChangeDiff: 'inbox:change-diff',
   chatMessages: 'chat:messages',
@@ -281,6 +277,10 @@ export const IpcChannels = {
   mdeMcpRemove: 'mde-mcp:remove',
   mdeMcpTerminalSettings: 'mde-mcp:terminal-settings',
   mdeMcpSetTerminalSettings: 'mde-mcp:set-terminal-settings',
+  mdeMcpThreadSettings: 'mde-mcp:thread-settings',
+  mdeMcpSetThreadSettings: 'mde-mcp:set-thread-settings',
+  chatDecideThreadAsk: 'chat:decide-thread-ask',
+  chatCancelThreadLink: 'chat:cancel-thread-link',
   quitSettings: 'quit:settings',
   quitSettingsSave: 'quit:save',
   storedData: 'stored-data:read',
@@ -763,14 +763,6 @@ export interface RendererApi {
     configure(req: ChatConfigureRequest): Promise<void>
     options(req: ChatOptionsRequest): Promise<ChatOptions>
     create(req: ChatCreateRequest): Promise<InboxThread>
-    /** Starts the chief of staff with a first briefing; refused while there is one. */
-    startChief(req: ChiefStartRequest): Promise<InboxThread>
-    /** The person's answer to one of the chief of staff's proposals; the thread it started or messaged, or null for a rejection. */
-    decideChief(req: ChiefDecision): Promise<InboxThread | null>
-    /** What the chief of staff does not write about without being asked. */
-    muteChief(req: ChiefMuteRequest): Promise<InboxThread | null>
-    /** The person's own change to the chief of staff's notes; refused when the chief changed them in the meantime. */
-    saveChiefNotes(req: ChiefNotesRequest): Promise<InboxThread | null>
     messages(req: ChatMessagesRequest): Promise<ChatMessagesPage>
     /**
      * Looks for text in the messages of every thread. The threads are read in the background, newest first, and kept in
@@ -841,6 +833,10 @@ export interface RendererApi {
     /** Forgets one of them, so OpenCode asks again. */
     removeSavedPermission(req: ChatSavedPermissionRemoveRequest): Promise<void>
     replyForm(req: ChatFormReplyRequest): Promise<void>
+    /** Answers what a thread's agent asked about another thread: to read it, or to send it a message. */
+    decideThreadAsk(req: ThreadAskDecision): Promise<void>
+    /** Takes back a message that waits for a thread, or a thread's wish to be told about another. */
+    cancelThreadLink(req: ThreadLinkCancel): Promise<void>
     subscribe(req: ChatThreadRequest): Promise<void>
     unsubscribe(req: ChatThreadRequest): Promise<void>
     /** Passes on the changes of a subagent of the thread, open in a subagent view; refused for any other session. */
@@ -885,6 +881,9 @@ export interface RendererApi {
     /** Whether commands agents ask to run in a terminal they open run at once or wait for approval. */
     terminalSettings(): Promise<MdeMcpTerminalSettings>
     setTerminalSettings(req: MdeMcpTerminalSettingsUpdate): Promise<MdeMcpTerminalSettings>
+    /** Whether agents' messages to other threads wait for approval. */
+    threadSettings(): Promise<ThreadMessageSettings>
+    setThreadSettings(req: ThreadMessageSettingsUpdate): Promise<ThreadMessageSettings>
   }
   /** What is kept on this computer, for its page in Settings, and the ways to remove it that are not elsewhere. */
   storedData: {

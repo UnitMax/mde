@@ -451,6 +451,10 @@ describe('the automations dialog', () => {
     expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, folderId: 'fld_docs', worktree: { base: 'trunk' }, permissionMode: 'read-only' })
     await pick('automation-place', 'automation-place-folder')
     expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, folderId: 'fld_docs', permissionMode: 'read-only' })
+    await pick('automation-thread', 'automation-thread-same')
+    expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, folderId: 'fld_docs', permissionMode: 'read-only', sameThread: true })
+    await pick('automation-thread', 'automation-thread-new')
+    expect(api.automations.save).toHaveBeenLastCalledWith({ ...same, folderId: 'fld_docs', permissionMode: 'read-only' })
   })
 
   it('says when the agent or the model is not there any more, or the project', async () => {

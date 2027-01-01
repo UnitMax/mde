@@ -65,7 +65,7 @@ export function threadToast(previous: InboxThread | undefined, next: InboxThread
   if (kind === 'done') return { ...base, tone: 'ok', icon: 'done', label: 'Done' }
   if (kind === 'failed') return { ...base, tone: 'danger', icon: 'failed', label: 'Failed', duration: TOAST_URGENT_DURATION_MS }
   if (kind === 'input') {
-    const permission = next.attentionReason === 'permission'
+    const permission = next.status !== 'attention' || next.attentionReason === 'permission'
     return {
       ...base,
       tone: 'accent',

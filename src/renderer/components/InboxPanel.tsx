@@ -33,7 +33,6 @@ import { refreshSandboxStatus, useRunningSandboxes, useSandboxStatus, useSandbox
 import { DeleteThreadsDialog } from '@/components/inbox/DeleteThreadsDialog'
 import { InboxDraftsSection, SECTION_HEADER } from '@/components/inbox/InboxDrafts'
 import { InboxSearchResults, type SearchRow } from '@/components/inbox/InboxSearchResults'
-import { InboxChiefRow } from '@/components/inbox/InboxChief'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { SearchMarks } from '@/components/inbox/SearchMarks'
 import { RowActionMark, StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
@@ -72,6 +71,7 @@ import {
   snoozedInboxThreads,
   visibleInboxThreads,
   inboxThreadGroups,
+  inboxThreadAsks,
   inboxThreadNeedsYou,
   type InboxFilter
 } from '@/lib/inbox'
@@ -121,10 +121,10 @@ export function InboxStatusBadge({
   const chip = inboxStatusChip(thread)
   const cueAt = useWorkspace((state) => state.inboxCues[thread.id])
   // A finished thread back from a snooze still says it woke up.
-  if (!chip || (hideDone && thread.status === 'completed' && !thread.woke)) return null
+  if (!chip || (hideDone && thread.status === 'completed' && !thread.woke && !inboxThreadAsks(thread))) return null
   const cued = inboxCueActive(cueAt)
   const background = thread.status === 'working' && thread.backgroundTasks !== undefined && thread.backgroundTasks > 0
-  if (short && thread.status === 'working') {
+  if (short && thread.status === 'working' && !inboxThreadAsks(thread)) {
     return (
       <StatusMark
         tone={chip.tone}
@@ -329,7 +329,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
   // Done is what a thread normally is, so it is said only while it is news; anything else is said where the time is (a
   // finished thread back from a snooze too).
   const news = roomy && unread
-  const showStatus = inboxStatusChip(thread) !== null && thread.status !== 'idle' && (thread.status !== 'completed' || Boolean(thread.woke) || news)
+  const showStatus = inboxStatusChip(thread) !== null && (inboxThreadAsks(thread) || thread.status !== 'idle') && (inboxThreadAsks(thread) || thread.status !== 'completed' || Boolean(thread.woke) || news)
   const title = thread.customTitle ?? thread.title
   const [rowElement, setRowElement] = useState<HTMLDivElement | null>(null)
 
@@ -741,10 +741,8 @@ function InboxSnoozedSection(rows: ThreadSectionRows): JSX.Element {
  * (the sidebar's width, say) does not draw it again.
  */
 export const InboxPanel = memo(function InboxPanel(): JSX.Element {
-  const allThreads = useWorkspace((state) => state.inboxThreads)
-  // The chief of staff has a row of its own above the list.
-  const threads = useMemo(() => allThreads.filter((thread) => !thread.chief), [allThreads])
-  useEffect(() => useInboxChanges.getState().prune(allThreads.map((thread) => thread.id)), [allThreads])
+  const threads = useWorkspace((state) => state.inboxThreads)
+  useEffect(() => useInboxChanges.getState().prune(threads.map((thread) => thread.id)), [threads])
   const selectedId = useWorkspace((state) => state.selectedInboxThreadId)
   const selectThread = useWorkspace((state) => state.selectInboxThread)
   const lock = useInboxLock()
@@ -994,7 +992,6 @@ export const InboxPanel = memo(function InboxPanel(): JSX.Element {
         unread={countUnreadInboxThreads(threads)}
         onProjectChange={(value) => { clearSelection(); setProjectFilter(value) }}
       />
-      <InboxChiefRow threads={allThreads} now={now} />
       {runningSandboxes.length > 0 && (
         <RunningSandboxesLine
           count={runningSandboxes.length}

@@ -6,6 +6,7 @@ import { SettingsDialog } from '../src/renderer/components/SettingsDialog'
 import { getTerminalSettings, saveTerminalSettings } from '../src/renderer/terminal/terminal-settings'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import type { MdeMcpStatus, MdeMcpTerminalSettings, MdeMcpTerminalSettingsUpdate } from '../src/shared/mde-mcp'
+import type { ThreadMessageSettings, ThreadMessageSettingsUpdate } from '../src/shared/thread-links'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from '../src/shared/tool-reviewer'
 
 const missing: MdeMcpStatus = { state: 'missing', file: '~/.config/opencode/opencode.jsonc', parseError: null }
@@ -14,6 +15,8 @@ const mdeMcp = {
   install: vi.fn(async (_req: unknown): Promise<MdeMcpStatus> => ({ ...missing, state: 'installed' })),
   remove: vi.fn(async (_req: unknown) => missing),
   terminalSettings: vi.fn(async (): Promise<MdeMcpTerminalSettings> => ({ commands: 'ask', allowedUntil: null })),
+  threadSettings: vi.fn(async (): Promise<ThreadMessageSettings> => ({ messages: 'ask', allowedUntil: null })),
+  setThreadSettings: vi.fn(async (req: ThreadMessageSettingsUpdate): Promise<ThreadMessageSettings> => ({ messages: req.messages, allowedUntil: null })),
   setTerminalSettings: vi.fn(async (req: MdeMcpTerminalSettingsUpdate): Promise<MdeMcpTerminalSettings> => ({ commands: req.commands, allowedUntil: null })),
 }
 
@@ -247,6 +250,17 @@ describe('Settings → OpenCode', () => {
       await act(async () => again.click())
       expect(mdeMcp.setTerminalSettings).toHaveBeenCalledWith({ commands: 'ask', allowedUntil: null })
       expect(setting.textContent).not.toContain('run without asking until')
+    })
+
+    it('says until when agents may write to other threads without asking, and asks again on request', async () => {
+      mdeMcp.threadSettings.mockResolvedValueOnce({ messages: 'ask', allowedUntil: Date.now() + 30 * 60_000 })
+      await show('darwin', 'mcp')
+      const setting = document.body.querySelector<HTMLElement>('[data-testid="mde-mcp-thread-messages"]')!
+      expect(setting.textContent).toContain('Ask me first')
+      const again = Array.from(setting.querySelectorAll('button')).find((item) => item.textContent === 'Ask again now')!
+      await act(async () => again.click())
+      expect(mdeMcp.setThreadSettings).toHaveBeenCalledWith({ messages: 'ask', allowedUntil: null })
+      expect(setting.textContent).not.toContain('without asking until')
     })
 
     it('shows what went wrong', async () => {

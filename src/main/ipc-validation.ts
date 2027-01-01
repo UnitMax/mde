@@ -1,4 +1,3 @@
-import { CHIEF_NOTES_LIMIT, CHIEF_TOPICS } from '@shared/chief'
 import { JOB_ID } from './opencode/service/client'
 import { SANDBOX_LIMITS, SANDBOX_STACKS, isSandboxId, isSandboxStack, sandboxNumberValid } from '@shared/sandbox'
 import { REVIEW_SAMPLES, TOOL_REVIEWER_LIMITS } from '@shared/tool-reviewer'
@@ -9,6 +8,7 @@ import { goalObjectiveProblem } from '@shared/goal'
 import { isInboxFolderColor, isInboxFolderEmoji, isInboxFolderMonogram, isInboxFolderSymbol } from '@shared/inbox-folder-icons'
 import { MCP_SERVER_NAME } from '@shared/mcp'
 import { isThreadPermissionMode } from '@shared/permission-modes'
+import { isThreadAskId } from '@shared/thread-links'
 import { AUTOMATION_NAME_LIMIT, isAutomationId, isAutomationSchedule } from '@shared/automations'
 import { PROMPT_CONTROL_CHARACTERS, PROMPT_TEXT_LIMIT } from '@shared/prompt-text'
 import { worktreeBranchProblem } from '@shared/worktree-branch'
@@ -398,7 +398,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.opencodeConfigPreview]: object({ kind, distro: optional(distro), draft: configDraft }),
   [IpcChannels.automationsList]: noPayload,
   // No attachments and no branch name: every run starts from the text alone, and names its own branch.
-  [IpcChannels.automationsSave]: object({ id: optional(automationId), name: optional(automationName), folderId: inboxFolderId, text: (value) => promptText(value) && String(value).trim().length > 0, agent: agentId, model: modelRef, permissionMode: optional(permissionMode), worktree: optional(object({ base: worktreeBase })), schedule: isAutomationSchedule }),
+  [IpcChannels.automationsSave]: object({ id: optional(automationId), name: optional(automationName), folderId: inboxFolderId, text: (value) => promptText(value) && String(value).trim().length > 0, agent: agentId, model: modelRef, permissionMode: optional(permissionMode), worktree: optional(object({ base: worktreeBase })), sameThread: optional((value) => value === true), schedule: isAutomationSchedule }),
   [IpcChannels.automationsRemove]: object({ id: automationId }),
   [IpcChannels.automationsSetEnabled]: object({ id: automationId, enabled: boolean }),
   [IpcChannels.automationsRun]: object({ id: automationId }),
@@ -406,6 +406,10 @@ export const ipcPayloadValidators = {
   [IpcChannels.mdeMcpInstall]: object({ kind, distro: optional(distro) }),
   [IpcChannels.mdeMcpRemove]: object({ kind, distro: optional(distro) }),
   [IpcChannels.mdeMcpTerminalSettings]: noPayload,
+  [IpcChannels.mdeMcpThreadSettings]: noPayload,
+  [IpcChannels.mdeMcpSetThreadSettings]: object({ messages: oneOf('ask', 'send'), allowedUntil: optional((value) => value === null) }),
+  [IpcChannels.chatDecideThreadAsk]: object({ threadId: opencodeSessionId, askId: isThreadAskId, decision: oneOf('allow', 'allow-all', 'allow-hour', 'deny') }),
+  [IpcChannels.chatCancelThreadLink]: object({ threadId: opencodeSessionId, kind: oneOf('mail', 'watch'), id: (value) => isThreadAskId(value) || opencodeSessionId(value) }),
   [IpcChannels.quitSettings]: noPayload,
   [IpcChannels.quitSettingsSave]: object({ openCode: isQuitOpenCode }),
   [IpcChannels.storedData]: noPayload,
@@ -486,10 +490,6 @@ export const ipcPayloadValidators = {
   },
   [IpcChannels.chatDrafts]: noPayload,
   [IpcChannels.chatCreate]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), draftId: optional(draftId), folderId: inboxFolderId, text: promptText, agent: agentId, model: modelRef, worktree: optional(object({ base: worktreeBase, branch: optional(worktreeBranch) })), sandbox: optional(sandboxTarget), permissionMode: optional(permissionMode), goal: optional((value) => value === true) }),
-  [IpcChannels.chiefStart]: object({ folderId: inboxFolderId, model: modelRef }),
-  [IpcChannels.chiefMute]: object({ muted: array(oneOf(...CHIEF_TOPICS), CHIEF_TOPICS.length) }),
-  [IpcChannels.chiefDecide]: object({ proposalId: string(64), approve: (value) => typeof value === 'boolean', text: optional(promptText), permissionMode: optional(permissionMode), model: optional(modelRef) }),
-  [IpcChannels.chiefNotes]: object({ notes: string(CHIEF_NOTES_LIMIT, true), base: string(CHIEF_NOTES_LIMIT, true) }),
   [IpcChannels.chatMessages]: object({
     threadId: opencodeSessionId,
     sessionId: optional(opencodeSessionId),
@@ -500,7 +500,7 @@ export const ipcPayloadValidators = {
     exactlyOnePlace(value),
   [IpcChannels.chatFilesCheck]: (value) => object({ folderId: optional(inboxFolderId), threadId: optional(opencodeSessionId), paths: array(string(1000), 20) })(value) &&
     exactlyOnePlace(value),
-  [IpcChannels.chatSend]: object({ keepDraft: optional((value) => value === true), attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), threadId: opencodeSessionId, text: promptText, agent: optional(agentId), model: optional(modelRef), delivery: optional(oneOf('steer', 'queue')) }),
+  [IpcChannels.chatSend]: object({ attachmentIds: optional(array(string(64), 10)), draftRevision: optional((v) => Number.isSafeInteger(v) && Number(v) >= 0), threadId: opencodeSessionId, text: promptText, agent: optional(agentId), model: optional(modelRef), delivery: optional(oneOf('steer', 'queue')) }),
   [IpcChannels.chatDiscardPending]: object({ threadId: opencodeSessionId, messageId }),
   [IpcChannels.chatSetDelivery]: object({ threadId: opencodeSessionId, messageId, delivery: oneOf('steer', 'queue') }),
   [IpcChannels.chatSideAsk]: object({ threadId: opencodeSessionId, chatId: sideChatId, question: (value) => promptText(value) && String(value).trim().length > 0, messageId: optional(messageId), sourceId: optional(messageId) }),

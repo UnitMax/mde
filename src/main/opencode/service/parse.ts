@@ -1,7 +1,7 @@
-import { CHIEF_NOTES_ENTRY, CHIEF_ROLE_ENTRY, CHIEF_WAKE_SOURCE } from '@shared/chief'
 import { STATUS_CODES } from 'node:http'
 import { createHash } from 'node:crypto'
 import { CHAT_TEXT_LIMIT } from '@shared/chat-limits'
+import { quotedThreadMessage, THREAD_NOTE_SOURCE } from '@shared/thread-links'
 import { GOAL_OBJECTIVE_LIMIT } from '@shared/goal'
 import { isViewCall, isViewTool } from '@shared/view-tool'
 import { VIEW_INPUT_LIMIT } from '@shared/view-spec'
@@ -535,6 +535,16 @@ function subagentReport(value: unknown): { sessionId: string; state: string } | 
   return { sessionId: child, state }
 }
 
+/** What MDE wrote into the conversation for another thread, or null for any other text. */
+function threadNote(value: unknown): { kind: 'message' | 'stop' | 'answer'; threadId: string; wakes: boolean } | null {
+  const metadata = record(value)
+  if (metadata?.source !== THREAD_NOTE_SOURCE) return null
+  const { kind, threadId } = metadata
+  if (kind !== 'message' && kind !== 'stop' && kind !== 'answer') return null
+  if (typeof threadId !== 'string' || !/^ses_[A-Za-z0-9_-]{1,200}$/.test(threadId)) return null
+  return { kind, threadId, wakes: metadata.wakes === true }
+}
+
 /** When a running tool started; OpenCode keeps it as `time.ran`. */
 function toolStart(value: unknown): number | undefined {
   const ran = record(value)?.ran
@@ -721,13 +731,6 @@ function modelLabel(model: OpenCodeModelRef): string {
   return `${model.providerId}/${model.id}`
 }
 
-/** OpenCode tells the chief of staff that MDE changed its instructions; in words for the person. */
-function chiefInstruction(metadata: unknown): string | undefined {
-  const sources = list(record(metadata)?.instructionSources)
-  if (sources.includes(`api/${CHIEF_NOTES_ENTRY}`)) return 'Told of its changed notes'
-  return sources.includes(`api/${CHIEF_ROLE_ENTRY}`) ? 'How the chief of staff works' : undefined
-}
-
 /** Maps one OpenCode message; types MDE does not show return null. */
 export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => string | undefined): ChatMessage | null {
   const message = record(value)
@@ -848,15 +851,17 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
       const fromGoal = message.type === 'synthetic' && record(message.metadata)?.source === 'goal'
       const goal = fromGoal ? goalNote(text) : null
       if (goal) return { kind: 'note', id, time: at, tone: 'info', ...goal }
-      if (message.type === 'synthetic' && record(message.metadata)?.source === CHIEF_WAKE_SOURCE) {
-        return { kind: 'note', id, time: at, tone: 'info', wake: true, text: description ?? 'News', ...(text ? { detail: text } : {}) }
+      const other = message.type === 'synthetic' ? threadNote(message.metadata) : null
+      if (other) {
+        const detail = other.kind === 'message' ? quotedThreadMessage(text) : ''
+        return { kind: 'note', id, time: at, tone: 'info', text: description ?? 'News of another thread', ...(detail ? { detail } : {}), thread: other }
       }
       const report = message.type === 'synthetic' ? subagentReport(message.metadata) : null
       return text || description
         ? {
             kind: 'note', id, time: at, tone: 'info',
             ...(!fromGoal ? { activity: 'notice' as const } : {}),
-            text: (message.type === 'system' ? chiefInstruction(message.metadata) : undefined) ?? description ?? (message.type === 'system' ? 'System note' : 'Added context'),
+            text: description ?? (message.type === 'system' ? 'System note' : 'Added context'),
             ...(text ? { detail: text } : {}),
             ...(report ? { subagentReport: report } : {}),
           }

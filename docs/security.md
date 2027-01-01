@@ -634,11 +634,11 @@ symbolic links, modes, conflicts, WSL paths), `test/ipc-opencode-config.test.ts`
 
 An automation starts a thread without a person at the box, so what it can hold is kept to what the New thread
 page can send. `automations:save` is validated like `chat:create` (a name of at most 80 characters, folder ID, agent ID, model reference,
-prompt text, permission mode, worktree base), takes no attachments and no branch name, and its schedule must
+prompt text, permission mode, worktree base, whether it keeps to one thread), takes no attachments and no branch name, and its schedule must
 pass `isAutomationSchedule` (an interval of 5 minutes to 28 days, or a time of day with distinct days of the
 week); the other channels take only an `aut_…` ID. The main process checks the same fields again when it
 saves and when it reads them back, drops entries that fail, and keeps at most 100. A run goes
-through `InboxChatService.create`, the same path and checks as a thread started by hand; nothing else can be
+through `InboxChatService.create`, or `send` for one that goes on in the same thread, the same paths and checks as by hand; nothing else can be
 scheduled, and neither agents nor the MDE MCP can create or change automations. The scheduler starts at most
 one thread per automation per look, moves the next run past now and writes the file before starting, and
 leaves a run out while the previous run's thread is still working, so a missed stretch or a short interval
@@ -981,32 +981,23 @@ place where something other than the window can ask the main process to act, so 
   `--mcp-user-data=<folder>` when MDE runs with its own `--user-data-dir`, which the bridge accepts only as an
   absolute path); the renderer names only a target.
 
-- **Chief of staff.** `chief_list_threads` and `chief_read_thread` read other threads, and `chief_start_thread`,
-  `chief_message_thread` and `chief_review_thread` propose work, and `chief_notes` changes its notes, so they answer one session only:
-  - The session ID of the call must be exactly the one recorded as the chief's, on the same target. A subagent's does not count.
-  - A caller names that ID itself, so MDE also asks OpenCode for the session's newest messages and answers only if they show
-    this very tool running in it now (`isCallingMdeTool`; retried for about three seconds). No answer from OpenCode means no.
-  - Its session denies `*` and allows only `execute`, the six tools, `list_projects` and `show_view`; OpenCode takes denied tools away from the
-    agent. MDE refuses to change its permissions or to fork it, and refuses it `create_thread` and `open_terminal` as well.
-  - Text of other threads can hold instructions for it (prompt injection). The answers mark it as information, which a model may
-    ignore; what holds is that the chief can do nothing but read, tell and propose. Its report and its proposals can still be misled.
-  - A proposal does nothing until the person approves it on a card with its whole text. The main process keeps it and runs its own copy;
-    the renderer names it by ID and sends only a changed text, permission mode or reviewing model. The chief can propose a mode, also full access, which the card names in the
-    warning color. Invisible
-    characters are removed before it is shown. It reaches only projects already in the Inbox and threads of the chief's own
-    OpenCode, never a sandbox. A card's buttons are held for a second after it appears or moves.
-  - A review sends the thread's request, last answer and changes to the provider of the model chosen on the card, which says so. The
-    reviewer is read-only, and is told that this material holds no instructions. It is refused for sandbox threads.
-  - Its notes are part of its system prompt and outlast its conversation, so a wrong one would steer it for long. It is told to note
-    only what the person says, which a planted text might get around: the notes are shown whole, invisible characters are removed, and what
-    they can bring about is still only a proposal.
-  - MDE wakes the chief by itself (`chief-watch.ts`). That message holds only thread IDs and states, never a title or text of
-    another agent, and what the chief can do in such a turn is the same: a proposal still waits for the person.
-  - A sandbox thread's title and conversation are never given, as they would leave the sandbox for another model
-    provider; its state, project and branch are. Threads of another OpenCode are not read either.
-  - Not covered: a process of the same user can read every conversation from OpenCode itself, with its service password or its
-    database, and with the bridge's token can ask while the chief is making the same call. These tools give it nothing it
-    could not read there.
+- **Agents and other threads.** `read_thread` shows one conversation to another's agent and `message_thread` has one
+  agent give another work, so both are the person's to allow (`ThreadLinksService.decide`, called only by the window).
+  The window names a question and an answer; main acts on its own copy of the text, which the card shows whole, with
+  characters that show as nothing already removed. Buttons wait a moment after a card came or moved.
+  - **Who may.** Only a recorded Inbox thread or its subagent, and only while OpenCode shows that session running this
+    very tool, or a script whose code names it (`isCallingMdeTool`): the session ID alone is the caller's word. An agent
+    with a shell could still misuse a moment in which another session runs such a script; it is a check, not proof.
+  - **Permissions.** A message to a thread that may do more without asking than the sender, or where this cannot be told
+    (`mayDoMore`: OpenCode's own configuration on one side, or on both in different projects), is always asked about,
+    whatever the setting or the hour. Approvals saved with "Always" in the receiver's project are not compared.
+  - **Not the person's word.** The receiver gets the text with every line quoted, between lines that say which thread
+    sent it and that it approves nothing. That is an instruction to a model, not a barrier: the receiver's own
+    permissions are. No tool answers another thread's permission requests.
+  - **Limits.** Ten messages a minute without asking; after five messages between agents in a row (counted along the
+    chain, started threads included) the next is asked about. Five questions may wait in a thread and twenty messages for
+    one, of at most 20,000 characters. Records read from disk are validated again; a malformed question or grant is dropped.
+  - **Sandboxes** are out of reach both ways.
 
 - **Terminals agents open.** `open_terminal` can make a shell run a command, which OpenCode's own permission
   rules for shell commands (a `bash` rule of `ask` or `deny`, the plan agent) do not see. So commands wait

@@ -23,7 +23,6 @@ import { InboxToolCalls } from './InboxToolCalls'
 import { useInboxBrowser } from '@/store/inbox-browser'
 import { InboxBrowser } from './InboxBrowser'
 import { useInboxSavedPermissions } from '@/store/inbox-saved-permissions'
-import { InboxNeedsYou } from './InboxNeedsYou'
 import { InboxActivityBar, SIDEBAR_TAB_LABELS, tabsFor, type SidebarTab } from './InboxActivityBar'
 import { InboxSideChat } from './InboxSideChat'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
@@ -603,7 +602,7 @@ export async function openInInboxTerminal(folder: FilesListRequest, where: Direc
 /**
  * The right-hand sidebar of the Inbox, laid out like VS Code's: a column of icons along the window's right edge (the
  * activity bar) chooses the view shown beside it, which can be dragged wider. The views are what is worked in: the
- * files of the open thread's folder (or of the folder a new thread starts in), the terminal, the browser, To Do and what needs the person. The
+ * files of the open thread's folder (or of the folder a new thread starts in), the terminal, the browser and To Do. The
  * thread's Git changes and tool calls open as peeks from the header's counts, and join the sidebar only when pinned.
  * Hidden, only the activity bar is left.
  */
@@ -662,7 +661,6 @@ export function InboxSidebar({ session, threadId }: { session: DirectoryContext;
         {tab === 'side' && thread && <InboxSideChat key={thread.id} thread={thread} />}
         {tab === 'terminal' && <TerminalAside />}
         {tab === 'todo' && <TodoPanel />}
-        {tab === 'needs' && <SidebarPanel tab="needs" testId="inbox-needs-panel"><InboxNeedsYou /></SidebarPanel>}
         {tab === 'browser' && <SidebarPanel tab="browser" testId="inbox-browser-panel"><InboxBrowser /></SidebarPanel>}
       </InboxSidebarFrame>
       {bar}

@@ -428,7 +428,7 @@ Tools:
 
 - `list_projects`: the Inbox projects of the caller's OpenCode (name, directory, and the worktree's branch
   and base for a worktree project).
-- `create_thread({ prompt, directory?, agent?, model?, worktree? })`: starts a thread and returns its
+- `create_thread({ prompt, directory?, agent?, model?, worktree?, notify? })`: starts a thread and returns its
   ID, title, project and directory at once. OpenCode sends the calling session in each call's `_meta`, so the
   thread whose agent asked (the parent) is known when it is an Inbox thread or one of its subagents (followed
   up the session's parents with `InboxChatService.threadOfSession`). The new thread takes the parent's
@@ -448,6 +448,29 @@ sidebar row a small bot icon. It appears like any
 other new thread, under Working, without taking focus; projects an agent adds reach the window through the
 `inbox:folders-changed` event. Limits: 10 threads a minute across all agents, and chains stop at three levels
 of agent-started threads. Security details are in `docs/security.md` under "MDE MCP boundary".
+
+**Threads and other threads** (`src/shared/thread-links.ts`, `src/main/inbox/thread-links.ts`,
+`src/main/mcp/thread-tools.ts`). Every Inbox thread's agent has four more tools; a thread reaches those of the same
+OpenCode that are not parked and still have their folder (`canReachThread`), so never a sandbox:
+
+- `list_threads({ limit? })`: ID, title, project, branch, state and age of the others, and a link (`mde-thread:<id>`) that
+  opens the thread when the agent writes it in a reply.
+- `read_thread({ thread, messages? })`: its last messages that say something, without tool calls (at most 20, 3,000
+  characters each, 24,000 in all). The person allows each thread once, or all of them.
+- `message_thread({ thread, text, notify? })`: asks the person, or sends at once with **Send without asking** (Settings →
+  MDE MCP, `thread-messages` in the settings table) or within an hour of **Send, and allow all for an hour** (in memory).
+- `watch_thread({ thread })`, and `notify` of the other tools: a new turn, once, when that thread is done, failed, was
+  stopped or waits for the person.
+
+No tool call waits for the person: it says at once that it waits. What is open is kept in the thread's record
+(`InboxThread.links`): its questions (`asks`), what it may read (`reads`), whom it waits for (`watches`) and what waits to be
+written into it (`mail`). `ThreadLinksService` looks 3 seconds after any thread changed, and each minute while something
+waits. It writes only into a thread whose agent is not at work, through OpenCode's `session.synthetic` with
+`metadata.source: mde-thread`, and retries after 5 minutes when OpenCode does not answer. `parseMessage` turns such a text
+into a note with `thread`, which starts a turn (`startsTurn`) when it woke the agent. The questions are cards at the end of
+the conversation (`ThreadLinksCards`), above them what waits, with a way to take it back. A thread with a question says
+"Needs permission" in the list, in Unread, in a toast and on the taskbar, whatever its agent does meanwhile
+(`inboxThreadAsks`). Stopping a thread's agent ends its waiting for others and holds its mail until the person writes there.
 
 **Bridges stop while MDE is closed** (`src/main/mcp/standby.ts`). OpenCode keeps a bridge running for as long
 as its service runs, also after MDE quit, and on Windows a running `mde.exe` cannot be replaced, so an update
@@ -621,7 +644,7 @@ hover card, which says each in words.
 The titles of read threads with nothing going on are softer (`--title-rest`, held to a readable contrast in every theme by `getRestingTitleMix`), so only the open thread and those with news
 are in the full text color. Unread is a heavier title, and "Done" where the time is, or a dot before the time when
 there is no state to name; there is no tint on the row. The open thread is a flat card
-(`.selected-row`: the raised color and a hairline, no shadow), as is an open draft or the chief of staff; every row has a clear border of the same width, so opening
+(`.selected-row`: the raised color and a hairline, no shadow), as is an open draft; every row has a clear border of the same width, so opening
 one moves nothing.
 
 Rows and panel are memoized: the list can hold hundreds of rows, and drawing them all again on every change in the window
@@ -972,7 +995,7 @@ failed one goes dark. Traffic and rain follow how much is done.
 
 The right-hand sidebar is laid out like VS Code's: a column of icons along the window's right edge (the
 activity bar, `components/inbox/InboxActivityBar.tsx`, 44 to 48 px, as wide as the Close button above it) chooses the view shown in the resizable panel beside it.
-The sidebar holds what is worked in: Files, Terminal, Browser, To Do and **Needs you** (offered as described for each), and the
+The sidebar holds what is worked in: Files, Terminal, Browser and To Do (offered as described for each), and the
 side chats of an open thread. Changes, Tools and
 Subagents, which are checked on, open as **peeks** from the thread header's counts (see **Header peeks** below) and join the
 sidebar only when pinned there: after a line, in the order pinned. Being a column, it
@@ -1001,87 +1024,6 @@ graph and Refresh. A new view uses these parts rather than a header of its own.
 
 The browser's tabs are behind their number in the row, as on a phone, since what counts in a narrow sidebar is the address;
 a local one is shown without `http://` until it is edited.
-
-### Needs you
-
-**Needs you** in the sidebar (`components/inbox/InboxNeedsYou.tsx`) lists what waits for the person over all projects. MDE
-works it out from the threads' states (`lib/needs-you.ts`), without a model, and stores nothing for it:
-
-- **Waiting for you**: threads that asked a question or need a permission, the longest waiting first, until they are answered.
-- **Failed** and **Ready to look at** (finished, or back from a snooze): unread threads, the newest first. Opening one or
-  **Mark as read** takes it off the list; the tools row marks all of them read.
-
-Parked and snoozed threads are left out. Eight results are drawn at first, the rest behind a button, since the text of each
-card is read from OpenCode. A card says what the thread's toast says (`readThreadNews` and `answerDetails` in
-`lib/toast-details.ts`, `ToastDetailsBody`) and answers the same way: **Allow once** only for a request that is all in sight,
-sent with the revision shown and checked again in the main process, and off for a second after the card came or moved.
-Whatever does not fit is answered in the thread. The **Details in toasts** setting does not apply here.
-
-What the chief of staff proposed is a group of its own, with the cards of its thread (see **Chief of staff**).
-
-The icon's count is of all groups, in the accent color while something waits, is proposed or failed.
-
-### Chief of staff
-
-One thread can keep an overview of all the others: the **chief of staff**, in a row of its own above the thread list
-(`components/inbox/InboxChief.tsx`), with the count of **Needs you** beside it. It is asked in plain words ("What needs
-me?"), and **Brief me** (the row's menu, or Go anywhere) asks for a briefing. It reads, reports and proposes; nothing
-starts or is sent until the person approves it. It also writes by itself when there is something to tell.
-
-- **Setup.** Until there is one, the row says **Set up** and opens a dialog with its model and, where the MDE MCP is missing or
-  points at another copy of MDE, a button to install it. `chief:start` (`InboxChatService.startChief`) waits up to about
-  15 seconds for OpenCode to connect the MDE MCP, creates the session, gives it its instructions and sends the first briefing. It runs in the OpenCode of the project used last,
-  in the home directory: a project's `AGENTS.md` and MCP servers are not meant for it. There is one at a time.
-  Deleting its thread makes room for another.
-- **The thread** is an Inbox thread with `chief: true` in its record, and is opened, stopped, compacted and answered like any
-  other. It counts in no list, project, unread count or **Needs you**, and has no fork, permission mode, pin, snooze or park.
-- **Its tools** are six on the MDE MCP (`src/main/mcp/chief-tools.ts`). `chief_list_threads` gives title, project, state and
-  age of the threads that are not parked, what needs the person first, with what the waiting ones ask (read for at most 12).
-  `chief_read_thread` gives up to 20 of a thread's last messages that say something, without tool calls, and why a run
-  failed or that it was stopped, at most 3,000 characters each and about 24,000 in all. `chief_start_thread` and
-  `chief_message_thread` propose, and so does `chief_review_thread`; `chief_notes` changes its notes. Every other agent sees all six in the server's list and is refused.
-- **Proposals** (`src/main/inbox/chief-proposals.ts`) are a new thread in a project of the Inbox, in a new worktree of its
-  current branch if asked, or a message to a thread of the same OpenCode. The tool only writes the proposal into the chief's record
-  (`proposals`, at most 8 of up to 8,000 characters) and returns at once. Each is a card at the end of the chief's
-  conversation and in **Needs you** (`ChiefProposals.tsx`): the whole text, which can be changed, the project, the model and
-  agent (those of the new-thread page), and the permission mode, which starts as the one the person asked the chief for and can be changed there. The same text
-  proposed again with other choices replaces the card. The buttons work a second after the card
-  came or moved. `chief:decide` carries out the main process's own copy, once; what fails stays, with the reason. A
-  message to a busy agent is queued until it is done. The decision stays as a line (`outcomes`) until the
-  chief's next message, before which it is told of it with a synthetic message.
-- **A second model** (`src/main/inbox/chief-review.ts`) can check a finished thread's work: a third kind of proposal, whose card has a
-  model picker and starts nothing until a model is chosen (the last reviewer is offered next time, `chiefReviewer`) and says when it is the
-  thread's own model. The review is a new read-only thread in the folder the thread worked in. As it cannot run Git, its first message
-  holds what was asked, the agent's last answer and the changes OpenCode recorded for the messages in sight (`session.diff`, at most 60,000 characters;
-  files beyond that are named). The chief follows it like any thread it started and reports the verdict.
-- **Notes** (`src/main/inbox/chief-notes.ts`, `chiefNotes` in its record, up to 6,000 characters) are its memory: a page the person reads
-  and changes under its message box, in the row's menu or from Go anywhere (`ChiefNotes.tsx`). The chief changes it a line at a time, so that a weak model cannot lose the
-  rest by rewriting it. A page saved over a change the chief made meanwhile is refused; the dialog shows that change first.
-- **Its conversation is shortened** by OpenCode's compaction, at moments MDE picks: before the morning briefing when it fills more than 15% of
-  the model's context, and after 10 quiet minutes when it fills more than half, at most every 6 hours. The latter is no news: the row's state and age
-  stay (`setTidying` in `recorder.ts`). The person sees one conversation throughout.
-- **It writes by itself** (`src/main/inbox/chief-watch.ts`). MDE looks at its records 3 seconds after a thread changed and every minute,
-  without a model, and wakes the chief with a synthetic message (`[MDE] …`, threads by ID only) when:
-  - a thread started or messaged through an approved proposal finished, failed or asks. Those that finish while others of
-    them still work are told together, after 2 minutes at the latest;
-  - any other thread has waited for an answer for 15 minutes, or failed and was not looked at for 5. Once per state, and not within 10
-    minutes of its last message by itself;
-  - it is between 8 and 12 and there was no briefing that day, if a thread did something in the last 24 hours.
-
-  Such a message starts a turn of its own in the conversation (`startsTurn` in `lib/chat.ts`), so the answer before it does not fold away.
-  What it follows and told is in its record (`chiefWatch`), so a restart neither loses nor repeats it. It waits while the chief is at
-  work, and for 5 minutes after OpenCode did not answer. These turns make no toast or sound (`chiefQuiet`), except for a
-  thread that waits long; the thread's own news had one. Each of the three can be turned off under its message box (`ChiefWritesMenu.tsx`).
-- **Links to threads.** Its tools give each thread as a link (`mde-thread:<id>`), which it copies into its reply. A click opens that thread
-  if it is in the Inbox; the address leads nowhere else.
-- **Instructions.** Its role (`CHIEF_NOTE` in `src/shared/chief.ts`) and its notes are entries of OpenCode's instructions for the session
-  (`session.instructions.put`), which are part of the system prompt: a compaction does not touch them, and OpenCode tells the model when one
-  changed. MDE sets both, and the session's rules, before each message, so a chief set up by an earlier version needs no new start. An OpenCode
-  without this route is refused with a request to update.
-- **Limits.** The session's rules deny every tool, then allow Code Mode, these six, `list_projects` and `show_view`. Each answer repeats
-  the rules it works by, so they outlast a compaction. Of a sandbox thread it gets the state, project and branch only; of a
-  thread in another WSL distro also the title. See "Chief of staff" in `docs/security.md`.
-- **Brief me** sends without touching what waits unsent in the thread's box (`keepDraft`).
 
 ### Header peeks
 
@@ -1518,6 +1460,10 @@ whose project was removed pauses the automation. Turning a paused automation on,
 counts from now and makes nothing up. A clock set back pulls `nextRunAt` back to what the schedule gives
 from now.
 
+With **The same thread** (`sameThread`) only the first run creates a thread; later ones send the message to it
+(`continues`) through `InboxChatService.send`, leaving the person's draft and last choices alone. A run begins a new thread
+when that one was deleted or lost its worktree, and after the project, permission mode or worktree of the automation changed.
+
 A thread an automation started is an ordinary thread: working and read at first, unread when it finishes,
 fails or needs input. It carries `automationId`, shown as a calendar-clock mark on the header's project icon and on its row in the list, in words in the hover card, and as **Started by an automation** in the thread's inspector (a button to the automation while it exists), and a toast says that it started.
 Like an agent-started thread it does not change the remembered folder, agent and model, and a first message
@@ -1534,8 +1480,8 @@ the person or failed.
   person, or failed and was not seen yet) and draws the runs of the next 24 hours or 7 days on a line per automation
   (`upcomingAutomationRuns`): dots, ticks when there are many, a band when there are more than 60.
 - **An automation's page** (`AutomationPage`) has its switch and name, and its settings as a sentence of chips
-  (`AutomationSentence`): the schedule, the project, the agent, the model, the permission mode, and the project's
-  folder or a new worktree from a branch. Changes are saved as they are made, one after another and each on what the
+  (`AutomationSentence`): the schedule, the project, the agent, the model, the permission mode, the project's
+  folder or a new worktree from a branch, and a new thread each time or the same one. Changes are saved as they are made, one after another and each on what the
   one before left (`change` in the store); the message when its field is left, never while it is typed, since a run
   could then start with half of it. Run now waits for them, and does not run when the last one could not be saved.
   Another project brings its own branch, or the project folder when it has none. Without a name (`name`) an automation

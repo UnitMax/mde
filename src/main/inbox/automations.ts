@@ -67,7 +67,7 @@ function moment(value: unknown): value is number {
 }
 
 /** What is run, checked the same whether it comes from the window or from the database. Null when it cannot be run. */
-function runnable(record: Record<string, unknown>): Pick<InboxAutomation, 'name' | 'folderId' | 'text' | 'agent' | 'model' | 'permissionMode' | 'worktree' | 'schedule'> | null {
+function runnable(record: Record<string, unknown>): Pick<InboxAutomation, 'name' | 'folderId' | 'text' | 'agent' | 'model' | 'permissionMode' | 'worktree' | 'sameThread' | 'schedule'> | null {
   const model = modelRef(record.model)
   if (!isInboxFolderId(record.folderId) || !promptText(record.text) || !isChatAgentId(record.agent) || !model) return null
   if (!isAutomationSchedule(record.schedule)) return null
@@ -83,8 +83,16 @@ function runnable(record: Record<string, unknown>): Pick<InboxAutomation, 'name'
     model,
     ...(permissionMode ? { permissionMode } : {}),
     ...(worktree ? { worktree: { base: worktree.base as string } } : {}),
+    ...(record.sameThread === true ? { sameThread: true } : {}),
     schedule: normalizeAutomationSchedule(record.schedule),
   }
+}
+
+type Setup = Pick<InboxAutomation, 'folderId' | 'permissionMode' | 'worktree'>
+
+/** Whether a thread started for one of them can be gone on with for the other. */
+function sameSetup(a: Setup, b: Setup): boolean {
+  return a.folderId === b.folderId && a.permissionMode === b.permissionMode && a.worktree?.base === b.worktree?.base
 }
 
 /** One remembered run, or null for what is not one. */
@@ -113,6 +121,7 @@ function stored(value: unknown): InboxAutomation | null {
     nextRunAt: record.nextRunAt,
     ...(moment(record.lastRunAt) ? { lastRunAt: record.lastRunAt } : {}),
     ...(isInboxThreadId(record.lastThreadId) ? { lastThreadId: record.lastThreadId } : {}),
+    ...(base.sameThread && isInboxThreadId(record.continues) ? { continues: record.continues } : {}),
     ...(typeof record.lastError === 'string' && record.lastError ? { lastError: record.lastError.slice(0, ERROR_LIMIT) } : {}),
     ...(moment(record.skippedAt) ? { skippedAt: record.skippedAt } : {}),
     runs: typeof record.runs === 'number' && Number.isInteger(record.runs) && record.runs >= 0 ? record.runs : 0,
@@ -134,7 +143,7 @@ export function automationsIn(list: readonly unknown[]): InboxAutomation[] {
 }
 
 /**
- * The automations of the Inbox: prompts that start a new thread on a schedule. They are kept in the database, and a
+ * The automations of the Inbox: prompts that start a new thread on a schedule, or go on with the same one each time. They are kept in the database, and a
  * timer in the main process runs what is due, so they run when the window is behind others too.
  *
  * A run that was due while MDE was closed, or while the computer slept, is made up once when MDE is back: the
@@ -197,8 +206,10 @@ export class InboxAutomations {
       const existing = this.automations.find((item) => item.id === request.id)
       if (!existing) throw new Error('That automation no longer exists.')
       const rescheduled = !sameAutomationSchedule(existing.schedule, base.schedule)
-      const { name: _name, permissionMode: _permission, worktree: _worktree, ...kept } = existing
-      saved = { ...kept, ...base, ...(rescheduled ? { nextRunAt: nextAutomationRun(base.schedule, now) } : {}) }
+      const { name: _name, permissionMode: _permission, worktree: _worktree, sameThread: _same, continues, ...kept } = existing
+      // A thread stays where it was started, so a change of that begins a new one.
+      const goesOn = continues && base.sameThread && sameSetup(existing, base)
+      saved = { ...kept, ...base, ...(goesOn ? { continues } : {}), ...(rescheduled ? { nextRunAt: nextAutomationRun(base.schedule, now) } : {}) }
       this.automations = this.automations.map((item) => (item.id === saved.id ? saved : item))
     } else {
       if (this.automations.length >= AUTOMATION_LIMIT) throw new Error(`MDE keeps at most ${AUTOMATION_LIMIT} automations. Delete one first.`)
@@ -235,6 +246,7 @@ export class InboxAutomations {
     const existing = this.automations.find((item) => item.id === id)
     if (!existing) return null
     if (this.running.has(id)) throw new Error('This automation is starting a thread right now.')
+    if (existing.continues && this.dependencies.busy(existing.continues)) throw new Error('Its thread is still at work. Run it again when it is done.')
     await this.execute(existing)
     return this.automations.find((item) => item.id === id) ?? null
   }
@@ -305,6 +317,8 @@ export class InboxAutomations {
       lastRunAt: now,
       runs: current.runs + (patch.lastThreadId ? 1 : 0),
       ...(patch.lastThreadId ? { lastThreadId: patch.lastThreadId } : {}),
+      // Unless it was changed meanwhile to run somewhere else.
+      ...(patch.lastThreadId && current.sameThread && current.continues === automation.continues && sameSetup(current, automation) ? { continues: patch.lastThreadId } : {}),
       ...(patch.lastError ? { lastError: patch.lastError } : {}),
     }
     this.automations = this.automations.map((item) => (item.id === id ? saved : item))

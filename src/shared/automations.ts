@@ -35,7 +35,7 @@ export interface AutomationRun {
   skipped?: number
 }
 
-/** A prompt that starts a new Inbox thread on a schedule. */
+/** A prompt that starts a new Inbox thread on a schedule, or goes on with the same one each time. */
 export interface InboxAutomation {
   /** `aut_…` */
   id: string
@@ -49,6 +49,10 @@ export interface InboxAutomation {
   permissionMode?: Exclude<ThreadPermissionMode, 'default'>
   /** Each run works in a new Git worktree cut from this branch, on a branch MDE names. */
   worktree?: { base: string }
+  /** Every run goes on in the thread of the first one, with its history, instead of starting a new one. */
+  sameThread?: true
+  /** That thread, once there is one. Gone when the automation is changed to run somewhere else. */
+  continues?: string
   schedule: AutomationSchedule
   /** A paused automation keeps everything and runs nothing. */
   enabled: boolean
@@ -77,6 +81,7 @@ export interface AutomationSaveRequest {
   model: OpenCodeModelRef
   permissionMode?: ThreadPermissionMode
   worktree?: { base: string }
+  sameThread?: true
   schedule: AutomationSchedule
 }
 

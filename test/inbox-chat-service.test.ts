@@ -276,6 +276,23 @@ describe('Inbox chat service', () => {
     expect(service.folders()).toEqual({ folders: [], composer: {} })
   })
 
+  it('knows a call of an MDE tool only by OpenCode showing that session at it', async () => {
+    const page = (name: string, status: string, input: object) => ({ data: [{
+      id: 'msg_1', type: 'assistant', agent: 'build', model: { id: 'm', providerID: 'p' }, time: { created: 1 },
+      // As OpenCode 2.2 has it while a script runs: what the script calls is not listed yet.
+      content: [{ type: 'tool', id: 'c', name, time: { created: 1, ran: 1 }, state: { status, input, metadata: {} } }],
+    }], cursor: {} })
+    const code = { code: 'return await tools.mde.list_threads({})' }
+    for (const [name, status, input, expected] of [
+      ['execute', 'running', code, true], ['execute', 'completed', code, false], ['mde_list_threads', 'running', {}, true],
+      ['other_list_threads', 'running', {}, false], ['execute', 'running', { code: 'tools.mde.read_thread({})' }, false],
+    ] as const) {
+      const { service } = setup({ 'session.message.list': page(name, status, input) })
+      expect(await service.isCallingMdeTool({ kind: 'native' }, 'ses_sub', 'list_threads'), `${name} ${status}`).toBe(expected)
+      service.stop()
+    }
+  })
+
   describe('projects', () => {
     it('adds a project with the name and icon chosen for it, and applies them when the folder is already one', () => {
       const { service, store } = setup()

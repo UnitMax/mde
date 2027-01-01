@@ -112,6 +112,7 @@ const PAGES: readonly Page[] = [
     { title: 'WSL distro', label: 'WSL distro of the MDE MCP', keywords: 'distribution', only: 'windows' },
     { title: 'MDE MCP server', label: 'MDE MCP server', keywords: 'install' },
     { title: 'Commands in terminals agents open', keywords: 'mcp approval' },
+    { title: 'Messages agents send to other threads', keywords: 'mcp approval' },
   ] },
   { id: 'sandboxes', label: 'Sandboxes', keywords: 'docker containers', settings: [
     { title: 'Model endpoints', label: 'Sandbox model endpoints', keywords: 'llm provider openai' },

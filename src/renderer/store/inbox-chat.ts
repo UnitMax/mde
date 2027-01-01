@@ -156,7 +156,7 @@ interface InboxChatStore {
   refresh: (threadId: string) => Promise<void>
   refreshRequests: (threadId: string) => Promise<void>
   loadOlder: (threadId: string) => Promise<void>
-  send: (threadId: string, text: string, choice?: { agent?: string; model?: OpenCodeModelRef; attachmentIds?: string[]; draftRevision?: number; delivery?: ChatDelivery; keepDraft?: true }) => Promise<void>
+  send: (threadId: string, text: string, choice?: { agent?: string; model?: OpenCodeModelRef; attachmentIds?: string[]; draftRevision?: number; delivery?: ChatDelivery }) => Promise<void>
   interrupt: (threadId: string) => Promise<void>
   /**
    * Takes back a message OpenCode holds for the agent. It leaves the list at once; a rejection puts it

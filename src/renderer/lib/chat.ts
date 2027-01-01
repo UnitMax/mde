@@ -17,9 +17,9 @@ import type {
   OpenCodeModelRef,
 } from '@shared/types'
 
-/** Whether a turn of the agent begins with this: the person's message, a goal's note, or MDE waking the chief of staff. */
+/** Whether a turn of the agent begins with this: the person's message, a goal's note, or something of another thread. */
 export function startsTurn(message: ChatMessage): boolean {
-  return message.kind === 'user' || (message.kind === 'note' && (message.goal !== undefined || message.wake === true))
+  return message.kind === 'user' || (message.kind === 'note' && (message.goal !== undefined || message.thread?.wakes === true))
 }
 
 /** Build first, then Plan, then any other agents alphabetically. */

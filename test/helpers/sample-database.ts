@@ -42,6 +42,15 @@ export async function fillSample(db: Database): Promise<void> {
     model: { id: 'model', providerId: 'provider', variant: 'high' }, status: 'completed', createdAt: 1, lastActivityAt: 9, readAt: 5, archived: false,
     pinned: true, folderId: 'fld_app', forkedFrom: 'ses_two', worktree: { repository: '/home/me/app', root: '/home/me/.mde/worktrees/app/login', branch: 'login', base: 'main' },
     permissionMode: 'reviewed', preview: 'Done — größer ✓',
+    links: {
+      asks: [{ kind: 'message', id: 'lnk_1', at: 5, threadId: 'ses_two', text: 'Two\nlines', notify: true, always: 'permissions' }, { kind: 'read', id: 'lnk_2', at: 6, threadId: 'ses_two' }],
+      reads: ['ses_two'], watches: [{ threadId: 'ses_two', at: 7 }], hops: 2, held: true,
+      mail: [
+        { kind: 'message', id: 'lnk_3', at: 8, threadId: 'ses_two', title: 'Other', text: 'Go\non', hops: 1 },
+        { kind: 'stop', id: 'lnk_4', at: 8, threadId: 'ses_two', title: 'Other', state: 'finished', hops: 0 },
+        { kind: 'answer', id: 'lnk_5', at: 8, threadId: 'ses_two', title: 'Other', about: 'read', allowed: true },
+      ],
+    },
   }
   inbox.put(thread)
   inbox.put({
@@ -90,6 +99,7 @@ export async function fillSample(db: Database): Promise<void> {
   await reviewer.save({ ...await reviewer.get(), baseUrl: 'https://reviewer.example/v1', model: 'reviewer', key: 'made-up-key' })
   await new SandboxSettingsStore(db, cipher).save({ ...SANDBOX_DEFAULT_SETTINGS, endpoints: [{ id: 'one', name: 'One', baseUrl: 'https://models.example/v1', models: [{ id: 'model', name: 'Model' }], key: 'made-up-key' }], upstream: null })
   await new AgentTerminals(db).setSettings({ commands: 'run' })
+  db.saveSetting('thread-messages', { messages: 'send' })
   db.saveSetting(STANDBY_SETTING, { places: [{ target: wsl, directory: '/home/me/app' }] })
   db.saveSetting('browser', { enabled: true, webrtc: false, allowedHosts: ['staging.example'] })
   db.saveSetting('voice-model', '/home/me/model.gguf')
@@ -132,6 +142,7 @@ export async function readSample(db: Database): Promise<Record<string, unknown>>
       reviewer: { ...await reviewer.get(), ...await reviewer.endpoint() },
       sandbox: { ...await sandboxes.get(), secrets: await sandboxes.secrets() },
       terminals: await new AgentTerminals(db).settings(),
+      threadMessages: db.setting('thread-messages'),
       standby: standbyPlaces(db.setting(STANDBY_SETTING)),
       browser: db.setting('browser'),
       voiceModel: db.setting('voice-model'),

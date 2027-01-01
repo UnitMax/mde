@@ -1,7 +1,7 @@
-import type { ChiefOutcome, ChiefProposal, ChiefWatchState } from './chief'
 import type { SandboxStack } from './sandbox'
 import type { ChatPermissionReview } from './tool-reviewer'
 import type { ThreadPermissionMode } from './permission-modes'
+import type { ThreadLinks } from './thread-links'
 
 export type SessionKind = 'native' | 'wsl'
 
@@ -99,8 +99,8 @@ export interface OpenCodeModelRef {
 }
 
 /**
- * One OpenCode conversation recorded in MDE's own inbox. Only metadata is stored,
- * never prompts or messages. A thread is unread while `lastActivityAt > readAt`.
+ * One OpenCode conversation recorded in MDE's own inbox. Only metadata is stored, never prompts or
+ * messages, except those agents send each other while they wait (`links`). A thread is unread while `lastActivityAt > readAt`.
  */
 export interface InboxThread {
   /** Initial prompt failed; the created thread keeps its draft for retry. */
@@ -149,20 +149,6 @@ export interface InboxThread {
    * asked (it may since have been removed), absent when the caller was not an Inbox thread.
    */
   spawnedBy?: { threadId?: string }
-  /** Set for the chief of staff, the one thread that looks after the others (see `shared/chief.ts`). */
-  chief?: true
-  /** The chief of staff's proposals that wait for the person, the oldest first. */
-  proposals?: ChiefProposal[]
-  /** The person's decisions the chief of staff has not been told of yet. */
-  outcomes?: ChiefOutcome[]
-  /** What the chief of staff keeps in mind, a page the person can change. */
-  chiefNotes?: string
-  /** The model that reviewed last, offered for the next review. */
-  chiefReviewer?: OpenCodeModelRef
-  /** What the chief of staff watches to tell the person of. */
-  chiefWatch?: ChiefWatchState
-  /** The chief of staff writes by itself, about nothing that needs a toast or sound. */
-  chiefQuiet?: true
   /** Set when an automation started the thread on its schedule (`aut_…`); the automation may since have been deleted. */
   automationId?: string
   /** Set when the thread runs in a Git worktree MDE created; `directory` is then inside `root`. */
@@ -184,6 +170,8 @@ export interface InboxThread {
    * thread list's preview line. Read from OpenCode after a turn ends; absent until then.
    */
   preview?: string
+  /** What its agent asked for about other threads, and what waits to be written into it (see thread-links.ts). */
+  links?: ThreadLinks
 }
 
 /** The most characters a thread's preview keeps. */
@@ -615,12 +603,12 @@ export type ChatMessage =
       runStopped?: boolean
       compaction?: ChatCompaction
       goal?: ChatGoalNote
-      /** MDE woke the chief of staff with this, which starts a turn. */
-      wake?: true
       /** Routine work or context notifications that can join a compact activity group. */
       activity?: 'shell' | 'skill' | 'notice'
       /** A background subagent reporting back: its session and the state it reached. The answer is the detail. */
       subagentReport?: { sessionId: string; state: string }
+      /** From or about another thread. `wakes` when it began a turn of the agent; a message's words are the detail. */
+      thread?: { kind: 'message' | 'stop' | 'answer'; threadId: string; wakes: boolean }
     }
 
 /**
@@ -1073,8 +1061,6 @@ export interface ChatSendRequest {
   model?: OpenCodeModelRef
   /** How the message reaches an agent that is busy; an idle agent takes it up at once either way. OpenCode steers when this is left out. */
   delivery?: ChatDelivery
-  /** The text did not come from the thread's message box, so what waits unsent there stays. */
-  keepDraft?: true
 }
 
 export interface ChatDiscardPendingRequest {

@@ -7,6 +7,7 @@ import { getAlertSettings } from './alert-settings'
 import { formAnswer, permissionTitle, startsTurn, turnStats } from './chat'
 import { choicesOf, wording } from './chat-question'
 import { formatDuration } from './duration'
+import { inboxThreadAsks } from './inbox'
 import { ipcErrorMessage } from './ipc-error'
 import { hasHiddenCharacters, visibleSegments } from './saved-permissions'
 import { threadToastKey } from './toasts'
@@ -217,12 +218,10 @@ function offerNext(threadId: string, answered: string): void {
   }, TOAST_ANSWERED_MS)
 }
 
-/**
- * What a thread's last news is about: what it asks, with what answers it, why it failed, or how its reply starts. Null
- * when there is nothing to say. Used by the toasts and the Needs you view.
- */
-export async function readThreadNews(thread: InboxThread): Promise<ToastRequest | null> {
+async function readDetails(thread: InboxThread): Promise<ToastRequest | null> {
   if (thread.status === 'attention') return readRequest(thread.id, thread.attentionReason === 'permission' ? 'permission' : 'question')
+  // What it asks about another thread is answered on its card there.
+  if (inboxThreadAsks(thread)) return null
   if (thread.status !== 'completed' && thread.status !== 'error') return null
   const { messages } = await window.api.chat.messages({ threadId: thread.id })
   const details = thread.status === 'completed' ? replyDetails(messages, thread.directory) : failureDetails(messages, thread.sendError)
@@ -238,36 +237,24 @@ export function loadToastDetails(thread: InboxThread): void {
   const settings = getAlertSettings()
   const toast = shownToast(thread.id)
   if (!settings.toasts || !settings.toastDetails || !toast) return
-  void Promise.resolve().then(() => readThreadNews(thread)).then((request) => {
+  void Promise.resolve().then(() => readDetails(thread)).then((request) => {
     if (request && getAlertSettings().toastDetails) useToasts.getState().setDetails(toast.id, request.details, request.onAnswer)
   }).catch(() => {})
 }
 
-/**
- * Sends an answer and tells `show` how it goes: on its way, answered, or what went wrong. Resolves with whether it was
- * sent; an action that is not on offer, or a second one while the first is on its way, does nothing.
- */
-export async function answerDetails({ details: shownDetails, onAnswer }: ToastRequest, action: string, show: (details: ToastDetails) => void): Promise<boolean> {
-  if (!onAnswer || shownDetails.state || !shownDetails.actions?.some((item) => item.id === action)) return false
-  const { problem: _problem, ...details } = shownDetails
-  show({ ...details, state: 'sending' })
-  try {
-    const said = await onAnswer(action)
-    show({ ...details, state: 'answered', said })
-    return true
-  } catch (error) {
-    // An approval that was refused is for a request to look at again, in its thread.
-    const actions = details.actions!.filter((item) => !item.primary)
-    show({ ...details, actions, openThread: true, problem: shown(ipcErrorMessage(error, 'Could not send the answer.')) })
-    return false
-  }
-}
-
-/** Presses a button of a toast, in the window or on the desktop. */
+/** Presses a button of a toast, in the window or on the desktop. A second press while the first is on its way does nothing. */
 export async function answerToast(id: string, action: string): Promise<void> {
   const { toasts, setDetails } = useToasts.getState()
   const toast = toasts.find((item) => item.id === id && !item.leaving)
-  if (!toast?.details) return
-  const { details, onAnswer } = toast
-  await answerDetails({ details, onAnswer }, action, (next) => setDetails(id, next, next.state === 'answered' ? undefined : onAnswer))
+  if (!toast?.details || !toast.onAnswer || toast.details.state || !toast.details.actions?.some((item) => item.id === action)) return
+  const { problem: _problem, ...details } = toast.details
+  setDetails(id, { ...details, state: 'sending' }, toast.onAnswer)
+  try {
+    const said = await toast.onAnswer(action)
+    setDetails(id, { ...details, state: 'answered', said })
+  } catch (error) {
+    // An approval that was refused is for a request to look at again, in its thread.
+    const actions = details.actions!.filter((item) => !item.primary)
+    setDetails(id, { ...details, actions, openThread: true, problem: shown(ipcErrorMessage(error, 'Could not send the answer.')) }, toast.onAnswer)
+  }
 }

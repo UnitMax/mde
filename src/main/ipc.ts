@@ -35,7 +35,6 @@ import type {
   MdeMcpTerminalSettings,
   MdeMcpTerminalSettingsUpdate,
 } from '@shared/mde-mcp'
-import type { ChiefDecision, ChiefMuteRequest, ChiefNotesRequest, ChiefStartRequest } from '@shared/chief'
 import type { TerminalReadAnswer, TerminalReferenceCreated, TerminalReferenceCreateRequest } from '@shared/terminal-references'
 import type { AgentTerminals } from './mcp/agent-terminals'
 import type { TerminalReferences } from './mcp/terminal-references'
@@ -177,6 +176,8 @@ import type { PtyLaunchOptions, PtyManager } from './pty/manager'
 import { fileTreeDropFile, resolveTerminalDrop } from './pty/drop'
 import type { InboxRecorder } from './inbox/recorder'
 import type { InboxAutomations } from './inbox/automations'
+import type { ThreadLinksService } from './inbox/thread-links'
+import type { ThreadAskDecision, ThreadLinkCancel, ThreadMessageSettings, ThreadMessageSettingsUpdate } from '@shared/thread-links'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from '@shared/automations'
 import type { TaskbarAttention } from './taskbar-attention'
 import type { ShortcutKeys } from './shortcut-keys'
@@ -441,6 +442,8 @@ export function registerIpcHandlers(
     terminalReferences?: TerminalReferences
     /** Absent where the Inbox does not run: nothing is listed and nothing can be saved. */
     automations?: InboxAutomations
+    /** What agents ask of other threads and what the person decides; absent where the Inbox is not offered. */
+    threadLinks?: ThreadLinksService
     /** The tool reviewer's settings; absent where the Inbox does not run. */
     toolReviewer?: ToolReviewerSettingsStore
     /** What quitting does with OpenCode; absent where quitting does not ask (anywhere but macOS). */
@@ -785,6 +788,14 @@ export function registerIpcHandlers(
     if (!agentTerminals) throw new Error('The MDE MCP is not available in this build.')
     return agentTerminals.setSettings(req)
   })
+  const threadLinks = (): ThreadLinksService => {
+    if (!inbox.threadLinks) throw new Error('The MDE MCP is not available in this build.')
+    return inbox.threadLinks
+  }
+  handle<void, ThreadMessageSettings>(IpcChannels.mdeMcpThreadSettings, () => threadLinks().settings())
+  handle<ThreadMessageSettingsUpdate, ThreadMessageSettings>(IpcChannels.mdeMcpSetThreadSettings, (req) => threadLinks().setSettings(req))
+  handle<ThreadAskDecision, void>(IpcChannels.chatDecideThreadAsk, (req) => threadLinks().decide(req))
+  handle<ThreadLinkCancel, void>(IpcChannels.chatCancelThreadLink, (req) => threadLinks().cancel(req))
   const quitSettings = (): QuitSettingsStore => {
     if (!inbox.quitSettings) throw new Error('This setting is not available here.')
     return inbox.quitSettings
@@ -880,17 +891,6 @@ export function registerIpcHandlers(
   handle<ChatConfigureRequest, void>(IpcChannels.chatConfigure, (req) => chat.configure(req.executable))
   handle<ChatOptionsRequest, ChatOptions>(IpcChannels.chatOptions, (req) => chat.chatOptions(req))
   handle<ChatCreateRequest, InboxThread>(IpcChannels.chatCreate, (req) => chat.create(req))
-  handle<ChiefStartRequest, InboxThread>(IpcChannels.chiefStart, (req) => chat.startChief(req))
-  handle<ChiefMuteRequest, InboxThread | null>(IpcChannels.chiefMute, (req) => chat.muteChief(req))
-  handle<ChiefNotesRequest, InboxThread | null>(IpcChannels.chiefNotes, (req) => chat.saveChiefNotes(req))
-  handle<ChiefDecision, InboxThread | null>(IpcChannels.chiefDecide, async (req) => {
-    const before = chat.folders().folders.length
-    const thread = await chat.chief.decide(req)
-    // A thread in a new worktree has a folder of its own in the chooser.
-    const contents = security.getWebContents()
-    if (chat.folders().folders.length !== before && contents && !contents.isDestroyed()) contents.send(IpcEvents.inboxFoldersChanged)
-    return thread
-  })
   const inboxGitRoot = (threadId: string): GitPlace => {
     const thread = inboxRecorder.list().find((item) => item.id === threadId)
     // A sandbox thread's checkout is in its container: Git runs there (read-only), never on this computer.

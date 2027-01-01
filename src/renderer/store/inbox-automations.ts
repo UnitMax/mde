@@ -6,8 +6,8 @@ export type AutomationPatch = { [Key in Exclude<keyof AutomationSaveRequest, 'id
 
 /** The whole save request an automation makes with a change in it. */
 function changedRequest(automation: InboxAutomation, patch: AutomationPatch): AutomationSaveRequest {
-  const { id, name, folderId, text, agent, model, permissionMode, worktree, schedule } = automation
-  const merged = { id, name, folderId, text, agent, model, permissionMode, worktree, schedule, ...patch }
+  const { id, name, folderId, text, agent, model, permissionMode, worktree, sameThread, schedule } = automation
+  const merged = { id, name, folderId, text, agent, model, permissionMode, worktree, sameThread, schedule, ...patch }
   if (merged.permissionMode === 'default') merged.permissionMode = undefined
   return Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== undefined)) as unknown as AutomationSaveRequest
 }

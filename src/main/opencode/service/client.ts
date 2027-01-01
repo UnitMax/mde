@@ -36,10 +36,6 @@ export const SERVICE_OPERATIONS = {
   'session.generate': { method: 'POST', path: '/api/session/{sessionID}/generate' },
   // Summarizes the conversation to free up context. The service answers at once with the request it holds and
   // does the work in the background: a `compaction` message that is running, then completed or failed.
-  /** Durable instructions of one session, part of its system prompt; changing one tells the model. */
-  'session.instructions.put': { method: 'PUT', path: '/api/experimental/session/{sessionID}/instructions/entries/{key}' },
-  'session.contextUsage': { method: 'GET', path: '/api/experimental/session/{sessionID}/context/usage' },
-  'session.diff': { method: 'GET', path: '/api/session/{sessionID}/diff' },
   'session.compact': { method: 'POST', path: '/api/session/{sessionID}/compact' },
   // OpenCode's goal (`/goal`) is a plugin: its state is read from the plugin's RPC, which has this fixed path, and it is
   // changed by running the plugin's command. Neither route takes anything MDE has not checked.
@@ -71,7 +67,7 @@ export const SERVICE_OPERATIONS = {
   'mcp.disconnect': { method: 'POST', path: '/api/experimental/mcp/{server}/disconnect' },
   // Usage over all sessions the service holds (`opencode stats`): tokens, cost, activity per day, models, tools.
   'session.stats': { method: 'GET', path: '/api/experimental/session/stats' },
-} as const satisfies Record<string, { method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'; path: string }>
+} as const satisfies Record<string, { method: 'GET' | 'POST' | 'PATCH' | 'DELETE'; path: string }>
 
 export type ServiceOperation = keyof typeof SERVICE_OPERATIONS
 
@@ -86,7 +82,6 @@ const PATH_PARAMETERS: Record<string, RegExp> = {
   savedID: /^psv_[A-Za-z0-9_-]{1,200}$/,
   // Whatever the user wrote in the OpenCode configuration; see MCP_SERVER_NAME.
   server: MCP_SERVER_NAME,
-  key: /^[a-z0-9][a-z0-9._-]{0,63}$/,
 }
 const QUERY_PARAMETERS: Record<string, RegExp> = {
   sessionID: /^ses_[A-Za-z0-9_-]{1,200}$/,
@@ -100,10 +95,8 @@ const QUERY_PARAMETERS: Record<string, RegExp> = {
   cursor: /^[A-Za-z0-9_=.-]{1,2048}$/,
   'location[directory]': /^[^\u0000-\u001f\u007f-\u009f]{1,4096}$/,
   // The usage statistics: epoch ms, an IANA time zone, and how much about tools.
-  from: /^(?:\d{1,16}|msg_[A-Za-z0-9_-]{1,200})$/,
-  to: /^(?:\d{1,16}|msg_[A-Za-z0-9_-]{1,200})$/,
-  // The unchanged lines around each change of a diff.
-  context: /^\d{1,3}$/,
+  from: /^\d{1,16}$/,
+  to: /^\d{1,16}$/,
   timezone: /^[A-Za-z][A-Za-z0-9_+\/-]{0,63}$/,
   tools: /^(none|summary|detail)$/,
   // A folder to list, relative to the directory; that it stays inside it is checked before the request.

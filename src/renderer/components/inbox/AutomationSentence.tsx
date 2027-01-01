@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { Bot, CalendarClock, Check, Folder, FolderGit2 } from 'lucide-react'
+import { Bot, CalendarClock, Check, Folder, FolderGit2, MessageSquarePlus, MessagesSquare } from 'lucide-react'
 import type { AutomationSchedule } from '@shared/automations'
 import type { ThreadPermissionMode } from '@shared/permission-modes'
 import type { OpenCodeModelRef } from '@shared/types'
@@ -23,6 +23,8 @@ export interface AutomationSetup {
   model: OpenCodeModelRef | null
   permissionMode?: ThreadPermissionMode
   worktree?: { base: string }
+  /** Every run goes on in the same thread. */
+  sameThread?: true
   schedule: AutomationSchedule
 }
 
@@ -151,7 +153,7 @@ export function AutomationSentence({ setup, onChange, scheduleOpen, onToggleSche
             <DropdownMenuItem tall disabled={!worktree && !defaultBase} data-testid="automation-place-worktree" onSelect={() => { if (!worktree && defaultBase) onChange({ worktree: { base: defaultBase } }) }}>
               <span className="min-w-0 flex-1">
                 <span className="block">New worktree</span>
-                <span className="block text-[11px] leading-snug text-fg-subtle">{!worktree && !defaultBase ? noWorktree : 'Each run gets a new branch in a checkout of its own.'}</span>
+                <span className="block text-[11px] leading-snug text-fg-subtle">{!worktree && !defaultBase ? noWorktree : setup.sameThread ? 'Its thread gets a new branch in a checkout of its own.' : 'Each run gets a new branch in a checkout of its own.'}</span>
               </span>
               {worktree && <Check aria-hidden className="mt-0.5 text-accent" />}
             </DropdownMenuItem>
@@ -168,6 +170,31 @@ export function AutomationSentence({ setup, onChange, scheduleOpen, onToggleSche
             className={cn(CHIP, '[&>svg:last-child]:hidden', baseMissing && 'text-danger')}
           />
         )}
+        <span>in</span>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" data-testid="automation-thread" aria-label={`Where each run is written: ${setup.sameThread ? 'the same thread' : 'a new thread'}`} className={CHIP}>
+              {setup.sameThread ? <MessagesSquare aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" /> : <MessageSquarePlus aria-hidden className="h-3.5 w-3.5 shrink-0 text-fg-muted" />}
+              <span className="truncate">{setup.sameThread ? 'The same thread' : 'A new thread'}</span>
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-72">
+            <DropdownMenuItem tall data-testid="automation-thread-new" onSelect={() => onChange({ sameThread: undefined })}>
+              <span className="min-w-0 flex-1">
+                <span className="block">A new thread each time</span>
+                <span className="block text-[11px] leading-snug text-fg-subtle">Every run starts without knowing the ones before it.</span>
+              </span>
+              {!setup.sameThread && <Check aria-hidden className="mt-0.5 text-accent" />}
+            </DropdownMenuItem>
+            <DropdownMenuItem tall data-testid="automation-thread-same" onSelect={() => onChange({ sameThread: true })}>
+              <span className="min-w-0 flex-1">
+                <span className="block">The same thread</span>
+                <span className="block text-[11px] leading-snug text-fg-subtle">Every run goes on where the last one ended and knows what was said. Long threads cost more to run.</span>
+              </span>
+              {setup.sameThread && <Check aria-hidden className="mt-0.5 text-accent" />}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
       {(agentMissing || modelMissing || baseMissing) && (
         <p data-testid="automation-missing" className="mt-2 text-[12px] text-danger">
