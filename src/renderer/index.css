@@ -2926,13 +2926,108 @@ html.mde-toast-window body {
   font-weight: 650;
   line-height: 1;
   letter-spacing: 0.01em;
+}
+
+:is(.provider-mark, .model-tile > span:not([data-unknown])) {
   color: oklch(0.8 0.11 var(--provider-hue));
   background: oklch(0.7 0.12 var(--provider-hue) / 0.2);
 }
 
-:root[data-mode='light'] .provider-mark {
+:root[data-mode='light'] :is(.provider-mark, .model-tile > span:not([data-unknown])) {
   color: oklch(0.47 0.13 var(--provider-hue));
   background: oklch(0.6 0.12 var(--provider-hue) / 0.16);
+}
+
+/*
+ * The model a subagent runs on, as a lettered tile in the model's own hue, with a ring around it that says how the
+ * subagent is doing: an arc runs along it while it works, and it is whole where the person is wanted. The tile and the
+ * room for the ring are whole pixels of the screen, so that they come out alike in every row.
+ */
+.model-tile {
+  position: relative;
+  display: block;
+  flex-shrink: 0;
+  width: var(--tile-box);
+  height: var(--tile-box);
+}
+
+/* The rows and what is between them are whole pixels too, or the tiles would start at another fraction in each row. */
+.subagent-row {
+  --ring-room: round(0.25rem, var(--device-pixel, 1px));
+  --tile-box: calc(round(1.75rem, var(--device-pixel, 1px)) + 2 * var(--ring-room));
+  height: calc(var(--tile-box) + 2 * round(0.4375rem, var(--device-pixel, 1px)));
+}
+
+.subagent-list {
+  gap: round(2px, var(--device-pixel, 1px));
+}
+
+.subagent-divider {
+  height: round(1px, var(--device-pixel, 1px));
+  margin-block: round(7px, var(--device-pixel, 1px));
+}
+
+.model-tile > span {
+  position: absolute;
+  inset: var(--ring-room);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.5rem;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* The square on the button that stops a subagent. */
+.subagent-stop {
+  width: round(0.5625rem, var(--device-pixel, 1px));
+  height: round(0.5625rem, var(--device-pixel, 1px));
+  border-radius: 2px;
+  background: currentColor;
+}
+
+/* No model is known yet. */
+.model-tile > span[data-unknown] {
+  color: var(--color-fg-subtle);
+  background: var(--color-hover);
+}
+
+.model-tile > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.model-tile[data-ring='asks'] > svg {
+  stroke: var(--color-warn);
+}
+
+.model-tile[data-ring='starting'] > svg {
+  stroke: var(--color-line-strong);
+  stroke-dasharray: 2.5 3.75;
+}
+
+.model-tile-track {
+  opacity: 0.2;
+}
+
+.model-tile-arc {
+  stroke-dasharray: 26 74;
+  animation: mde-tile-arc 2.4s linear infinite;
+}
+
+@keyframes mde-tile-arc {
+  to { stroke-dashoffset: -100; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .model-tile-arc { animation: none; }
 }
 
 /*

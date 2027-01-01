@@ -317,7 +317,8 @@ reads that state from the service, keeps it in memory only, and stores nothing m
 The background-task strip above the Inbox message box asks the same local service for running jobs
 owned by the thread and its subagents. Task descriptions, shell commands and start times are kept in
 memory while displayed; MDE does not store them separately on disk. Choosing Stop sends the job ID to the same
-local service after MDE checks that the task is still running in this thread or a subagent. MDE does not scan the operating
+local service after MDE checks that the task is still running in this thread or a subagent. Stopping a subagent from the
+list of subagents sends its session ID there, after MDE checks that it belongs to the thread. MDE does not scan the operating
 system's process list or infer detached processes from commands. Refreshes use the same loopback
 connection, including while the agent is idle, and do not make model requests.
 Hiding the unavailable-task message saves a boolean preference

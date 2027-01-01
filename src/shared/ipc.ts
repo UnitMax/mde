@@ -263,6 +263,7 @@ export const IpcChannels = {
   chatUnsubscribe: 'chat:unsubscribe',
   chatWatchSubagent: 'chat:watch-subagent',
   chatUnwatchSubagent: 'chat:unwatch-subagent',
+  chatStopSubagent: 'chat:stop-subagent',
 
   opencodeConfigRead: 'opencode-config:read',
   opencodeConfigPreview: 'opencode-config:preview',
@@ -842,6 +843,8 @@ export interface RendererApi {
     /** Passes on the changes of a subagent of the thread, open in a subagent view; refused for any other session. */
     watchSubagent(req: ChatSubagentRequest): Promise<void>
     unwatchSubagent(req: ChatSubagentRequest): Promise<void>
+    /** Stops a subagent of the thread, which goes on without it; refused for any other session. */
+    stopSubagent(req: ChatSubagentRequest): Promise<void>
     onEvent(listener: (event: ChatEvent) => void): () => void
   }
   /** OpenCode's own global configuration file. The renderer names a target (this computer or a WSL distro), never a path. */

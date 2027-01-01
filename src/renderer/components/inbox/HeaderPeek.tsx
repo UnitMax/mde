@@ -3,7 +3,7 @@ import { FileDiff, Image as ImageIcon, Pin, Split, Wrench, X } from 'lucide-reac
 import type { InboxThread } from '@shared/types'
 import { Button } from '@/components/ui/button'
 import { ChangesPeekBody } from './InboxChanges'
-import { InboxSubagents } from './InboxSubagents'
+import { InboxSubagents, SubagentsSay } from './InboxSubagents'
 import { InboxImages } from './InboxImages'
 import { InboxToolCalls } from './InboxToolCalls'
 import { useInboxChanges } from '@/store/inbox-changes'
@@ -125,6 +125,7 @@ export function HeaderPeek({ thread }: { thread: InboxThread }): JSX.Element | n
       <div className="flex shrink-0 items-center gap-2 py-2 pl-3.5 pr-2">
         <Icon aria-hidden className="h-4 w-4 shrink-0 text-fg-muted" />
         <h3 className="min-w-0 truncate text-[13px] font-semibold">{label}</h3>
+        {peek === 'subagents' && <span className="min-w-0 truncate text-[12px] text-fg-subtle"><SubagentsSay threadId={thread.id} /></span>}
         <span className="ml-auto flex shrink-0 items-center gap-0.5">
           <Button
             variant="ghost"

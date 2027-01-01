@@ -1035,17 +1035,35 @@ changing the layout: the changes (the files, each opening its diff over the conv
 branch with Refresh and **Graph**), the tool calls (the same list as the Tools view, `InboxToolCalls`) or the
 subagents (the same list as the Subagents view, `InboxSubagents`).
 
-The subagents count shows only in a thread that started one. While one works its mark is a spinner, so work going on
-out of sight shows from anywhere in the thread; a red dot says one failed. The list (`lib/subagent-list.ts`, which
-folds background reports in as the conversation does) puts those at work first under **Working**, then the rest,
-newest first, under **Finished**. A row says what the subagent was asked (its title, else the task's first words), how
-long it has worked or worked, the kind of subagent, the provider's mark and the model, a state word when it did not end
-as usual (Starting, Failed, Stopped, No answer), and two lines of plain text: the answer, the task while it works
-(without the words of its title again), or what went wrong. A click opens the subagent's conversation as its row in the
-conversation does (from the thread, whatever subagent is open), closes the peek, and marks that row while it is open.
-Up, Down, Home and End move between the rows. A subagent OpenCode has not started yet cannot be opened. A background
-subagent the conversation found ended without an answer (see the subagent rows) says No answer here too: the thread
-view publishes those per thread (`store/subagent-unreported.ts`) for the list and the header count. Its caret points at the count it came from; another count
+The subagents count shows only in a thread that started one. While one works its mark is the one of running work
+(`WorkMark`), so work going on out of sight shows from anywhere in the thread; an amber dot says that one needs the
+person, a red one that one failed. Over the list, here and in the sidebar, stands what is going on ("1 needs you, 2
+working"), and only once nothing is, how many ended (`subagentSummary`). The list (`lib/subagent-list.ts`, which
+folds background reports in as the conversation does) puts those at work first, the ones that need the person before the
+others, then after a line the rest, newest first.
+
+A row is two lines: what the subagent was asked (its title, else the task's first words) with how long it has worked or
+worked, and under it the model with its variant and provider (in a narrow sidebar the provider is only in the tooltip)
+with one word for how it is doing: Starting, Working, Needs you, Failed, Stopped or No answer, and none when it ended as
+usual. Which model works matters more here than what it is doing at the moment: it tells how able and how heavy it is,
+and where the work goes. So the row starts with the model's tile (`.model-tile`): its letters in a hue of its own, made
+from the model's name as the provider's badge is from the provider's. An arc runs along the ring around it while the
+subagent works, and the ring is whole and amber where the person is wanted. What went wrong and the kind of subagent are
+in the tooltip; before a model is known the kind stands in its place.
+
+A click opens the subagent's conversation as its row in the conversation does (from the thread, whatever subagent is
+open), closes the peek, and marks that row while it is open. On one that needs the person it goes to the request
+instead, whose card is in the thread's conversation and would be covered by the subagent's (`askingSubagents` finds them
+by the session a request names; one the tool reviewer still looks at does not count). Pointed at, a subagent at work
+shows a stop button in place of its time: `chat:stop-subagent` interrupts its session, whether the agent waits for it or
+it works in the background. OpenCode then tells the thread's agent that it was cancelled, and the agent goes on. Up,
+Down, Home and End move between the rows. Of a long list only the newest ended ones show (4 while others work, else 8),
+with the rest behind "Show 10 older", which also says how many of those failed; the one that is open is never folded
+away. A subagent OpenCode has not started yet cannot be opened. A background subagent the conversation found ended
+without an answer (see the subagent rows) says No answer here too: the thread view publishes those per thread
+(`store/subagent-unreported.ts`) for the list and the counts (`store/subagent-tally.ts`).
+
+The card's caret points at the count it came from; another count
 swaps it, the same count closes it, and so do Escape (from the card, its count or nothing focused, so the message
 box and the terminal keep their Escape) and a press anywhere else but a menu opened from it. Opened, it takes the
 keyboard, and Escape gives it back to the count. It takes the height its list needs, up to 560 px and

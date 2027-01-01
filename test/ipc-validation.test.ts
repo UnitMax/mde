@@ -21,6 +21,7 @@ const configDraft = {
 
 const validPayloads = {
   [IpcChannels.chatBackgroundStop]: { threadId: 'ses_one', taskId: 'job_server' },
+  [IpcChannels.chatStopSubagent]: { threadId: 'ses_one', sessionId: 'ses_child' },
   [IpcChannels.chatBackground]: { threadId: 'ses_one' },
   [IpcChannels.voiceModel]: 'current',
   [IpcChannels.voiceGpuStatus]: undefined,

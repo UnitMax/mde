@@ -205,6 +205,7 @@ const api: RendererApi = {
     unsubscribe: (req) => ipcRenderer.invoke(IpcChannels.chatUnsubscribe, req),
     watchSubagent: (req) => ipcRenderer.invoke(IpcChannels.chatWatchSubagent, req),
     unwatchSubagent: (req) => ipcRenderer.invoke(IpcChannels.chatUnwatchSubagent, req),
+    stopSubagent: (req) => ipcRenderer.invoke(IpcChannels.chatStopSubagent, req),
     onEvent: (listener) => subscribe<ChatEvent>(IpcEvents.chatEvent, listener)
   },
   opencodeConfig: {

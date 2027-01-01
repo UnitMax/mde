@@ -979,6 +979,7 @@ export function registerIpcHandlers(
   handle<ChatThreadRequest, void>(IpcChannels.chatUnsubscribe, (req) => chat.unsubscribe(req.threadId))
   handle<ChatSubagentRequest, void>(IpcChannels.chatWatchSubagent, (req) => chat.watchSubagent(req.threadId, req.sessionId))
   handle<ChatSubagentRequest, void>(IpcChannels.chatUnwatchSubagent, (req) => chat.unwatchSubagent(req.threadId, req.sessionId))
+  handle<ChatSubagentRequest, void>(IpcChannels.chatStopSubagent, (req) => chat.stopSubagent(req.threadId, req.sessionId))
 
   handle<{ active: boolean }, void>(IpcChannels.liveWatch, ({ active }) => chat.watchLive(active))
 

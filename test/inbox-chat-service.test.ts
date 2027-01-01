@@ -98,6 +98,24 @@ describe('Inbox chat service', () => {
     service.stop()
   })
 
+  it('stops a subagent of the thread by its own session, and no other session', async () => {
+    const { service, folder, calls, request } = setup({ 'session.create': { data: { id: 'ses_parent' } } })
+    await service.create({ folderId: folder.id, text: 'Start', agent: 'build', model })
+    const parents: Record<string, string> = { ses_child: 'ses_parent', ses_stranger: 'ses_elsewhere' }
+    const session = (id: string): object => ({ id, title: 'Look', location: { directory: '/home/me/app' }, time: { created: 1, updated: 2 }, ...(parents[id] ? { parentID: parents[id] } : {}) })
+    request.mockImplementation(async (_target, operation, req = {}) => {
+      calls.push({ operation, request: req })
+      return operation === 'session.get' ? { data: session(req.params!.sessionID!) } : null
+    })
+    const interrupts = () => calls.filter((call) => call.operation === 'session.interrupt').map((call) => call.request)
+    await expect(service.stopSubagent('ses_parent', 'ses_stranger')).rejects.toThrow('not from this thread')
+    await expect(service.stopSubagent('ses_parent', 'ses_parent')).rejects.toThrow('the thread itself')
+    expect(interrupts()).toEqual([])
+    await service.stopSubagent('ses_parent', 'ses_child')
+    expect(interrupts()).toEqual([{ params: { sessionID: 'ses_child' } }])
+    service.stop()
+  })
+
   it('refreshes background lists for shell lifecycle events only on the subscribed target', async () => {
     const { service, folder, events } = setup({ 'session.create': { data: { id: 'ses_background' } } })
     await service.create({ folderId: folder.id, text: 'Start', agent: 'build', model })

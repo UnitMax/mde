@@ -247,7 +247,9 @@ the validated `chat:*` channels.
   OpenCode answers with is reduced to paths, status and line counts before it reaches the
   renderer. The `chat:background-stop` channel accepts a thread ID and a bounded job ID. Before sending
   `POST /api/experimental/job/{jobID}/cancel?quiet=true`, main checks the current running jobs of the
-  recorded thread and its descendants on its own service. Subagent jobs cannot be cancelled here.
+  recorded thread and its descendants on its own service. Subagent jobs cannot be cancelled here. The `chat:stop-subagent` channel
+  accepts two session IDs, a recorded thread's and its subagent's, and interrupts the second only when its chain of
+  parents leads to the first; it refuses the thread itself.
   The `chat:discard-pending` channel accepts only a recorded thread ID and a message ID of the
   same `msg_` form, and sends `DELETE /api/session/{sessionID}/inbox/{inboxID}` with no body, which
   cancels a message the service has not yet delivered to the agent and does nothing for one it has. The

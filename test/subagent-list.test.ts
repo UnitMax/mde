@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { ChatMessage, ChatPart } from '../src/shared/types'
-import { plainPreview, subagentEntries, subagentLabel, subagentTally } from '../src/renderer/lib/subagent-list'
+import type { ChatMessage, ChatPart, ChatRequests } from '../src/shared/types'
+import { askingSubagents, plainPreview, subagentEntries, subagentLabel, subagentSummary, subagentTally } from '../src/renderer/lib/subagent-list'
 
 type ToolPart = Extract<ChatPart, { kind: 'tool' }>
 
@@ -55,8 +55,32 @@ describe('subagentEntries', () => {
 describe('subagentTally', () => {
   it('counts all, working and failed, and nothing in a thread without subagents', () => {
     const messages = [step('a1', [call('one', 'a'), call('two', 'b', { status: 'running', output: undefined }), call('three', 'c', { status: 'error', error: 'boom' })])]
-    expect(subagentTally(messages)).toEqual({ all: 3, active: 1, failed: 1 })
-    expect(subagentTally([step('a1', [{ kind: 'text', text: 'Hi' }])])).toEqual({ all: 0, active: 0, failed: 0 })
+    expect(subagentTally(messages)).toEqual({ all: 3, active: 1, asks: 0, failed: 1 })
+    expect(subagentTally([step('a1', [{ kind: 'text', text: 'Hi' }])])).toEqual({ all: 0, active: 0, asks: 0, failed: 0 })
+  })
+
+  it('tells those that wait for the person from those that work, and puts them first', () => {
+    const running = (id: string): ToolPart => call(id, id, { status: 'running', output: undefined })
+    const messages = [step('a1', [running('one'), running('two'), call('three', 'c')])]
+    const permission = (sessionId: string, review?: object): object => ({ id: `per_${sessionId}`, subagent: { sessionId }, ...(review ? { review } : {}) })
+    // One the reviewer still looks at does not need the person, and neither does one that is over.
+    const asking = askingSubagents({ permissions: [permission('ses_one', { state: 'reviewing' }), permission('ses_three'), { id: 'per_own' }], forms: [{ id: 'frm', subagent: { sessionId: 'ses_two' } }] } as unknown as ChatRequests)
+    expect([...asking]).toEqual(['ses_three', 'ses_two'])
+    expect(subagentEntries(messages, undefined, asking).map((entry) => [entry.id, entry.asks])).toEqual([['two', true], ['one', false], ['three', false]])
+    expect(subagentTally(messages, undefined, asking)).toEqual({ all: 3, active: 2, asks: 1, failed: 0 })
+    expect(askingSubagents(undefined).size).toBe(0)
+  })
+
+  it('sums them up by what is going on, and by how many ended once nothing is', () => {
+    const say = (all: number, active: number, asks: number): string => {
+      const { asks: needs, rest } = subagentSummary({ all, active, asks, failed: 0 })
+      return [needs, rest].filter(Boolean).join(', ')
+    }
+    expect(say(6, 3, 1)).toBe('1 needs you, 2 working')
+    expect(say(3, 2, 2)).toBe('2 need you')
+    expect(say(6, 2, 0)).toBe('2 working')
+    expect(say(6, 0, 0)).toBe('6 ended')
+    expect(say(0, 0, 0)).toBe('None started')
   })
 })
 

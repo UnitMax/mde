@@ -551,6 +551,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.chatUnsubscribe]: chatThread,
   [IpcChannels.chatWatchSubagent]: object({ threadId: opencodeSessionId, sessionId: opencodeSessionId }),
   [IpcChannels.chatUnwatchSubagent]: object({ threadId: opencodeSessionId, sessionId: opencodeSessionId }),
+  [IpcChannels.chatStopSubagent]: object({ threadId: opencodeSessionId, sessionId: opencodeSessionId }),
   [IpcChannels.windowChromeSet]: object({ color: hexColor, symbolColor: hexColor }),
   [IpcChannels.attentionUpdate]: object({
     indicator: nullable(object({ tone: oneOf('done', 'input', 'failed'), count: attentionCount })),

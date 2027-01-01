@@ -2447,6 +2447,20 @@ export class InboxChatService {
     return thread
   }
 
+  /**
+   * Stops one of the thread's subagents, whether the thread's agent waits for it or it works in the background: its own
+   * session is interrupted, and OpenCode tells the thread's agent that it was cancelled. Only a session whose chain of
+   * parents leads to the thread, and never the thread itself, which has its own Stop.
+   */
+  async stopSubagent(threadId: string, sessionId: string): Promise<void> {
+    this.assertEnabled()
+    const thread = this.liveThread(threadId)
+    if (sessionId === thread.id) throw new Error('This is the thread itself, not one of its subagents.')
+    const owner = await this.sessionOwner(thread.target, sessionId)
+    if (owner?.threadId !== thread.id) throw new Error('This subagent is not from this thread.')
+    await this.dependencies.client.request(thread.target, 'session.interrupt', { params: { sessionID: sessionId } })
+  }
+
   async stopBackgroundTask(threadId: string, taskId: string): Promise<void> {
     this.assertEnabled()
     const thread = this.liveThread(threadId)
