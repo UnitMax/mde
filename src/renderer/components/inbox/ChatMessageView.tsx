@@ -19,7 +19,8 @@ import { splitTerminalReferences, type TerminalReferenceToken } from '@shared/te
 import { TerminalReferenceChip } from '@/components/inbox/TerminalReferenceChip'
 import { dayTimeLabel } from '@/lib/time-label'
 import { cn } from '@/lib/utils'
-import { SentImages } from '@/components/inbox/ChatImages'
+import { ChatImagesContext, SentImages } from '@/components/inbox/ChatImages'
+import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { isImageAttachment } from '@/lib/chat-images'
 import { formatFileSize } from '@/lib/file-viewer'
 
@@ -286,7 +287,14 @@ export const ChatMessageView = memo(function ChatMessageView({
             defaultOpen: true,
             detail: (
               <Surface>
-                <p className="chat-selectable max-h-60 overflow-y-auto whitespace-pre-wrap break-words px-2.5 py-2 text-[12.5px] leading-5 text-fg-muted" data-testid="chat-thread-message">{message.detail}</p>
+                <div className="chat-selectable max-h-60 overflow-y-auto px-2.5 py-2" data-testid="chat-thread-message">
+                  {/* Files and pictures it names are in the other thread's folder, so none is looked up in this one's. */}
+                  <ChatFileSourceContext.Provider value={null}>
+                    <ChatImagesContext.Provider value={null}>
+                      <ChatMarkdown text={message.detail} variant="reasoning" label={message.text} />
+                    </ChatImagesContext.Provider>
+                  </ChatFileSourceContext.Provider>
+                </div>
                 <button type="button" className="px-2.5 pb-2 text-[12px] text-accent hover:underline" data-testid="chat-thread-open" onClick={() => openThreadFromToast(threadId)}>Open that thread</button>
               </Surface>
             ),

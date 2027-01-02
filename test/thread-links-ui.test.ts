@@ -2,6 +2,7 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ChatFileSourceContext } from '../src/renderer/components/inbox/mcp-context'
 import { ThreadLinksCards } from '../src/renderer/components/inbox/ThreadLinksCards'
 import { ChatMessageView } from '../src/renderer/components/inbox/ChatMessageView'
 import { statusGlyph } from '../src/renderer/components/inbox/StatusMark'
@@ -110,6 +111,28 @@ describe('what an agent asks about another thread', () => {
     expect(select).toHaveBeenCalledWith('ses_b')
     expect(startsTurn(note)).toBe(true)
     expect(startsTurn({ ...note, thread: { kind: 'answer', threadId: 'ses_b', wakes: false } })).toBe(false)
+  })
+})
+
+describe('a message of another agent', () => {
+  it('is drawn as Markdown, without raw HTML, loaded pictures or links to files of this folder', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
+    const container = document.createElement('div')
+    document.body.append(container)
+    const root = createRoot(container)
+    const detail = 'Ran `sleep 60` in `src/app.ts`:\n- **one**\n- two\n\n<img src="https://example.com/a.png" onerror="alert(1)"><script>alert(1)</script>\n\n![pic](https://example.com/b.png) [go](javascript:alert(1))'
+    const note: ChatMessage = { kind: 'note', id: 'msg_1', time: 1, tone: 'info', text: 'Message from “Other”', detail, thread: { kind: 'message', threadId: 'ses_b', wakes: true } }
+    const files = { known: () => true, check: () => {}, open: vi.fn() }
+    await act(async () => root.render(createElement(ChatFileSourceContext.Provider, { value: files as never },
+      createElement(ChatMessageView, { message: note, directory: '/home/me/app', now: 1 } as never))))
+    const shown = container.querySelector('[data-testid="chat-thread-message"]')!
+    expect(shown.querySelector('code')?.textContent).toBe('sleep 60')
+    expect(shown.querySelectorAll('li')).toHaveLength(2)
+    expect(shown.querySelector('strong')?.textContent).toBe('one')
+    expect(shown.querySelectorAll('img, script, [onerror], [data-file-path], a[href^="javascript"]')).toHaveLength(0)
+    await act(async () => root.unmount())
+    container.remove()
+    vi.unstubAllGlobals()
   })
 })
 

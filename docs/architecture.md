@@ -478,7 +478,9 @@ waits. A message from a thread this one waits for is held until that one stops (
 the person has yet to approve such a message: the news and the message then arrive together and start one turn, not two.
 It writes only into a thread whose agent is not at work, through OpenCode's `session.synthetic` with
 `metadata.source: mde-thread`, and retries after 5 minutes when OpenCode does not answer. `parseMessage` turns such a text
-into a note with `thread`, which starts a turn (`startsTurn`) when it woke the agent. The questions are cards at the end of
+into a note with `thread`, which starts a turn (`startsTurn`) when it woke the agent. A message is drawn as Markdown like a
+reply (`ChatMarkdown`), but the files it names are no links, as they are the other thread's; the card that asks about a
+message shows its plain text, exactly as it is sent. The questions are cards at the end of
 the conversation (`ThreadLinksCards`), above them what waits, with a way to take it back. A thread with a question says
 "Needs permission" in the list, in Unread, in a toast and on the taskbar, whatever its agent does meanwhile
 (`inboxThreadAsks`). Stopping a thread's agent ends its waiting for others and holds its mail until the person writes there.
