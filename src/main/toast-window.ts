@@ -13,7 +13,7 @@ export function toastPageUrl(rendererUrl: string): string {
  * focused, so a toast cannot take the keyboard from what the person is typing in. It has its own small preload and
  * page; nothing of the main window's API is reachable from it.
  */
-export function toastWindowFactory(pageUrl: string, preload: string): {
+export function toastWindowFactory(pageUrl: string, preload: string, platform: NodeJS.Platform = process.platform): {
   create(): ToastWindowTarget
   webContents(): WebContents | null
 } {
@@ -36,6 +36,10 @@ export function toastWindowFactory(pageUrl: string, preload: string): {
       // On Windows this is WS_EX_NOACTIVATE: clicks arrive, but the window never becomes the active one.
       focusable: false,
       alwaysOnTop: true,
+      // On macOS a panel may lie over another app's full screen. The first click counts, since the window is never the
+      // active one. It should not make MDE the active app either, but can: see "Toasts outside MDE" in
+      // docs/architecture.md.
+      ...(platform === 'darwin' ? { type: 'panel', acceptFirstMouse: true, hiddenInMissionControl: true } : {}),
       title: 'MDE notifications',
       webPreferences: {
         preload,
@@ -49,6 +53,9 @@ export function toastWindowFactory(pageUrl: string, preload: string): {
     })
     current = window
     window.setAlwaysOnTop(true, 'screen-saver')
+    // On every Space, also one that an app fills. Without `skipTransformProcessType`, Electron turns MDE into an app
+    // without a Dock icon for it; a panel does not need that.
+    if (platform === 'darwin') window.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     window.webContents.on('will-navigate', (event) => event.preventDefault())
     void window.webContents.setVisualZoomLevelLimits(1, 1)

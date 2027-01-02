@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ToastCard, toastsBelow } from '@/components/ToastCard'
+import { ToastCard, toastsAsk, toastsBelow } from '@/components/ToastCard'
 import type { DesktopToastsState, ToastWindowApi } from '@shared/desktop-toasts'
 
 /**
@@ -47,6 +47,7 @@ export function DesktopToaster({ api }: { api: ToastWindowApi }): JSX.Element | 
           toast={toast}
           desktop
           below={toastsBelow(state.toasts, index)}
+          guard={toastsAsk(state.toasts)}
           onAnswer={(action) => void api.answer(toast.id, action).catch(() => {})}
           onOpen={() => void api.open(toast.id).catch(() => {})}
           onDismiss={() => void api.dismiss(toast.id).catch(() => {})}

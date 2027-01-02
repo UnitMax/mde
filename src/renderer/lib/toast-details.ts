@@ -1,8 +1,10 @@
-import type { ToastAction, ToastDetails } from '@shared/desktop-toasts'
+import { toastAsks, type ToastAction, type ToastDetails } from '@shared/desktop-toasts'
 import { lastReplyPreview, plainPreview } from '@shared/reply-preview'
+import type { ThreadAsk } from '@shared/thread-links'
 import type { ChatForm, ChatMessage, ChatPermission, InboxThread } from '@shared/types'
 import { useInboxChat } from '@/store/inbox-chat'
 import { useToasts, type Toast, type ToastInput } from '@/store/toasts'
+import { useWorkspace } from '@/store/workspace'
 import { getAlertSettings } from './alert-settings'
 import { formAnswer, permissionTitle, startsTurn, turnStats } from './chat'
 import { choicesOf, wording } from './chat-question'
@@ -10,7 +12,7 @@ import { formatDuration } from './duration'
 import { inboxThreadAsks } from './inbox'
 import { ipcErrorMessage } from './ipc-error'
 import { hasHiddenCharacters, visibleSegments } from './saved-permissions'
-import { threadToastKey } from './toasts'
+import { threadDisplayTitle, threadToastKey } from './toasts'
 import { turnChanges } from './turn-changes'
 
 /** How long a toast says what was answered before it goes. */
@@ -26,6 +28,8 @@ const TEXT_LIMIT = 400
 
 /** Details with what their buttons do. */
 export interface ToastRequest {
+  /** The permission or question they show. */
+  requestId?: string
   details: ToastDetails
   onAnswer?: (action: string) => Promise<string>
 }
@@ -87,13 +91,17 @@ function subagentAsks(request: Pick<ChatPermission, 'subagent'>): string | undef
  * and the reviewer did not find it risky. Anything else is looked at in the thread. It can always be rejected.
  */
 export function allowableFromToast(permission: ChatPermission): boolean {
-  const { resources } = permission
   return !permission.incomplete &&
     !(permission.review?.state === 'asked' && permission.review.risk === 'high') &&
-    resources.length > 0 && resources.length <= CODE_ENTRIES &&
-    resources.reduce((sum, resource) => sum + resource.length, 0) <= CODE_LIMIT &&
-    resources.reduce((sum, resource) => sum + resource.split('\n').length, 0) <= CODE_LINES &&
-    !hasHiddenCharacters(resources, true)
+    fitsToast(permission.resources)
+}
+
+/** Whether all of this can be read on a card. */
+function fitsToast(entries: readonly string[]): boolean {
+  return entries.length > 0 && entries.length <= CODE_ENTRIES &&
+    entries.reduce((sum, entry) => sum + entry.length, 0) <= CODE_LIMIT &&
+    entries.reduce((sum, entry) => sum + entry.split('\n').length, 0) <= CODE_LINES &&
+    !hasHiddenCharacters(entries, true)
 }
 
 export function permissionDetails(permission: ChatPermission): ToastDetails {
@@ -142,6 +150,7 @@ function refreshOpenThread(threadId: string): void {
 function permissionRequest(threadId: string, permission: ChatPermission): ToastRequest {
   const session = permission.subagent ? { sessionId: permission.subagent.sessionId } : {}
   return {
+    requestId: permission.id,
     details: permissionDetails(permission),
     onAnswer: async (action) => {
       const decision = action === 'once' ? 'once' : 'reject'
@@ -161,8 +170,9 @@ function permissionRequest(threadId: string, permission: ChatPermission): ToastR
 
 function questionRequest(threadId: string, form: ChatForm): ToastRequest {
   const { details, values } = questionDetails(form)
-  if (!details.actions) return { details }
+  if (!details.actions) return { requestId: form.id, details }
   return {
+    requestId: form.id,
     details,
     onAnswer: async (action) => {
       const field = form.fields[0]!
@@ -179,49 +189,110 @@ function questionRequest(threadId: string, form: ChatForm): ToastRequest {
   }
 }
 
-/** What the thread waits for: of the kind its state names when there is one, never one the reviewer still looks at. */
-async function readRequest(threadId: string, first: 'permission' | 'question', answered?: string): Promise<(ToastRequest & { kind: 'permission' | 'question' }) | null> {
+/** What a thread's agent wants to do with another thread, answered as on its card in the conversation. */
+export function threadAskDetails(ask: ThreadAsk, other: string | null): ToastDetails {
+  const reads = ask.kind === 'read'
+  const from = other === null ? 'a deleted thread' : `“${other}”`
+  // As with a permission, only what is all in sight can be allowed.
+  const allow = other !== null && (reads || fitsToast([ask.text]))
+  return {
+    ask: shown(reads ? `Read ${from}?` : `Send a message to ${from}?`),
+    ...(reads ? { text: 'This agent and its model’s provider get what was said there, now and later.' } : { code: [shownCode(ask.text)] }),
+    actions: [
+      ...(allow ? [{ id: 'allow', label: reads ? 'Allow' : 'Send', primary: true }] : []),
+      { id: 'deny', label: reads ? 'Don’t allow' : 'Don’t send' },
+    ],
+    ...(allow ? {} : { openThread: true }),
+  }
+}
+
+function threadAskRequest(threadId: string, ask: ThreadAsk): ToastRequest {
+  const other = useWorkspace.getState().inboxThreads.find((thread) => thread.id === ask.threadId)
+  return {
+    requestId: ask.id,
+    details: threadAskDetails(ask, other ? threadDisplayTitle(other) : null),
+    onAnswer: async (action) => {
+      const allow = action === 'allow'
+      await window.api.chat.decideThreadAsk({ threadId, askId: ask.id, decision: allow ? 'allow' : 'deny' })
+      offerNext(threadId, ask.id)
+      return ask.kind === 'read' ? (allow ? 'Allowed' : 'Not allowed') : allow ? 'Sent' : 'Not sent'
+    },
+  }
+}
+
+type WaitingRequest = ToastRequest & { kind: 'permission' | 'question' }
+
+/**
+ * What the thread waits for: of the kind its state names when there is one, never one the reviewer still looks at, and
+ * last what its agent wants to do with another thread, which the thread's state does not tell.
+ */
+async function readRequest(threadId: string, first: 'permission' | 'question', answered?: string): Promise<WaitingRequest | null> {
   const requests = await window.api.chat.requests({ threadId })
   const permission = requests.permissions.find((item) => item.id !== answered && item.review?.state !== 'reviewing')
   const form = requests.forms.find((item) => item.id !== answered)
   if (permission && (first === 'permission' || !form)) return { kind: 'permission', ...permissionRequest(threadId, permission) }
-  return form ? { kind: 'question', ...questionRequest(threadId, form) } : null
+  if (form) return { kind: 'question', ...questionRequest(threadId, form) }
+  const thread = useWorkspace.getState().inboxThreads.find((item) => item.id === threadId)
+  const ask = thread?.links?.asks?.find((item) => item.id !== answered)
+  return ask ? { kind: 'permission', ...threadAskRequest(threadId, ask) } : null
 }
 
 function shownToast(threadId: string): Toast | undefined {
   return useToasts.getState().toasts.find((toast) => toast.key === threadToastKey(threadId) && !toast.leaving)
 }
 
+/** Puts the request in place of a thread's toast, unless news has taken that toast's place; with none, the toast goes. */
+function putRequest(threadId: string, toastId: string, request: WaitingRequest | null): void {
+  const now = shownToast(threadId)
+  if (now?.id !== toastId) return
+  const settings = getAlertSettings()
+  if (!request || !settings.toasts || !settings.toastDetails) return useToasts.getState().dismiss(toastId)
+  const { id: _id, surface: _surface, leaving: _leaving, waiting: _waiting, ...input } = now
+  const permission = request.kind === 'permission'
+  useToasts.getState().show({
+    ...input,
+    icon: permission ? 'permission' : 'input',
+    label: permission ? 'Needs permission' : 'Needs input',
+    details: request.details,
+    onAnswer: request.onAnswer,
+    requestId: request.requestId,
+  } satisfies ToastInput)
+}
+
 /**
- * An agent can wait for several answers at once, and the thread's state then stays the same after the first. Once the
- * toast has said what was answered, the next request takes its place.
+ * An agent can wait for several answers at once. Once the toast has said what was answered, the next request takes its
+ * place.
  */
-function offerNext(threadId: string, answered: string): void {
+function offerNext(threadId: string, answered: string, delay = TOAST_ANSWERED_MS): void {
   const toast = shownToast(threadId)
   if (!toast) return
   const next = readRequest(threadId, 'permission', answered).catch(() => null)
-  window.setTimeout(() => {
-    void next.then((request) => {
-      const now = shownToast(threadId)
-      if (now?.id !== toast.id) return
-      if (!request || !getAlertSettings().toasts || !getAlertSettings().toastDetails) return useToasts.getState().dismiss(toast.id)
-      const { id: _id, surface: _surface, leaving: _leaving, ...input } = now
-      const permission = request.kind === 'permission'
-      useToasts.getState().show({
-        ...input,
-        icon: permission ? 'permission' : 'input',
-        label: permission ? 'Needs permission' : 'Needs input',
-        details: request.details,
-        onAnswer: request.onAnswer,
-      } satisfies ToastInput)
-    })
-  }, TOAST_ANSWERED_MS)
+  window.setTimeout(() => void next.then((request) => putRequest(threadId, toast.id, request)), delay)
+}
+
+/** The open conversation no longer shows this request: a toast that still asks it goes, or asks the next one. */
+export function requestSettled(threadId: string, requestId: string): void {
+  const toast = shownToast(threadId)
+  if (toast?.requestId === requestId && !toast.details?.state) offerNext(threadId, requestId, 0)
+}
+
+/**
+ * Something the thread waited for was answered elsewhere, but not necessarily all of it: OpenCode reports an agent at
+ * work again after the first of several answers. The toast stays if what it asks still waits, asks the next one, or goes.
+ */
+export function recheckRequest(threadId: string): void {
+  const toast = shownToast(threadId)
+  if (!toast || !toastAsks(toast) || toast.details?.state) return
+  if (!getAlertSettings().toastDetails) return useToasts.getState().dismiss(toast.id)
+  void readRequest(threadId, 'permission').catch(() => null).then((request) => {
+    const now = shownToast(threadId)
+    if (now?.details?.state || (request && now?.requestId === request.requestId)) return
+    putRequest(threadId, toast.id, request)
+  })
 }
 
 async function readDetails(thread: InboxThread): Promise<ToastRequest | null> {
-  if (thread.status === 'attention') return readRequest(thread.id, thread.attentionReason === 'permission' ? 'permission' : 'question')
-  // What it asks about another thread is answered on its card there.
-  if (inboxThreadAsks(thread)) return null
+  if (thread.status === 'attention' || inboxThreadAsks(thread)) return readRequest(thread.id, thread.attentionReason === 'question' ? 'question' : 'permission')
   if (thread.status !== 'completed' && thread.status !== 'error') return null
   const { messages } = await window.api.chat.messages({ threadId: thread.id })
   const details = thread.status === 'completed' ? replyDetails(messages, thread.directory) : failureDetails(messages, thread.sendError)
@@ -238,7 +309,7 @@ export function loadToastDetails(thread: InboxThread): void {
   const toast = shownToast(thread.id)
   if (!settings.toasts || !settings.toastDetails || !toast) return
   void Promise.resolve().then(() => readDetails(thread)).then((request) => {
-    if (request && getAlertSettings().toastDetails) useToasts.getState().setDetails(toast.id, request.details, request.onAnswer)
+    if (request && getAlertSettings().toastDetails) useToasts.getState().setDetails(toast.id, request.details, request.onAnswer, request.requestId)
   }).catch(() => {})
 }
 

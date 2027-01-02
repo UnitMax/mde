@@ -3608,8 +3608,13 @@ Notifications → Toasts turns them off (on by default). There is no history: a 
 
 A click on a toast goes there: it opens the thread (and reads it), or for a terminal brings the Inbox terminal into
 view where it is, and focuses that pane. Each toast has a key, so a thread's
-newer news takes the place of its older toast; at most four are on screen and the oldest goes first. A toast stays
-6 s, or 10 s for Failed, a question, a permission, a command to approve or a failed action. The ring round its sign shows the time left
+newer news takes the place of its older toast. At most four are on screen. One that
+asks for an answer (a question, a permission, a command to approve; `toastAsks`) stays until it is answered or dismissed,
+there, in its thread or its terminal, or until its thread is archived, snoozed or gone. Those without a place wait
+(`waiting` in the store, `arrange`) and come up in the order they came. News never waits: the newest always has one of the
+four places, which the last that asks gives up for that time, and older news goes. News stays
+6 s, or 10 s for Failed or a failed action; so does a request of the thread open in MDE, which shows it itself. In MDE's window, one that
+stays over the MDE browser keeps the page away until it is answered or dismissed (see `BrowserViewport`). The ring round its sign shows the time left
 (a CSS animation whose `animationend` dismisses it); it stops while the pointer or keyboard is on the toasts and while
 MDE is not the focused window, so news is not missed by looking away. Esc or the X dismisses one.
 The pure rules are in `lib/toasts.ts`, the list in
@@ -3636,17 +3641,23 @@ toast in the store, in memory, and go with it. Off, nothing is read and the card
   instead. There is no Always allow, whose reach needs explaining.
 - **A question:** when it is a single one with at most three short options (or yes/no), a button for each. **Open thread**
   is there too, for typing an answer; other questions have only that.
-- **Answering:** all buttons but Reject and Open thread are off for a second after the card came or anything under it
-  changed (`TOAST_HOLD_MS`, `toastsBelow`), so that a click on its way elsewhere answers nothing. An approval carries the
+- **What an agent wants with another thread** (`links.asks`): Allow and Don't allow for reading it, Send and Don't send for
+  a message that is all in sight, as on the card in the conversation; the wider choices are only there. These requests
+  come after the thread's permissions and questions. A turn that ends while one waits shows it rather than Done.
+- **Answering:** all buttons are off for a second after the card came or anything under it
+  changed (`TOAST_HOLD_MS`, `toastsBelow`), so that a click on its way elsewhere answers nothing. For that second, while any
+  card has such buttons (`toastsAsk`), a click on a card does not open its thread either, nor on one just answered: a second
+  click on Allow once would otherwise bring MDE forward. An approval carries the
   request's `revision`, and main refuses it for one that changed or is gone; the toast then says so and offers the thread instead. After an answer it
   says which for about a second, then goes, or shows the next request if the thread waits for more. A request answered
-  elsewhere takes its toast away.
+  elsewhere takes its toast away, or brings the next one: the thread's state says "working" after the first of several
+  answers, so what still waits is read again (`recheckRequest`).
 
 #### Toasts outside MDE
 
-On Windows, a toast that comes while MDE is not the window in use (another window is, or MDE is minimized) is drawn
-in the bottom-right corner of the primary display's work area, above every other window, where Windows puts its own
-notifications. Settings → Notifications → **Toasts outside MDE** turns this off (on by default; the `desktopToasts`
+On Windows and macOS, a toast that comes while MDE is not the window in use (another window is, or MDE is minimized) is drawn
+in the bottom-right corner of the primary display's work area, above every other window (where Windows puts its own
+notifications; those of macOS come at the top right, so the two do not cover each other). Settings → Notifications → **Toasts outside MDE** turns this off (on by default; the `desktopToasts`
 field of `mde.alert-settings`). Nothing is installed or registered for it, so it works from the unzipped folder.
 
 - **One store, two places.** Each toast gets a `surface` when it is shown (`setToastSurface` in `store/toasts.ts`,
@@ -3679,8 +3690,19 @@ field of `mde.alert-settings`). Nothing is installed or registered for it, so it
   stops), stops while the pointer is on the toasts, and stops while the person is away: every 2 s while toasts are
   up, `powerMonitor.getSystemIdleState(60)` says `idle` or `locked`.
 
-Not on macOS or Linux: macOS has notifications of its own for an app bundle, and the click-through window was only made
-for Windows.
+- **macOS.** The window is a panel (`type: 'panel'`) whose first click counts (`acceptFirstMouse`).
+  Known problem: a click on it can still make MDE the active app, also on a button that only answers. macOS takes the
+  non-activating style only from a window made with it; Electron 45 adds it afterwards, and the window server then does not
+  have the window marked as one that prevents activation (seen in its window tags, on macOS 27). Electron has no option for
+  it; only native code calling a private AppKit method set the mark. The bug is
+  https://github.com/electron/electron/issues/53889; check this again after an Electron update. It is on every Space, also over another app's full screen
+  (`setVisibleOnAllWorkspaces` with `visibleOnFullScreen`), and not in Mission Control. `skipTransformProcessType` is needed:
+  without it Electron takes MDE's Dock icon away. A click on a toast makes MDE the active app (`app.focus({ steal: true })`)
+  instead of raising its window. Showing any window of an app hidden with Cmd+H brings all of them back, so MDE's own
+  window is hidden by itself first (`keepHidden`) and shown when MDE is the active app again (`did-become-active`).
+  The system's own notifications are not used: they need the person's permission and a signed app, and cannot show these cards.
+
+Not on Linux, where the window was never tried.
 
 ### To Do
 

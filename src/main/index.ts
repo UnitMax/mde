@@ -169,16 +169,27 @@ async function prepareQuit(): Promise<void> {
 const inboxEnabled = (): boolean => process.platform === 'darwin' || process.platform === 'win32'
 const rendererUrl = rendererEntryUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
 
-// Toasts in a window of their own, above every other window, while MDE is in the background. Windows only: a zipped
-// MDE has no Start menu entry, which the system's own notifications need. The screen and power modules are only
+// Toasts in a window of their own, above every other window, while MDE is in the background. Windows and macOS only;
+// see "Toasts outside MDE" in docs/architecture.md for why these are not the system's own notifications. The screen and power modules are only
 // touched once a toast arrives, which is always after `ready`.
 const toastPage = toastPageUrl(rendererUrl)
 const toastWindows = toastWindowFactory(toastPage, join(__dirname, '../preload/toasts.js'))
-const desktopToasts = process.platform !== 'win32' ? null : new DesktopToasts({
+/** MDE was hidden (Cmd+H) when a toast came, so its window is hidden by itself until MDE is the active app again. */
+let hiddenForToast = false
+const desktopToasts = process.platform !== 'win32' && process.platform !== 'darwin' ? null : new DesktopToasts({
   createWindow: () => toastWindows.create(),
   workArea: () => screen.getPrimaryDisplay().workArea,
   cursor: () => screen.getCursorScreenPoint(),
   owner: () => mainWindow,
+  ...(process.platform === 'darwin' ? {
+    activate: () => app.focus({ steal: true }),
+    keepHidden: () => {
+      // A minimized window stays in the Dock and a full-screen one on its own Space.
+      if (!app.isHidden() || !mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized() || mainWindow.isFullScreen()) return
+      hiddenForToast = true
+      mainWindow.hide()
+    },
+  } : {}),
   opened: (id) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.desktopToastOpened, { id })
   },
@@ -736,6 +747,11 @@ if (bridgeLaunch) {
     if (desktopToasts) registerToastWindowIpc(() => toastWindows.webContents(), toastPage, desktopToasts)
     createWindow()
 
+    app.on('did-become-active', () => {
+      if (!hiddenForToast) return
+      hiddenForToast = false
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show()
+    })
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })

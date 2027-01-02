@@ -1,10 +1,15 @@
 import { useEffect, useState } from 'react'
-import { ToastCard, toastsBelow } from '@/components/ToastCard'
+import { ToastCard, toastsAsk, toastsBelow } from '@/components/ToastCard'
 import { answerToast } from '@/lib/toast-details'
+import { toastAsks } from '@shared/desktop-toasts'
+import { threadToastKey } from '@/lib/toasts'
+import { useWorkspace } from '@/store/workspace'
 import { useToasts, type Toast } from '@/store/toasts'
 
-function AppToast({ toast, below }: { toast: Toast; below: string }): JSX.Element {
+function AppToast({ toast, below, guard }: { toast: Toast; below: string; guard: boolean }): JSX.Element {
   const dismiss = useToasts((state) => state.dismiss)
+  // The open thread shows what it asks itself, so its toast need not stay over it.
+  const open = useWorkspace((state) => state.selectedInboxThreadId !== null && toast.key === threadToastKey(state.selectedInboxThreadId))
   return (
     <ToastCard
       toast={{ ...toast, openable: Boolean(toast.onOpen) }}
@@ -15,6 +20,8 @@ function AppToast({ toast, below }: { toast: Toast; below: string }): JSX.Elemen
       onDismiss={() => dismiss(toast.id)}
       onAnswer={(action) => void answerToast(toast.id, action)}
       below={below}
+      guard={guard}
+      stays={toastAsks(toast) && !open}
     />
   )
 }
@@ -26,7 +33,7 @@ function AppToast({ toast, below }: { toast: Toast; below: string }): JSX.Elemen
 export function Toaster(): JSX.Element | null {
   // The ones on the desktop are drawn there; they come in here when MDE is the window in use again.
   const all = useToasts((state) => state.toasts)
-  const toasts = all.filter((toast) => toast.surface === 'app')
+  const toasts = all.filter((toast) => toast.surface === 'app' && !toast.waiting)
   const [focused, setFocused] = useState(() => typeof document === 'undefined' || document.hasFocus())
 
   useEffect(() => {
@@ -48,7 +55,7 @@ export function Toaster(): JSX.Element | null {
       data-testid="toaster"
     >
       {toasts.map((toast, index) => (
-        <AppToast key={toast.id} toast={toast} below={toastsBelow(toasts, index)} />
+        <AppToast key={toast.id} toast={toast} below={toastsBelow(toasts, index)} guard={toastsAsk(toasts)} />
       ))}
     </section>
   )

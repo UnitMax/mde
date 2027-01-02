@@ -20,11 +20,11 @@ export function desktopToastView(toast: Toast): DesktopToast {
 }
 
 export function desktopToastViews(toasts: readonly Toast[]): DesktopToast[] {
-  return toasts.filter((toast) => toast.surface === 'desktop').map(desktopToastView)
+  return toasts.filter((toast) => toast.surface === 'desktop' && !toast.waiting).map(desktopToastView)
 }
 
 /**
- * On Windows, sends the toasts that come while MDE is not the window in use to the desktop, where a window of their
+ * On Windows and macOS, sends the toasts that come while MDE is not the window in use to the desktop, where a window of their
  * own shows them above every other window. When MDE is the window in use again, the ones still up come back into it.
  * The toasts stay in the one store either way; a click on the desktop runs the toast's action here. Returns what stops it.
  */

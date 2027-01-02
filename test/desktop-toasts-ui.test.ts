@@ -3,6 +3,7 @@ import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DesktopToaster } from '../src/renderer/components/DesktopToaster'
+import { TOAST_HOLD_MS } from '../src/renderer/components/ToastCard'
 import { Toaster } from '../src/renderer/components/Toaster'
 import { getAlertSettings, resetAlertSettingsCache, saveAlertSettings } from '../src/renderer/lib/alert-settings'
 import { desktopToastViews, startDesktopToasts } from '../src/renderer/lib/desktop-toasts'
@@ -193,19 +194,20 @@ describe('the toasts drawn', () => {
       ],
       paused: false,
     }))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, TOAST_HOLD_MS + 50)) })
     await act(async () => q('toast-action-reject')[0]!.click())
     expect(api.answer).toHaveBeenCalledWith('toast-1', 'reject')
     expect(api.open).not.toHaveBeenCalled()
     expect(q('toast-title').map((title) => title.textContent)).toEqual(['Fix login', 'Deploy'])
     expect(q('toast-open')[1]!.hasAttribute('disabled')).toBe(true)
-    expect(q('toast-countdown')[0]!.style.animationDuration).toBe('10000ms')
+    // Only news runs out; what asks stays.
+    expect(q('toast-countdown').map((ring) => ring.style.animationDuration)).toEqual(['6000ms'])
 
     await act(async () => q('toast-open')[0]!.click())
     await act(async () => q('toast-dismiss')[1]!.click())
     await act(async () => { q('toast-countdown')[0]!.dispatchEvent(new Event('animationend', { bubbles: true })) })
     expect(api.open).toHaveBeenCalledWith('toast-1')
     expect(api.dismiss).toHaveBeenCalledWith('toast-2')
-    expect(api.dismiss).toHaveBeenCalledWith('toast-1')
 
     expect(api.region).toHaveBeenCalledWith({ x: expect.any(Number), y: expect.any(Number), width: expect.any(Number), height: expect.any(Number) })
 

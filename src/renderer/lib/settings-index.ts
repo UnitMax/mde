@@ -38,7 +38,7 @@ const PAGES: readonly Page[] = [
   { id: 'notifications', label: 'Notifications', keywords: 'alerts', settings: [
     { title: 'Toasts', keywords: 'notifications popup' },
     'Details in toasts',
-    { title: 'Toasts outside MDE', keywords: 'desktop notifications', only: 'windows' },
+    { title: 'Toasts outside MDE', keywords: 'desktop notifications', only: 'opencode' },
     { title: 'Sounds', keywords: 'notifications audio mute' },
     { title: 'Volume', keywords: 'sound' },
     'Done sound', 'Needs input sound', 'Failed sound',

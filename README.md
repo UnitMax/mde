@@ -29,8 +29,8 @@ in the chat (`tools.mde.show_view`, drawn by MDE from data, never code). See
 
 Settings → Notifications plays a sound and flashes the taskbar button when an Inbox thread is done, needs
 input or fails; on Windows the button is also coloured red, yellow or green with a count until you return, and on macOS the
-Dock icon shows the count. Toasts tell of the same news in the corner of MDE; on Windows, while MDE is in the
-background, they show in the corner of the screen above other windows. They show how a reply starts, and a permission or
+Dock icon shows the count. Toasts tell of the same news in the corner of MDE; while MDE is in the
+background, they show in the corner of the screen above other windows, on macOS on every Space. They show how a reply starts, and a permission or
 a short question can be answered from the toast; Settings → Notifications → Details in toasts turns that off.
 It needs nothing installed.
 

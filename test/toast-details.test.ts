@@ -7,7 +7,7 @@ import { Toaster } from '../src/renderer/components/Toaster'
 import { getAlertSettings, resetAlertSettingsCache, saveAlertSettings } from '../src/renderer/lib/alert-settings'
 import { startToasts } from '../src/renderer/lib/toast-controller'
 import {
-  TOAST_ANSWERED_MS, allowableFromToast, answerToast, failureDetails, permissionDetails, questionDetails, replyDetails,
+  TOAST_ANSWERED_MS, allowableFromToast, answerToast, failureDetails, permissionDetails, questionDetails, replyDetails, threadAskDetails,
 } from '../src/renderer/lib/toast-details'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
 import { useToasts } from '../src/renderer/store/toasts'
@@ -37,6 +37,7 @@ let requests: ChatRequests
 let messages: ChatMessage[]
 const replyPermission = vi.fn(async (_req: unknown) => {})
 const replyForm = vi.fn(async (_req: unknown) => {})
+const decideThreadAsk = vi.fn(async (_req: unknown) => {})
 const only = () => useToasts.getState().toasts.filter((toast) => !toast.leaving)
 const settle = () => act(async () => { await vi.advanceTimersByTimeAsync(0) })
 const change = async (overrides: Partial<InboxThread>) => {
@@ -55,7 +56,7 @@ beforeEach(() => {
   replyForm.mockReset().mockResolvedValue(undefined)
   useToasts.setState({ toasts: [] })
   useInboxChat.setState({ folders: [], threads: {} })
-  vi.stubGlobal('api', { chat: { requests: vi.fn(async () => requests), messages: vi.fn(async () => ({ messages, older: null, running: false })), replyPermission, replyForm } })
+  vi.stubGlobal('api', { chat: { requests: vi.fn(async () => requests), messages: vi.fn(async () => ({ messages, older: null, running: false })), replyPermission, replyForm, decideThreadAsk } })
   useWorkspace.setState({ ready: true, inboxThreads: [thread()], selectedInboxThreadId: null })
   stop = startToasts()
 })
@@ -185,6 +186,17 @@ describe('the details of a thread\'s toast', () => {
     expect(replyPermission).toHaveBeenLastCalledWith({ threadId: 'ses_one', requestId: 'per_2', decision: 'once', revision: 'rev2' })
   })
 
+  it('go on when the one shown was answered in the conversation', async () => {
+    const both = { permissions: [permission(), permission({ id: 'per_2', resources: ['npm run lint'], revision: 'rev2' })], forms: [] }
+    requests = both
+    await change({ status: 'attention', attentionReason: 'permission' })
+    useInboxChat.setState({ threads: { ses_one: { requests: both } as never } })
+    requests = { ...both, permissions: both.permissions.slice(1) }
+    useInboxChat.setState({ threads: { ses_one: { requests } as never } })
+    await settle()
+    expect(only()).toMatchObject([{ requestId: 'per_2', details: { code: ['npm run lint'] } }])
+  })
+
   it('answer a question with the option\'s value', async () => {
     requests.forms = [form()]
     await change({ status: 'attention', attentionReason: 'question' })
@@ -205,8 +217,44 @@ describe('the details of a thread\'s toast', () => {
   it('go when the request was answered elsewhere', async () => {
     requests.permissions = [permission()]
     await change({ status: 'attention', attentionReason: 'permission' })
+    requests = { permissions: [], forms: [] }
     await change({ status: 'working' })
     expect(only()).toEqual([])
+  })
+
+  it('stay for what still waits when the first of several was answered elsewhere', async () => {
+    requests.permissions = [permission(), permission({ id: 'per_2', resources: ['npm run lint'], revision: 'rev2' })]
+    await change({ status: 'attention', attentionReason: 'permission' })
+    requests = { permissions: requests.permissions.slice(1), forms: [] }
+    // OpenCode says the agent works again after any answer.
+    await change({ status: 'working' })
+    expect(only()).toMatchObject([{ requestId: 'per_2', details: { code: ['npm run lint'] } }])
+  })
+
+  it('offer what an agent asks about another thread, also once its turn has ended', async () => {
+    const links = { asks: [{ kind: 'read' as const, id: 'ask_1', at: 1, threadId: 'ses_other' }] }
+    const other = thread({ id: 'ses_other', title: 'Shell sleep' })
+    const show = async (overrides: Partial<InboxThread>) => {
+      useWorkspace.setState({ inboxThreads: [thread(overrides), other] })
+      await settle()
+    }
+    await show({})
+    await show({ links })
+    expect(only()).toMatchObject([{ label: 'Needs permission', details: { ask: 'Read “Shell sleep”?', actions: [{ id: 'allow' }, { id: 'deny' }] } }])
+    await show({ status: 'completed', links })
+    expect(only()).toMatchObject([{ label: 'Needs permission', requestId: 'ask_1' }])
+    await act(async () => { await answerToast(only()[0]!.id, 'allow') })
+    expect(decideThreadAsk).toHaveBeenCalledWith({ threadId: 'ses_one', askId: 'ask_1', decision: 'allow' })
+    await vi.advanceTimersByTimeAsync(TOAST_ANSWERED_MS)
+    expect(only()).toEqual([])
+  })
+
+  it('let a message to another thread be sent only when all of it is in sight', () => {
+    const ask = { kind: 'message' as const, id: 'ask_1', at: 1, threadId: 'ses_other', text: 'Please rebase.' }
+    expect(threadAskDetails(ask, 'Other').actions?.map((action) => action.id)).toEqual(['allow', 'deny'])
+    for (const details of [threadAskDetails({ ...ask, text: 'x'.repeat(500) }, 'Other'), threadAskDetails(ask, null)]) {
+      expect(details).toMatchObject({ actions: [{ id: 'deny' }], openThread: true })
+    }
   })
 
   it('wait for the reviewer to be done with a request', async () => {
@@ -248,15 +296,16 @@ describe('the buttons drawn', () => {
     const details = card.querySelector('.mde-toast-details')!
     expect([details, ...Array.from(details.querySelectorAll('*'))].filter((element) => takesClicks(element) && !element.matches('button, :has(> button)'))).toEqual([])
     expect(takesClicks(button('toast-action-once'))).toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_HOLD_MS) })
     await act(async () => button('toast-open').click())
     expect(useWorkspace.getState().selectedInboxThreadId).toBe('ses_one')
   })
 
-  it('hold off an approval after the card came or moved, never a rejection', async () => {
+  it('hold off every answer after the card came or moved', async () => {
     requests.permissions = [permission()]
     await change({ status: 'attention', attentionReason: 'permission' })
     expect(button('toast-action-once').disabled).toBe(true)
-    expect(button('toast-action-reject').disabled).toBe(false)
+    expect(button('toast-action-reject').disabled).toBe(true)
     await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_HOLD_MS) })
     expect(button('toast-action-once').disabled).toBe(false)
     // Another toast comes in below and pushes it up.
@@ -266,6 +315,20 @@ describe('the buttons drawn', () => {
     await act(async () => button('toast-action-once').click())
     expect(replyPermission).toHaveBeenCalledTimes(1)
     expect(container.querySelector('[data-testid="toast-said"]')?.textContent).toBe('Allowed once')
-    expect(container.querySelector('[data-testid="toast-countdown"]')?.getAttribute('data-held')).toBe('answered')
+  })
+
+  it('do not open the thread when the answer is clicked twice, or a click lands on a card that just moved', async () => {
+    requests.permissions = [permission()]
+    await change({ status: 'attention', attentionReason: 'permission' })
+    const other = vi.fn()
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_HOLD_MS) })
+    await act(async () => { useToasts.getState().show({ tone: 'ok', icon: 'done', label: 'Done', title: 'Other', onOpen: other }) })
+    const cards = (): HTMLButtonElement[] => Array.from(container.querySelectorAll<HTMLButtonElement>('[data-testid="toast-open"]'))
+    await act(async () => cards()[1]!.click())
+    expect(other).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(TOAST_HOLD_MS) })
+    await act(async () => button('toast-action-once').click())
+    await act(async () => cards()[0]!.click())
+    expect(useWorkspace.getState().selectedInboxThreadId).toBeNull()
   })
 })

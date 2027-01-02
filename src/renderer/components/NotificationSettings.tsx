@@ -75,12 +75,12 @@ export function NotificationSettings(): JSX.Element {
           disabled={!settings.toasts}
           onClick={() => update({ toastDetails: !settings.toastDetails })}
         />
-        {windows && (
+        {(windows || mac) && (
           <SwitchRow
             checked={settings.desktopToasts}
             label="Toasts outside MDE"
-            description="While MDE is in the background or minimized, show its toasts in the corner of the screen, above other windows. They never take the keyboard; click one to bring MDE forward and go there."
-            keywords="desktop windows notifications always on top screen corner background minimized popup"
+            description={`While MDE is in the background or minimized, show its toasts in the corner of the screen, above other windows${mac ? ' and on every desktop (Space)' : ''}. They never take the keyboard; click one to bring MDE forward and go there.`}
+            keywords="desktop windows spaces notifications always on top screen corner background minimized popup"
             testId="alert-desktop-toasts"
             disabled={!settings.toasts}
             onClick={() => update({ desktopToasts: !settings.desktopToasts })}

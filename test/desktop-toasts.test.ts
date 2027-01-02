@@ -150,6 +150,16 @@ describe('the desktop toasts window', () => {
     expect(window.visible).toBe(true)
   })
 
+  it('follows the corner when the screen changes while toasts stay up', () => {
+    let area = workArea
+    const { toasts, loaded } = setup({ workArea: () => area })
+    toasts.update([toast('toast-1', { icon: 'permission' })])
+    const window = loaded()
+    area = { x: 0, y: 0, width: 1280, height: 700 }
+    vi.advanceTimersByTime(TOAST_IDLE_CHECK_MS)
+    expect(window.bounds).toEqual(toastWindowBounds(area))
+  })
+
   it('does not hide when a toast comes while the last one is going', () => {
     const { toasts, loaded } = setup()
     toasts.update([toast('toast-1')])
@@ -253,6 +263,28 @@ describe('what a person does with a desktop toast', () => {
     loaded()
     toasts.open('toast-1')
     expect(main.calls).toEqual(['show', 'raise', 'focus', 'lower'])
+  })
+
+  it('on macOS makes MDE the active app instead of raising its window', () => {
+    const main = owner()
+    const { toasts, loaded } = setup({ owner: () => main, activate: () => main.calls.push('activate') })
+    toasts.update([toast('toast-1')])
+    loaded()
+    toasts.open('toast-1')
+    expect(main.calls).toEqual(['activate', 'focus'])
+  })
+
+  it('keeps a hidden MDE hidden each time the toasts are shown, before they are', () => {
+    const shown: boolean[] = []
+    const { toasts, windows, loaded } = setup({ keepHidden: () => shown.push(windows[0]!.visible) })
+    toasts.update([toast('toast-1')])
+    loaded()
+    toasts.update([toast('toast-1'), toast('toast-2')])
+    expect(shown).toEqual([false])
+    toasts.update([])
+    vi.advanceTimersByTime(TOAST_WINDOW_HIDE_DELAY_MS)
+    toasts.update([toast('toast-3')])
+    expect(shown).toEqual([false, false])
   })
 
   it('passes a dismissal on, and ignores ids it does not show', () => {

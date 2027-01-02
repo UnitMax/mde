@@ -54,7 +54,7 @@ which would return `null`. A matching URL in another window or child frame
 never grants authority. The current window/frame is checked on every request,
 so a replaced or closed window is not trusted through a cached ID.
 
-The desktop toasts' window (Windows; see **Toasts outside MDE** in `docs/architecture.md`) is a second window with
+The desktop toasts' window (Windows and macOS; see **Toasts outside MDE** in `docs/architecture.md`) is a second window with
 its own preload (`src/preload/toasts.ts`), which exposes only what to draw and four calls: open, dismiss,
 answer and region (where the cards are). Those four channels (`toast-window:*`) are registered apart, in `src/main/toast-window.ts`, with the same
 sender check against that window's own `WebContents`, main frame and `toasts.html` URL, and accept only an `{ id }` of
