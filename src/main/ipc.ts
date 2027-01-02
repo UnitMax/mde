@@ -176,6 +176,8 @@ import type { PtyLaunchOptions, PtyManager } from './pty/manager'
 import { fileTreeDropFile, resolveTerminalDrop } from './pty/drop'
 import type { InboxRecorder } from './inbox/recorder'
 import type { InboxAutomations } from './inbox/automations'
+import type { ThreadLinksService } from './inbox/thread-links'
+import type { ThreadAskDecision, ThreadLinkCancel, ThreadMessageSettings, ThreadMessageSettingsUpdate, ThreadReadsRevoke } from '@shared/thread-links'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from '@shared/automations'
 import type { TaskbarAttention } from './taskbar-attention'
 import type { ShortcutKeys } from './shortcut-keys'
@@ -440,6 +442,8 @@ export function registerIpcHandlers(
     terminalReferences?: TerminalReferences
     /** Absent where the Inbox does not run: nothing is listed and nothing can be saved. */
     automations?: InboxAutomations
+    /** What agents ask of other threads and what the person decides; absent where the Inbox is not offered. */
+    threadLinks?: ThreadLinksService
     /** The tool reviewer's settings; absent where the Inbox does not run. */
     toolReviewer?: ToolReviewerSettingsStore
     /** What quitting does with OpenCode; absent where quitting does not ask (anywhere but macOS). */
@@ -618,6 +622,7 @@ export function registerIpcHandlers(
       }
     }
     await chat.forgetThread(req.id)
+    inbox.threadLinks?.sweep()
   })
   handle<void, InboxFoldersState>(IpcChannels.inboxFolders, () => chat.folders())
   handle<InboxAddFolderRequest, InboxFolder>(IpcChannels.inboxFoldersAdd, async (req) => {
@@ -784,6 +789,15 @@ export function registerIpcHandlers(
     if (!agentTerminals) throw new Error('The MDE MCP is not available in this build.')
     return agentTerminals.setSettings(req)
   })
+  const threadLinks = (): ThreadLinksService => {
+    if (!inbox.threadLinks) throw new Error('The MDE MCP is not available in this build.')
+    return inbox.threadLinks
+  }
+  handle<void, ThreadMessageSettings>(IpcChannels.mdeMcpThreadSettings, () => threadLinks().settings())
+  handle<ThreadMessageSettingsUpdate, ThreadMessageSettings>(IpcChannels.mdeMcpSetThreadSettings, (req) => threadLinks().setSettings(req))
+  handle<ThreadReadsRevoke, void>(IpcChannels.mdeMcpRevokeThreadReads, (req) => threadLinks().revokeReads(req))
+  handle<ThreadAskDecision, void>(IpcChannels.chatDecideThreadAsk, (req) => threadLinks().decide(req))
+  handle<ThreadLinkCancel, void>(IpcChannels.chatCancelThreadLink, (req) => threadLinks().cancel(req))
   const quitSettings = (): QuitSettingsStore => {
     if (!inbox.quitSettings) throw new Error('This setting is not available here.')
     return inbox.quitSettings
@@ -842,6 +856,7 @@ export function registerIpcHandlers(
     // Include joins and forks that finished while deletion waited for the sandbox.
     const threads = sandboxThreads(req.sandboxId)
     for (const id of threads) await chat.forgetThread(id)
+    inbox.threadLinks?.sweep()
     return threads
   })
   handle<AgentTerminalClaim, void>(IpcChannels.agentTerminalClaim, async (req) => {
@@ -967,6 +982,7 @@ export function registerIpcHandlers(
   handle<ChatThreadRequest, void>(IpcChannels.chatUnsubscribe, (req) => chat.unsubscribe(req.threadId))
   handle<ChatSubagentRequest, void>(IpcChannels.chatWatchSubagent, (req) => chat.watchSubagent(req.threadId, req.sessionId))
   handle<ChatSubagentRequest, void>(IpcChannels.chatUnwatchSubagent, (req) => chat.unwatchSubagent(req.threadId, req.sessionId))
+  handle<ChatSubagentRequest, void>(IpcChannels.chatStopSubagent, (req) => chat.stopSubagent(req.threadId, req.sessionId))
 
   handle<{ active: boolean }, void>(IpcChannels.liveWatch, ({ active }) => chat.watchLive(active))
 

@@ -9,7 +9,6 @@ import { TerminalPlaceItems, TerminalSidebarHeader } from './TerminalHeader'
 import { TerminalSoloHeaderContext } from '@/components/terminal-solo-header'
 import { SIDEBAR_SAYS, SidebarSheet, SidebarTool, SidebarTools } from '@/components/ui/sidebar-sheet'
 import { countThreadImages } from '@/lib/chat-images'
-import { subagentTally } from '@/lib/subagent-list'
 import { useInboxChat } from '@/store/inbox-chat'
 import { focusInboxTerminalWhenShown, InboxTerminal } from './InboxTerminal'
 import { terminalIsWide, useTerminalPlace } from '@/store/terminal-place'
@@ -17,7 +16,7 @@ import { inboxTerminalTabName, useInboxTerminal } from '@/store/inbox-terminal'
 import type { FilesListRequest } from '@shared/ipc'
 import { InboxSidebarFrame } from './InboxSidebarFrame'
 import { TodoPanel } from '@/components/todo/TodoPanel'
-import { InboxSubagents } from './InboxSubagents'
+import { InboxSubagents, SubagentsSay } from './InboxSubagents'
 import { InboxImages } from './InboxImages'
 import { InboxToolCalls } from './InboxToolCalls'
 import { useInboxBrowser } from '@/store/inbox-browser'
@@ -572,16 +571,9 @@ function TerminalAside(): JSX.Element {
 /** A pinned view with what it holds in a few words, for the list below. */
 function PinnedSays({ view, thread }: { view: 'subagents' | 'images'; thread: InboxThread }): JSX.Element {
   const messages = useInboxChat((s) => s.threads[thread.id]?.messages)
-  const words = useMemo(() => {
-    if (view === 'images') {
-      const count = countThreadImages(messages ?? [])
-      return count === 0 ? 'No images' : `${count} ${count === 1 ? 'image' : 'images'}`
-    }
-    const { all, active } = subagentTally(messages ?? [])
-    if (all === 0) return 'None started'
-    if (active === 0) return `${all} finished`
-    return active === all ? `${active} working` : `${active} working, ${all - active} finished`
-  }, [messages, view])
+  const pictures = useMemo(() => (view === 'images' ? countThreadImages(messages ?? []) : 0), [messages, view])
+  const words = view === 'subagents' ? <SubagentsSay threadId={thread.id} />
+    : pictures === 0 ? 'No images' : `${pictures} ${pictures === 1 ? 'image' : 'images'}`
   return (
     <SidebarTools>
       <span className={SIDEBAR_SAYS}>{words}</span>

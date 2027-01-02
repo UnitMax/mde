@@ -8,6 +8,7 @@ import { cleanSuggestion, SUGGEST_PREAMBLE, SUGGEST_TIMEOUT_MS } from './suggest
 import type { InboxDraftStore } from './drafts'
 import { imageResponse, MAX_IMAGE_BYTES, readSessionAttachment } from '../files/tree'
 import { randomUUID } from 'node:crypto'
+import { MDE_MCP_SERVER_NAME } from '@shared/mde-mcp'
 import { isThreadPermissionMode, threadPermissionRules } from '@shared/permission-modes'
 import type { SandboxStack } from '@shared/sandbox'
 import type {
@@ -128,6 +129,7 @@ import { isMentionablePath } from '@shared/file-mentions'
 import { SIDE_CHAT_SOURCE, sideChatTitle } from '@shared/side-chats'
 import { mentionAttachments, resolveFile } from './file-mentions'
 import { LiveActivityFeed } from './live-activity'
+import type { ThreadNote } from './thread-links'
 import type { InboxRecorder } from './recorder'
 import { SandboxStoppedError } from '../sandbox/stopped'
 import { InboxSearch } from './search'
@@ -198,6 +200,10 @@ export const TITLE_TIMEOUT_MS = 120_000
  * can take well over the usual 30 s.
  */
 export const USAGE_TIMEOUT_MS = 180_000
+
+/** How long a call may take to show in OpenCode's own record of the session: about 3 seconds. */
+const CALLING_ATTEMPTS = 15
+const CALLING_RETRY_MS = 200
 
 export interface InboxChatDependencies {
   drafts?: InboxDraftStore
@@ -417,10 +423,11 @@ export class InboxChatService {
     dependencies.store.onEvicted((threadId) => this.forgetEvicted(threadId))
     this.hold = new BackgroundHold({
       thread: (id) => dependencies.store.get(id),
-      countJobs: async (thread) => {
+      now: () => dependencies.now(),
+      jobs: async (thread) => {
         const state = await listBackgroundTasks(dependencies.client, thread)
         if (!state.supported) throw new Error('This OpenCode lists no background tasks.')
-        return state.tasks.filter((task) => !task.persistent).length
+        return state.tasks.filter((task) => !task.persistent).map((task) => ({ id: task.id, shell: task.kind === 'shell' }))
       },
       apply: (event) => dependencies.recorder.applyServiceEvent(event),
       setBackground: (id, count) => dependencies.recorder.markBackground(id, count),
@@ -1225,26 +1232,56 @@ export class InboxChatService {
   /**
    * Sends a message to a thread. Returns the message as OpenCode took it, which is how the reader learns,
    * when the agent was busy, that it is being held; null when OpenCode's answer cannot be read.
+   * An automation's message leaves what the person has written and last chosen as it is.
    */
-  async send(request: ChatSendRequest): Promise<ChatPendingMessage | null> {
+  async send(request: ChatSendRequest, { automation = false } = {}): Promise<ChatPendingMessage | null> {
     this.assertEnabled()
     const thread = this.liveThread(request.threadId)
     const text = this.promptText(request.text, request.attachmentIds)
     const files = request.attachmentIds?.length ? await this.dependencies.drafts?.files(`thread:${thread.id}`, request.attachmentIds, request.draftRevision) : undefined
     await this.wake(thread)
     this.streams.ensure(thread.target)
-    await this.applyChoice(thread, request)
+    await this.applyChoice(thread, request, !automation)
     const answer = await this.dependencies.client.request(thread.target, 'session.prompt', {
       params: { sessionID: thread.id },
       body: { ...await this.promptBody(thread, text, files), ...(request.delivery ? { delivery: request.delivery } : {}) },
     })
-    await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
+    if (!automation) await this.dependencies.drafts?.remove(`thread:${thread.id}`, undefined, request.draftRevision, 'automatic')
+    this.dependencies.recorder.personWrote(thread.id)
     this.dependencies.recorder.markStatus(thread.id, 'working')
     return parsePromptAnswer(answer, this.dependencies.thumbnail)
   }
 
+  /** Writes something into a thread that the person did not type, for another thread. Without `resume` its agent reads it at its next turn. */
+  async tell(thread: InboxThread, note: ThreadNote): Promise<void> {
+    this.assertEnabled()
+    this.streams.ensure(thread.target)
+    await this.dependencies.client.request(thread.target, 'session.synthetic', { params: { sessionID: thread.id }, body: note })
+  }
+
+  /**
+   * Whether OpenCode shows this session calling this tool of the MDE MCP right now. A call names its session itself, so
+   * a program with the bridge's token could name any; what it cannot do that way is make OpenCode show the call.
+   */
+  async isCallingMdeTool(target: OpenCodeTarget, sessionId: string, tool: string): Promise<boolean> {
+    for (let attempt = 1; ; attempt += 1) {
+      const page = parseMessagesPage(await this.dependencies.client.request(target, 'session.message.list', {
+        params: { sessionID: sessionId }, query: { order: 'desc', limit: '5' },
+      }), true, 5, this.dependencies.thumbnail)
+      const calling = page.messages.some((message) => message.kind === 'assistant' && message.parts.some((part) =>
+        part.kind === 'tool' && part.status === 'running' && (
+          part.name === `${MDE_MCP_SERVER_NAME}_${tool}` ||
+          // Code Mode: the script is the tool. OpenCode writes down what it called only once it is over, so while it
+          // runs there is its code to go by.
+          (part.name === 'execute' && new RegExp(`\\b${tool}\\b`).test(part.input)))))
+      // The call can reach MDE a moment before OpenCode has written it down.
+      if (calling || attempt >= CALLING_ATTEMPTS) return calling
+      await this.pause(CALLING_RETRY_MS)
+    }
+  }
+
   /** Switches the thread to the agent and model the composer shows, when it shows others, and remembers them for the next thread. */
-  private async applyChoice(thread: InboxThread, choice: { agent?: string; model?: OpenCodeModelRef }): Promise<void> {
+  private async applyChoice(thread: InboxThread, choice: { agent?: string; model?: OpenCodeModelRef }, remember = true): Promise<void> {
     if (choice.agent === undefined && choice.model === undefined) return
     const session = parseSessionInfo(await this.dependencies.client.request(thread.target, 'session.get', {
       params: { sessionID: thread.id },
@@ -1260,7 +1297,7 @@ export class InboxChatService {
         params: { sessionID: thread.id }, body: { model: modelBody(choice.model) },
       })
     }
-    this.dependencies.store.setComposer(rememberChoice(this.dependencies.store.composer(), thread.target.kind === 'sandbox', choice))
+    if (remember) this.dependencies.store.setComposer(rememberChoice(this.dependencies.store.composer(), thread.target.kind === 'sandbox', choice))
   }
 
   /**
@@ -1467,6 +1504,7 @@ export class InboxChatService {
 
   async interrupt(threadId: string): Promise<void> {
     const thread = this.thread(threadId)
+    this.dependencies.recorder.personStopped(thread.id)
     await this.dependencies.client.request(thread.target, 'session.interrupt', { params: { sessionID: thread.id } })
   }
 
@@ -2407,6 +2445,20 @@ export class InboxChatService {
     const thread = this.thread(id)
     if (thread.worktreeRemovedAt !== undefined) throw new Error('This thread’s worktree was deleted, so it can only be read.')
     return thread
+  }
+
+  /**
+   * Stops one of the thread's subagents, whether the thread's agent waits for it or it works in the background: its own
+   * session is interrupted, and OpenCode tells the thread's agent that it was cancelled. Only a session whose chain of
+   * parents leads to the thread, and never the thread itself, which has its own Stop.
+   */
+  async stopSubagent(threadId: string, sessionId: string): Promise<void> {
+    this.assertEnabled()
+    const thread = this.liveThread(threadId)
+    if (sessionId === thread.id) throw new Error('This is the thread itself, not one of its subagents.')
+    const owner = await this.sessionOwner(thread.target, sessionId)
+    if (owner?.threadId !== thread.id) throw new Error('This subagent is not from this thread.')
+    await this.dependencies.client.request(thread.target, 'session.interrupt', { params: { sessionID: sessionId } })
   }
 
   async stopBackgroundTask(threadId: string, taskId: string): Promise<void> {

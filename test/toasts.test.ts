@@ -7,6 +7,7 @@ import { getAlertSettings, resetAlertSettingsCache, saveAlertSettings } from '..
 import { startToasts } from '../src/renderer/lib/toast-controller'
 import { backgroundThreadToast, notify, notifyActionError, openThreadFromToast, spawnedThreadToast, threadToast, titleErrorToastKey } from '../src/renderer/lib/toasts'
 import { useInboxChat } from '../src/renderer/store/inbox-chat'
+import { useInboxTerminal } from '../src/renderer/store/inbox-terminal'
 import { useLiveView } from '../src/renderer/store/live-view'
 import { TOAST_LEAVE_MS, TOAST_LIMIT, useToasts, type ToastInput } from '../src/renderer/store/toasts'
 import { useWorkspace } from '../src/renderer/store/workspace'
@@ -39,6 +40,30 @@ describe('the toast store', () => {
   it(`keeps at most ${TOAST_LIMIT} on screen, dropping the oldest`, () => {
     for (let index = 0; index < TOAST_LIMIT + 2; index += 1) useToasts.getState().show(news({ title: `Thread ${index}` }))
     expect(useToasts.getState().toasts.map((toast) => toast.title)).toEqual(['Thread 2', 'Thread 3', 'Thread 4', 'Thread 5'])
+  })
+
+  it('never drops one that asks for an answer: the rest wait for a place, one of which news can take', () => {
+    vi.useFakeTimers()
+    const { show, dismiss } = useToasts.getState()
+    const drawn = (): string[] => useToasts.getState().toasts.filter((toast) => !toast.waiting && !toast.leaving).map((toast) => toast.title)
+    const id = (title: string): string => useToasts.getState().toasts.find((toast) => toast.title === title)!.id
+    const leave = (title: string): void => {
+      dismiss(id(title))
+      vi.advanceTimersByTime(TOAST_LEAVE_MS)
+    }
+    for (let index = 0; index < TOAST_LIMIT + 2; index += 1) show(news({ key: `thread:${index}`, icon: 'permission', title: `Ask ${index}` }))
+    expect(drawn()).toEqual(['Ask 0', 'Ask 1', 'Ask 2', 'Ask 3'])
+    show(news({ title: 'News' }))
+    show(news({ title: 'Newer' }))
+    expect(drawn()).toEqual(['Ask 0', 'Ask 1', 'Ask 2', 'Newer'])
+    leave('Newer')
+    expect(drawn()).toEqual(['Ask 0', 'Ask 1', 'Ask 2', 'Ask 3'])
+    leave('Ask 0')
+    expect(drawn()).toEqual(['Ask 1', 'Ask 2', 'Ask 3', 'Ask 4'])
+    // One answered elsewhere while it waited never comes up.
+    useToasts.getState().dismissKey('thread:5')
+    leave('Ask 1')
+    expect(drawn()).toEqual(['Ask 2', 'Ask 3', 'Ask 4'])
   })
 
   it('replaces the toast with the same key rather than stacking another', () => {
@@ -191,6 +216,25 @@ describe('the toast controller', () => {
     expect(useToasts.getState().toasts.map((toast) => toast.id)).toEqual([id])
   })
 
+  it('takes away what a thread asked when it is archived or gone', () => {
+    const asking = thread({ status: 'attention', attentionReason: 'question' })
+    for (const after of [[{ ...asking, archived: true }], []]) {
+      useToasts.setState({ toasts: [] })
+      useWorkspace.setState({ inboxThreads: [thread()] })
+      useWorkspace.setState({ inboxThreads: [asking] })
+      expect(useToasts.getState().toasts[0]?.leaving).toBeUndefined()
+      useWorkspace.setState({ inboxThreads: after })
+      expect(useToasts.getState().toasts[0]?.leaving).toBe(true)
+    }
+  })
+
+  it('takes away a command that was answered in its terminal', () => {
+    useInboxTerminal.setState({ agentCommands: { term: { command: 'npm test', from: null } } })
+    notify(news({ key: 'terminal:term', icon: 'approval' }))
+    useInboxTerminal.setState({ agentCommands: {} })
+    expect(useToasts.getState().toasts[0]?.leaving).toBe(true)
+  })
+
   it('takes the toasts away when they are turned off', () => {
     notify(news())
     saveAlertSettings({ ...getAlertSettings(), toasts: false })
@@ -268,6 +312,14 @@ describe('the toaster', () => {
     await act(async () => { q('toast')[2]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })) })
     expect(useToasts.getState().toasts.map((toast) => toast.leaving)).toEqual([true, true, true])
     expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it('gives one that asks no time to run out, unless its thread is the open one', async () => {
+    await act(async () => root.render(createElement(Toaster)))
+    await act(async () => { notify(news({ key: 'thread:ses_one', icon: 'permission' })) })
+    expect(q('toast-countdown')).toHaveLength(0)
+    await act(async () => useWorkspace.setState({ selectedInboxThreadId: 'ses_one' }))
+    expect(q('toast-countdown')).toHaveLength(1)
   })
 
   it('keeps time from running while MDE is in the background', async () => {

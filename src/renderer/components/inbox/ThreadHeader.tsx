@@ -9,7 +9,6 @@ import {
   Bot,
   Box,
   CalendarClock,
-  Car,
   ChevronDown,
   ChevronRight,
   Code,
@@ -30,6 +29,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  SquareParking,
   Split,
   Wrench,
   type LucideIcon,
@@ -58,9 +58,10 @@ import {
   isInboxThreadSnoozed,
   sessionAge,
   sessionDate,
+  inboxThreadAsks,
 } from '@/lib/inbox'
 import { worktreeKey } from '@/lib/inbox-worktrees'
-import { subagentTally } from '@/lib/subagent-list'
+import { subagentSummary } from '@/lib/subagent-list'
 import { threadImages } from '@/lib/chat-images'
 import { toolTally } from '@/lib/tool-review'
 import { notifyActionError, openThreadFromToast, threadDisplayTitle } from '@/lib/toasts'
@@ -71,11 +72,12 @@ import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxFind } from '@/store/inbox-find'
 import { useInboxHistory, useInboxHistoryAvailable } from '@/store/inbox-history'
 import { SlashCommandIcon } from '@/components/inbox/SlashCommandIcon'
+import { WorkMark } from '@/components/inbox/WorkMark'
 import { sideChatList } from '@/lib/side-chats'
 import { panelSqueezedOut, useInboxRoom } from '@/store/inbox-room'
 import { hideSideChats, useSideChats } from '@/store/side-chats'
 import { useInboxView, type InboxPinnableView } from '@/store/inbox-view'
-import { useUnreportedSubagents } from '@/store/subagent-unreported'
+import { useSubagentTally } from '@/store/subagent-tally'
 import { useWorkspace } from '@/store/workspace'
 import { useShortcutLabel } from '@/store/shortcuts'
 
@@ -89,8 +91,8 @@ const ICON = 'h-3.5 w-3.5 shrink-0'
  * (the same as its status mark's) where the person is wanted or it failed, nothing once it is done. The label beside the title says it in words.
  */
 function StatusRing({ thread, children }: { thread: InboxThread; children: ReactNode }): JSX.Element {
-  const tone = thread.status === 'working' ? 'working'
-    : thread.status === 'attention' ? 'attention'
+  const tone = thread.status === 'attention' || inboxThreadAsks(thread) ? 'attention'
+    : thread.status === 'working' ? 'working'
       : thread.status === 'error' ? 'error'
         : thread.woke ? 'woke' : null
   return (
@@ -241,16 +243,15 @@ function ToolsButton({ threadId }: { threadId: string }): JSX.Element | null {
 
 /**
  * How many subagents the agent started in the thread, opening the list of them in a peek (or pinned, in the sidebar).
- * While one works its mark spins, so work going on out of sight shows from anywhere in the thread.
+ * While one works its mark is MDE's mark of running work, so work going on out of sight shows from anywhere in the
+ * thread. A dot says that one needs the person or, when none does, that one failed.
  */
 function SubagentsButton({ threadId }: { threadId: string }): JSX.Element | null {
-  const messages = useInboxChat((state) => state.threads[threadId]?.messages)
-  const unreported = useUnreportedSubagents(threadId)
-  const tally = useMemo(() => subagentTally(messages ?? [], unreported), [messages, unreported])
+  const tally = useSubagentTally(threadId)
   const { shown, toggle } = useCountTarget('subagents')
   if (tally.all === 0) return null
   const count = `${tally.all} ${tally.all === 1 ? 'subagent' : 'subagents'}`
-  const detail = `${count}${tally.active > 0 ? `, ${tally.active} working` : ''}${tally.failed > 0 ? `, ${tally.failed} failed` : ''}`
+  const detail = `${count}${tally.asks > 0 ? `, ${subagentSummary(tally).asks}` : ''}${tally.active > tally.asks ? `, ${tally.active - tally.asks} working` : ''}${tally.failed > 0 ? `, ${tally.failed} failed` : ''}`
   return (
     <button
       type="button"
@@ -264,10 +265,10 @@ function SubagentsButton({ threadId }: { threadId: string }): JSX.Element | null
       className={cn(COUNT_BUTTON, 'font-medium text-fg-muted hover:text-fg', shown && 'bg-active text-fg hover:bg-active')}
     >
       {tally.active > 0
-        ? <LoaderCircle aria-hidden className="h-3.5 w-3.5 animate-spin text-accent motion-reduce:animate-none" />
+        ? <WorkMark pattern="think" />
         : <Split aria-hidden className="h-3.5 w-3.5" />}
       {compactCount(tally.all)}
-      {tally.failed > 0 && <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-danger" />}
+      {(tally.asks > 0 || tally.failed > 0) && <span aria-hidden="true" className={cn('h-1.5 w-1.5 rounded-full', tally.asks > 0 ? 'bg-warn' : 'bg-danger')} />}
     </button>
   )
 }
@@ -985,7 +986,7 @@ function ThreadInspector({
                 </DropdownMenu>
               )}
               <Action
-                icon={thread.archived ? Inbox : Car}
+                icon={thread.archived ? Inbox : SquareParking}
                 label={thread.archived ? 'To Inbox' : 'Park'}
                 testId="inbox-inspector-park"
                 onClick={() => {

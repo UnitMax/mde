@@ -23,6 +23,11 @@ export const TOAST_ICONS = [
 ] as const
 export type ToastIcon = (typeof TOAST_ICONS)[number]
 
+/** Whether a toast asks for an answer that an agent waits for. Such a one stays until it is answered or dismissed. */
+export function toastAsks(toast: { icon: ToastIcon }): boolean {
+  return toast.icon === 'permission' || toast.icon === 'input' || toast.icon === 'approval'
+}
+
 /** A button on a toast that answers what a thread asks. What it does stays with the main window; this names it. */
 export interface ToastAction {
   id: string
@@ -61,7 +66,7 @@ export interface DesktopToast {
   label: string
   title: string
   detail?: string
-  /** Milliseconds on screen while the pointer is not over the toasts. */
+  /** Milliseconds on screen while the pointer is not over the toasts; not for one that asks (`toastAsks`). */
   duration: number
   /** Set while it plays its way out. */
   leaving?: boolean

@@ -428,7 +428,7 @@ Tools:
 
 - `list_projects`: the Inbox projects of the caller's OpenCode (name, directory, and the worktree's branch
   and base for a worktree project).
-- `create_thread({ prompt, directory?, agent?, model?, worktree? })`: starts a thread and returns its
+- `create_thread({ prompt, directory?, agent?, model?, worktree?, notify? })`: starts a thread and returns its
   ID, title, project and directory at once. OpenCode sends the calling session in each call's `_meta`, so the
   thread whose agent asked (the parent) is known when it is an Inbox thread or one of its subagents (followed
   up the session's parents with `InboxChatService.threadOfSession`). The new thread takes the parent's
@@ -448,6 +448,42 @@ sidebar row a small bot icon. It appears like any
 other new thread, under Working, without taking focus; projects an agent adds reach the window through the
 `inbox:folders-changed` event. Limits: 10 threads a minute across all agents, and chains stop at three levels
 of agent-started threads. Security details are in `docs/security.md` under "MDE MCP boundary".
+
+**Threads and other threads** (`src/shared/thread-links.ts`, `src/main/inbox/thread-links.ts`,
+`src/main/mcp/thread-tools.ts`). Every Inbox thread's agent has four more tools. A thread can read those of the same
+OpenCode (`canReadThread`), so never a sandbox, and write to or wait for the ones that are not parked and still have their
+folder (`canReachThread`). What already waits for a thread when it is parked waits until it is back in the Inbox:
+
+- `list_threads({ title?, parked?, limit? })`: ID, title, project, branch, state and age of the others, and a link (`mde-thread:<id>`) that
+  opens the thread when the agent writes it in a reply. Parked ones are only counted (`parkedNotShown`) unless `parked`
+  asks for them; `title` keeps those whose title has all its words.
+- `read_thread({ thread, messages? })`: its last messages that say something, without tool calls (at most 20, 3,000
+  characters each, 24,000 in all). The person allows each thread once, or all of them,
+  parked and future ones included. Reading leaves a thread parked.
+- `message_thread({ thread, text, notify? })`: asks the person, or sends at once with **Send without asking** or within an hour of **Send, and allow all for an hour** (in memory).
+- `watch_thread({ thread })`, and `notify` of the other tools: a new turn, once, when that thread is done, failed, was
+  stopped or waits for the person.
+
+Settings → MDE MCP → **Teamwork** (`TeamworkSettings`, `thread-messages` in the settings table) says for all threads
+whether agents may start threads (**Allowed**, **Never**), read others (**Ask me for each thread**, **Never**) and write to
+them (**Ask me first**, **Send without asking**, **Never**). Never refuses the tool's calls and answers the cards that are
+open with a no. Under it stands which thread may read which, from the threads' records, with a way to take it back
+(`mde-mcp:revoke-thread-reads`), and what always holds. Deleting a thread clears it out of the other records at once
+(`ThreadLinksService.sweep`): approvals and cards about it, and its messages that are not delivered yet.
+
+No tool call waits for the person: it says at once that it waits. What is open is kept in the thread's record
+(`InboxThread.links`): its questions (`asks`), what it may read (`reads`), whom it waits for (`watches`) and what waits to be
+written into it (`mail`). `ThreadLinksService` looks 3 seconds after any thread changed, and each minute while something
+waits. A message from a thread this one waits for is held until that one stops (`waitsForSender`), and the wait lasts while
+the person has yet to approve such a message: the news and the message then arrive together and start one turn, not two.
+It writes only into a thread whose agent is not at work, through OpenCode's `session.synthetic` with
+`metadata.source: mde-thread`, and retries after 5 minutes when OpenCode does not answer. `parseMessage` turns such a text
+into a note with `thread`, which starts a turn (`startsTurn`) when it woke the agent. A message is drawn as Markdown like a
+reply (`ChatMarkdown`), but the files it names are no links, as they are the other thread's; the card that asks about a
+message shows its plain text, exactly as it is sent. The questions are cards at the end of
+the conversation (`ThreadLinksCards`), above them what waits, with a way to take it back. A thread with a question says
+"Needs permission" in the list, in Unread, in a toast and on the taskbar, whatever its agent does meanwhile
+(`inboxThreadAsks`). Stopping a thread's agent ends its waiting for others and holds its mail until the person writes there.
 
 **Bridges stop while MDE is closed** (`src/main/mcp/standby.ts`). OpenCode keeps a bridge running for as long
 as its service runs, also after MDE quit, and on Windows a running `mde.exe` cannot be replaced, so an update
@@ -620,8 +656,8 @@ hover card, which says each in words.
 
 The titles of read threads with nothing going on are softer (`--title-rest`, held to a readable contrast in every theme by `getRestingTitleMix`), so only the open thread and those with news
 are in the full text color. Unread is a heavier title, and "Done" where the time is, or a dot before the time when
-there is no state to name; there is no tint on the row. The open thread is a raised card
-(`.soft-card`, the message box's hairline and soft lift); every row has a clear border of the same width, so opening
+there is no state to name; there is no tint on the row. The open thread is a flat card
+(`.selected-row`: the raised color and a hairline, no shadow), as is an open draft; every row has a clear border of the same width, so opening
 one moves nothing.
 
 Rows and panel are memoized: the list can hold hundreds of rows, and drawing them all again on every change in the window
@@ -661,8 +697,8 @@ mark is one of: Needs input or Needs permission, Done, Failed, or Working. The m
 shows how many threads have activity you have not opened. The
 list can be searched (see **Searching threads** below), and filtered to All, Unread or Parked (see **Toolbar** below).
 Unread includes threads waiting for an answer or permission even after they have been opened, until
-they no longer need input. Parked threads stay under Parked. Hovering or focusing a row shows a car icon and a "Park" label; parked threads offer
-"Move to Inbox" instead. The context menu pins or unpins a thread, marks it read or unread, snoozes it (see **Snooze** below), parks
+they no longer need input. Parked threads stay under Parked. Hovering or focusing a row shows its button where the state or time was: Park, with a parking sign, or
+To Inbox, with a tray, for a parked thread. It is drawn as a state's mark is (`RowActionMark`, `.row-action`), but gray so that it is not taken for one; pointed at, the parking sign turns blue. The context menu pins or unpins a thread, marks it read or unread, snoozes it (see **Snooze** below), parks
 it, forks it, or deletes it. Pinned threads are at the top, the most recent action first. Pins respect the
 status filter, so parked pinned threads stay under Parked. The optional `pinned` flag is saved in
 the thread's record through `inbox:set-pinned`; older records without it are unpinned.
@@ -773,7 +809,7 @@ when its page is left with something in it, whether by choosing New thread, open
 leaving the Inbox, and it stays until it is sent or deleted, so there can be any number of them, each
 for the folder it was written for. Rows look like thread rows: the first line of the text (or the
 first file's name), the folder, a paperclip with the file count, and how long ago it changed, newest
-first. Hovering a row says **Delete draft** where a thread says Park; a draft has nothing to park, so
+first. Hovering a row says **Delete draft** where a thread says Park, with a bin that turns red when pointed at; a draft has nothing to park, so
 the button asks first ("Delete this draft?") and then deletes the text and the files saved with it.
 Opening a draft puts it on the new-thread page in its own folder to carry on with, and the row stays
 in the list, marked as the open one, while New thread is not; choosing New thread then sets the
@@ -827,12 +863,15 @@ thread and applies the OpenCode service events of the threads it holds:
 
 - Finishing, failing, or asking for input or permission moves the thread to the top, marks it
   unread, and brings it back from Parked, as a reply does in mail. Starting work changes only
-  the status chip, so a busy thread does not keep moving.
+  the status chip, so a busy thread does not keep moving. A run that is stopped sets the thread's time as well, and one MDE
+  was closed during counts from its start; neither marks the thread unread.
 - A finish waits for the thread's background work (`src/main/inbox/background-hold.ts`). OpenCode
   ends a turn while subagents or shells it started in the background still run, and starts a new
   turn when one reports back, so taken as they come a thread would go done and unread, working,
   done and unread again. When a working thread's turn succeeds, the main process first reads its
-  running jobs (the list the background tasks chip shows, subagents' jobs included, which the chip leaves out). Shells marked `persistent: true` stay visible as Persistent but do not count toward this wait. With no remaining work the
+  running jobs (the list the background tasks chip shows, subagents' jobs included, which the chip leaves out). Shells marked `persistent: true` stay visible as Persistent but do not count toward this wait. Any other shell is waited for
+  30 seconds at most, once: a server never ends, and agents forget to mark it. The thread is then done, with its running task still
+  on the chip, and works again when a longer command reports back. With no remaining work the
   thread finishes at once; with some it stays working, and its status reads "Working · N in
   background" (`backgroundTasks`, never kept across a restart). The list is read again on each
   `experimental.job.updated` event for the thread and every 5 seconds. Once it is empty, the thread
@@ -1007,17 +1046,35 @@ changing the layout: the changes (the files, each opening its diff over the conv
 branch with Refresh and **Graph**), the tool calls (the same list as the Tools view, `InboxToolCalls`) or the
 subagents (the same list as the Subagents view, `InboxSubagents`).
 
-The subagents count shows only in a thread that started one. While one works its mark is a spinner, so work going on
-out of sight shows from anywhere in the thread; a red dot says one failed. The list (`lib/subagent-list.ts`, which
-folds background reports in as the conversation does) puts those at work first under **Working**, then the rest,
-newest first, under **Finished**. A row says what the subagent was asked (its title, else the task's first words), how
-long it has worked or worked, the kind of subagent, the provider's mark and the model, a state word when it did not end
-as usual (Starting, Failed, Stopped, No answer), and two lines of plain text: the answer, the task while it works
-(without the words of its title again), or what went wrong. A click opens the subagent's conversation as its row in the
-conversation does (from the thread, whatever subagent is open), closes the peek, and marks that row while it is open.
-Up, Down, Home and End move between the rows. A subagent OpenCode has not started yet cannot be opened. A background
-subagent the conversation found ended without an answer (see the subagent rows) says No answer here too: the thread
-view publishes those per thread (`store/subagent-unreported.ts`) for the list and the header count. Its caret points at the count it came from; another count
+The subagents count shows only in a thread that started one. While one works its mark is the one of running work
+(`WorkMark`), so work going on out of sight shows from anywhere in the thread; an amber dot says that one needs the
+person, a red one that one failed. Over the list, here and in the sidebar, stands what is going on ("1 needs you, 2
+working"), and only once nothing is, how many ended (`subagentSummary`). The list (`lib/subagent-list.ts`, which
+folds background reports in as the conversation does) puts those at work first, the ones that need the person before the
+others, then after a line the rest, newest first.
+
+A row is two lines: what the subagent was asked (its title, else the task's first words) with how long it has worked or
+worked, and under it the model with its variant and provider (in a narrow sidebar the provider is only in the tooltip)
+with one word for how it is doing: Starting, Working, Needs you, Failed, Stopped or No answer, and none when it ended as
+usual. Which model works matters more here than what it is doing at the moment: it tells how able and how heavy it is,
+and where the work goes. So the row starts with the model's tile (`.model-tile`): its letters in a hue of its own, made
+from the model's name as the provider's badge is from the provider's. An arc runs along the ring around it while the
+subagent works, and the ring is whole and amber where the person is wanted. What went wrong and the kind of subagent are
+in the tooltip; before a model is known the kind stands in its place.
+
+A click opens the subagent's conversation as its row in the conversation does (from the thread, whatever subagent is
+open), closes the peek, and marks that row while it is open. On one that needs the person it goes to the request
+instead, whose card is in the thread's conversation (`askingSubagents` finds them
+by the session a request names; one the tool reviewer still looks at does not count). Pointed at, a subagent at work
+shows a stop button in place of its time: `chat:stop-subagent` interrupts its session, whether the agent waits for it or
+it works in the background. OpenCode then tells the thread's agent that it was cancelled, and the agent goes on. Up,
+Down, Home and End move between the rows. Of a long list only the newest ended ones show (4 while others work, else 8),
+with the rest behind "Show 10 older", which also says how many of those failed; the one that is open is never folded
+away. A subagent OpenCode has not started yet cannot be opened. A background subagent the conversation found ended
+without an answer (see the subagent rows) says No answer here too: the thread view publishes those per thread
+(`store/subagent-unreported.ts`) for the list and the counts (`store/subagent-tally.ts`).
+
+The card's caret points at the count it came from; another count
 swaps it, the same count closes it, and so do Escape (from the card, its count or nothing focused, so the message
 box and the terminal keep their Escape) and a press anywhere else but a menu opened from it. Opened, it takes the
 keyboard, and Escape gives it back to the count. It takes the height its list needs, up to 560 px and
@@ -1434,6 +1491,10 @@ whose project was removed pauses the automation. Turning a paused automation on,
 counts from now and makes nothing up. A clock set back pulls `nextRunAt` back to what the schedule gives
 from now.
 
+With **The same thread** (`sameThread`) only the first run creates a thread; later ones send the message to it
+(`continues`) through `InboxChatService.send`, leaving the person's draft and last choices alone. A run begins a new thread
+when that one was deleted or lost its worktree, and after the project, permission mode or worktree of the automation changed.
+
 A thread an automation started is an ordinary thread: working and read at first, unread when it finishes,
 fails or needs input. It carries `automationId`, shown as a calendar-clock mark on the header's project icon and on its row in the list, in words in the hover card, and as **Started by an automation** in the thread's inspector (a button to the automation while it exists), and a toast says that it started.
 Like an agent-started thread it does not change the remembered folder, agent and model, and a first message
@@ -1450,8 +1511,8 @@ the person or failed.
   person, or failed and was not seen yet) and draws the runs of the next 24 hours or 7 days on a line per automation
   (`upcomingAutomationRuns`): dots, ticks when there are many, a band when there are more than 60.
 - **An automation's page** (`AutomationPage`) has its switch and name, and its settings as a sentence of chips
-  (`AutomationSentence`): the schedule, the project, the agent, the model, the permission mode, and the project's
-  folder or a new worktree from a branch. Changes are saved as they are made, one after another and each on what the
+  (`AutomationSentence`): the schedule, the project, the agent, the model, the permission mode, the project's
+  folder or a new worktree from a branch, and a new thread each time or the same one. Changes are saved as they are made, one after another and each on what the
   one before left (`change` in the store); the message when its field is left, never while it is typed, since a run
   could then start with half of it. Run now waits for them, and does not run when the last one could not be saved.
   Another project brings its own branch, or the project folder when it has none. Without a name (`name`) an automation
@@ -2109,7 +2170,7 @@ of what is quoted or found. Assistant text and reasoning are Markdown rendered r
 with the preview's extensions (raw HTML off, links opened through the external-link validator).
 Reasoning is a "Thought" row that updates as it streams, using the same Markdown renderer as
 replies; each tool call is a row too (see **Activity rows** below), whose input and output are each
-cut at 64 KB. Subagent calls (OpenCode's `subagent` tool) are shown as activity rows instead, without a frame: a branch icon, the agent type and that it is a subagent ("General subagent", "Explore subagent"), the title (or the task's first line when there is none), and at the right the provider's lettered mark (as in the model picker, its name in the tooltip), the selected model and variant, and how long it ran. A running subagent spins and shimmers, and its time counts up from the call's start (`time.ran`, passed as `startedAt`); a stopped or failed one says so, and a finished one needs no word. A subagent started in the background returns at once (the call is `completed` with `metadata.status` "running"); MDE marks it `background`, keeps no duration for the call itself, and treats it as running until OpenCode's report arrives: a synthetic message with `metadata.source` "subagent", the child session in `childID` and its final `state`. The renderer (`attachSubagentReports`) folds the latest report into its call, so the row counts up until then and afterwards shows the time from start to report and opens onto the report's answer; the report itself is no longer drawn as a note. A report whose call is on an unloaded older page stays a note. A subagent row with a session leads to the subagent's own conversation (`SubagentView`), drawn in place of the thread and read-only: no message box, revert, fork or title controls. Its header is laid out as a thread's (see **Thread header**), floating over the conversation at the same height: the thread list's button with Back and Forward on the left; a capsule in the middle with the subagent mark (the accent while it works), the way back up (the thread, then each subagent opened on the way, every level but the last a link), *Working* while it works and a lock with *Read only*; and on the right the same cluster of tools with only what applies (Find, which searches the thread, disabled; the view options; Open). In the message box's place a card of the same look says it can only be read, with a link back. Back (the button, Escape, Alt+Left, the mouse's back button) goes up one level, and Forward (Alt+Right, the mouse's forward button) opens again the subagent last gone back from, before either walks to another thread; opening another subagent or thread forgets that. A subagent's own subagents open deeper down the same trail (`store/subagent-nav.ts`, per thread, in memory only). The thread stays drawn underneath, hidden, so going back finds its scroll place and draft as they were. A hidden view has no size, which `ChatThreadView`'s resize observers would read as being at the end (and the browser forgets a hidden element's scroll offset), so while its height is 0 the view keeps the place it was last scrolled to and whether it was following the end, ignores the observers, and puts the place back when it shows again. A subagent's view is drawn anew for each subagent, so opening a subagent from one keeps that view's place (by thread and session, while MDE runs) and going back opens it there rather than at its end. The renderer reads a subagent through its thread (`chat:messages` with `sessionId`): the main process accepts the session only when its chain of parents leads to that thread, the same check that answers a subagent's permission requests, and reads it without the thread's extras (held messages, totals, revert). `chat:watch-subagent`, under the same check, passes on the open subagent's message, run and model events as a `subagent` event, and the view reads its newest page again. A row whose subagent has no session yet still opens onto its task and answer in place. A subagent that never reports, for example because OpenCode was closed while it worked, would otherwise count up for ever: the thread view reads the same running jobs as the background tasks chip (one `useBackgroundTasks` for both; a subagent job names its child session in `childSessionID`), and a waiting subagent missing from them for 15 seconds (the report and the job's end are read separately) is shown as ended with "No answer", the row explaining that OpenCode no longer runs it. While the jobs are unknown (not read yet, unsupported, a failed read, or an OpenCode whose subagent jobs do not name their session) nothing is judged; a job that comes back, or a report that arrives later, wins. The model uses the same display name as the composer; hovering reveals the full provider/model ID. MDE reads the child session named by the tool's metadata (or its result/error wrapper), checks that it belongs to the recorded parent, and returns only its model. OpenCode saves the child session with the call only once the subagent has finished; while it runs, it says so only in a passing `session.tool.progress` event (`metadata.sessionID`, keyed by the call ID), which MDE keeps per subscribed thread until the call carries the session itself. For a thread opened while a subagent is already running, MDE lists the thread's child sessions (`GET /api/session?parentID=…`, which carries each child's model) and takes the one titled with the call's description, only when exactly one child not already claimed by another call is; otherwise the row shows no model until the subagent finishes. So the model is shown from the moment the subagent starts. Reads are deduplicated per page, limited to four at once, and time out after two seconds; unavailable models do not prevent the conversation from loading. Model and agent selection events in these child sessions refresh the open parent. Subagents started together are rows like any other, flat among the steps (no line over them), and a row opens onto the answer rendered as Markdown, then the task it was given. The subagent's own steps are not shown. Agent and model switches, failures and stops appear as small notes. Text streams in as OpenCode
+cut at 64 KB. Subagent calls (OpenCode's `subagent` tool) are shown as activity rows instead, without a frame: a branch icon, the agent type and that it is a subagent ("General subagent", "Explore subagent"), the title (or the task's first line when there is none), and at the right the provider's lettered mark (as in the model picker, its name in the tooltip), the selected model and variant, and how long it ran. A running subagent spins and shimmers, and its time counts up from the call's start (`time.ran`, passed as `startedAt`); a stopped or failed one says so, and a finished one needs no word. A subagent started in the background returns at once (the call is `completed` with `metadata.status` "running"); MDE marks it `background`, keeps no duration for the call itself, and treats it as running until OpenCode's report arrives: a synthetic message with `metadata.source` "subagent", the child session in `childID` and its final `state`. The renderer (`attachSubagentReports`) folds the latest report into its call, so the row counts up until then and afterwards shows the time from start to report and opens onto the report's answer; the report itself is no longer drawn as a note. A report whose call is on an unloaded older page stays a note. A subagent row with a session leads to the subagent's own conversation (`SubagentView`), drawn in place of the thread and read-only: no message box, revert, fork or title controls. Its header is laid out as a thread's (see **Thread header**), floating over the conversation at the same height: the thread list's button with Back and Forward on the left; a capsule in the middle with the subagent mark (the accent while it works), the way back up (the thread, then each subagent opened on the way, every level but the last a link), *Working* while it works and a lock with *Read only*; and on the right the same cluster of tools with only what applies (Find, which searches the thread, disabled; the view options; Open). In the message box's place a card of the same look says it can only be read, with a link back. Above it stand the permission requests and questions of the thread's subagents (`SubagentRequests`), this one's first, which can be answered there. Back (the button, Escape, Alt+Left, the mouse's back button) goes up one level, and Forward (Alt+Right, the mouse's forward button) opens again the subagent last gone back from, before either walks to another thread; opening another subagent or thread forgets that. A subagent's own subagents open deeper down the same trail (`store/subagent-nav.ts`, per thread, in memory only). The thread stays drawn underneath, hidden, so going back finds its scroll place and draft as they were. A hidden view has no size, which `ChatThreadView`'s resize observers would read as being at the end (and the browser forgets a hidden element's scroll offset), so while its height is 0 the view keeps the place it was last scrolled to and whether it was following the end, ignores the observers, and puts the place back when it shows again. A subagent's view is drawn anew for each subagent, so opening a subagent from one keeps that view's place (by thread and session, while MDE runs) and going back opens it there rather than at its end. The renderer reads a subagent through its thread (`chat:messages` with `sessionId`): the main process accepts the session only when its chain of parents leads to that thread, the same check that answers a subagent's permission requests, and reads it without the thread's extras (held messages, totals, revert). `chat:watch-subagent`, under the same check, passes on the open subagent's message, run and model events as a `subagent` event, and the view reads its newest page again. A row whose subagent has no session yet still opens onto its task and answer in place. A subagent that never reports, for example because OpenCode was closed while it worked, would otherwise count up for ever: the thread view reads the same running jobs as the background tasks chip (one `useBackgroundTasks` for both; a subagent job names its child session in `childSessionID`), and a waiting subagent missing from them for 15 seconds (the report and the job's end are read separately) is shown as ended with "No answer", the row explaining that OpenCode no longer runs it. While the jobs are unknown (not read yet, unsupported, a failed read, or an OpenCode whose subagent jobs do not name their session) nothing is judged; a job that comes back, or a report that arrives later, wins. The model uses the same display name as the composer; hovering reveals the full provider/model ID. MDE reads the child session named by the tool's metadata (or its result/error wrapper), checks that it belongs to the recorded parent, and returns only its model. OpenCode saves the child session with the call only once the subagent has finished; while it runs, it says so only in a passing `session.tool.progress` event (`metadata.sessionID`, keyed by the call ID), which MDE keeps per subscribed thread until the call carries the session itself. For a thread opened while a subagent is already running, MDE lists the thread's child sessions (`GET /api/session?parentID=…`, which carries each child's model) and takes the one titled with the call's description, only when exactly one child not already claimed by another call is; otherwise the row shows no model until the subagent finishes. So the model is shown from the moment the subagent starts. Reads are deduplicated per page, limited to four at once, and time out after two seconds; unavailable models do not prevent the conversation from loading. Model and agent selection events in these child sessions refresh the open parent. Subagents started together are rows like any other, flat among the steps (no line over them), and a row opens onto the answer rendered as Markdown, then the task it was given. The subagent's own steps are not shown. Agent and model switches, failures and stops appear as small notes. Text streams in as OpenCode
 produces it. Permission requests (Allow once, Always allow, Reject) and questions are answered inline as cards; a
 question with field types MDE cannot show asks you to answer it in a terminal. A question card
 (`ChatQuestionCard.tsx`) stacks the questions of one form top to bottom with a progress bar: the open one shows its
@@ -2211,7 +2272,12 @@ stop (Shift+Tab from the message box reaches it): Up, Down or Enter opens the ca
 current prompt, Up, Down, Home and End move, Enter jumps, Escape closes it. Only the loaded
 messages are listed, and held (steered or queued) messages are not prompts yet. While the view is
 scrolled up (more than 80 px from the newest message), a **Scroll to bottom** button floats above the
-message box; it takes the reader to the newest message and following new output again. While the view follows the end it goes with
+message box; it takes the reader to the newest message and following new output again. Any scroll up, however small, stops the
+following, and only coming back down to the end (within 24 px) starts it again (`lib/chat-follow.ts`): a trackpad moves a few pixels at a
+time, and a view that still followed the end that near to it was pulled back by every word of a reply. A trackpad gesture that starts
+a little sideways over a wide table, diff or diagram still scrolls the conversation (`lib/sideways-scroll.ts`): Chromium would give
+the whole gesture to the table. For the same reason a conversation has `overscroll-behavior: none` (`[data-chat-scroller]` in `index.css`):
+a gesture whose first step it could not use, such as one further down at the end, was otherwise lost whole. While the view follows the end it goes with
 every change of the conversation's height, not only with new messages (a reply's text is drawn a moment after it
 arrives, and file chips, math and the changed-files panel later still); a change within a second of a click or a
 key press in the conversation is taken to be a step the reader opened or closed, and leaves the view where it is. In a pane narrower than 54 rem, where the centred column would come within reach of the
@@ -3544,8 +3610,13 @@ Notifications → Toasts turns them off (on by default). There is no history: a 
 
 A click on a toast goes there: it opens the thread (and reads it), or for a terminal brings the Inbox terminal into
 view where it is, and focuses that pane. Each toast has a key, so a thread's
-newer news takes the place of its older toast; at most four are on screen and the oldest goes first. A toast stays
-6 s, or 10 s for Failed, a question, a permission, a command to approve or a failed action. The ring round its sign shows the time left
+newer news takes the place of its older toast. At most four are on screen. One that
+asks for an answer (a question, a permission, a command to approve; `toastAsks`) stays until it is answered or dismissed,
+there, in its thread or its terminal, or until its thread is archived, snoozed or gone. Those without a place wait
+(`waiting` in the store, `arrange`) and come up in the order they came. News never waits: the newest always has one of the
+four places, which the last that asks gives up for that time, and older news goes. News stays
+6 s, or 10 s for Failed or a failed action; so does a request of the thread open in MDE, which shows it itself. In MDE's window, one that
+stays over the MDE browser keeps the page away until it is answered or dismissed (see `BrowserViewport`). The ring round its sign shows the time left
 (a CSS animation whose `animationend` dismisses it); it stops while the pointer or keyboard is on the toasts and while
 MDE is not the focused window, so news is not missed by looking away. Esc or the X dismisses one.
 The pure rules are in `lib/toasts.ts`, the list in
@@ -3572,17 +3643,23 @@ toast in the store, in memory, and go with it. Off, nothing is read and the card
   instead. There is no Always allow, whose reach needs explaining.
 - **A question:** when it is a single one with at most three short options (or yes/no), a button for each. **Open thread**
   is there too, for typing an answer; other questions have only that.
-- **Answering:** all buttons but Reject and Open thread are off for a second after the card came or anything under it
-  changed (`TOAST_HOLD_MS`, `toastsBelow`), so that a click on its way elsewhere answers nothing. An approval carries the
+- **What an agent wants with another thread** (`links.asks`): Allow and Don't allow for reading it, Send and Don't send for
+  a message that is all in sight, as on the card in the conversation; the wider choices are only there. These requests
+  come after the thread's permissions and questions. A turn that ends while one waits shows it rather than Done.
+- **Answering:** all buttons are off for a second after the card came or anything under it
+  changed (`TOAST_HOLD_MS`, `toastsBelow`), so that a click on its way elsewhere answers nothing. For that second, while any
+  card has such buttons (`toastsAsk`), a click on a card does not open its thread either, nor on one just answered: a second
+  click on Allow once would otherwise bring MDE forward. An approval carries the
   request's `revision`, and main refuses it for one that changed or is gone; the toast then says so and offers the thread instead. After an answer it
   says which for about a second, then goes, or shows the next request if the thread waits for more. A request answered
-  elsewhere takes its toast away.
+  elsewhere takes its toast away, or brings the next one: the thread's state says "working" after the first of several
+  answers, so what still waits is read again (`recheckRequest`).
 
 #### Toasts outside MDE
 
-On Windows, a toast that comes while MDE is not the window in use (another window is, or MDE is minimized) is drawn
-in the bottom-right corner of the primary display's work area, above every other window, where Windows puts its own
-notifications. Settings → Notifications → **Toasts outside MDE** turns this off (on by default; the `desktopToasts`
+On Windows and macOS, a toast that comes while MDE is not the window in use (another window is, or MDE is minimized) is drawn
+in the bottom-right corner of the primary display's work area, above every other window (where Windows puts its own
+notifications; those of macOS come at the top right, so the two do not cover each other). Settings → Notifications → **Toasts outside MDE** turns this off (on by default; the `desktopToasts`
 field of `mde.alert-settings`). Nothing is installed or registered for it, so it works from the unzipped folder.
 
 - **One store, two places.** Each toast gets a `surface` when it is shown (`setToastSurface` in `store/toasts.ts`,
@@ -3615,8 +3692,19 @@ field of `mde.alert-settings`). Nothing is installed or registered for it, so it
   stops), stops while the pointer is on the toasts, and stops while the person is away: every 2 s while toasts are
   up, `powerMonitor.getSystemIdleState(60)` says `idle` or `locked`.
 
-Not on macOS or Linux: macOS has notifications of its own for an app bundle, and the click-through window was only made
-for Windows.
+- **macOS.** The window is a panel (`type: 'panel'`) whose first click counts (`acceptFirstMouse`).
+  Known problem: a click on it can still make MDE the active app, also on a button that only answers. macOS takes the
+  non-activating style only from a window made with it; Electron 45 adds it afterwards, and the window server then does not
+  have the window marked as one that prevents activation (seen in its window tags, on macOS 27). Electron has no option for
+  it; only native code calling a private AppKit method set the mark. The bug is
+  https://github.com/electron/electron/issues/53889; check this again after an Electron update. It is on every Space, also over another app's full screen
+  (`setVisibleOnAllWorkspaces` with `visibleOnFullScreen`), and not in Mission Control. `skipTransformProcessType` is needed:
+  without it Electron takes MDE's Dock icon away. A click on a toast makes MDE the active app (`app.focus({ steal: true })`)
+  instead of raising its window. Showing any window of an app hidden with Cmd+H brings all of them back, so MDE's own
+  window is hidden by itself first (`keepHidden`) and shown when MDE is the active app again (`did-become-active`).
+  The system's own notifications are not used: they need the person's permission and a signed app, and cannot show these cards.
+
+Not on Linux, where the window was never tried.
 
 ### To Do
 

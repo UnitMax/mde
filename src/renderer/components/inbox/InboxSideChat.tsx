@@ -21,6 +21,7 @@ import { ipcErrorMessage } from '@/lib/ipc-error'
 import { MESSAGE_TEXT_LIMIT } from '@/lib/chat-quote'
 import { movedOn, sideChatList, sideChatMarkdown, sideQuestion, type SideChat } from '@/lib/side-chats'
 import { dayTimeLabel } from '@/lib/time-label'
+import { useGesturesPastWideBoxes } from '@/lib/sideways-scroll'
 import { cn } from '@/lib/utils'
 import { useInboxChat } from '@/store/inbox-chat'
 import { isShortcut, useShortcutLabel } from '@/store/shortcuts'
@@ -247,6 +248,7 @@ function Turns({ thread, chat, readOnly, onCopy }: { thread: InboxThread; chat: 
     observer.observe(content.current)
     return () => observer.disconnect()
   }, [])
+  useGesturesPastWideBoxes(scroller)
   const stopFollowing = (): void => { following.current = false }
   const seam = (from: string | undefined, to: string | undefined): JSX.Element | null => {
     const steps = movedOn(messages ?? [], from, to)
@@ -266,7 +268,7 @@ function Turns({ thread, chat, readOnly, onCopy }: { thread: InboxThread; chat: 
       onWheel={stopFollowing}
       onPointerDown={stopFollowing}
       onKeyDown={stopFollowing}
-      className="chat-selectable min-h-0 flex-1 overflow-y-auto focus-visible:-outline-offset-2"
+      className="chat-selectable min-h-0 flex-1 overflow-y-auto overscroll-none focus-visible:-outline-offset-2"
     >
       <div ref={content} className="flex flex-col gap-3.5 px-4 pb-3 pt-3.5">
         {turns.map((turn, index) => (

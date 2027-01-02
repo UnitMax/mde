@@ -54,9 +54,13 @@ export interface ToastOwnerWindow {
 
 export interface DesktopToastsDependencies {
   createWindow(): ToastWindowTarget
-  /** The part of the screen windows go on: the primary display's, where Windows puts its own notifications. */
+  /** The part of the screen windows go on: the primary display's, the one with the taskbar or menu bar. */
   workArea(): Rect
   owner(): ToastOwnerWindow | null
+  /** macOS only: makes MDE the active app, which focusing its window alone does not do from the background. */
+  activate?(): void
+  /** macOS only, before the window is shown: showing one brings back every window of an app hidden with Cmd+H. */
+  keepHidden?(): void
   /** Where the pointer is on the screen, in the same units as the window's bounds. */
   cursor(): { x: number; y: number }
   /** Tells the main window's page that a toast was clicked or dismissed on the desktop. */
@@ -72,7 +76,7 @@ export interface DesktopToastsDependencies {
   clearInterval(handle: unknown): void
 }
 
-/** Where the window goes: the bottom-right corner of the work area, above the taskbar. */
+/** Where the window goes: the bottom-right corner of the work area, above the taskbar or beside the Dock. */
 export function toastWindowBounds(workArea: Rect): Rect {
   const width = Math.min(TOAST_WINDOW_SIZE.width, workArea.width)
   const height = Math.min(TOAST_WINDOW_SIZE.height, workArea.height)
@@ -100,6 +104,8 @@ export class DesktopToasts {
   private pointerTimer: unknown = null
   private hideTimer: unknown = null
   private idleTimer: unknown = null
+  /** Where the window was put, as JSON. */
+  private placed: string | null = null
   private disposed = false
 
   constructor(private readonly deps: DesktopToastsDependencies) {}
@@ -129,6 +135,11 @@ export class DesktopToasts {
     if (!owner || owner.isDestroyed()) return
     if (owner.isMinimized()) owner.restore()
     if (!owner.isVisible()) owner.show()
+    if (this.deps.activate) {
+      this.deps.activate()
+      owner.focus()
+      return
+    }
     // Windows can refuse a background app the focus, and then only flashes its taskbar button. It does not refuse to
     // raise a window: made topmost and ordinary again, it stays in front of the others, focused or not.
     owner.setAlwaysOnTop(true)
@@ -227,12 +238,23 @@ export class DesktopToasts {
 
   private present(window: ToastWindowTarget): void {
     if (!window.isVisible()) {
-      window.setBounds(toastWindowBounds(this.deps.workArea()))
+      this.placed = null
+      this.place()
+      this.deps.keepHidden?.()
       window.showInactive()
     }
     window.raise()
     this.startIdleCheck()
     this.startPointerCheck()
+  }
+
+  /** Puts the window in its corner; again when the screen changed while toasts that wait for an answer stay up. */
+  private place(): void {
+    const bounds = toastWindowBounds(this.deps.workArea())
+    const placed = JSON.stringify(bounds)
+    if (placed === this.placed) return
+    this.placed = placed
+    this.liveWindow()?.setBounds(bounds)
   }
 
   private send(): void {
@@ -263,7 +285,10 @@ export class DesktopToasts {
   private startIdleCheck(): void {
     this.checkAway()
     if (this.idleTimer !== null) return
-    this.idleTimer = this.deps.setInterval(() => this.checkAway(), TOAST_IDLE_CHECK_MS)
+    this.idleTimer = this.deps.setInterval(() => {
+      this.checkAway()
+      this.place()
+    }, TOAST_IDLE_CHECK_MS)
   }
 
   private stopIdleCheck(): void {

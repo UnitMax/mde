@@ -54,7 +54,7 @@ which would return `null`. A matching URL in another window or child frame
 never grants authority. The current window/frame is checked on every request,
 so a replaced or closed window is not trusted through a cached ID.
 
-The desktop toasts' window (Windows; see **Toasts outside MDE** in `docs/architecture.md`) is a second window with
+The desktop toasts' window (Windows and macOS; see **Toasts outside MDE** in `docs/architecture.md`) is a second window with
 its own preload (`src/preload/toasts.ts`), which exposes only what to draw and four calls: open, dismiss,
 answer and region (where the cards are). Those four channels (`toast-window:*`) are registered apart, in `src/main/toast-window.ts`, with the same
 sender check against that window's own `WebContents`, main frame and `toasts.html` URL, and accept only an `{ id }` of
@@ -247,7 +247,9 @@ the validated `chat:*` channels.
   OpenCode answers with is reduced to paths, status and line counts before it reaches the
   renderer. The `chat:background-stop` channel accepts a thread ID and a bounded job ID. Before sending
   `POST /api/experimental/job/{jobID}/cancel?quiet=true`, main checks the current running jobs of the
-  recorded thread and its descendants on its own service. Subagent jobs cannot be cancelled here.
+  recorded thread and its descendants on its own service. Subagent jobs cannot be cancelled here. The `chat:stop-subagent` channel
+  accepts two session IDs, a recorded thread's and its subagent's, and interrupts the second only when its chain of
+  parents leads to the first; it refuses the thread itself.
   The `chat:discard-pending` channel accepts only a recorded thread ID and a message ID of the
   same `msg_` form, and sends `DELETE /api/session/{sessionID}/inbox/{inboxID}` with no body, which
   cancels a message the service has not yet delivered to the agent and does nothing for one it has. The
@@ -634,11 +636,11 @@ symbolic links, modes, conflicts, WSL paths), `test/ipc-opencode-config.test.ts`
 
 An automation starts a thread without a person at the box, so what it can hold is kept to what the New thread
 page can send. `automations:save` is validated like `chat:create` (a name of at most 80 characters, folder ID, agent ID, model reference,
-prompt text, permission mode, worktree base), takes no attachments and no branch name, and its schedule must
+prompt text, permission mode, worktree base, whether it keeps to one thread), takes no attachments and no branch name, and its schedule must
 pass `isAutomationSchedule` (an interval of 5 minutes to 28 days, or a time of day with distinct days of the
 week); the other channels take only an `aut_…` ID. The main process checks the same fields again when it
 saves and when it reads them back, drops entries that fail, and keeps at most 100. A run goes
-through `InboxChatService.create`, the same path and checks as a thread started by hand; nothing else can be
+through `InboxChatService.create`, or `send` for one that goes on in the same thread, the same paths and checks as by hand; nothing else can be
 scheduled, and neither agents nor the MDE MCP can create or change automations. The scheduler starts at most
 one thread per automation per look, moves the next run past now and writes the file before starting, and
 leaves a run out while the previous run's thread is still working, so a missed stretch or a short interval
@@ -981,6 +983,27 @@ place where something other than the window can ask the main process to act, so 
   `--mcp-user-data=<folder>` when MDE runs with its own `--user-data-dir`, which the bridge accepts only as an
   absolute path); the renderer names only a target.
 
+- **Agents and other threads.** `read_thread` shows one conversation to another's agent and `message_thread` has one
+  agent give another work, so both are the person's to allow (`ThreadLinksService.decide`, called only by the window).
+  The window names a question and an answer; main acts on its own copy of the text, which the card shows whole, with
+  characters that show as nothing already removed. Buttons wait a moment after a card came or moved.
+  - **Who may.** Only a recorded Inbox thread or its subagent, and only while OpenCode shows that session running this
+    very tool, or a script whose code names it (`isCallingMdeTool`): the session ID alone is the caller's word. An agent
+    with a shell could still misuse a moment in which another session runs such a script; it is a check, not proof.
+  - **Permissions.** A message to a thread that may do more without asking than the sender, or where this cannot be told
+    (`mayDoMore`: OpenCode's own configuration on one side, or on both in different projects), is always asked about,
+    whatever the setting or the hour. Approvals saved with "Always" in the receiver's project are not compared.
+  - **Not the person's word.** The receiver gets the text with every line quoted, between lines that say which thread
+    sent it and that it approves nothing. That is an instruction to a model, not a barrier: the receiver's own
+    permissions are. No tool answers another thread's permission requests.
+  - **Limits.** Ten messages a minute without asking; after five messages between agents in a row (counted along the
+    chain, started threads included) the next is asked about. Five questions may wait in a thread and twenty messages for
+    one, of at most 20,000 characters. Records read from disk are validated again; a malformed question or grant is dropped.
+  - **Turned off.** Settings → MDE MCP can refuse starting, reading and writing altogether; main checks it at each call.
+    What one thread may read stays allowed until one of the two is deleted or the person takes it back there.
+  - **Parked threads** can be read with the same approval, but not written to or waited for (`canReachThread`).
+  - **Sandboxes** are out of reach both ways.
+
 - **Terminals agents open.** `open_terminal` can make a shell run a command, which OpenCode's own permission
   rules for shell commands (a `bash` rule of `ask` or `deny`, the plan agent) do not see. So commands wait
   for the person by default: the pane shows the whole command on an approval bar and nothing is typed until
@@ -1128,7 +1151,7 @@ The builder and universal merger use the named minimatch API. Older callers in
 dir-compare and filelist keep their callable CommonJS exports. The archive
 crawler in @electron/asar 4 uses the promise API provided by current glob.
 The Squirrel installer dependency still brings in rimraf 2 through temp. Its
-literal file cleanup uses glob's `hasMagic` and `sync` APIs. Glob 14 lacks the
+literal file cleanup uses glob's `hasMagic` and `sync` APIs. Glob 15 lacks the
 old callback API for wildcard expansion. MDE does not build Squirrel installers.
 
 `test/packager-globs.test.ts` checks matching, ASAR creation and extraction, and
@@ -1139,7 +1162,7 @@ packaging remain release checks.
 | --- | --- | --- |
 | app-builder-lib → semver 7.8.6 for v7 | Its 7.7.x range excludes the range parser fix. Older major versions retain their own patches. | The builder accepts a patched semver version. |
 | minimatch 7 through 11.0.30 → 11.0.31 | Updates modern matchers while preserving legacy callable APIs. | Packager dependencies adopt patched modern versions. |
-| @electron/asar → 4.3.4 and glob → 14.0.9 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
+| @electron/asar → 4.3.4 and glob → 15.0.14 | Updates the archive crawler and its glob implementation together. | The builder and installer dependencies adopt patched glob versions. |
 | tar 7 → 8.2.3 | Updates archive handling in the builder. | The builder accepts patched tar releases. |
 | @electron/rebuild → node-gyp 13.2.0 | Uses the tar 8 streaming API when downloading uncached Electron headers. | The rebuild tool selects a compatible node-gyp version. |
 | plist → 5.2.2 | The builder pins 3.1.0, and its signing and universal-merge tools ask for 3.x, all inside the range of the [binary parser advisory](https://github.com/advisories/GHSA-rwwr-mcmf-whxp). 5.1.2 completes the 5.0.1 fix, and 5.2 writes whole-second dates as 3.1.0 did. plist 5 is ESM only; the packagers `require()` it, which needs Node 20.19, 22.12 or later. | The builder, `@electron/osx-sign` and `@electron/universal` accept a patched plist release. |

@@ -14,7 +14,8 @@ import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { ChatFileLinks, type ChatFileSource } from '@/lib/chat-file-links'
 import { externalLinkUrl } from '@/lib/file-viewer'
 import { openWebLink } from '@/lib/web-links'
-import { markdownPreviewExtensions } from '@/lib/markdown-extensions'
+import { linkedThread, markdownPreviewExtensions } from '@/lib/markdown-extensions'
+import { openThreadFromToast } from '@/lib/toasts'
 import { cn } from '@/lib/utils'
 import { useInboxView } from '@/store/inbox-view'
 
@@ -190,6 +191,11 @@ export const ChatMarkdown = memo(function ChatMarkdown({
     event.preventDefault()
     const href = anchor.getAttribute('href')
     if (!href) return
+    const threadId = linkedThread(href)
+    if (threadId) {
+      openThreadFromToast(threadId)
+      return
+    }
     const external = externalLinkUrl(href)
     if (external) openWebLink(external)
   }

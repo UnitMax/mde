@@ -26,8 +26,11 @@ import type {
   OpenCodeTarget,
 } from '@shared/types'
 import { worktreeBranchProblem } from '@shared/worktree-branch'
+import { THREAD_LINK_TOOLS } from '@shared/thread-links'
 import { serviceTargetKey } from '../opencode/service/discovery'
 import { parseWslUncPath } from '../wsl/paths'
+import { flagArgument, ThreadTools, type ThreadToolsHost } from './thread-tools'
+import { ToolError } from './tool-error'
 
 /**
  * What the MDE MCP's tools do inside MDE. Every request has already passed the listener's token check; what it
@@ -55,18 +58,16 @@ export interface McpThreadOptions {
   parentId?: string
 }
 
-export interface MdeMcpHost {
+export interface MdeMcpHost extends ThreadToolsHost {
   /** False where the Inbox is not offered (Linux), or before it is ready. */
   available(): boolean
   /** Whether threads for this OpenCode can be started here: WSL on Windows, native on macOS. */
   targetAllowed(target: OpenCodeTarget): boolean
-  thread(id: string): InboxThread | undefined
   /**
    * The Inbox thread an OpenCode session belongs to: itself, or the thread a subagent's session runs under. Null
    * only for a session whose chain of parents ends without reaching a thread; throws when that cannot be told.
    */
   threadOfSession(target: OpenCodeTarget, sessionId: string): Promise<InboxThread | null>
-  folders(): InboxFolder[]
   composer(): InboxComposerState
   /**
    * Resolves and checks a directory on the target (a Windows path is translated into WSL), then adds it as a
@@ -85,16 +86,13 @@ export interface MdeMcpHost {
    * the agent reads when there is no such ref or the pane cannot be read.
    */
   readTerminal(ref: string, lines: number): Promise<TerminalReading>
-  now(): number
 }
 
 const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/
-const CREATE_KEYS = new Set(['prompt', 'directory', 'agent', 'model', 'worktree'])
+const CREATE_KEYS = new Set(['prompt', 'directory', 'agent', 'model', 'worktree', 'notify'])
 const TERMINAL_KEYS = new Set(['command', 'directory', 'title'])
 const READ_KEYS = new Set(['terminal', 'lines'])
-
-class ToolError extends Error {}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -155,7 +153,11 @@ export class MdeMcpTools {
   private spawns: number[] = []
   private terminals: number[] = []
 
-  constructor(private readonly host: MdeMcpHost) {}
+  private readonly threads: ThreadTools
+
+  constructor(private readonly host: MdeMcpHost) {
+    this.threads = new ThreadTools(host)
+  }
 
   async handle(request: MdeMcpRequest): Promise<MdeMcpResponse> {
     if (!this.host.available()) return { ok: false, error: 'The MDE Inbox is not available on this computer, so MDE cannot start threads.' }
@@ -165,6 +167,7 @@ export class MdeMcpTools {
       if (request.tool === 'create_thread') return await this.createThread(request)
       if (request.tool === 'open_terminal') return await this.openTerminal(request)
       if (request.tool === 'read_terminal') return await this.readTerminal(request)
+      if (THREAD_LINK_TOOLS.includes(request.tool)) return await this.threads.handle(request, () => this.parent(request))
       return { ok: false, error: `Unknown tool: ${request.tool}` }
     } catch (error) {
       if (error instanceof ToolError) return { ok: false, error: error.message }
@@ -221,8 +224,11 @@ export class MdeMcpTools {
     return match ?? this.host.addFolder(target, directory)
   }
 
-  /** Refuses a thread over the limit of a minute; returns the time to count it at. */
+  /** Refuses a thread when the person turned this off, or over the limit of a minute; returns the time to count it at. */
   private checkSpawnLimit(): number {
+    if (this.host.links.settings().start === 'never') {
+      throw new ToolError('The user has turned off starting threads in the settings of MDE.')
+    }
     const now = this.host.now()
     this.spawns = this.spawns.filter((at) => now - at < 60_000)
     if (this.spawns.length >= MDE_MCP_SPAWNS_PER_MINUTE) {
@@ -259,6 +265,7 @@ export class MdeMcpTools {
       const problem = worktreeBranchProblem(branch)
       if (problem) throw new ToolError(`\`worktree.branch\`: ${problem}`)
     }
+    const notify = flagArgument(args.notify, 'notify')
     const baseText = worktreeArgs ? optionalText(worktreeArgs, 'base', 256) : undefined
     if (agentText && !AGENT_ID.test(agentText)) throw new ToolError('`agent` is not an agent name.')
 
@@ -273,6 +280,7 @@ export class MdeMcpTools {
     if (this.depth(parent) + 1 > MDE_MCP_MAX_DEPTH) {
       throw new ToolError(`Threads started by agents may only go ${MDE_MCP_MAX_DEPTH} levels deep, and this one is already at the limit.`)
     }
+    if (notify && !parent) throw new ToolError('`notify` only works for a thread in the MDE Inbox, and this is none.')
     this.checkSpawnLimit()
 
     const target = request.target
@@ -317,12 +325,13 @@ export class MdeMcpTools {
     if (thread.sendError) {
       return { ok: false, error: `MDE started thread ${thread.id} in ${thread.directory}, but could not send it the prompt. Its prompt is kept as a draft in MDE.` }
     }
+    const told = notify && parent ? this.threads.tellWhenDone(parent, thread) : ''
     const permissions = thread.permissionMode
       ? `It has the same permissions as this thread (${data.permissions}).`
       : 'Its permissions are the OpenCode settings.'
     return {
       ok: true,
-      text: `Started thread ${thread.id} in ${thread.directory}${thread.worktree ? ` (new worktree on branch ${thread.worktree.branch})` : ''}. It works on its own; the person follows it in MDE. ${permissions}\n${JSON.stringify(data, null, 2)}`,
+      text: `Started thread ${thread.id} in ${thread.directory}${thread.worktree ? ` (new worktree on branch ${thread.worktree.branch})` : ''}. It works on its own; the person follows it in MDE. ${permissions}${told}\n${JSON.stringify(data, null, 2)}`,
       data,
     }
   }

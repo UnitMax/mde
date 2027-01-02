@@ -189,6 +189,19 @@ describe('inbox recorder', () => {
     }
   })
 
+  it('keeps the time a run was stopped at, without marking the thread unread', () => {
+    const { start, emit, thread, advance, recorder } = setup()
+    start('ses_one')
+    emit('ses_one', 'session.execution.started')
+    recorder.setRead('ses_one', true)
+    advance(60_000)
+    emit('ses_one', 'session.execution.interrupted')
+    const stopped = thread()!
+    expect(stopped.status).toBe('idle')
+    expect(stopped.lastActivityAt).toBeGreaterThanOrEqual(61_000)
+    expect(isInboxThreadUnread(stopped)).toBe(false)
+  })
+
   it('starts the clock when a thread that needed an answer first goes to work, and tells the app', () => {
     const { start, emit, thread, advance, changed } = setup()
     start('ses_one')

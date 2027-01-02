@@ -8,6 +8,7 @@ import { goalObjectiveProblem } from '@shared/goal'
 import { isInboxFolderColor, isInboxFolderEmoji, isInboxFolderMonogram, isInboxFolderSymbol } from '@shared/inbox-folder-icons'
 import { MCP_SERVER_NAME } from '@shared/mcp'
 import { isThreadPermissionMode } from '@shared/permission-modes'
+import { isThreadAskId } from '@shared/thread-links'
 import { AUTOMATION_NAME_LIMIT, isAutomationId, isAutomationSchedule } from '@shared/automations'
 import { PROMPT_CONTROL_CHARACTERS, PROMPT_TEXT_LIMIT } from '@shared/prompt-text'
 import { worktreeBranchProblem } from '@shared/worktree-branch'
@@ -397,7 +398,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.opencodeConfigPreview]: object({ kind, distro: optional(distro), draft: configDraft }),
   [IpcChannels.automationsList]: noPayload,
   // No attachments and no branch name: every run starts from the text alone, and names its own branch.
-  [IpcChannels.automationsSave]: object({ id: optional(automationId), name: optional(automationName), folderId: inboxFolderId, text: (value) => promptText(value) && String(value).trim().length > 0, agent: agentId, model: modelRef, permissionMode: optional(permissionMode), worktree: optional(object({ base: worktreeBase })), schedule: isAutomationSchedule }),
+  [IpcChannels.automationsSave]: object({ id: optional(automationId), name: optional(automationName), folderId: inboxFolderId, text: (value) => promptText(value) && String(value).trim().length > 0, agent: agentId, model: modelRef, permissionMode: optional(permissionMode), worktree: optional(object({ base: worktreeBase })), sameThread: optional((value) => value === true), schedule: isAutomationSchedule }),
   [IpcChannels.automationsRemove]: object({ id: automationId }),
   [IpcChannels.automationsSetEnabled]: object({ id: automationId, enabled: boolean }),
   [IpcChannels.automationsRun]: object({ id: automationId }),
@@ -405,6 +406,14 @@ export const ipcPayloadValidators = {
   [IpcChannels.mdeMcpInstall]: object({ kind, distro: optional(distro) }),
   [IpcChannels.mdeMcpRemove]: object({ kind, distro: optional(distro) }),
   [IpcChannels.mdeMcpTerminalSettings]: noPayload,
+  [IpcChannels.mdeMcpThreadSettings]: noPayload,
+  [IpcChannels.mdeMcpSetThreadSettings]: object({
+    start: optional(oneOf('allow', 'never')), read: optional(oneOf('ask', 'never')), messages: optional(oneOf('ask', 'send', 'never')),
+    allowedUntil: optional((value) => value === null),
+  }),
+  [IpcChannels.mdeMcpRevokeThreadReads]: object({ threadId: optional(opencodeSessionId), readId: optional(opencodeSessionId) }),
+  [IpcChannels.chatDecideThreadAsk]: object({ threadId: opencodeSessionId, askId: isThreadAskId, decision: oneOf('allow', 'allow-all', 'allow-hour', 'deny') }),
+  [IpcChannels.chatCancelThreadLink]: object({ threadId: opencodeSessionId, kind: oneOf('mail', 'watch'), id: (value) => isThreadAskId(value) || opencodeSessionId(value) }),
   [IpcChannels.quitSettings]: noPayload,
   [IpcChannels.quitSettingsSave]: object({ openCode: isQuitOpenCode }),
   [IpcChannels.storedData]: noPayload,
@@ -546,6 +555,7 @@ export const ipcPayloadValidators = {
   [IpcChannels.chatUnsubscribe]: chatThread,
   [IpcChannels.chatWatchSubagent]: object({ threadId: opencodeSessionId, sessionId: opencodeSessionId }),
   [IpcChannels.chatUnwatchSubagent]: object({ threadId: opencodeSessionId, sessionId: opencodeSessionId }),
+  [IpcChannels.chatStopSubagent]: object({ threadId: opencodeSessionId, sessionId: opencodeSessionId }),
   [IpcChannels.windowChromeSet]: object({ color: hexColor, symbolColor: hexColor }),
   [IpcChannels.attentionUpdate]: object({
     indicator: nullable(object({ tone: oneOf('done', 'input', 'failed'), count: attentionCount })),

@@ -199,7 +199,7 @@ describe('Settings', () => {
     expect(row.getAttribute('aria-checked')).toBe('false')
   })
 
-  it('finds the desktop toasts switch on Windows only, by words only its keywords have', async () => {
+  it('finds the desktop toasts switch on Windows and macOS only, by words only its keywords have', async () => {
     await show()
     await type('always on top')
     expect(q('[data-testid="alert-desktop-toasts"]')).toBeNull()
@@ -215,6 +215,8 @@ describe('Settings', () => {
     await act(async () => row.click())
     expect(row.getAttribute('aria-checked')).toBe('false')
     await type('toasts outside')
+    expect(q('[data-testid="alert-desktop-toasts"]')).not.toBeNull()
+    await act(async () => useWorkspace.setState({ platform: { platform: 'darwin', isWindows: false } }))
     expect(q('[data-testid="alert-desktop-toasts"]')).not.toBeNull()
   })
 

@@ -477,7 +477,7 @@ export function SettingsDialog(): JSX.Element {
     mcp: () => (
       <SettingsPage
         title="MDE MCP"
-        description="Lets agents start new Inbox threads, for example to hand off independent work, and open panes in the Inbox terminal, for example to run a dev server."
+        description="Lets agents start threads, work with your other threads and open terminals. Here you decide how far that goes."
         searching={searching}
         icon={<Plug aria-hidden className="h-3.5 w-3.5" />}
       >

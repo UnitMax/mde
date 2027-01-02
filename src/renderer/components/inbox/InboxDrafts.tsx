@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Box, ChevronDown, ChevronRight, GitBranch, Paperclip, PenLine, Trash2 } from 'lucide-react'
+import { Box, ChevronDown, ChevronRight, GitBranch, Paperclip, PenLine } from 'lucide-react'
 import type { ChatDraftSummary, InboxFolder } from '@shared/types'
 import {
   AlertDialog,
@@ -11,6 +11,7 @@ import {
   AlertDialogTitle
 } from '@/components/ui/alert-dialog'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
+import { RowActionMark } from '@/components/inbox/StatusMark'
 import { draftFolderLabel, draftProject, draftTitle } from '@/lib/inbox-drafts'
 import { ipcErrorMessage } from '@/lib/ipc-error'
 import { sessionDate, shortAge } from '@/lib/inbox'
@@ -52,8 +53,8 @@ function DraftRow({
 
   return (
     <>
-      {/* The open draft is the same raised card as the open thread (see InboxPanel). */}
-      <div className={cn('group relative rounded-lg border', selected ? 'soft-card bg-elevated' : 'border-transparent hover:bg-hover')}>
+      {/* The open draft is the same card as the open thread (see InboxPanel). */}
+      <div className={cn('group relative rounded-lg border', selected ? 'selected-row' : 'border-transparent hover:bg-hover')}>
         <button
           type="button"
           data-testid={`inbox-draft-${draft.id}`}
@@ -109,10 +110,9 @@ function DraftRow({
           aria-label="Delete draft"
           title="Delete draft"
           onClick={() => setConfirming(true)}
-          className="absolute right-1.5 top-[5px] flex h-5 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-fg-muted opacity-0 transition-opacity hover:bg-active hover:text-danger focus-visible:bg-active group-focus-within:opacity-100 group-hover:opacity-100"
+          className="row-action-button absolute right-2.5 top-0 flex h-[30px] cursor-pointer items-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100"
         >
-          <Trash2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span>Delete draft</span>
+          <RowActionMark sign="bin">Delete draft</RowActionMark>
         </button>
       </div>
 

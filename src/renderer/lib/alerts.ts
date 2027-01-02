@@ -9,7 +9,7 @@ import {
 } from '@shared/taskbar-attention'
 import { playAlertChoice } from './alert-sound'
 import type { AlertSettings } from './alert-settings'
-import { inboxThreadListed, isInboxThreadUnread } from './inbox'
+import { inboxThreadAsks, inboxThreadListed, isInboxThreadUnread } from './inbox'
 
 /** A second sound this soon after one is dropped, unless it is more urgent. Threads often finish together. */
 export const ALERT_QUIET_MS = 1500
@@ -18,6 +18,7 @@ export const ALERT_QUIET_MS = 1500
 export function alertKind(previous: InboxThread | undefined, next: InboxThread): AlertKind | null {
   // A thread seen for the first time, such as one loaded at startup, did not just do anything.
   if (!previous) return null
+  if ((next.links?.asks?.length ?? 0) > (previous.links?.asks?.length ?? 0)) return 'input'
   const changed = previous.status !== next.status || previous.attentionReason !== next.attentionReason
   if (!changed) return null
   if (next.status === 'completed') return 'done'
@@ -33,7 +34,7 @@ export function taskbarIndicator(threads: readonly InboxThread[]): TaskbarIndica
   const counts: Record<AlertKind, number> = { done: 0, input: 0, failed: 0 }
   for (const thread of threads) {
     if (!inboxThreadListed(thread)) continue
-    if (thread.status === 'attention') counts.input += 1
+    if (thread.status === 'attention' || inboxThreadAsks(thread)) counts.input += 1
     else if (thread.status === 'error' && isInboxThreadUnread(thread)) counts.failed += 1
     else if (thread.status === 'completed' && isInboxThreadUnread(thread)) counts.done += 1
   }
@@ -91,7 +92,8 @@ export function createAlerts(dependencies: AlertDependencies): Alerts {
   /** Whether a thread the button flashes for was dealt with without the window: answered from its toast, say, or read. */
   const settled = (asked: InboxThread): boolean => {
     const now = dependencies.threads().find((thread) => thread.id === asked.id)
-    return !now || !inboxThreadListed(now) || now.status !== asked.status || (now.status !== 'attention' && now.readAt > asked.readAt)
+    if (now && inboxThreadAsks(now)) return !inboxThreadListed(now)
+    return !now || !inboxThreadListed(now) || inboxThreadAsks(asked) || now.status !== asked.status || (now.status !== 'attention' && now.readAt > asked.readAt)
   }
 
   // Always shown while there is something to show, focused or not: a badge that vanishes when the window is

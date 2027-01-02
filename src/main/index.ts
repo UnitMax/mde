@@ -35,7 +35,8 @@ import { InboxRecorder } from './inbox/recorder'
 import { readThreadPreview } from './inbox/preview'
 import { SideChats } from './inbox/side-chats'
 import { ReviewHistory } from './inbox/review-history'
-import { InboxAutomations } from './inbox/automations'
+import { AUTOMATION_START_DELAY_MS, InboxAutomations } from './inbox/automations'
+import { ThreadLinksService } from './inbox/thread-links'
 import { InboxDraftStore } from './inbox/drafts'
 import { InboxChatService } from './inbox/chat'
 import { InboxWorktrees } from './inbox/worktree'
@@ -76,6 +77,7 @@ let inboxStore: InboxStore | null = null
 let inboxRecorder: InboxRecorder | null = null
 let inboxDrafts: InboxDraftStore | null = null
 let inboxAutomations: InboxAutomations | null = null
+let threadLinks: ThreadLinksService | null = null
 let inboxChat: InboxChatService | null = null
 let toolReviewerSettings: ToolReviewerSettingsStore | null = null
 let sandboxes: SandboxManager | null = null
@@ -135,6 +137,7 @@ async function prepareQuit(): Promise<void> {
   inboxChat?.stop()
   inboxRecorder?.dispose()
   inboxAutomations?.dispose()
+  threadLinks?.stop()
   sandboxes?.dispose()
   browser?.dispose()
   void mdeMcp?.close()
@@ -166,16 +169,27 @@ async function prepareQuit(): Promise<void> {
 const inboxEnabled = (): boolean => process.platform === 'darwin' || process.platform === 'win32'
 const rendererUrl = rendererEntryUrl(app.isPackaged, process.env.ELECTRON_RENDERER_URL)
 
-// Toasts in a window of their own, above every other window, while MDE is in the background. Windows only: a zipped
-// MDE has no Start menu entry, which the system's own notifications need. The screen and power modules are only
+// Toasts in a window of their own, above every other window, while MDE is in the background. Windows and macOS only;
+// see "Toasts outside MDE" in docs/architecture.md for why these are not the system's own notifications. The screen and power modules are only
 // touched once a toast arrives, which is always after `ready`.
 const toastPage = toastPageUrl(rendererUrl)
 const toastWindows = toastWindowFactory(toastPage, join(__dirname, '../preload/toasts.js'))
-const desktopToasts = process.platform !== 'win32' ? null : new DesktopToasts({
+/** MDE was hidden (Cmd+H) when a toast came, so its window is hidden by itself until MDE is the active app again. */
+let hiddenForToast = false
+const desktopToasts = process.platform !== 'win32' && process.platform !== 'darwin' ? null : new DesktopToasts({
   createWindow: () => toastWindows.create(),
   workArea: () => screen.getPrimaryDisplay().workArea,
   cursor: () => screen.getCursorScreenPoint(),
   owner: () => mainWindow,
+  ...(process.platform === 'darwin' ? {
+    activate: () => app.focus({ steal: true }),
+    keepHidden: () => {
+      // A minimized window stays in the Dock and a full-screen one on its own Space.
+      if (!app.isHidden() || !mainWindow || mainWindow.isDestroyed() || mainWindow.isMinimized() || mainWindow.isFullScreen()) return
+      hiddenForToast = true
+      mainWindow.hide()
+    },
+  } : {}),
   opened: (id) => {
     if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.desktopToastOpened, { id })
   },
@@ -498,6 +512,7 @@ if (bridgeLaunch) {
         if (mainWindow && !mainWindow.isDestroyed()) {
           mainWindow.webContents.send(IpcEvents.inboxChanged, thread)
         }
+        threadLinks?.changed()
       }
     })
     // Snoozes that ran out while MDE was closed wake now; the rest on time, and on waking from sleep.
@@ -617,6 +632,19 @@ if (bridgeLaunch) {
       void bridgeStandby.resume()
     }
     const agentTerminals = new AgentTerminals(db)
+    const links = threadLinks = new ThreadLinksService(db, {
+      threads: () => store.list(),
+      thread: (id) => store.get(id),
+      update: (id, change, news) => inboxRecorder?.updateLinks(id, change, news),
+      tell: (thread, note) => inboxChat!.tell(thread, note),
+      working: (id) => inboxRecorder?.markStatus(id, 'working'),
+      now: () => Date.now(),
+    })
+    // What waited when MDE last quit goes on, once OpenCode has had a moment to be found.
+    if (inboxEnabled()) {
+      links.start(AUTOMATION_START_DELAY_MS)
+      powerMonitor.on('resume', () => threadLinks?.changed())
+    }
     const terminalReferences = new TerminalReferences()
     // Agents can only start threads where the Inbox runs; elsewhere nothing listens and no token is made.
     mdeMcp = !inboxEnabled() ? null : await startMdeMcp({
@@ -632,6 +660,7 @@ if (bridgeLaunch) {
       foldersChanged: () => {
         if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(IpcEvents.inboxFoldersChanged)
       },
+      links,
       terminals: agentTerminals,
       references: terminalReferences,
       now: () => Date.now(),
@@ -648,6 +677,12 @@ if (bridgeLaunch) {
           return status === 'working' || status === 'attention'
         },
         run: async (automation) => {
+          const thread = automation.continues ? store.get(automation.continues) : undefined
+          // One whose worktree was deleted can only be read, so the run begins a new thread, as the first did.
+          if (thread && thread.worktreeRemovedAt === undefined) {
+            await chat.send({ threadId: thread.id, text: automation.text, agent: automation.agent, model: automation.model }, { automation: true })
+            return store.get(thread.id) ?? thread
+          }
           const before = store.folders().length
           try {
             return await chat.create({
@@ -692,7 +727,7 @@ if (bridgeLaunch) {
       mainPage,
       ptyManager,
       titleBar,
-      { db, dataFolder, roamingFolder, recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, terminalReferences, saveWindowSetting: (setting, value) => {
+      { db, dataFolder, roamingFolder, recorder: inboxRecorder, chat: inboxChat, toolReviewer: toolReviewerSettings ?? undefined, quitSettings: quitSettings ?? undefined, sandboxes: sandboxes ? { manager: sandboxes } : undefined, openCodeConfig, mdeMcpCommand: (target) => mdeMcpCommand(target, self, toWsl), agentTerminals, threadLinks: links, terminalReferences, saveWindowSetting: (setting, value) => {
         windowSettings.save(setting, value)
         if (setting === THEME_SETTING) toastWindows.webContents()?.send(ToastWindowEvents.settings, value)
       }, ...(inboxAutomations ? { automations: inboxAutomations } : {}) },
@@ -712,6 +747,11 @@ if (bridgeLaunch) {
     if (desktopToasts) registerToastWindowIpc(() => toastWindows.webContents(), toastPage, desktopToasts)
     createWindow()
 
+    app.on('did-become-active', () => {
+      if (!hiddenForToast) return
+      hiddenForToast = false
+      if (mainWindow && !mainWindow.isDestroyed()) mainWindow.show()
+    })
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow()
     })

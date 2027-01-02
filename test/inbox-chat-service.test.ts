@@ -98,6 +98,24 @@ describe('Inbox chat service', () => {
     service.stop()
   })
 
+  it('stops a subagent of the thread by its own session, and no other session', async () => {
+    const { service, folder, calls, request } = setup({ 'session.create': { data: { id: 'ses_parent' } } })
+    await service.create({ folderId: folder.id, text: 'Start', agent: 'build', model })
+    const parents: Record<string, string> = { ses_child: 'ses_parent', ses_stranger: 'ses_elsewhere' }
+    const session = (id: string): object => ({ id, title: 'Look', location: { directory: '/home/me/app' }, time: { created: 1, updated: 2 }, ...(parents[id] ? { parentID: parents[id] } : {}) })
+    request.mockImplementation(async (_target, operation, req = {}) => {
+      calls.push({ operation, request: req })
+      return operation === 'session.get' ? { data: session(req.params!.sessionID!) } : null
+    })
+    const interrupts = () => calls.filter((call) => call.operation === 'session.interrupt').map((call) => call.request)
+    await expect(service.stopSubagent('ses_parent', 'ses_stranger')).rejects.toThrow('not from this thread')
+    await expect(service.stopSubagent('ses_parent', 'ses_parent')).rejects.toThrow('the thread itself')
+    expect(interrupts()).toEqual([])
+    await service.stopSubagent('ses_parent', 'ses_child')
+    expect(interrupts()).toEqual([{ params: { sessionID: 'ses_child' } }])
+    service.stop()
+  })
+
   it('refreshes background lists for shell lifecycle events only on the subscribed target', async () => {
     const { service, folder, events } = setup({ 'session.create': { data: { id: 'ses_background' } } })
     await service.create({ folderId: folder.id, text: 'Start', agent: 'build', model })
@@ -274,6 +292,23 @@ describe('Inbox chat service', () => {
     expect(service.folders().composer).toEqual({ folderId: 'fld_abc' })
     service.removeFolder('fld_abc')
     expect(service.folders()).toEqual({ folders: [], composer: {} })
+  })
+
+  it('knows a call of an MDE tool only by OpenCode showing that session at it', async () => {
+    const page = (name: string, status: string, input: object) => ({ data: [{
+      id: 'msg_1', type: 'assistant', agent: 'build', model: { id: 'm', providerID: 'p' }, time: { created: 1 },
+      // As OpenCode 2.2 has it while a script runs: what the script calls is not listed yet.
+      content: [{ type: 'tool', id: 'c', name, time: { created: 1, ran: 1 }, state: { status, input, metadata: {} } }],
+    }], cursor: {} })
+    const code = { code: 'return await tools.mde.list_threads({})' }
+    for (const [name, status, input, expected] of [
+      ['execute', 'running', code, true], ['execute', 'completed', code, false], ['mde_list_threads', 'running', {}, true],
+      ['other_list_threads', 'running', {}, false], ['execute', 'running', { code: 'tools.mde.read_thread({})' }, false],
+    ] as const) {
+      const { service } = setup({ 'session.message.list': page(name, status, input) })
+      expect(await service.isCallingMdeTool({ kind: 'native' }, 'ses_sub', 'list_threads'), `${name} ${status}`).toBe(expected)
+      service.stop()
+    }
   })
 
   describe('projects', () => {

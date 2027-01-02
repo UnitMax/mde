@@ -4,6 +4,7 @@ import { useToasts, type ToastInput } from '@/store/toasts'
 import { useWorkspace } from '@/store/workspace'
 import { alertKind } from './alerts'
 import { getAlertSettings } from './alert-settings'
+import { inboxThreadAsks } from './inbox'
 
 /** Toasts that ask for the person (a question, a failure) stay longer than news. */
 export const TOAST_URGENT_DURATION_MS = 10_000
@@ -61,11 +62,13 @@ export function threadToast(previous: InboxThread | undefined, next: InboxThread
     ...(context.project ? { detail: context.project } : {}),
     onOpen: () => openThreadFromToast(next.id),
   }
-  const kind = alertKind(previous, next)
+  const alert = alertKind(previous, next)
+  // An agent that asked about another thread ends its turn to wait: what it asks must not give way to "Done".
+  const kind = alert === 'done' && inboxThreadAsks(next) ? 'input' : alert
   if (kind === 'done') return { ...base, tone: 'ok', icon: 'done', label: 'Done' }
   if (kind === 'failed') return { ...base, tone: 'danger', icon: 'failed', label: 'Failed', duration: TOAST_URGENT_DURATION_MS }
   if (kind === 'input') {
-    const permission = next.attentionReason === 'permission'
+    const permission = next.status !== 'attention' || next.attentionReason === 'permission'
     return {
       ...base,
       tone: 'accent',

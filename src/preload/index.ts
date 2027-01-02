@@ -199,10 +199,13 @@ const api: RendererApi = {
     savedPermissions: (req) => ipcRenderer.invoke(IpcChannels.chatSavedPermissions, req),
     removeSavedPermission: (req) => ipcRenderer.invoke(IpcChannels.chatSavedPermissionRemove, req),
     replyForm: (req) => ipcRenderer.invoke(IpcChannels.chatFormReply, req),
+    decideThreadAsk: (req) => ipcRenderer.invoke(IpcChannels.chatDecideThreadAsk, req),
+    cancelThreadLink: (req) => ipcRenderer.invoke(IpcChannels.chatCancelThreadLink, req),
     subscribe: (req) => ipcRenderer.invoke(IpcChannels.chatSubscribe, req),
     unsubscribe: (req) => ipcRenderer.invoke(IpcChannels.chatUnsubscribe, req),
     watchSubagent: (req) => ipcRenderer.invoke(IpcChannels.chatWatchSubagent, req),
     unwatchSubagent: (req) => ipcRenderer.invoke(IpcChannels.chatUnwatchSubagent, req),
+    stopSubagent: (req) => ipcRenderer.invoke(IpcChannels.chatStopSubagent, req),
     onEvent: (listener) => subscribe<ChatEvent>(IpcEvents.chatEvent, listener)
   },
   opencodeConfig: {
@@ -223,7 +226,10 @@ const api: RendererApi = {
     install: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpInstall, req),
     remove: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpRemove, req),
     terminalSettings: () => ipcRenderer.invoke(IpcChannels.mdeMcpTerminalSettings),
-    setTerminalSettings: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpSetTerminalSettings, req)
+    setTerminalSettings: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpSetTerminalSettings, req),
+    threadSettings: () => ipcRenderer.invoke(IpcChannels.mdeMcpThreadSettings),
+    setThreadSettings: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpSetThreadSettings, req),
+    revokeThreadReads: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpRevokeThreadReads, req)
   },
   sandbox: {
     settings: () => ipcRenderer.invoke(IpcChannels.sandboxSettings),

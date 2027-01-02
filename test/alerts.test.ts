@@ -52,6 +52,18 @@ describe('alertKind', () => {
   })
 })
 
+describe('a thread whose agent asks about another thread', () => {
+  const asks = (id: string): InboxThread['links'] => ({ asks: [{ kind: 'read', id, at: 1, threadId: 'ses_other' }] })
+  it('alerts once for each question and counts until it is answered, whatever its agent does meanwhile', () => {
+    const working = thread({ id: 'ses_asks', status: 'working' })
+    const asking = { ...working, links: asks('lnk_1') }
+    expect(alertKind(working, asking)).toBe('input')
+    expect(alertKind(asking, { ...asking, readAt: 5 })).toBeNull()
+    expect(taskbarIndicator([asking])).toEqual({ tone: 'input', count: 1 })
+    expect(taskbarIndicator([working])).toBeNull()
+  })
+})
+
 describe('taskbarIndicator', () => {
   it('is nothing when nothing needs the person', () => {
     expect(taskbarIndicator([])).toBeNull()

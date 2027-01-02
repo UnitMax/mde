@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { LoaderCircle } from 'lucide-react'
 import type { OpenCodeConfigTarget } from '@shared/opencode-config'
 import type { MdeMcpStatus, MdeMcpTerminalCommands, MdeMcpTerminalSettings } from '@shared/mde-mcp'
+import { TeamworkSettings } from '@/components/inbox/TeamworkSettings'
 import { SettingRow, SettingsGroup } from '@/components/settings/settings-ui'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -10,7 +11,7 @@ import { useWorkspace } from '@/store/workspace'
 
 const STATE_TEXT: Record<MdeMcpStatus['state'], string> = {
   missing: 'Not installed.',
-  installed: 'Installed. Agents can start threads with tools.mde.create_thread and open terminals with tools.mde.open_terminal.',
+  installed: 'Installed. Agents can start threads, work with your other threads and open terminals, as far as you allow it below.',
   outdated: 'Installed for another copy of MDE, or changed by hand. Update it to point at this one.',
 }
 
@@ -131,6 +132,7 @@ export function MdeMcpSettings(): JSX.Element {
           {error && <p className="mt-1 text-[11px] text-danger" data-testid="mde-mcp-error">{error}</p>}
         </SettingRow>
       </SettingsGroup>
+      <TeamworkSettings />
       <SettingsGroup title="Terminals agents open">
         <AgentTerminalCommandsSetting />
       </SettingsGroup>

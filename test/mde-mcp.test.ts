@@ -241,7 +241,7 @@ function folderOf(id: string, directory: string, extra: Partial<InboxFolder> = {
   return { id, name: directory.split('/').at(-1) ?? id, directory, target: wsl, createdAt: 1, lastUsedAt: 1, ...extra }
 }
 
-function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; composer?: InboxComposerState; branch?: string | null; terminal?: 'running' | 'waiting' | 'none' | Error; reading?: TerminalReading | Error; owners?: Record<string, string | Error> } = {}) {
+function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; composer?: InboxComposerState; branch?: string | null; terminal?: 'running' | 'waiting' | 'none' | Error; reading?: TerminalReading | Error; owners?: Record<string, string | Error>; start?: 'allow' | 'never' } = {}) {
   let now = 100_000
   const threads = new Map((options.threads ?? []).map((item) => [item.id, item]))
   const folders = [...(options.folders ?? [folderOf('fld_app', '/home/me/app')])]
@@ -250,6 +250,7 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
   const terminals: McpTerminalRequest[] = []
   const reads: { ref: string; lines: number }[] = []
   const lookups: string[] = []
+  const watched: [string, string][] = []
   const host: MdeMcpHost = {
     available: () => true,
     targetAllowed: (target) => target.kind === 'wsl',
@@ -294,6 +295,11 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
       if (options.reading instanceof Error) throw options.reading
       return options.reading ?? { title: 'Dev server', directory: '/home/me/app', running: true, totalLines: 3, text: 'a\nb\nc' }
     },
+    threads: () => [...threads.values()],
+    requests: async () => ({ permissions: [], forms: [] }),
+    messages: async () => ({ messages: [], older: null, running: false }),
+    isCalling: async () => true,
+    links: { settings: () => ({ start: options.start ?? 'allow', read: 'ask', messages: 'ask', allowedUntil: null }), mayRead: () => false, askToRead: () => {}, message: () => ({ outcome: 'sent' }), watch: (from, to) => { watched.push([from, to]); return true } },
     now: () => now,
   }
   const instance = new MdeMcpTools(host)
@@ -302,8 +308,20 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
     instance.handle({ version: 1, token: 't', target: wsl, cwd: '\\\\wsl.localhost\\Ubuntu-24.04\\home\\me\\app', tool: 'create_thread', arguments: args, sessionId: 'ses_tui', ...extra })
   const openTerminal = (args: Record<string, unknown>, extra: Partial<MdeMcpRequest> = {}) => call(args, { tool: 'open_terminal', ...extra })
   const readTerminal = (args: Record<string, unknown>) => call(args, { tool: 'read_terminal' })
-  return { host, created, added, terminals, reads, lookups, call, openTerminal, readTerminal, folders, advance: (ms: number) => { now += ms } }
+  return { host, watched, created, added, terminals, reads, lookups, call, openTerminal, readTerminal, folders, advance: (ms: number) => { now += ms } }
 }
+
+describe('MDE MCP create_thread with notify', () => {
+  it('has the calling thread told when the new one is done, and is refused to a caller outside the Inbox', async () => {
+    const { call, watched, created } = tools({ threads: [thread('ses_parent')] })
+    const response = await call({ prompt: 'Go', notify: true }, { sessionId: 'ses_parent' })
+    expect(response.ok && response.text).toContain('new turn when it is done')
+    expect(watched).toEqual([['ses_parent', 'ses_new1']])
+    expect(await call({ prompt: 'Go', notify: true })).toMatchObject({ ok: false })
+    expect(await call({ prompt: 'Go', notify: 'yes' }, { sessionId: 'ses_parent' })).toMatchObject({ ok: false })
+    expect(created).toHaveLength(1)
+  })
+})
 
 describe('MDE MCP open_terminal', () => {
   it('opens a pane in the calling thread\'s directory and says the command waits for approval', async () => {
@@ -526,6 +544,12 @@ describe('MDE MCP tools', () => {
     const { call } = tools({ threads: chain, composer: { model } })
     expect(await call({ prompt: 'Hi' }, { sessionId: 'ses_c' })).toMatchObject({ ok: true })
     expect(await call({ prompt: 'Hi' }, { sessionId: 'ses_d' })).toMatchObject({ ok: false, error: expect.stringContaining('levels deep') })
+  })
+
+  it('starts no thread once the person turned that off', async () => {
+    const { call, created } = tools({ composer: { model }, start: 'never' })
+    expect(await call({ prompt: 'Hi' })).toMatchObject({ ok: false, error: expect.stringContaining('turned off') })
+    expect(created).toEqual([])
   })
 
   it(`starts at most ${MDE_MCP_SPAWNS_PER_MINUTE} threads a minute`, async () => {

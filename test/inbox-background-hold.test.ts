@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { InboxStore } from '../src/main/inbox/store'
 import { InboxRecorder, isInboxThreadUnread } from '../src/main/inbox/recorder'
-import { BACKGROUND_HOLD_GRACE_MS, BACKGROUND_HOLD_POLL_MS, BackgroundHold } from '../src/main/inbox/background-hold'
+import { BACKGROUND_HOLD_GRACE_MS, BACKGROUND_HOLD_POLL_MS, BACKGROUND_HOLD_SHELL_MS, BackgroundHold, type BackgroundJob } from '../src/main/inbox/background-hold'
 import { memoryDatabase } from './helpers/database'
 
 const folder = {
@@ -14,17 +14,18 @@ interface Timer { at: number; run: () => void; cleared: boolean }
 /** A thread that is working, the recorder behind it and a hold in front, with a job count the test sets. */
 function setup() {
   let now = 1_000
-  let jobs: number | Error = 0
+  let jobs: number | BackgroundJob[] | Error = 0
   const timers: Timer[] = []
   const store = new InboxStore(memoryDatabase())
   const recorder = new InboxRecorder(store, { now: () => now, readBranch: async () => 'main', onChanged: () => {} })
   const countJobs = vi.fn(async () => {
     if (jobs instanceof Error) throw jobs
-    return jobs
+    return typeof jobs === 'number' ? Array.from({ length: jobs }, (_, index) => ({ id: `job_${index}`, shell: false })) : jobs
   })
   const hold = new BackgroundHold({
     thread: (id) => store.get(id),
-    countJobs,
+    jobs: countJobs,
+    now: () => now,
     apply: (event) => recorder.applyServiceEvent(event),
     setBackground: (id, count) => recorder.markBackground(id, count),
     setTimer: (run, ms) => {
@@ -41,7 +42,7 @@ function setup() {
   return {
     hold, countJobs, emit, settle,
     thread: () => store.get('ses_one')!,
-    setJobs: (value: number | Error) => { jobs = value },
+    setJobs: (value: number | BackgroundJob[] | Error) => { jobs = value },
     /** Moves the clock on and runs the timers that came due. */
     advance: async (ms: number) => {
       now += ms
@@ -155,6 +156,40 @@ describe('inbox background hold', () => {
     emit('session.execution.succeeded')
     await settle()
     expect(countJobs).not.toHaveBeenCalled()
+    expect(thread().status).toBe('completed')
+  })
+
+  it('stops waiting for a shell that does not end, and does not wait for it again after a later turn', async () => {
+    const { emit, settle, thread, setJobs, advance } = setup()
+    const server = { id: 'sh_server', shell: true }
+    setJobs([server])
+    emit('session.execution.succeeded')
+    await settle()
+    expect(thread()).toMatchObject({ status: 'working', backgroundTasks: 1 })
+    for (let waited = 0; waited < BACKGROUND_HOLD_SHELL_MS; waited += BACKGROUND_HOLD_POLL_MS) {
+      expect(thread().status).toBe('working')
+      await advance(BACKGROUND_HOLD_POLL_MS)
+    }
+    expect(thread().status).toBe('completed')
+    expect(isInboxThreadUnread(thread())).toBe(true)
+
+    emit('session.execution.started')
+    emit('session.execution.succeeded')
+    await settle()
+    expect(thread().status).toBe('completed')
+
+    // A subagent beside it is waited for as ever, and its end still gives the report's turn a moment.
+    setJobs([server, { id: 'job_1', shell: false }])
+    emit('session.execution.started')
+    emit('session.execution.succeeded')
+    await settle()
+    await advance(BACKGROUND_HOLD_SHELL_MS * 2)
+    expect(thread()).toMatchObject({ status: 'working', backgroundTasks: 1 })
+    setJobs([server])
+    emit('experimental.job.updated')
+    await settle()
+    expect(thread().status).toBe('working')
+    await advance(BACKGROUND_HOLD_GRACE_MS)
     expect(thread().status).toBe('completed')
   })
 })

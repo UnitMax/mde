@@ -11,14 +11,16 @@ every thread is a cloud and every tool call a bolt of lightning; in Night City t
 done. The clapperboard button changes the scene; click a thread's name to open it.
 To run something again and again, pick a schedule from the calendar menu under the new-thread message box
 (every hour, every day at 9:00, weekdays, or your own): sending then saves an automation that starts a new
-thread each time, while MDE is open; a run missed while it was closed is made up once. The calendar-clock
+thread each time (or, if you choose so on its page, goes on in the same one), while MDE is open; a run missed while it was closed is made up once. The calendar-clock
 button under the thread list shows what runs when and how each run went, and is where you make, change, pause and
 delete them.
 Add, rename, remove and give icons to the folders threads start in from Projects (the folder button
 beside the Inbox settings); the icon shows beside each project's threads. On macOS and in WSL,
 Settings → OpenCode → Edit configuration changes OpenCode's own configuration file: permission rules,
 custom OpenAI-compatible providers and disabled providers, and Settings → MDE MCP → Install
-lets agents start new Inbox threads themselves (`tools.mde.create_thread`) and open panes in the Inbox
+lets agents start new Inbox threads themselves (`tools.mde.create_thread`), list your other threads, read one
+once you allow it, send one a message (which you approve first unless you choose otherwise there) and be told
+when one is done (`list_threads`, `read_thread`, `message_thread`, `watch_thread`), and open panes in the Inbox
 terminal (`tools.mde.open_terminal`, for example to run a dev server; commands wait for your approval unless
 you choose otherwise there), read an Inbox terminal pane you put into a message (hold Ctrl+Shift and drag
 the pane into the message box; `tools.mde.read_terminal`), and show you charts, tables and small dashboards
@@ -27,8 +29,8 @@ in the chat (`tools.mde.show_view`, drawn by MDE from data, never code). See
 
 Settings → Notifications plays a sound and flashes the taskbar button when an Inbox thread is done, needs
 input or fails; on Windows the button is also coloured red, yellow or green with a count until you return, and on macOS the
-Dock icon shows the count. Toasts tell of the same news in the corner of MDE; on Windows, while MDE is in the
-background, they show in the corner of the screen above other windows. They show how a reply starts, and a permission or
+Dock icon shows the count. Toasts tell of the same news in the corner of MDE; while MDE is in the
+background, they show in the corner of the screen above other windows, on macOS on every Space. They show how a reply starts, and a permission or
 a short question can be answered from the toast; Settings → Notifications → Details in toasts turns that off.
 It needs nothing installed.
 

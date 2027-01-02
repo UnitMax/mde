@@ -9,11 +9,23 @@ export const BACKGROUND_HOLD_POLL_MS = 5000
  * finishes. A subagent's report starts that turn at once; a background shell may start none.
  */
 export const BACKGROUND_HOLD_GRACE_MS = 3000
+/**
+ * How long a finish waits for one shell. A test run ends and wakes the agent; a server never does, and an agent often
+ * does not mark it as persistent. The agent's turn is over either way, so after this the person is told.
+ */
+export const BACKGROUND_HOLD_SHELL_MS = 30_000
+
+export interface BackgroundJob {
+  id: string
+  /** A shell, which may never end, unlike a subagent. */
+  shell: boolean
+}
 
 export interface BackgroundHoldDependencies {
   thread(id: string): InboxThread | undefined
-  /** How many background tasks of the thread run, its subagents' included. Throws when that cannot be read. */
-  countJobs(thread: InboxThread): Promise<number>
+  /** The background tasks of the thread that run, its subagents' included. Throws when that cannot be read. */
+  jobs(thread: InboxThread): Promise<BackgroundJob[]>
+  now(): number
   /** Applies an event to the thread record, as if nothing were held. */
   apply(event: ServiceEvent): void
   /** Shows how many background tasks a held thread waits for; 0 clears it. */
@@ -27,6 +39,8 @@ interface Hold {
   /** The finish that is held back, applied once the thread's background work is over. */
   finish: ServiceEvent
   phase: 'checking' | 'held' | 'grace'
+  /** The jobs it waited for at the last look. */
+  waiting: string[]
   timer: unknown
   checking: boolean
   again: boolean
@@ -37,10 +51,12 @@ interface Hold {
  * when that work reports back. Taken as they come, the thread would be marked done and unread, then working again, then
  * done again. This holds a thread's finish back while it has background tasks running, so it stays working: the
  * finish is applied once they are over and no new turn followed. A thread without background work finishes as soon as
- * one look at its job list says so; when that list cannot be read, the finish is applied as it came.
+ * one look at its job list says so, and a shell is waited for only so long; when that list cannot be read, the finish is applied as it came.
  */
 export class BackgroundHold {
   private readonly holds = new Map<string, Hold>()
+  /** Per thread, since when each shell that still runs was waited for: one given up on holds no later turn either. */
+  private readonly shells = new Map<string, Map<string, number>>()
 
   constructor(private readonly dependencies: BackgroundHoldDependencies) {}
 
@@ -53,7 +69,7 @@ export class BackgroundHold {
     }
     if (event.type === 'session.execution.succeeded' && thread.status === 'working') {
       this.release(id)
-      const hold: Hold = { finish: event, phase: 'checking', timer: null, checking: false, again: false }
+      const hold: Hold = { finish: event, phase: 'checking', waiting: [], timer: null, checking: false, again: false }
       this.holds.set(id, hold)
       void this.check(id, hold)
       return
@@ -100,24 +116,27 @@ export class BackgroundHold {
         hold.again = false
         const thread = this.dependencies.thread(id)
         if (!thread) {
+          this.shells.delete(id)
           this.release(id)
           return
         }
-        let count: number
+        let jobs: BackgroundJob[]
         try {
-          count = await this.dependencies.countJobs(thread)
+          jobs = await this.dependencies.jobs(thread)
         } catch {
           if (this.holds.get(id) === hold) this.finish(id, hold)
           return
         }
         if (this.holds.get(id) !== hold) return
         this.clear(hold)
-        if (count > 0) {
+        const before = hold.waiting
+        hold.waiting = this.worthWaiting(id, jobs)
+        if (hold.waiting.length > 0) {
           hold.phase = 'held'
-          this.dependencies.setBackground(id, count)
+          this.dependencies.setBackground(id, hold.waiting.length)
           hold.timer = this.setTimer(() => { void this.check(id, hold) }, BACKGROUND_HOLD_POLL_MS)
-        } else if (hold.phase === 'checking') {
-          // Nothing ran in the background: the turn is simply over.
+        } else if (hold.phase === 'checking' || (hold.phase === 'held' && before.every((job) => jobs.some((item) => item.id === job)))) {
+          // Nothing to wait for, or no longer: no job ended that could start a turn.
           this.finish(id, hold)
           return
         } else {
@@ -131,6 +150,15 @@ export class BackgroundHold {
     } finally {
       hold.checking = false
     }
+  }
+
+  private worthWaiting(id: string, jobs: readonly BackgroundJob[]): string[] {
+    const now = this.dependencies.now()
+    const known = this.shells.get(id)
+    const shells = new Map(jobs.filter((job) => job.shell).map((job) => [job.id, known?.get(job.id) ?? now]))
+    if (shells.size > 0) this.shells.set(id, shells)
+    else this.shells.delete(id)
+    return jobs.filter((job) => now - (shells.get(job.id) ?? now) < BACKGROUND_HOLD_SHELL_MS).map((job) => job.id)
   }
 
   private clear(hold: Hold): void {

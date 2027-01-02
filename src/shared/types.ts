@@ -1,6 +1,7 @@
 import type { SandboxStack } from './sandbox'
 import type { ChatPermissionReview } from './tool-reviewer'
 import type { ThreadPermissionMode } from './permission-modes'
+import type { ThreadLinks } from './thread-links'
 
 export type SessionKind = 'native' | 'wsl'
 
@@ -98,8 +99,8 @@ export interface OpenCodeModelRef {
 }
 
 /**
- * One OpenCode conversation recorded in MDE's own inbox. Only metadata is stored,
- * never prompts or messages. A thread is unread while `lastActivityAt > readAt`.
+ * One OpenCode conversation recorded in MDE's own inbox. Only metadata is stored, never prompts or
+ * messages, except those agents send each other while they wait (`links`). A thread is unread while `lastActivityAt > readAt`.
  */
 export interface InboxThread {
   /** Initial prompt failed; the created thread keeps its draft for retry. */
@@ -169,6 +170,8 @@ export interface InboxThread {
    * thread list's preview line. Read from OpenCode after a turn ends; absent until then.
    */
   preview?: string
+  /** What its agent asked for about other threads, and what waits to be written into it (see thread-links.ts). */
+  links?: ThreadLinks
 }
 
 /** The most characters a thread's preview keeps. */
@@ -604,6 +607,8 @@ export type ChatMessage =
       activity?: 'shell' | 'skill' | 'notice'
       /** A background subagent reporting back: its session and the state it reached. The answer is the detail. */
       subagentReport?: { sessionId: string; state: string }
+      /** From or about another thread. `wakes` when it began a turn of the agent; a message's words are the detail. */
+      thread?: { kind: 'message' | 'stop' | 'answer'; threadId: string; wakes: boolean }
     }
 
 /**

@@ -1,9 +1,9 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { AlarmClock, Bot, CalendarClock, Send, SquareTerminal, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import type { DesktopToast, ToastDetails, ToastIcon } from '@shared/desktop-toasts'
+import { toastAsks, type DesktopToast, type ToastDetails, type ToastIcon } from '@shared/desktop-toasts'
 
-/** How long a button that answers (all but Reject) stays off after the card came or moved, so a click already on its way cannot press it. */
+/** How long a card that came or moved takes no click while there are buttons to press, so one already on its way hits nothing else. */
 export const TOAST_HOLD_MS = 1000
 
 const CHECK = <path d="m8.6 13.3 3 3 5.8-6.4" />
@@ -34,8 +34,13 @@ export function toastsBelow(toasts: readonly Pick<DesktopToast, 'id' | 'leaving'
   return toasts.slice(index + 1).map((toast) => `${toast.id}${toast.leaving ? '-' : ''}${toast.details ? '+' : ''}${toast.details?.state ?? ''}`).join()
 }
 
+/** Whether any of the cards has buttons that answer: a click may then be on its way to one when the cards move. */
+export function toastsAsk(toasts: readonly Pick<DesktopToast, 'details'>[]): boolean {
+  return toasts.some((toast) => Boolean(toast.details?.actions?.length))
+}
+
 /**
- * One toast: a sign in a ring that runs out with its time, what it is about, the kind of news, and below that its
+ * One toast: a sign in a ring that runs out with its time (if it has one), what it is about, the kind of news, and below that its
  * details and buttons, if it has any. The window's toaster and the desktop's both draw these, so a toast looks the same
  * wherever it is.
  */
@@ -43,6 +48,8 @@ export function ToastCard({
   toast,
   desktop = false,
   below = '',
+  guard = false,
+  stays = toastAsks(toast),
   onOpen,
   onDismiss,
   onAnswer,
@@ -52,6 +59,10 @@ export function ToastCard({
   desktop?: boolean
   /** From `toastsBelow`. */
   below?: string
+  /** From `toastsAsk`. */
+  guard?: boolean
+  /** No time runs out on it. */
+  stays?: boolean
   onOpen: () => void
   onDismiss: () => void
   onAnswer: (action: string) => void
@@ -61,6 +72,13 @@ export function ToastCard({
     event.preventDefault()
     event.stopPropagation()
     onDismiss()
+  }
+  const { details } = toast
+  const holding = useHold(`${below}|${details ? '+' : ''}`)
+  // A second click on "Allow once" lands where the button was, and one meant for a card that has just moved on another:
+  // neither is meant to open a thread and bring MDE forward.
+  const open = (): void => {
+    if (!details?.state && !(guard && holding)) onOpen()
   }
   // Why something failed is always shown in full, not cut to the end of a line.
   const failure = toast.icon === 'error' ? toast.detail : undefined
@@ -80,7 +98,7 @@ export function ToastCard({
             <button
               type="button"
               className="absolute inset-0 cursor-pointer rounded-[11px] outline-none focus-visible:bg-hover disabled:cursor-default"
-              onClick={onOpen}
+              onClick={open}
               disabled={!toast.openable}
               data-testid="toast-open"
               aria-label={`${toast.label}: ${toast.title}`}
@@ -88,7 +106,7 @@ export function ToastCard({
             <div className="pointer-events-none relative flex items-center gap-[11px] py-[10px] pl-3 pr-3.5">
               <svg className="mde-toast-ring h-[26px] w-[26px] shrink-0" viewBox="0 0 26 26" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <circle className="mde-toast-track" cx={13} cy={13} r={11} strokeWidth={1.5} />
-                {!toast.leaving && (
+                {!toast.leaving && !stays && (
                   <circle
                     className="mde-toast-countdown"
                     cx={13}
@@ -118,7 +136,7 @@ export function ToastCard({
               </span>
             </div>
             {failure && <p className="pointer-events-none relative line-clamp-4 break-words px-3 pb-3 text-[12.5px] leading-[18px] text-fg-muted" data-testid="toast-detail">{failure}</p>}
-            {toast.details && <Details details={toast.details} openable={toast.openable} below={below} onOpen={onOpen} onAnswer={onAnswer} />}
+            {details && <Details details={details} openable={toast.openable} holding={holding} onOpen={onOpen} onAnswer={onAnswer} />}
             <button
               type="button"
               className="mde-toast-close absolute right-2 top-[14px] grid h-6 w-6 place-items-center rounded-[7px] text-fg-muted opacity-0 outline-none transition-opacity hover:bg-hover hover:text-fg focus-visible:opacity-100 group-hover:opacity-100"
@@ -137,7 +155,7 @@ export function ToastCard({
 }
 
 /** True for a moment after the card came, or whenever something under it changed and it may have moved. */
-function useHold(below: string): boolean {
+export function useHold(below: string): boolean {
   const [settled, setSettled] = useState<string | null>(null)
   useEffect(() => {
     const timer = window.setTimeout(() => setSettled(below), TOAST_HOLD_MS)
@@ -146,14 +164,13 @@ function useHold(below: string): boolean {
   return settled !== below
 }
 
-function Details({ details, openable, below, onOpen, onAnswer }: {
+function Details({ details, openable, holding, onOpen, onAnswer }: {
   details: ToastDetails
   openable: boolean
-  below: string
+  holding: boolean
   onOpen: () => void
   onAnswer: (action: string) => void
 }): JSX.Element {
-  const holding = useHold(below)
   const { ask, text, code, changes, duration, actions = [], state, said, problem } = details
   const openThread = details.openThread && openable
   const facts = changes || duration
@@ -193,14 +210,14 @@ function Details({ details, openable, below, onOpen, onAnswer }: {
                   type="button"
                   className="mde-toast-button"
                   data-primary={action.primary || undefined}
-                  disabled={state === 'sending' || (action.id !== 'reject' && holding)}
+                  disabled={state === 'sending' || holding}
                   onClick={() => onAnswer(action.id)}
                   data-testid={`toast-action-${action.id}`}
                 >
                   {action.label}
                 </button>
               ))}
-              {openThread && <button type="button" className="mde-toast-button" onClick={onOpen} data-testid="toast-open-thread">Open thread</button>}
+              {openThread && <button type="button" className="mde-toast-button" disabled={holding} onClick={onOpen} data-testid="toast-open-thread">Open thread</button>}
             </div>
           )}
         </div>

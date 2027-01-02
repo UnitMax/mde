@@ -210,6 +210,7 @@ describe('Inbox Drafts section', () => {
     expect(button.getAttribute('aria-label')).toBe('Delete draft')
     expect(button.getAttribute('title')).toBe('Delete draft')
     expect(button.textContent).toBe('Delete draft')
+    expect(button.querySelector('.status-tile[data-sign="bin"]')).not.toBeNull()
     // Revealed by hovering or focusing the row, like the thread's own action.
     expect(button.className).toContain('group-hover:opacity-100')
     expect(button.className).toContain('group-focus-within:opacity-100')

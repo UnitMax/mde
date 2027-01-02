@@ -203,12 +203,19 @@ export function defaultWorktreeBase(info: InboxGitInfo): string | null {
   return ['main', 'master'].find((name) => local.includes(name)) ?? local[0] ?? names[0] ?? null
 }
 
+/** Whether the thread's agent asked to read another thread or send it a message, and waits for the person's answer. */
+export function inboxThreadAsks(thread: InboxThread): boolean {
+  return Boolean(thread.links?.asks?.length)
+}
+
 export interface InboxStatusChip {
   label: string
   tone: 'accent' | 'ok' | 'danger' | 'muted'
 }
 
 export function inboxStatusChip(thread: InboxThread): InboxStatusChip | null {
+  // Its agent may go on meanwhile, but this waits for the person.
+  if (inboxThreadAsks(thread) && thread.status !== 'attention') return { label: 'Needs permission', tone: 'accent' }
   // Back from a snooze: what it is waiting for is the person, not the agent, until something happens in it.
   if (thread.woke && thread.status !== 'working' && thread.status !== 'attention') {
     return { label: 'Woke up', tone: 'accent' }
@@ -242,7 +249,7 @@ function matchesFilter(thread: InboxThread, filter: InboxFilter | 'any'): boolea
   if (filter === 'any') return true
   if (filter === 'archived') return thread.archived
   if (!inboxThreadListed(thread)) return false
-  if (filter === 'unread') return isInboxThreadUnread(thread) || thread.status === 'attention'
+  if (filter === 'unread') return isInboxThreadUnread(thread) || thread.status === 'attention' || inboxThreadAsks(thread)
   return true
 }
 
@@ -273,7 +280,7 @@ export function visibleInboxThreads(
  */
 export function inboxThreadNeedsYou(thread: InboxThread): boolean {
   if (thread.archived) return false
-  return thread.status === 'attention' || (thread.status === 'error' && isInboxThreadUnread(thread))
+  return thread.status === 'attention' || inboxThreadAsks(thread) || (thread.status === 'error' && isInboxThreadUnread(thread))
 }
 
 export type InboxThreadGroupId = 'pinned' | 'working' | 'recent' | 'older'

@@ -53,7 +53,13 @@ The database holds:
   while a conversation is working, when its current run began), read, archived and pinned flags, when a snoozed conversation comes back and whether it came back from a snooze, for a forked conversation the session ID of the one it was forked from, the permission mode you gave a conversation when it is not the default (only its name, such as `read-only`; OpenCode keeps the rules themselves with its session), and for a conversation an agent started through the MDE MCP a mark saying so with the session ID of the conversation that asked. A conversation an automation started holds that automation's ID, and one in a sandbox the sandbox's ID, its stack, its branch and the branch it started from. For a conversation started in a Git worktree it also holds that worktree's root path, the repository's path, and the names of the new branch and the branch it was cut from, and, once you delete that worktree, when you did.
   While the thread list's **Preview line** is on (it is off by default), each
   conversation's record also holds the start of the agent's last reply as plain text, at most 160 characters, which
-  the list shows under the title; turning the line off deletes all of them. Apart from that it never holds prompts,
+  the list shows under the title; turning the line off deletes all of them. When its agent deals with other
+  conversations through the MDE MCP, the record also holds: which conversations you let it read, the ones it wants
+  to be told about, how many agents' messages in a row led to it, and what it asked you or what waits to be
+  delivered, with the other conversation's ID and title, the time and **the whole text of a message between agents**.
+  A message's text is deleted from the record once it is delivered, refused or taken back, or when the conversation
+  it comes from or the one it was meant for is deleted; OpenCode then keeps a
+  delivered one in the conversation. Apart from that it never holds prompts,
   messages or tool data. MDE keeps at
   most 5,000 conversations; the one with the oldest activity drops out when another is started. Dropping out leaves OpenCode's conversation alone. So does deleting a thread, unless you tick **Also delete the conversation in OpenCode**; MDE then asks OpenCode's service to delete it with those of its subagents, which cannot be undone. Forks are conversations of their own and stay. OpenCode takes a deleted conversation out of its database at once, but its text can stay readable in OpenCode's files (`opencode.db` and `opencode.db-wal`) for a while; in a test it was gone once OpenCode had been started again. What a model provider received, or a share link shows, is not affected.
 - **Inbox projects**: the folders you add (path, target, name, the icon you picked for it — the name of a built-in icon and its color, or one emoji — and timestamps; at most 200), the worktrees MDE created for you (the same record and a name made from the folder and branch; at most 100, so that more conversations can be started in them) and the folder, model and agent
@@ -72,7 +78,7 @@ The database holds:
   them to approve an action.
 - **Automations**. For each, its name if you gave it one, the
   message every run sends, the project folder's ID, the agent and model, the permission mode and
-  worktree base branch if chosen, the schedule, whether it is on, when it was made, when it runs next and
+  worktree base branch if chosen, whether it goes on in the same thread and that thread's ID, the schedule, whether it is on, when it was made, when it runs next and
   last ran, when a run was last left out, how many runs it has made, the ID of the thread the last run started, and
   the reason the last run failed if it did. Its latest 30 runs are kept too: when each was, and the ID of the thread it
   started, the reason it failed, or how many runs were left out. Deleting the automation deletes them. A run sends its message to OpenCode exactly as
@@ -312,7 +318,8 @@ reads that state from the service, keeps it in memory only, and stores nothing m
 The background-task strip above the Inbox message box asks the same local service for running jobs
 owned by the thread and its subagents. Task descriptions, shell commands and start times are kept in
 memory while displayed; MDE does not store them separately on disk. Choosing Stop sends the job ID to the same
-local service after MDE checks that the task is still running in this thread or a subagent. MDE does not scan the operating
+local service after MDE checks that the task is still running in this thread or a subagent. Stopping a subagent from the
+list of subagents sends its session ID there, after MDE checks that it belongs to the thread. MDE does not scan the operating
 system's process list or infer detached processes from commands. Refreshes use the same loopback
 connection, including while the agent is idle, and do not make model requests.
 Hiding the unavailable-task message saves a boolean preference
@@ -352,6 +359,16 @@ An agent can also open a pane in the Inbox terminal (`open_terminal`): the call 
 optional pane title and an optional command line. MDE starts a shell there like any terminal you open, shows
 the command for your approval unless you chose otherwise, and stores none of it: the pane's title is kept only while
 MDE runs. The shell's output is not sent back to the agent.
+An agent can also see and write to your other conversations in the same OpenCode, never one in a sandbox.
+`list_threads` gives it, without asking you, the title, project name, branch, state and age of each one, parked ones
+only when it asks for those. `read_thread` gives it the last messages of one (your words, the agent's replies and messages from other
+agents, not the tool calls) and, if that one waits for you, what it asks; you approve this once for each
+conversation, or for all of them, parked and future ones included. `message_thread` sends a text to another
+conversation's agent, never to a parked one, which you approve
+each time unless you allowed it for an hour or chose **Send without asking** in the settings. Settings → MDE MCP
+shows which conversation may read which, takes that back, and can turn all three off. What an agent gets this
+way goes to **its** model provider, which may be another one than that of the conversation it came from, and OpenCode
+keeps it in the conversation. MDE sends none of it anywhere itself.
 When you drag a pane of the Inbox terminal into a message, the message holds a reference to it, and an agent
 that has the reference can read what that pane shows (`read_terminal`): up to the last 2,000 lines of its
 screen and scrollback, as text, with its title, its current folder and whether its shell still runs. The agent

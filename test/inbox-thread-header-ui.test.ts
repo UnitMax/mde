@@ -378,16 +378,18 @@ describe('Inbox thread header', () => {
     expect(count.textContent).toBe('2')
     expect(count.getAttribute('aria-label')).toBe('2 subagents, 1 working')
     expect(count.hasAttribute('data-active')).toBe(true)
-    expect(count.querySelector('.animate-spin')).not.toBeNull()
+    expect(count.querySelector('[data-testid="work-mark"]')).not.toBeNull()
     await act(async () => count.click())
     expect(peek()?.getAttribute('data-peek')).toBe('subagents')
     const rows = Array.from(peek()!.querySelectorAll<HTMLButtonElement>('[data-subagent-row]'))
-    // The one at work first, under its own heading.
+    // The one at work first, with a ring around its model, and the line over the list says what is going on.
     expect(rows.map((row) => row.getAttribute('data-testid'))).toEqual(['inbox-subagent-b', 'inbox-subagent-a'])
-    expect(peek()!.textContent).toContain('Working1')
+    expect(peek()!.querySelector('[data-testid="inbox-subagents-summary"]')!.textContent).toBe('1 working')
+    expect(rows[0]!.querySelector('[data-testid="inbox-subagent-tile"]')!.getAttribute('data-ring')).toBe('working')
+    expect(rows[1]!.querySelector('[data-testid="inbox-subagent-tile"]')!.hasAttribute('data-ring')).toBe(false)
     expect(rows[1]!.textContent).toContain('Look at a')
+    // Without a known model the row says what kind of subagent it is.
     expect(rows[1]!.textContent).toContain('Explore subagent')
-    expect(rows[1]!.querySelector('[data-testid="inbox-subagent-preview"]')!.textContent).toBe('All good.')
     expect(rows[1]!.className).toContain('cursor-pointer')
     await act(async () => rows[1]!.click())
     expect(useSubagentNav.getState().stacks['ses_one']).toEqual([{ sessionId: 'ses_a', label: 'Explore subagent', title: 'Look at a' }])

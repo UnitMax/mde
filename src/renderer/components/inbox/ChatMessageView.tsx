@@ -1,8 +1,9 @@
 import { createContext, Fragment, memo, useContext, useMemo, useState, type ReactNode } from 'react'
-import { BookOpen, ChevronRight, CornerDownRight, FoldVertical, GitFork, Target, Undo2 } from 'lucide-react'
+import { BellRing, BookOpen, Check, ChevronRight, CornerDownRight, FoldVertical, GitFork, MessagesSquare, Target, Undo2, X } from 'lucide-react'
 import type { ChatFileMention, ChatMessage, ChatModel } from '@shared/types'
 import { ActivityGroup, NoteRow, ThoughtRow } from '@/components/inbox/ChatActivity'
 import { ChatNotice } from '@/components/inbox/ChatNotice'
+import { openThreadFromToast } from '@/lib/toasts'
 import { ChatMarkdown } from '@/components/inbox/ChatMarkdown'
 import { ChatQuoteCard } from '@/components/inbox/ChatQuoteCard'
 import { SubagentGroup } from '@/components/inbox/ChatSubagents'
@@ -18,7 +19,8 @@ import { splitTerminalReferences, type TerminalReferenceToken } from '@shared/te
 import { TerminalReferenceChip } from '@/components/inbox/TerminalReferenceChip'
 import { dayTimeLabel } from '@/lib/time-label'
 import { cn } from '@/lib/utils'
-import { SentImages } from '@/components/inbox/ChatImages'
+import { ChatImagesContext, SentImages } from '@/components/inbox/ChatImages'
+import { ChatFileSourceContext } from '@/components/inbox/mcp-context'
 import { isImageAttachment } from '@/lib/chat-images'
 import { formatFileSize } from '@/lib/file-viewer'
 
@@ -271,6 +273,35 @@ export const ChatMessageView = memo(function ChatMessageView({
   }
   if (message.kind === 'note' && message.compaction?.status === 'completed' && message.detail) {
     return <CompactionDivider message={message} detail={message.detail} />
+  }
+  if (message.kind === 'note' && message.thread) {
+    const { kind, threadId, wakes } = message.thread
+    // What starts a turn stands where the person's message would. A message is shown whole: another agent wrote it.
+    return (
+      <div data-testid={`chat-message-${message.id}`} data-chat-message={message.id} data-thread-note={kind} className={wakes ? 'pt-4' : undefined} {...flowAttrs('step', 'step', true)}>
+        <ActivityRow
+          icon={kind === 'message' ? MessagesSquare : kind === 'stop' ? BellRing : message.text.startsWith('You did not') ? X : Check}
+          iconClassName={wakes ? 'text-accent' : undefined}
+          verb={message.text}
+          {...(message.detail ? {
+            defaultOpen: true,
+            detail: (
+              <Surface>
+                <div className="chat-selectable max-h-60 overflow-y-auto px-2.5 py-2" data-testid="chat-thread-message">
+                  {/* Files and pictures it names are in the other thread's folder, so none is looked up in this one's. */}
+                  <ChatFileSourceContext.Provider value={null}>
+                    <ChatImagesContext.Provider value={null}>
+                      <ChatMarkdown text={message.detail} variant="reasoning" label={message.text} />
+                    </ChatImagesContext.Provider>
+                  </ChatFileSourceContext.Provider>
+                </div>
+                <button type="button" className="px-2.5 pb-2 text-[12px] text-accent hover:underline" data-testid="chat-thread-open" onClick={() => openThreadFromToast(threadId)}>Open that thread</button>
+              </Surface>
+            ),
+          } : { onActivate: () => openThreadFromToast(threadId) })}
+        />
+      </div>
+    )
   }
   if (message.kind === 'note' && message.goal) {
     // What the goal wrote into the conversation: the objective when it was set or resumed, and what the reviewer found

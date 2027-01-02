@@ -8,6 +8,7 @@ import type { DesktopToast } from './desktop-toasts'
 import type { ShortcutOverrides } from './shortcuts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
 import type { LiveActivity } from './live'
+import type { ThreadAskDecision, ThreadLinkCancel, ThreadMessageSettings, ThreadMessageSettingsUpdate, ThreadReadsRevoke } from './thread-links'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
   AgentTerminalClaim,
@@ -262,6 +263,7 @@ export const IpcChannels = {
   chatUnsubscribe: 'chat:unsubscribe',
   chatWatchSubagent: 'chat:watch-subagent',
   chatUnwatchSubagent: 'chat:unwatch-subagent',
+  chatStopSubagent: 'chat:stop-subagent',
 
   opencodeConfigRead: 'opencode-config:read',
   opencodeConfigPreview: 'opencode-config:preview',
@@ -276,6 +278,11 @@ export const IpcChannels = {
   mdeMcpRemove: 'mde-mcp:remove',
   mdeMcpTerminalSettings: 'mde-mcp:terminal-settings',
   mdeMcpSetTerminalSettings: 'mde-mcp:set-terminal-settings',
+  mdeMcpThreadSettings: 'mde-mcp:thread-settings',
+  mdeMcpSetThreadSettings: 'mde-mcp:set-thread-settings',
+  mdeMcpRevokeThreadReads: 'mde-mcp:revoke-thread-reads',
+  chatDecideThreadAsk: 'chat:decide-thread-ask',
+  chatCancelThreadLink: 'chat:cancel-thread-link',
   quitSettings: 'quit:settings',
   quitSettingsSave: 'quit:save',
   storedData: 'stored-data:read',
@@ -828,11 +835,17 @@ export interface RendererApi {
     /** Forgets one of them, so OpenCode asks again. */
     removeSavedPermission(req: ChatSavedPermissionRemoveRequest): Promise<void>
     replyForm(req: ChatFormReplyRequest): Promise<void>
+    /** Answers what a thread's agent asked about another thread: to read it, or to send it a message. */
+    decideThreadAsk(req: ThreadAskDecision): Promise<void>
+    /** Takes back a message that waits for a thread, or a thread's wish to be told about another. */
+    cancelThreadLink(req: ThreadLinkCancel): Promise<void>
     subscribe(req: ChatThreadRequest): Promise<void>
     unsubscribe(req: ChatThreadRequest): Promise<void>
     /** Passes on the changes of a subagent of the thread, open in a subagent view; refused for any other session. */
     watchSubagent(req: ChatSubagentRequest): Promise<void>
     unwatchSubagent(req: ChatSubagentRequest): Promise<void>
+    /** Stops a subagent of the thread, which goes on without it; refused for any other session. */
+    stopSubagent(req: ChatSubagentRequest): Promise<void>
     onEvent(listener: (event: ChatEvent) => void): () => void
   }
   /** OpenCode's own global configuration file. The renderer names a target (this computer or a WSL distro), never a path. */
@@ -872,6 +885,10 @@ export interface RendererApi {
     /** Whether commands agents ask to run in a terminal they open run at once or wait for approval. */
     terminalSettings(): Promise<MdeMcpTerminalSettings>
     setTerminalSettings(req: MdeMcpTerminalSettingsUpdate): Promise<MdeMcpTerminalSettings>
+    /** What agents may do with other threads. */
+    threadSettings(): Promise<ThreadMessageSettings>
+    setThreadSettings(req: ThreadMessageSettingsUpdate): Promise<ThreadMessageSettings>
+    revokeThreadReads(req: ThreadReadsRevoke): Promise<void>
   }
   /** What is kept on this computer, for its page in Settings, and the ways to remove it that are not elsewhere. */
   storedData: {

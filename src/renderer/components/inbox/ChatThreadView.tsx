@@ -23,6 +23,7 @@ import { SideChatMarks } from '@/components/inbox/SideChatMarks'
 import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import type { DraftQuote, QuoteSource } from '@/components/inbox/ChatQuotePairs'
 import { PermissionCard } from '@/components/inbox/ChatRequestCards'
+import { ThreadLinksCards } from '@/components/inbox/ThreadLinksCards'
 import { QuestionCard } from '@/components/inbox/ChatQuestionCard'
 import { ChatRevertBanner } from '@/components/inbox/ChatRevertBanner'
 import { ChatRevertDialog } from '@/components/inbox/ChatRevertDialog'
@@ -43,7 +44,9 @@ import { revealFolded } from '@/lib/chat-find'
 import { findQuoteRange, flashQuoteSource, quoteOccurrence, quoteSearchElements } from '@/lib/chat-quote-marks'
 import { scrollBehavior, TIMELINE_MIN_PROMPTS, timelineEntries } from '@/lib/chat-timeline'
 import { activityPlans, type RenderBlock } from '@/lib/chat-tools'
+import { AT_END_PX, distanceFromEnd, FOLLOW_AGAIN_PX, followsAfterScroll } from '@/lib/chat-follow'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
+import { useGesturesPastWideBoxes } from '@/lib/sideways-scroll'
 import { turnChanges } from '@/lib/turn-changes'
 import { cn } from '@/lib/utils'
 import { composerChoice } from '@shared/inbox-composer'
@@ -66,8 +69,8 @@ import { isShortcut } from '@/store/shortcuts'
 
 const NO_SERVERS: readonly string[] = []
 
-/** Within this distance of the bottom, new content keeps the view pinned to it. */
-const STICK_THRESHOLD_PX = 80
+/** Scrolled up this far from the newest message, the way back to it is offered. */
+const AWAY_PX = 80
 /** For this long after a click or a key in the conversation, a change of its height is taken to be the person's doing (a step opened), and the view is not moved for it. */
 const OWN_CHANGE_MS = 1000
 
@@ -213,6 +216,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [active, quote, askSide])
+  useGesturesPastWideBoxes(scrollRef)
   const stickRef = useRef(true)
   // Where the end was when the view was last at it: how far down the view was, and how tall the conversation. A
   // conversation taller than that, with the view no higher, has grown since and was not scrolled away from.
@@ -381,16 +385,12 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
   const onScroll = useCallback(() => {
     const element = scrollRef.current
     if (!element || parked.current || element.clientHeight === 0) return
+    const following = followsAfterScroll(element, { following: stickRef.current, top: lastTop.current, end: atEnd.current })
     lastTop.current = element.scrollTop
-    const near = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX
-    if (near) atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
-    // A reply's text is drawn a moment after it arrives, so the conversation can grow between the view being put at
-    // the end and the scroll event for that. The view was not scrolled up then, and it goes on following the end.
-    const grown = stickRef.current && !near && element.scrollTop >= atEnd.current.top - 1 && element.scrollHeight > atEnd.current.height
-    if (!grown) {
-      stickRef.current = near
-      setAway(!near)
-    }
+    const distance = distanceFromEnd(element)
+    if (distance <= AT_END_PX) atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
+    stickRef.current = following
+    setAway(!following && distance >= AWAY_PX)
     if (element.scrollTop < 40 && (first > 0 || canLoadOlder)) showEarlier()
   }, [first, canLoadOlder, showEarlier])
 
@@ -444,7 +444,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     const top = Math.min(Math.max(wanted, 0), last)
     // Landing near the end follows new messages again; anywhere else leaves the view where it is put.
     if (Math.abs(top - scroller.scrollTop) < 1) return
-    stickRef.current = last - top < STICK_THRESHOLD_PX
+    stickRef.current = last - top < FOLLOW_AGAIN_PX
     scroller.scrollTo({ top, behavior: scrollBehavior() })
   }, [first, messages])
   // The conversation's pictures, for the image viewer; "go to the message" scrolls to the one a picture is in.
@@ -480,7 +480,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
     const wanted = scroller.scrollTop + box.top - view.top - Math.max(JUMP_MARGIN_PX, (view.height - box.height) / 3)
     const top = Math.min(Math.max(wanted, 0), scroller.scrollHeight - scroller.clientHeight)
     if (Math.abs(top - scroller.scrollTop) >= 1) {
-      stickRef.current = scroller.scrollHeight - scroller.clientHeight - top < STICK_THRESHOLD_PX
+      stickRef.current = scroller.scrollHeight - scroller.clientHeight - top < FOLLOW_AGAIN_PX
       scroller.scrollTo({ top, behavior: scrollBehavior() })
     }
     stopFlash.current()
@@ -563,10 +563,13 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
             else follow()
             return
           }
-          const near = element.scrollHeight - element.scrollTop - element.clientHeight < STICK_THRESHOLD_PX
-          if (!near) return
-          stickRef.current = true
-          setAway(false)
+          // Only at the very end: a view scrolled up a little is being read, and is left where it is as more is written.
+          const distance = distanceFromEnd(element)
+          if (distance <= AT_END_PX) {
+            stickRef.current = true
+            atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
+          }
+          setAway(distance >= AWAY_PX)
         })
       : null
     if (content) contentObserver?.observe(content)
@@ -775,7 +778,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
         data-testid="chat-transcript"
         data-chat-scroller=""
       >
-        <div ref={contentRef} className={cn('chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]', railGutter)}>
+        <div ref={contentRef} data-chat-loading={!state || (state.loading && state.messages.length === 0) ? '' : undefined} className={cn('chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]', railGutter)}>
           {(first > 0 || state?.older) && (
             <button
               type="button"
@@ -842,6 +845,7 @@ export const ChatThreadView = memo(function ChatThreadView({ thread, active = tr
           {active && requests?.forms.map((form) => (
             <QuestionCard key={form.id} form={form} onReply={(answer) => replyForm(thread.id, form.id, answer)} />
           ))}
+          {active && thread.links && <ThreadLinksCards thread={thread} links={thread.links} />}
           {active && thread.sandbox && <SandboxQuestions key={`sandbox:${thread.id}`} thread={thread} />}
           {thread.sendError && <p role="alert" className="text-xs text-danger">{thread.sendError}</p>}
           {state?.notice && <p role="alert" className="text-xs text-danger" data-testid="chat-notice">{state.notice}</p>}

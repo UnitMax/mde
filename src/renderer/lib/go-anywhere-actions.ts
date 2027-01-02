@@ -1,7 +1,7 @@
 import {
-  Activity, AlarmClock, AlarmClockOff, ArrowLeft, ArrowRight, Box, CalendarClock, Car, ChartColumn, Code, FileDiff, FileSearch, Folder,
+  Activity, AlarmClock, AlarmClockOff, ArrowLeft, ArrowRight, Box, CalendarClock, ChartColumn, Code, FileDiff, FileSearch, Folder,
   FolderCog, FolderOpen, GitFork, GitGraph, Globe, Inbox, ListTodo, MailOpen, MessageCircleQuestionMark, PanelLeftClose, PanelLeftOpen,
-  PanelRightClose, PanelRightOpen, PenLine, Pin, PinOff, RefreshCw, Search, Settings2, SquarePen, SquareTerminal, type LucideIcon,
+  PanelRightClose, PanelRightOpen, PenLine, Pin, PinOff, RefreshCw, Search, Settings2, SquareParking, SquarePen, SquareTerminal, type LucideIcon,
 } from 'lucide-react'
 import type { ShortcutId } from '@shared/shortcuts'
 import type { InboxFolder, InboxThread } from '@shared/types'
@@ -96,7 +96,7 @@ export function threadActions(thread: InboxThread, rename: () => void): GoAction
           ...(option.id === 'morning' ? {} : { typedOnly: true as const }),
           run: () => workspace.setInboxThreadSnoozed(thread.id, inboxSnoozeOptions().find((choice) => choice.id === option.id)!.until),
         }))),
-    { id: 'park', title: thread.archived ? 'Move this thread to the Inbox' : 'Park this thread', keywords: 'archive unpark', icon: thread.archived ? Inbox : Car, run: () => workspace.setInboxThreadArchived(thread.id, !thread.archived) },
+    { id: 'park', title: thread.archived ? 'Move this thread to the Inbox' : 'Park this thread', keywords: 'archive unpark', icon: thread.archived ? Inbox : SquareParking, run: () => workspace.setInboxThreadArchived(thread.id, !thread.archived) },
     ...(removed || thread.target.kind === 'sandbox' ? [] : [
       { id: 'reveal', title: platform?.platform === 'darwin' ? 'Open the folder in Finder' : 'Open the folder in File Explorer', keywords: 'directory reveal project', icon: FolderOpen, run: () => window.api.paths.revealInbox(thread.id) },
       ...(platform?.isWindows && wslAvailable && thread.target.kind === 'wsl'

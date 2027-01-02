@@ -9,6 +9,7 @@ import type {
   Session
 } from '@shared/types'
 import type { ThreadPermissionMode } from '@shared/permission-modes'
+import type { ThreadLinks } from '@shared/thread-links'
 import { targetSession } from '../opencode/service/discovery'
 import type { ServiceEvent } from '../opencode/service/events'
 import { serviceEventSessionId } from '../opencode/service/events'
@@ -123,6 +124,7 @@ function sameThread(a: InboxThread, b: InboxThread): boolean {
     a.folderId === b.folderId &&
     a.worktreeRemovedAt === b.worktreeRemovedAt &&
     a.permissionMode === b.permissionMode &&
+    a.links === b.links &&
     a.preview === b.preview
 }
 
@@ -265,6 +267,39 @@ export class InboxRecorder {
     if (!thread) return null
     const { permissionMode: _previous, ...rest } = thread
     return this.save(thread, { ...rest, ...(mode !== 'default' ? { permissionMode: mode } : {}) })
+  }
+
+  /**
+   * Changes what a thread keeps about its dealings with other threads; an empty part goes. With `news` the person has
+   * something to answer there, so the thread comes to the top, unread, as with a question of its agent.
+   */
+  updateLinks(id: string, change: Partial<ThreadLinks>, news = false): void {
+    const thread = this.store.get(id)
+    if (!thread) return
+    const links = Object.fromEntries(Object.entries({ ...thread.links, ...change })
+      .filter(([, value]) => (Array.isArray(value) ? value.length > 0 : Boolean(value)))) as ThreadLinks
+    // Without mail there is nothing to hold.
+    if (!links.mail) delete links.held
+    const { links: _links, snoozedUntil, ...rest } = thread
+    this.save(thread, {
+      ...rest,
+      ...(snoozedUntil !== undefined && !news ? { snoozedUntil } : {}),
+      ...(news ? { lastActivityAt: this.dependencies.now(), archived: false } : {}),
+      ...(Object.keys(links).length > 0 ? { links } : {}),
+    })
+    if (snoozedUntil !== undefined && news) this.wakeSnoozed()
+  }
+
+  /** The person wrote to the thread: messages between agents are counted anew, and what was held may go in. */
+  personWrote(id: string): void {
+    const links = this.store.get(id)?.links
+    if (links?.hops || links?.held) this.updateLinks(id, { hops: undefined, held: undefined })
+  }
+
+  /** The person stopped the thread's agent: no other thread starts it again before they have written. */
+  personStopped(id: string): void {
+    const links = this.store.get(id)?.links
+    if (links?.watches || links?.mail) this.updateLinks(id, { watches: undefined, ...(links.mail ? { held: true } : {}) })
   }
 
   /** Forgets MDE's record only; later events for the removed thread are ignored. */
@@ -411,6 +446,8 @@ export class InboxRecorder {
     // A run goes on while the agent waits for an answer, so only a thread that was idle starts the clock.
     const busy = isBusy(status)
     const workingSince = busy ? (isBusy(existing.status) ? existing.workingSince ?? now : now) : undefined
+    // A run that was stopped is the last thing that happened, but no news: a read thread stays read.
+    const stopped = isBusy(existing.status) && status === 'idle'
     // New activity brings a snoozed thread back early, like a reply to a snoozed mail, and anything that happens
     // in a thread that woke up replaces "Woke up".
     const { attentionReason: _previousReason, workingSince: _previousSince, backgroundTasks, snoozedUntil, woke, ...rest } = existing
@@ -424,7 +461,8 @@ export class InboxRecorder {
       ...(report.model ?? existing.model ? { model: report.model ?? existing.model } : {}),
       ...(snoozedUntil !== undefined && !activity ? { snoozedUntil } : {}),
       ...(woke && !changedStatus ? { woke } : {}),
-      ...(activity ? { lastActivityAt: now, archived: false } : {})
+      ...(activity ? { lastActivityAt: now, archived: false } : {}),
+      ...(stopped ? { lastActivityAt: now, ...(isInboxThreadUnread(existing) ? {} : { readAt: Math.max(existing.readAt, now) }) } : {})
     }
     const saved = this.save(existing, next)
     if (saved !== existing && activity) this.refreshBranch(saved)

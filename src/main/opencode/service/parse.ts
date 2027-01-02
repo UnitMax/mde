@@ -1,6 +1,7 @@
 import { STATUS_CODES } from 'node:http'
 import { createHash } from 'node:crypto'
 import { CHAT_TEXT_LIMIT } from '@shared/chat-limits'
+import { quotedThreadMessage, THREAD_NOTE_SOURCE } from '@shared/thread-links'
 import { GOAL_OBJECTIVE_LIMIT } from '@shared/goal'
 import { isViewCall, isViewTool } from '@shared/view-tool'
 import { VIEW_INPUT_LIMIT } from '@shared/view-spec'
@@ -534,6 +535,16 @@ function subagentReport(value: unknown): { sessionId: string; state: string } | 
   return { sessionId: child, state }
 }
 
+/** What MDE wrote into the conversation for another thread, or null for any other text. */
+function threadNote(value: unknown): { kind: 'message' | 'stop' | 'answer'; threadId: string; wakes: boolean } | null {
+  const metadata = record(value)
+  if (metadata?.source !== THREAD_NOTE_SOURCE) return null
+  const { kind, threadId } = metadata
+  if (kind !== 'message' && kind !== 'stop' && kind !== 'answer') return null
+  if (typeof threadId !== 'string' || !/^ses_[A-Za-z0-9_-]{1,200}$/.test(threadId)) return null
+  return { kind, threadId, wakes: metadata.wakes === true }
+}
+
 /** When a running tool started; OpenCode keeps it as `time.ran`. */
 function toolStart(value: unknown): number | undefined {
   const ran = record(value)?.ran
@@ -840,6 +851,11 @@ export function parseMessage(value: unknown, thumbnail?: (bytes: Buffer) => stri
       const fromGoal = message.type === 'synthetic' && record(message.metadata)?.source === 'goal'
       const goal = fromGoal ? goalNote(text) : null
       if (goal) return { kind: 'note', id, time: at, tone: 'info', ...goal }
+      const other = message.type === 'synthetic' ? threadNote(message.metadata) : null
+      if (other) {
+        const detail = other.kind === 'message' ? quotedThreadMessage(text) : ''
+        return { kind: 'note', id, time: at, tone: 'info', text: description ?? 'News of another thread', ...(detail ? { detail } : {}), thread: other }
+      }
       const report = message.type === 'synthetic' ? subagentReport(message.metadata) : null
       return text || description
         ? {

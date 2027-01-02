@@ -955,6 +955,80 @@ describe('Subagents tab', () => {
     expect(row.getAttribute('aria-current')).toBe('true')
   })
 
+  const subagent = (id: string, extra: Partial<Extract<ChatPart, { kind: 'tool' }>> = {}): ChatPart => ({
+    kind: 'tool', id, name: 'subagent', status: 'completed', input: JSON.stringify({ agent: 'general', description: `Task ${id}` }), output: 'Done.', durationMs: 2000,
+    subagent: { sessionId: `ses_${id}`, model: { id: 'qwen3-coder', providerId: 'cluster', variant: 'high' } }, ...extra,
+  })
+  const running = { status: 'running' as const, output: undefined, durationMs: undefined, startedAt: Date.now() }
+  const find = <T extends HTMLElement = HTMLElement>(id: string): T | null => container.querySelector<T>(`[data-testid="${id}"]`)
+
+  it('says which model does it and where, and stops one from its row', async () => {
+    useInboxView.setState({ pinned: ['subagents'] })
+    useInboxChanges.setState({ tab: 'subagents' })
+    const stopSubagent = vi.fn<(req: unknown) => Promise<void>>().mockRejectedValueOnce(new Error('OpenCode did not answer.')).mockResolvedValue(undefined)
+    const api = (window as unknown as { api: { chat: object } }).api
+    vi.stubGlobal('api', { ...api, chat: { ...api.chat, stopSubagent } })
+    try {
+      seed([subagent('run', running), subagent('end')])
+      await sidebar()
+      expect(find('inbox-subagent-run')!.querySelector('[data-testid="inbox-subagent-model"]')!.textContent).toBe('qwen3-coder high · cluster')
+      expect(find('inbox-subagent-run')!.textContent).toContain('Working')
+      expect(find('inbox-subagent-end')!.querySelector('[data-testid="inbox-subagent-state"]')).toBeNull()
+      // Only one at work can be stopped. A failure says so and leaves the button.
+      expect(find('inbox-subagent-stop-end')).toBeNull()
+      await act(async () => find('inbox-subagent-stop-run')!.click())
+      expect(stopSubagent).toHaveBeenCalledWith({ threadId: thread.id, sessionId: 'ses_run' })
+      expect(find('inbox-subagents-list')!.querySelector('[role="alert"]')!.textContent).toBe('OpenCode did not answer.')
+      await act(async () => find('inbox-subagent-stop-run')!.click())
+      expect(find('inbox-subagents-list')!.querySelector('[role="alert"]')).toBeNull()
+      expect(find('inbox-subagent-run')!.textContent).toContain('Stopping…')
+      expect(find('inbox-subagent-stop-run')).toBeNull()
+      // Stopping is no click on the row.
+      expect(useSubagentNav.getState().stacks[thread.id]).toBeUndefined()
+    } finally {
+      vi.stubGlobal('api', api)
+    }
+  })
+
+  it('goes to what a subagent asks rather than over it, and puts that one first', async () => {
+    useInboxView.setState({ pinned: ['subagents'] })
+    useInboxChanges.setState({ tab: 'subagents' })
+    seed([subagent('run', running), subagent('ask', running)])
+    useInboxChat.setState((state) => ({ threads: { [thread.id]: { ...state.threads[thread.id]!, requests: { permissions: [{ id: 'per_1', subagent: { sessionId: 'ses_ask' } } as never], forms: [] } } } }))
+    await sidebar()
+    expect(Array.from(container.querySelectorAll('[data-subagent-row]')).map((row) => row.getAttribute('data-testid'))).toEqual(['inbox-subagent-ask', 'inbox-subagent-run'])
+    expect(find('inbox-subagents-summary')!.textContent).toBe('1 needs you, 1 working')
+    expect(find('inbox-subagent-ask')!.textContent).toContain('Needs you')
+    useSubagentNav.getState().open(thread.id, { sessionId: 'ses_run', label: 'General subagent', title: 'Task run' })
+    await act(async () => find('inbox-subagent-ask')!.click())
+    // The request's card is in the thread, which a subagent's view would cover.
+    expect(useSubagentNav.getState().stacks[thread.id] ?? []).toEqual([])
+  })
+
+  it('folds the older ones of a long list, but never the one that is open', async () => {
+    useInboxView.setState({ pinned: ['subagents'] })
+    useInboxChanges.setState({ tab: 'subagents' })
+    const rows = (): number => container.querySelectorAll('[data-subagent-row]').length
+    seed([subagent('run', running), ...Array.from({ length: 8 }, (_, index) => subagent(`e${index}`, index === 0 ? { status: 'error', error: 'Model overloaded' } : {}))])
+    await sidebar()
+    expect(rows()).toBe(5)
+    expect(find('inbox-subagents-older')!.textContent).toBe('Show 4 older, 1 failed')
+    await act(async () => find('inbox-subagents-older')!.click())
+    expect(rows()).toBe(9)
+    expect(find('inbox-subagents-older')).toBeNull()
+    // A click the keyboard made moves on to the first row it brought: the ended ones are newest first.
+    expect(document.activeElement).toBe(find('inbox-subagent-e3'))
+  })
+
+  it('shows the whole list while a folded one is open', async () => {
+    useInboxView.setState({ pinned: ['subagents'] })
+    useInboxChanges.setState({ tab: 'subagents' })
+    seed([subagent('run', running), ...Array.from({ length: 8 }, (_, index) => subagent(`e${index}`))])
+    useSubagentNav.getState().open(thread.id, { sessionId: 'ses_e0', label: 'General subagent', title: 'Task e0' })
+    await sidebar()
+    expect(find('inbox-subagent-e0')!.getAttribute('aria-current')).toBe('true')
+  })
+
   it('says No answer for a background subagent the conversation found ended without one', async () => {
     useInboxView.setState({ pinned: ['subagents'] })
     useInboxChanges.setState({ tab: 'subagents' })

@@ -322,7 +322,7 @@ describe('Inbox', () => {
     const park = panel.querySelector<HTMLButtonElement>('[data-testid="inbox-thread-park-ses_one"]')!
     expect(park.getAttribute('aria-label')).toBe('Park')
     expect(park.textContent).toBe('Park')
-    expect(park.querySelector('svg.lucide-car')).not.toBeNull()
+    expect(park.querySelector('.status-tile[data-sign="park"]')).not.toBeNull()
     await act(async () => park.click())
     expect(window.api.inbox.setArchived).toHaveBeenCalledWith({ id: 'ses_one', archived: true })
     // The row itself is not clicked, so the thread is not opened.
@@ -562,9 +562,9 @@ describe('Inbox thread fork', () => {
     expect(row?.getAttribute('aria-current')).toBe('true')
     // The original is where it was, unchanged.
     expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')?.getAttribute('aria-current')).toBeNull()
-    // The open thread is the raised card, and every title is in the full text colour, read or not.
-    expect(panel.querySelector('[data-testid="inbox-thread-ses_fork"]')?.parentElement?.className).toContain('soft-card')
-    expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')?.parentElement?.className).not.toContain('soft-card')
+    // The open thread is the card, and every title is in the full text colour, read or not.
+    expect(panel.querySelector('[data-testid="inbox-thread-ses_fork"]')?.parentElement?.className).toContain('selected-row')
+    expect(panel.querySelector('[data-testid="inbox-thread-ses_one"]')?.parentElement?.className).not.toContain('selected-row')
     expect(panel.querySelector('[data-testid="inbox-thread-ses_one"] .truncate')?.className).toContain('text-fg')
     expect(panel.querySelector('[data-testid="inbox-thread-ses_one"] .truncate')?.className).not.toContain('text-fg-muted')
     expect(useWorkspace.getState().inboxThreads.find((item) => item.id === 'ses_one')).toEqual(thread({ lastActivityAt: expect.any(Number) }))

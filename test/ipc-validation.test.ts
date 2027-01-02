@@ -21,6 +21,7 @@ const configDraft = {
 
 const validPayloads = {
   [IpcChannels.chatBackgroundStop]: { threadId: 'ses_one', taskId: 'job_server' },
+  [IpcChannels.chatStopSubagent]: { threadId: 'ses_one', sessionId: 'ses_child' },
   [IpcChannels.chatBackground]: { threadId: 'ses_one' },
   [IpcChannels.voiceModel]: 'current',
   [IpcChannels.voiceGpuStatus]: undefined,
@@ -144,6 +145,11 @@ const validPayloads = {
   [IpcChannels.mdeMcpInstall]: { kind: 'native' },
   [IpcChannels.mdeMcpRemove]: { kind: 'wsl', distro: 'Ubuntu-24.04' },
   [IpcChannels.mdeMcpTerminalSettings]: undefined,
+  [IpcChannels.mdeMcpThreadSettings]: undefined,
+  [IpcChannels.mdeMcpSetThreadSettings]: { start: 'never', read: 'ask', messages: 'send', allowedUntil: null },
+  [IpcChannels.mdeMcpRevokeThreadReads]: { threadId: 'ses_one', readId: 'ses_two' },
+  [IpcChannels.chatDecideThreadAsk]: { threadId: 'ses_one', askId: 'lnk_1', decision: 'allow-hour' },
+  [IpcChannels.chatCancelThreadLink]: { threadId: 'ses_one', kind: 'watch', id: 'ses_two' },
   [IpcChannels.mdeMcpSetTerminalSettings]: { commands: 'ask', allowedUntil: null },
   [IpcChannels.quitSettings]: undefined,
   [IpcChannels.quitSettingsSave]: { openCode: 'keep' },

@@ -40,7 +40,7 @@ const run = (command, args) => new Promise((resolve) => {
     resolve({ ok: !error, output: stdout + stderr }))
 })
 
-const image = await gateImage('mde-gate-tools', 'Dockerfile', 'tools.sha256')
+const image = await gateImage('mde-gate-tools', 'Dockerfile', { inputs: ['tools.sha256'] })
 
 function inTools(source, out, command) {
   mkdirSync(out, { recursive: true })

@@ -3,6 +3,8 @@ import type { ChatImageScope } from '@/lib/chat-images'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AlertTriangle, ChevronRight, LoaderCircle, Lock, Search, Split } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
+import { PermissionCard } from '@/components/inbox/ChatRequestCards'
+import { QuestionCard } from '@/components/inbox/ChatQuestionCard'
 import { ChatMessageView } from '@/components/inbox/ChatMessageView'
 import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
 import { FileChangesOpenContext } from '@/components/inbox/chat-ui'
@@ -17,7 +19,9 @@ import { useSubagentConversation } from '@/components/inbox/use-subagent-convers
 import { attachSubagentReports, turnStats } from '@/lib/chat'
 import { useThreadFileSource } from '@/components/inbox/use-thread-file-source'
 import { activityPlans, type RenderBlock } from '@/lib/chat-tools'
+import { AT_END_PX, distanceFromEnd, followsAfterScroll } from '@/lib/chat-follow'
 import { hoverScrollbar } from '@/lib/hover-scrollbar'
+import { useGesturesPastWideBoxes } from '@/lib/sideways-scroll'
 import { optionsKey, useInboxChat } from '@/store/inbox-chat'
 import { useInboxView } from '@/store/inbox-view'
 import { SubagentOpenContext, useSubagentNav, type SubagentCrumb } from '@/store/subagent-nav'
@@ -122,6 +126,33 @@ function SubagentHeader({ thread, trail, running }: { thread: InboxThread; trail
 }
 
 /**
+ * What the thread's subagents ask, this one's first: the cards in the thread's own conversation are covered by this
+ * view. They stand below the conversation rather than at its end, so that opening its steps does not push them away.
+ */
+export function SubagentRequests({ threadId, sessionId }: { threadId: string; sessionId: string }): JSX.Element | null {
+  const requests = useInboxChat((state) => state.threads[threadId]?.requests)
+  const replyPermission = useInboxChat((state) => state.replyPermission)
+  const replyForm = useInboxChat((state) => state.replyForm)
+  const asked = <T extends { subagent?: { sessionId: string } }>(items: readonly T[] = []): T[] => [
+    ...items.filter((item) => item.subagent?.sessionId === sessionId),
+    ...items.filter((item) => item.subagent && item.subagent.sessionId !== sessionId),
+  ]
+  const permissions = asked(requests?.permissions)
+  const forms = asked(requests?.forms)
+  if (permissions.length + forms.length === 0) return null
+  return (
+    <div {...hoverScrollbar} className="hover-scrollbar mx-auto flex max-h-[50%] w-full max-w-3xl shrink-0 flex-col gap-3 overflow-y-auto px-6 pb-1 pt-2" data-testid="subagent-requests">
+      {permissions.map((permission) => (
+        <div key={permission.id} className="shrink-0"><PermissionCard permission={permission} onReply={(decision, revision) => replyPermission(threadId, permission.id, decision, revision)} /></div>
+      ))}
+      {forms.map((form) => (
+        <div key={form.id} className="shrink-0"><QuestionCard form={form} onReply={(answer) => replyForm(threadId, form.id, answer)} /></div>
+      ))}
+    </div>
+  )
+}
+
+/**
  * A subagent's whole conversation, in place of its thread's: the task it was given, every step it took and its
  * answer, drawn as a thread is, but only to be read. Its own subagents open the same way, deeper down the trail.
  */
@@ -189,6 +220,10 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
   // from a subagent opened in it, it opens where it was left instead, once its messages are drawn.
   const restore = useRef(SUBAGENT_PLACES.get(placeKey(thread.id, crumb.sessionId)) ?? null)
   const stick = useRef(restore.current?.stick ?? true)
+  // Where the view was last scrolled to, and where the end was when it was last there (see ChatThreadView).
+  const lastTop = useRef(0)
+  const atEnd = useRef({ top: 0, height: 0 })
+  useGesturesPastWideBoxes(scrollRef)
   useEffect(() => {
     SUBAGENT_PLACES.delete(placeKey(thread.id, crumb.sessionId))
   }, [thread.id, crumb.sessionId])
@@ -203,11 +238,18 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
         return
       }
     }
-    if (stick.current) element.scrollTop = element.scrollHeight
+    if (!stick.current) return
+    element.scrollTop = element.scrollHeight
+    atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
   }, [messages, running])
   const onScroll = useCallback(() => {
     const element = scrollRef.current
-    if (element) stick.current = element.scrollHeight - element.scrollTop - element.clientHeight < 24
+    if (!element) return
+    // Nothing here scrolls down by itself, so a move down is the person's also when a step they opened made it taller.
+    const end = { top: atEnd.current.top, height: element.scrollHeight }
+    stick.current = followsAfterScroll(element, { following: stick.current, top: lastTop.current, end })
+    lastTop.current = element.scrollTop
+    if (distanceFromEnd(element) <= AT_END_PX) atEnd.current = { top: element.scrollTop, height: element.scrollHeight }
   }, [])
 
   return (
@@ -229,7 +271,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
         data-testid="subagent-transcript"
         data-chat-scroller=""
       >
-        <div className="chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]">
+        <div data-chat-loading={conversation.loading && messages.length === 0 ? '' : undefined} className="chat-flow chat-column px-6 pb-5 pt-[calc(var(--thread-header-space,0rem)+1.25rem)]">
           {conversation.older && (
             <button
               type="button"
@@ -277,6 +319,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
           )}
         </div>
       </div>
+      <SubagentRequests threadId={thread.id} sessionId={crumb.sessionId} />
       {/* In the message box's place, the same card, saying why there is none. */}
       <div className="mx-auto w-full max-w-3xl shrink-0 px-6 pb-5 pt-2">
         <p className="soft-card flex items-center justify-center gap-2 rounded-2xl border bg-elevated px-4 py-3 text-[12.5px] text-fg-muted" data-testid="subagent-read-only">

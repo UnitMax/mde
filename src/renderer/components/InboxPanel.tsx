@@ -2,7 +2,6 @@ import { memo, useEffect, useMemo, useRef, useState, type ComponentProps, type M
 import {
   AlarmClock,
   AlarmClockOff,
-  Car,
   ChevronDown,
   ChevronRight,
   FolderX,
@@ -17,6 +16,7 @@ import {
   Pin,
   PinOff,
   Square,
+  SquareParking,
   Trash2,
   X
 } from 'lucide-react'
@@ -35,7 +35,7 @@ import { InboxDraftsSection, SECTION_HEADER } from '@/components/inbox/InboxDraf
 import { InboxSearchResults, type SearchRow } from '@/components/inbox/InboxSearchResults'
 import { InboxToolbar } from '@/components/inbox/InboxToolbar'
 import { SearchMarks } from '@/components/inbox/SearchMarks'
-import { StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
+import { RowActionMark, StatusMark, statusGlyph } from '@/components/inbox/StatusMark'
 import { ThreadHoverCard } from '@/components/inbox/ThreadHoverCard'
 import { ProjectIcon } from '@/components/inbox/ProjectIcon'
 import { ThreadRenameDialog, useThreadRename } from '@/components/inbox/ThreadRename'
@@ -71,6 +71,7 @@ import {
   snoozedInboxThreads,
   visibleInboxThreads,
   inboxThreadGroups,
+  inboxThreadAsks,
   inboxThreadNeedsYou,
   type InboxFilter
 } from '@/lib/inbox'
@@ -120,10 +121,10 @@ export function InboxStatusBadge({
   const chip = inboxStatusChip(thread)
   const cueAt = useWorkspace((state) => state.inboxCues[thread.id])
   // A finished thread back from a snooze still says it woke up.
-  if (!chip || (hideDone && thread.status === 'completed' && !thread.woke)) return null
+  if (!chip || (hideDone && thread.status === 'completed' && !thread.woke && !inboxThreadAsks(thread))) return null
   const cued = inboxCueActive(cueAt)
   const background = thread.status === 'working' && thread.backgroundTasks !== undefined && thread.backgroundTasks > 0
-  if (short && thread.status === 'working') {
+  if (short && thread.status === 'working' && !inboxThreadAsks(thread)) {
     return (
       <StatusMark
         tone={chip.tone}
@@ -292,7 +293,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
   const pinLabel = thread.pinned ? 'Unpin' : 'Pin'
   const PinIcon = thread.pinned ? PinOff : Pin
   const parkLabel = thread.archived ? 'Move to Inbox' : 'Park'
-  const ParkIcon = thread.archived ? Inbox : Car
+  const ParkIcon = thread.archived ? Inbox : SquareParking
   const unread = isInboxThreadUnread(thread)
   // The project's own name and icon; once it has been removed from the Inbox, the folder's name and the plain folder.
   const project = useInboxChat((state) => inboxThreadFolder(thread, state.folders))
@@ -328,7 +329,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
   // Done is what a thread normally is, so it is said only while it is news; anything else is said where the time is (a
   // finished thread back from a snooze too).
   const news = roomy && unread
-  const showStatus = inboxStatusChip(thread) !== null && thread.status !== 'idle' && (thread.status !== 'completed' || Boolean(thread.woke) || news)
+  const showStatus = inboxStatusChip(thread) !== null && (inboxThreadAsks(thread) || thread.status !== 'idle') && (inboxThreadAsks(thread) || thread.status !== 'completed' || Boolean(thread.woke) || news)
   const title = thread.customTitle ?? thread.title
   const [rowElement, setRowElement] = useState<HTMLDivElement | null>(null)
 
@@ -412,15 +413,15 @@ const InboxThreadRow = memo(function InboxThreadRow({
     </span>
   )
   // The time and the marks make room for the button that shows on hover.
-  const hoverRoom = thread.archived ? 'group-hover:pr-28 group-focus-within:pr-28' : 'group-hover:pr-14 group-focus-within:pr-14'
+  const hoverRoom = thread.archived ? 'group-hover:pr-[5.5rem] group-focus-within:pr-[5.5rem]' : 'group-hover:pr-16 group-focus-within:pr-16'
   const projectLine = roomy && showProject
 
   return (
     <>
       <ContextMenu>
         <ContextMenuTrigger asChild>
-          {/* The open thread is a raised card with a hairline and a soft lift (as the message box); every row keeps a
-              clear border of the same width, so opening one moves nothing. */}
+          {/* The open thread is a flat card with a hairline (`.selected-row`); every row keeps a clear border of the same
+              width, so opening one moves nothing. */}
           <div
             ref={setRowElement}
             data-search-row={result || undefined}
@@ -429,7 +430,7 @@ const InboxThreadRow = memo(function InboxThreadRow({
               multiSelected
                 ? 'border-transparent bg-active ring-1 ring-inset ring-accent'
                 : (result ? active : selected)
-                  ? 'soft-card bg-elevated'
+                  ? 'selected-row'
                   : 'border-transparent hover:bg-hover',
             )}
           >
@@ -508,13 +509,12 @@ const InboxThreadRow = memo(function InboxThreadRow({
             title={parkLabel}
             onClick={() => void setArchived(thread.id, !thread.archived)}
             className={cn(
-              'absolute right-1.5 flex h-5 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded px-1.5 text-[11px] text-fg-muted opacity-0 transition-opacity hover:text-fg group-focus-within:opacity-100 group-hover:opacity-100',
-              roomy ? 'top-2' : 'top-[5px]',
-              selected ? 'hover:bg-hover focus-visible:bg-hover' : 'hover:bg-active focus-visible:bg-active',
+              // It lies over the row's first line, whichever that is, so that its mark is just where the state's was.
+              'row-action-button absolute right-2.5 flex cursor-pointer items-center opacity-0 group-focus-within:opacity-100 group-hover:opacity-100',
+              hit ? 'top-1 h-[19px]' : projectLine ? 'top-2 h-[18px]' : roomy ? 'top-[9px] h-5' : 'top-0 h-[30px]',
             )}
           >
-            <ParkIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-            <span>{parkLabel}</span>
+            <RowActionMark sign={thread.archived ? 'tray' : 'park'}>{thread.archived ? 'To Inbox' : 'Park'}</RowActionMark>
           </button>
           {inboxCueActive(cueAt) && (
             <span

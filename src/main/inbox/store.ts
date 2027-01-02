@@ -13,7 +13,12 @@ import { INBOX_PREVIEW_MAX_LENGTH } from '@shared/types'
 import { normalizeInboxFolderIcon } from '@shared/inbox-folder-icons'
 import { isThreadPermissionMode } from '@shared/permission-modes'
 import { isAutomationId } from '@shared/automations'
+import { PROMPT_CONTROL_CHARACTERS } from '@shared/prompt-text'
 import { isSandboxStack } from '@shared/sandbox'
+import {
+  isThreadAskId, THREAD_ASKS_LIMIT, THREAD_MAIL_LIMIT, THREAD_MESSAGE_LIMIT, THREAD_READS_LIMIT, THREAD_WATCH_LIMIT,
+  type ThreadAsk, type ThreadLinks, type ThreadMail, type ThreadStop, type ThreadWatch,
+} from '@shared/thread-links'
 import { parsed, type Database } from '../store/database'
 
 /** Oldest threads (by last activity) are dropped beyond this many. */
@@ -124,6 +129,8 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
   if (!isInboxFolderId(record.folderId)) return null
   const worktree = validateWorktree(record.worktree)
   const spawnedBy = validateSpawnedBy(record.spawnedBy)
+  // A sandbox's agent has nothing to do with other threads.
+  const links = target.kind === 'sandbox' ? null : validateThreadLinks(record.links)
   return {
     id: record.id,
     title: record.title,
@@ -154,8 +161,62 @@ export function validateInboxThread(raw: unknown): InboxThread | null {
     // Only the mark the chip shows: OpenCode keeps the rules themselves, so a bad one is dropped and the chip says Default.
     ...(isThreadPermissionMode(record.permissionMode) && record.permissionMode !== 'default' ? { permissionMode: record.permissionMode } : {}),
     // Only shown in the list, and read again after the next turn, so a bad one is dropped.
-    ...(text(record.preview, INBOX_PREVIEW_MAX_LENGTH) ? { preview: record.preview } : {})
+    ...(text(record.preview, INBOX_PREVIEW_MAX_LENGTH) ? { preview: record.preview } : {}),
+    ...(links ? { links } : {})
   }
+}
+
+const THREAD_STOPS: readonly ThreadStop[] = ['finished', 'failed', 'asks', 'stopped', 'deleted']
+
+/** What agents asked of other threads, and what waits for this one. Anything malformed is left out, never approved. */
+function validateThreadLinks(raw: unknown): ThreadLinks | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const record = raw as Record<string, unknown>
+  const each = <T>(value: unknown, limit: number, read: (item: Record<string, unknown>) => T | null): T[] =>
+    (Array.isArray(value) ? value : []).slice(0, limit).flatMap((item) => {
+      const result = item && typeof item === 'object' && !Array.isArray(item) ? read(item as Record<string, unknown>) : null
+      return result === null ? [] : [result]
+    })
+  const head = (item: Record<string, unknown>): { id: string; at: number; threadId: string } | null =>
+    isThreadAskId(item.id) && timestamp(item.at) && isInboxThreadId(item.threadId) ? { id: item.id, at: item.at, threadId: item.threadId } : null
+  const said = (value: unknown): value is string =>
+    typeof value === 'string' && value.trim().length > 0 && value.length <= THREAD_MESSAGE_LIMIT && !PROMPT_CONTROL_CHARACTERS.test(value)
+  const count = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0
+  const asks = each(record.asks, THREAD_ASKS_LIMIT, (item): ThreadAsk | null => {
+    const base = head(item)
+    if (!base) return null
+    if (item.kind === 'read') return { kind: 'read', ...base }
+    if (item.kind !== 'message' || !said(item.text)) return null
+    return {
+      kind: 'message', ...base, text: item.text, ...(item.notify === true ? { notify: true } : {}),
+      // Any reason keeps it from being approved for an hour.
+      ...(item.always !== undefined ? { always: item.always === 'chain' ? 'chain' : 'permissions' } : {}),
+    }
+  })
+  const mail = each(record.mail, THREAD_MAIL_LIMIT * 2, (item): ThreadMail | null => {
+    const base = head(item)
+    if (!base || !text(item.title, INBOX_TITLE_MAX_LENGTH)) return null
+    const titled = { ...base, title: item.title }
+    if (item.kind === 'answer') {
+      return (item.about === 'read' || item.about === 'message') && typeof item.allowed === 'boolean' ? { kind: 'answer', ...titled, about: item.about, allowed: item.allowed } : null
+    }
+    if (!count(item.hops)) return null
+    if (item.kind === 'stop') return THREAD_STOPS.includes(item.state as ThreadStop) ? { kind: 'stop', ...titled, state: item.state as ThreadStop, hops: item.hops } : null
+    return item.kind === 'message' && said(item.text)
+      ? { kind: 'message', ...titled, text: item.text, hops: item.hops, ...(item.notify === true ? { notify: true } : {}) } : null
+  })
+  const watches = each(record.watches, THREAD_WATCH_LIMIT, (item): ThreadWatch | null =>
+    isInboxThreadId(item.threadId) && timestamp(item.at) ? { threadId: item.threadId, at: item.at } : null)
+  const reads = record.reads === 'all' ? 'all' as const : Array.isArray(record.reads) ? record.reads.filter(isInboxThreadId).slice(-THREAD_READS_LIMIT) : []
+  const links: ThreadLinks = {
+    ...(asks.length ? { asks } : {}),
+    ...(reads.length ? { reads } : {}),
+    ...(watches.length ? { watches } : {}),
+    ...(mail.length ? { mail } : {}),
+    ...(count(record.hops) && record.hops > 0 ? { hops: record.hops } : {}),
+    ...(record.held === true && mail.length ? { held: true } : {}),
+  }
+  return Object.keys(links).length ? links : null
 }
 
 /** Only a pointer for the header too; a parent id that is not one is dropped and the thread stays marked. */
@@ -251,7 +312,8 @@ function byRecentActivity(a: InboxThread, b: InboxThread): number {
 
 /**
  * The valid ones of the stored threads, most recent activity first. Nothing is live right after a start, so a thread
- * that was still working when MDE closed is shown as idle.
+ * that was still working when MDE closed is shown as idle. Its last activity is then the start of that run, all that is
+ * known of it, and is news to nobody who had read the thread.
  */
 export function normalizeInboxFile(raw: unknown): InboxThread[] {
   const list = raw && typeof raw === 'object' && !Array.isArray(raw)
@@ -262,7 +324,14 @@ export function normalizeInboxFile(raw: unknown): InboxThread[] {
   for (const item of list) {
     const thread = validateInboxThread(item)
     if (!thread || threads.has(thread.id)) continue
-    threads.set(thread.id, thread.status === 'working' ? { ...thread, status: 'idle' } : thread)
+    if (thread.status !== 'working') {
+      threads.set(thread.id, thread)
+      continue
+    }
+    const { workingSince } = item as Record<string, unknown>
+    const began = timestamp(workingSince) ? Math.max(workingSince, thread.lastActivityAt) : thread.lastActivityAt
+    const read = thread.lastActivityAt <= thread.readAt
+    threads.set(thread.id, { ...thread, status: 'idle', lastActivityAt: began, readAt: read ? Math.max(thread.readAt, began) : thread.readAt })
   }
   return [...threads.values()].sort(byRecentActivity).slice(0, INBOX_MAX_THREADS)
 }
