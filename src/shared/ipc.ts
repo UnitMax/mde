@@ -8,7 +8,7 @@ import type { DesktopToast } from './desktop-toasts'
 import type { ShortcutOverrides } from './shortcuts'
 import type { BrowserAction, BrowserBounds, BrowserHistoryEntry, BrowserState } from './browser'
 import type { LiveActivity } from './live'
-import type { ThreadAskDecision, ThreadLinkCancel, ThreadMessageSettings, ThreadMessageSettingsUpdate } from './thread-links'
+import type { ThreadAskDecision, ThreadLinkCancel, ThreadMessageSettings, ThreadMessageSettingsUpdate, ThreadReadsRevoke } from './thread-links'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from './automations'
 import type {
   AgentTerminalClaim,
@@ -280,6 +280,7 @@ export const IpcChannels = {
   mdeMcpSetTerminalSettings: 'mde-mcp:set-terminal-settings',
   mdeMcpThreadSettings: 'mde-mcp:thread-settings',
   mdeMcpSetThreadSettings: 'mde-mcp:set-thread-settings',
+  mdeMcpRevokeThreadReads: 'mde-mcp:revoke-thread-reads',
   chatDecideThreadAsk: 'chat:decide-thread-ask',
   chatCancelThreadLink: 'chat:cancel-thread-link',
   quitSettings: 'quit:settings',
@@ -884,9 +885,10 @@ export interface RendererApi {
     /** Whether commands agents ask to run in a terminal they open run at once or wait for approval. */
     terminalSettings(): Promise<MdeMcpTerminalSettings>
     setTerminalSettings(req: MdeMcpTerminalSettingsUpdate): Promise<MdeMcpTerminalSettings>
-    /** Whether agents' messages to other threads wait for approval. */
+    /** What agents may do with other threads. */
     threadSettings(): Promise<ThreadMessageSettings>
     setThreadSettings(req: ThreadMessageSettingsUpdate): Promise<ThreadMessageSettings>
+    revokeThreadReads(req: ThreadReadsRevoke): Promise<void>
   }
   /** What is kept on this computer, for its page in Settings, and the ways to remove it that are not elsewhere. */
   storedData: {

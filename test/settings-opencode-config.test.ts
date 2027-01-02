@@ -6,6 +6,7 @@ import { SettingsDialog } from '../src/renderer/components/SettingsDialog'
 import { getTerminalSettings, saveTerminalSettings } from '../src/renderer/terminal/terminal-settings'
 import { useWorkspace } from '../src/renderer/store/workspace'
 import type { MdeMcpStatus, MdeMcpTerminalSettings, MdeMcpTerminalSettingsUpdate } from '../src/shared/mde-mcp'
+import type { InboxThread } from '../src/shared/types'
 import type { ThreadMessageSettings, ThreadMessageSettingsUpdate } from '../src/shared/thread-links'
 import type { ToolReviewerSettings, ToolReviewerSettingsUpdate, ToolReviewerTestResult } from '../src/shared/tool-reviewer'
 
@@ -15,8 +16,9 @@ const mdeMcp = {
   install: vi.fn(async (_req: unknown): Promise<MdeMcpStatus> => ({ ...missing, state: 'installed' })),
   remove: vi.fn(async (_req: unknown) => missing),
   terminalSettings: vi.fn(async (): Promise<MdeMcpTerminalSettings> => ({ commands: 'ask', allowedUntil: null })),
-  threadSettings: vi.fn(async (): Promise<ThreadMessageSettings> => ({ messages: 'ask', allowedUntil: null })),
-  setThreadSettings: vi.fn(async (req: ThreadMessageSettingsUpdate): Promise<ThreadMessageSettings> => ({ messages: req.messages, allowedUntil: null })),
+  threadSettings: vi.fn(async (): Promise<ThreadMessageSettings> => ({ start: 'allow', read: 'ask', messages: 'ask', allowedUntil: null })),
+  setThreadSettings: vi.fn(async (req: ThreadMessageSettingsUpdate): Promise<ThreadMessageSettings> => ({ start: 'allow', read: 'ask', messages: 'ask', allowedUntil: null, ...req })),
+  revokeThreadReads: vi.fn(async (_req: unknown): Promise<void> => undefined),
   setTerminalSettings: vi.fn(async (req: MdeMcpTerminalSettingsUpdate): Promise<MdeMcpTerminalSettings> => ({ commands: req.commands, allowedUntil: null })),
 }
 
@@ -253,14 +255,36 @@ describe('Settings → OpenCode', () => {
     })
 
     it('says until when agents may write to other threads without asking, and asks again on request', async () => {
-      mdeMcp.threadSettings.mockResolvedValueOnce({ messages: 'ask', allowedUntil: Date.now() + 30 * 60_000 })
+      mdeMcp.threadSettings.mockResolvedValueOnce({ start: 'allow', read: 'ask', messages: 'ask', allowedUntil: Date.now() + 30 * 60_000 })
       await show('darwin', 'mcp')
       const setting = document.body.querySelector<HTMLElement>('[data-testid="mde-mcp-thread-messages"]')!
       expect(setting.textContent).toContain('Ask me first')
       const again = Array.from(setting.querySelectorAll('button')).find((item) => item.textContent === 'Ask again now')!
       await act(async () => again.click())
-      expect(mdeMcp.setThreadSettings).toHaveBeenCalledWith({ messages: 'ask', allowedUntil: null })
+      expect(mdeMcp.setThreadSettings).toHaveBeenCalledWith({ allowedUntil: null })
       expect(setting.textContent).not.toContain('without asking until')
+    })
+
+    it('lists who may read which threads, takes it back, and says what always holds', async () => {
+      const thread = (id: string, links?: InboxThread['links']): InboxThread => ({
+        id, title: `Title ${id}`, directory: '/home/me/app', target: { kind: 'native' }, branch: null, status: 'completed',
+        createdAt: 1, lastActivityAt: 1, readAt: 1, archived: false, folderId: 'fld_app', ...(links ? { links } : {}),
+      })
+      useWorkspace.setState({ inboxThreads: [] })
+      await show('darwin', 'mcp')
+      const setting = document.body.querySelector<HTMLElement>('[data-testid="mde-mcp-thread-reads"]')!
+      expect(setting.textContent).toContain('None.')
+      await act(async () => useWorkspace.setState({ inboxThreads: [thread('ses_a', { reads: 'all' }), thread('ses_b', { reads: ['ses_a', 'ses_c'] }), thread('ses_c')] }))
+      expect(setting.querySelectorAll('[data-testid="mde-mcp-thread-reader"]')).toHaveLength(2)
+      expect(setting.textContent).toContain('All threads')
+      await act(async () => button('mde-mcp-thread-reads-show')!.click())
+      const click = (label: string) => act(async () => setting.querySelector<HTMLButtonElement>(`[aria-label="${label}"]`)!.click())
+      await click('Title ses_b may no longer read Title ses_c')
+      await click('Remove what Title ses_a may read')
+      await act(async () => button('mde-mcp-thread-reads-clear')!.click())
+      expect(mdeMcp.revokeThreadReads.mock.calls).toEqual([[{ threadId: 'ses_b', readId: 'ses_c' }], [{ threadId: 'ses_a' }], [{}]])
+      expect(document.body.querySelector('[data-testid="mde-mcp-thread-rules"]')?.textContent).toContain('Agents cannot answer the permission requests')
+      useWorkspace.setState({ inboxThreads: [] })
     })
 
     it('shows what went wrong', async () => {

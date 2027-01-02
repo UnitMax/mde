@@ -87,7 +87,7 @@ describe('Settings, Stored data', () => {
     expect(q('[data-testid="stored-total"]')!.textContent).toBe('4.0 MB kept by MDE')
     expect(row('stored-drafts')).toBe('Unsent messages2 messages with copies of 3 files3.0 MBReview…')
     expect(row('stored-side-chats')).toContain('4 in 2 threads.')
-    expect(row('stored-threads')).toBe('Thread detailsTitles, previews and review decisions of 12 threads1.0 KB')
+    expect(row('stored-threads')).toBe('Thread detailsTitles, previews, review decisions and teamwork of 12 threads1.0 KB')
     expect(row('stored-todo')).toContain('1 to-do and 0 automations')
     expect(row('stored-keys')).toContain('2 API keys and passwords, encrypted by your system')
     expect(row('stored-opencode')).toContain('32.0 MB')

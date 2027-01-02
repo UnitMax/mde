@@ -92,6 +92,9 @@ export function DeleteThreadsDialog({ threads: asked, onClose }: { threads: Inbo
   const worktree = single?.worktree && single.worktreeRemovedAt === undefined && !inboxWorktreeShared(single, allThreads) ? single.worktree : null
   const worktrees = single ? 0 : threads.filter((thread) => thread.worktree && thread.worktreeRemovedAt === undefined).length
   const busy = progress !== null
+  const gone = new Set(threads.map((thread) => thread.id))
+  const undelivered = allThreads.filter((thread) => !gone.has(thread.id))
+    .flatMap((thread) => thread.links?.mail ?? []).filter((mail) => mail.kind === 'message' && gone.has(mail.threadId)).length
 
   const remove = async (): Promise<void> => {
     const removeWorktree = alsoWorktree && worktree !== null
@@ -134,6 +137,7 @@ export function DeleteThreadsDialog({ threads: asked, onClose }: { threads: Inbo
             ? `Removes ${removedWith(draft, sideChats)} from MDE.`
             : 'Removes the threads from MDE, with their unsent messages and side chats.'}
           {worktrees > 0 && ` Their ${counted(worktrees, 'worktree', 'worktrees')} ${worktrees === 1 ? 'is' : 'are'} kept.`}
+          {undelivered > 0 && ` ${undelivered === 1 ? 'A message' : `${undelivered} messages`} to other threads that ${undelivered === 1 ? 'was' : 'were'} not delivered yet ${undelivered === 1 ? 'goes' : 'go'} too.`}
         </AlertDialogDescription>
 
         <Choice

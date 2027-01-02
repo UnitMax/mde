@@ -460,10 +460,16 @@ folder (`canReachThread`). What already waits for a thread when it is parked wai
 - `read_thread({ thread, messages? })`: its last messages that say something, without tool calls (at most 20, 3,000
   characters each, 24,000 in all). The person allows each thread once, or all of them,
   parked and future ones included. Reading leaves a thread parked.
-- `message_thread({ thread, text, notify? })`: asks the person, or sends at once with **Send without asking** (Settings →
-  MDE MCP, `thread-messages` in the settings table) or within an hour of **Send, and allow all for an hour** (in memory).
+- `message_thread({ thread, text, notify? })`: asks the person, or sends at once with **Send without asking** or within an hour of **Send, and allow all for an hour** (in memory).
 - `watch_thread({ thread })`, and `notify` of the other tools: a new turn, once, when that thread is done, failed, was
   stopped or waits for the person.
+
+Settings → MDE MCP → **Teamwork** (`TeamworkSettings`, `thread-messages` in the settings table) says for all threads
+whether agents may start threads (**Allowed**, **Never**), read others (**Ask me for each thread**, **Never**) and write to
+them (**Ask me first**, **Send without asking**, **Never**). Never refuses the tool's calls and answers the cards that are
+open with a no. Under it stands which thread may read which, from the threads' records, with a way to take it back
+(`mde-mcp:revoke-thread-reads`), and what always holds. Deleting a thread clears it out of the other records at once
+(`ThreadLinksService.sweep`): approvals and cards about it, and its messages that are not delivered yet.
 
 No tool call waits for the person: it says at once that it waits. What is open is kept in the thread's record
 (`InboxThread.links`): its questions (`asks`), what it may read (`reads`), whom it waits for (`watches`) and what waits to be

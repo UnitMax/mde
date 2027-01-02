@@ -407,7 +407,11 @@ export const ipcPayloadValidators = {
   [IpcChannels.mdeMcpRemove]: object({ kind, distro: optional(distro) }),
   [IpcChannels.mdeMcpTerminalSettings]: noPayload,
   [IpcChannels.mdeMcpThreadSettings]: noPayload,
-  [IpcChannels.mdeMcpSetThreadSettings]: object({ messages: oneOf('ask', 'send'), allowedUntil: optional((value) => value === null) }),
+  [IpcChannels.mdeMcpSetThreadSettings]: object({
+    start: optional(oneOf('allow', 'never')), read: optional(oneOf('ask', 'never')), messages: optional(oneOf('ask', 'send', 'never')),
+    allowedUntil: optional((value) => value === null),
+  }),
+  [IpcChannels.mdeMcpRevokeThreadReads]: object({ threadId: optional(opencodeSessionId), readId: optional(opencodeSessionId) }),
   [IpcChannels.chatDecideThreadAsk]: object({ threadId: opencodeSessionId, askId: isThreadAskId, decision: oneOf('allow', 'allow-all', 'allow-hour', 'deny') }),
   [IpcChannels.chatCancelThreadLink]: object({ threadId: opencodeSessionId, kind: oneOf('mail', 'watch'), id: (value) => isThreadAskId(value) || opencodeSessionId(value) }),
   [IpcChannels.quitSettings]: noPayload,

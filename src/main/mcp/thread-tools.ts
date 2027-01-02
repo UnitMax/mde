@@ -18,7 +18,7 @@ export interface ThreadToolsHost {
   messages(threadId: string): Promise<ChatMessagesPage>
   /** Whether OpenCode shows this session calling this tool of the MDE MCP now. */
   isCalling(target: OpenCodeTarget, sessionId: string, tool: string): Promise<boolean>
-  links: Pick<ThreadLinksService, 'mayRead' | 'askToRead' | 'message' | 'watch'>
+  links: Pick<ThreadLinksService, 'settings' | 'mayRead' | 'askToRead' | 'message' | 'watch'>
   now(): number
 }
 

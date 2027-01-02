@@ -228,7 +228,8 @@ const api: RendererApi = {
     terminalSettings: () => ipcRenderer.invoke(IpcChannels.mdeMcpTerminalSettings),
     setTerminalSettings: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpSetTerminalSettings, req),
     threadSettings: () => ipcRenderer.invoke(IpcChannels.mdeMcpThreadSettings),
-    setThreadSettings: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpSetThreadSettings, req)
+    setThreadSettings: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpSetThreadSettings, req),
+    revokeThreadReads: (req) => ipcRenderer.invoke(IpcChannels.mdeMcpRevokeThreadReads, req)
   },
   sandbox: {
     settings: () => ipcRenderer.invoke(IpcChannels.sandboxSettings),

@@ -26,6 +26,9 @@ import {
   type ThreadMessageMode,
   type ThreadMessageSettings,
   type ThreadMessageSettingsUpdate,
+  type ThreadReadMode,
+  type ThreadReadsRevoke,
+  type ThreadStartMode,
   type ThreadStop,
 } from '@shared/thread-links'
 import type { InboxThread } from '@shared/types'
@@ -145,11 +148,13 @@ export function threadNote(mail: ThreadMail, { wakes = mailWakes(mail), senderTo
   }
 }
 
-function isMode(value: unknown): value is ThreadMessageMode {
-  return value === 'ask' || value === 'send'
-}
+const isStart = (value: unknown): value is ThreadStartMode => value === 'allow' || value === 'never'
+const isRead = (value: unknown): value is ThreadReadMode => value === 'ask' || value === 'never'
+const isMode = (value: unknown): value is ThreadMessageMode => value === 'ask' || value === 'send' || value === 'never'
 
 export class ThreadLinksService {
+  private starting: ThreadStartMode = 'allow'
+  private read: ThreadReadMode = 'ask'
   private mode: ThreadMessageMode = 'ask'
   private allowedUntil: number | null = null
   private sent: number[] = []
@@ -162,8 +167,10 @@ export class ThreadLinksService {
 
   constructor(private readonly db: Database, private readonly dependencies: ThreadLinksDependencies) {
     // Never saved, or not one of the choices: messages wait for approval.
-    const messages = (db.setting(SETTING) as { messages?: unknown } | null | undefined)?.messages
-    if (isMode(messages)) this.mode = messages
+    const saved = db.setting(SETTING) as { start?: unknown; read?: unknown; messages?: unknown } | null | undefined
+    if (isStart(saved?.start)) this.starting = saved.start
+    if (isRead(saved?.read)) this.read = saved.read
+    if (isMode(saved?.messages)) this.mode = saved.messages
   }
 
   start(delay = THREAD_SETTLE_MS): void {
@@ -187,27 +194,62 @@ export class ThreadLinksService {
   }
 
   settings(): ThreadMessageSettings {
-    return { messages: this.mode, allowedUntil: this.allowance() }
+    return { start: this.starting, read: this.read, messages: this.mode, allowedUntil: this.allowance() }
   }
 
   setSettings(update: ThreadMessageSettingsUpdate): ThreadMessageSettings {
-    if (!isMode(update.messages)) throw new Error('Invalid setting.')
-    if (update.allowedUntil === null) this.allowedUntil = null
-    if (update.messages !== this.mode) {
-      this.db.saveSetting(SETTING, { messages: update.messages })
-      this.mode = update.messages
-    }
+    const { start = this.starting, read = this.read, messages = this.mode } = update
+    if (!isStart(start) || !isRead(read) || !isMode(messages)) throw new Error('Invalid setting.')
+    if (start !== this.starting || read !== this.read || messages !== this.mode) this.db.saveSetting(SETTING, { start, read, messages })
+    this.starting = start
+    this.read = read
+    this.mode = messages
+    if (update.allowedUntil === null || messages === 'never') this.allowedUntil = null
+    // What agents asked before is answered with it.
+    if (read === 'never') this.refuse('read')
+    if (messages === 'never') this.refuse('message')
     return this.settings()
+  }
+
+  private refuse(kind: ThreadAsk['kind']): void {
+    for (const thread of this.dependencies.threads()) {
+      const refused = thread.links?.asks?.filter((ask) => ask.kind === kind) ?? []
+      if (refused.length === 0) continue
+      this.dependencies.update(thread.id, {
+        asks: thread.links!.asks!.filter((ask) => ask.kind !== kind),
+        mail: [...thread.links!.mail ?? [], ...this.answers(refused, false)],
+      })
+    }
+    this.schedule(0)
+  }
+
+  private answers(asks: ThreadAsk[], allowed: boolean): ThreadMail[] {
+    return asks.flatMap((ask): ThreadMail[] => {
+      const thread = this.dependencies.thread(ask.threadId)
+      return thread ? [{ kind: 'answer', ...this.head(), threadId: ask.threadId, title: threadName(thread), about: ask.kind, allowed }] : []
+    })
+  }
+
+  /** The person takes back what they let agents read. What was read before stays in the reader's conversation. */
+  revokeReads({ threadId, readId }: ThreadReadsRevoke): void {
+    if (readId !== undefined && threadId === undefined) throw new Error('Name the thread that may read it.')
+    for (const thread of this.dependencies.threads()) {
+      const reads = thread.links?.reads
+      if (!reads || (threadId !== undefined && thread.id !== threadId)) continue
+      // Out of every thread one cannot be taken, so then all of it goes; the settings offer no such button.
+      this.dependencies.update(thread.id, { reads: readId !== undefined && reads !== 'all' ? reads.filter((id) => id !== readId) : undefined })
+    }
   }
 
   mayRead(from: InboxThread, to: InboxThread): boolean {
     const reads = from.links?.reads
-    return canReadThread(from, to) && (reads === 'all' || Boolean(reads?.includes(to.id)))
+    return this.read !== 'never' && canReadThread(from, to) && (reads === 'all' || Boolean(reads?.includes(to.id)))
   }
 
   /** Asks the person whether a thread's agent may read another thread. Throws with a reason the agent reads. */
   askToRead(fromId: string, toId: string): void {
     const { from, to } = this.pair(fromId, toId, canReadThread)
+    if (this.read === 'never') throw new Error('The user has turned off reading other threads in the settings of MDE.')
     if (from.links?.asks?.some((ask) => ask.kind === 'read' && ask.threadId === to.id)) return
     this.ask(from, { kind: 'read', ...this.head(), threadId: to.id })
   }
@@ -215,6 +257,7 @@ export class ThreadLinksService {
   /** Sends an agent's message to another thread, or asks the person about it. Throws with a reason the agent reads. */
   message(fromId: string, toId: string, written: string, notify: boolean): { outcome: ThreadMessageOutcome; always?: ThreadAskReason } {
     const { from, to } = this.pair(fromId, toId)
+    if (this.mode === 'never') throw new Error('The user has turned off messages to other threads in the settings of MDE.')
     const text = threadMessageText(written)
     if (!text) throw new Error('The message is empty.')
     if (text.length > THREAD_MESSAGE_LIMIT) throw new Error(`The message is longer than ${THREAD_MESSAGE_LIMIT} characters.`)
@@ -274,10 +317,7 @@ export class ThreadLinksService {
       this.post(to!, { kind: 'message', ...this.head(), threadId: from.id, title: threadName(from), text: ask.text, hops: 1, ...(ask.notify ? { notify: true } : {}) })
       if (decision === 'allow-hour') this.allowedUntil = this.dependencies.now() + THREAD_ALLOW_MS
     }
-    const answers = settled.flatMap((item): ThreadMail[] => {
-      const thread = this.dependencies.thread(item.threadId)
-      return thread ? [{ kind: 'answer', ...this.head(), threadId: item.threadId, title: threadName(thread), about: item.kind, allowed }] : []
-    })
+    const answers = this.answers(settled, allowed)
     const reads = from.links?.reads
     this.dependencies.update(from.id, {
       asks: asks.filter((item) => !settled.includes(item)),
@@ -350,7 +390,7 @@ export class ThreadLinksService {
     }
     this.checking = true
     try {
-      for (const thread of this.dependencies.threads()) if (thread.links) this.lookAt(thread)
+      this.sweep()
       for (const { id } of this.dependencies.threads().filter((thread) => thread.links?.mail)) await this.deliver(id)
     } finally {
       this.checking = false
@@ -362,16 +402,24 @@ export class ThreadLinksService {
     if (this.dependencies.threads().some((thread) => thread.links?.mail || thread.links?.watches)) this.schedule(THREAD_CHECK_MS)
   }
 
+  /** Brings every thread's links up to date. Called at once when threads were deleted, so that nothing of them is left. */
+  sweep(): void {
+    for (const thread of this.dependencies.threads()) if (thread.links) this.lookAt(thread)
+  }
+
   private settled(thread: InboxThread): boolean {
     return this.dependencies.now() - thread.lastActivityAt >= THREAD_SETTLE_MS
   }
 
   private lookAt(thread: InboxThread): void {
-    const { asks, reads, watches } = thread.links!
+    const { asks, mail, reads, watches } = thread.links!
     const exists = (id: string): boolean => this.dependencies.thread(id) !== undefined
     const change: Partial<ThreadLinks> = {}
     if (asks?.some((ask) => !exists(ask.threadId))) change.asks = asks.filter((ask) => exists(ask.threadId))
     if (Array.isArray(reads) && !reads.every(exists)) change.reads = reads.filter(exists)
+    // What a deleted thread wrote and is not delivered goes with it; that it is gone is still news to who waits for it.
+    const kept = mail?.filter((item) => item.kind === 'stop' || exists(item.threadId))
+    if (kept?.length !== mail?.length) change.mail = kept
     const stops: ThreadMail[] = []
     const still = watches?.filter((watch) => {
       const other = this.dependencies.thread(watch.threadId)
@@ -389,7 +437,8 @@ export class ThreadLinksService {
     })
     if (stops.length > 0) {
       change.watches = still
-      change.mail = [...thread.links?.mail ?? [], ...stops]
+      change.mail = [...kept ?? [], ...stops]
+      this.schedule(0)
     }
     if (Object.keys(change).length > 0) this.dependencies.update(thread.id, change)
   }

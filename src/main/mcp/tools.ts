@@ -224,8 +224,11 @@ export class MdeMcpTools {
     return match ?? this.host.addFolder(target, directory)
   }
 
-  /** Refuses a thread over the limit of a minute; returns the time to count it at. */
+  /** Refuses a thread when the person turned this off, or over the limit of a minute; returns the time to count it at. */
   private checkSpawnLimit(): number {
+    if (this.host.links.settings().start === 'never') {
+      throw new ToolError('The user has turned off starting threads in the settings of MDE.')
+    }
     const now = this.host.now()
     this.spawns = this.spawns.filter((at) => now - at < 60_000)
     if (this.spawns.length >= MDE_MCP_SPAWNS_PER_MINUTE) {

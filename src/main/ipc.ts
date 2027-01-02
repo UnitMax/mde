@@ -177,7 +177,7 @@ import { fileTreeDropFile, resolveTerminalDrop } from './pty/drop'
 import type { InboxRecorder } from './inbox/recorder'
 import type { InboxAutomations } from './inbox/automations'
 import type { ThreadLinksService } from './inbox/thread-links'
-import type { ThreadAskDecision, ThreadLinkCancel, ThreadMessageSettings, ThreadMessageSettingsUpdate } from '@shared/thread-links'
+import type { ThreadAskDecision, ThreadLinkCancel, ThreadMessageSettings, ThreadMessageSettingsUpdate, ThreadReadsRevoke } from '@shared/thread-links'
 import type { AutomationEnabledRequest, AutomationIdRequest, AutomationSaveRequest, InboxAutomation } from '@shared/automations'
 import type { TaskbarAttention } from './taskbar-attention'
 import type { ShortcutKeys } from './shortcut-keys'
@@ -622,6 +622,7 @@ export function registerIpcHandlers(
       }
     }
     await chat.forgetThread(req.id)
+    inbox.threadLinks?.sweep()
   })
   handle<void, InboxFoldersState>(IpcChannels.inboxFolders, () => chat.folders())
   handle<InboxAddFolderRequest, InboxFolder>(IpcChannels.inboxFoldersAdd, async (req) => {
@@ -794,6 +795,7 @@ export function registerIpcHandlers(
   }
   handle<void, ThreadMessageSettings>(IpcChannels.mdeMcpThreadSettings, () => threadLinks().settings())
   handle<ThreadMessageSettingsUpdate, ThreadMessageSettings>(IpcChannels.mdeMcpSetThreadSettings, (req) => threadLinks().setSettings(req))
+  handle<ThreadReadsRevoke, void>(IpcChannels.mdeMcpRevokeThreadReads, (req) => threadLinks().revokeReads(req))
   handle<ThreadAskDecision, void>(IpcChannels.chatDecideThreadAsk, (req) => threadLinks().decide(req))
   handle<ThreadLinkCancel, void>(IpcChannels.chatCancelThreadLink, (req) => threadLinks().cancel(req))
   const quitSettings = (): QuitSettingsStore => {
@@ -854,6 +856,7 @@ export function registerIpcHandlers(
     // Include joins and forks that finished while deletion waited for the sandbox.
     const threads = sandboxThreads(req.sandboxId)
     for (const id of threads) await chat.forgetThread(id)
+    inbox.threadLinks?.sweep()
     return threads
   })
   handle<AgentTerminalClaim, void>(IpcChannels.agentTerminalClaim, async (req) => {

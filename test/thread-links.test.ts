@@ -286,6 +286,55 @@ describe('being told when a thread stops', () => {
   })
 })
 
+describe('what the person sets and takes back', () => {
+  it('answers what was asked with Never, refuses from then on, and is remembered', async () => {
+    const { links, look, world, get, db } = setup([thread('ses_a'), thread('ses_b')])
+    links.message('ses_a', 'ses_b', 'Hi', false)
+    links.askToRead('ses_a', 'ses_b')
+    links.setSettings({ read: 'never' })
+    expect(get('ses_a').links!.asks).toMatchObject([{ kind: 'message' }])
+    links.setSettings({ messages: 'never' })
+    expect(get('ses_a').links!.asks).toBeUndefined()
+    await look()
+    expect(world.told.map(({ id, note }) => [id, note.resume])).toEqual([['ses_a', false], ['ses_a', false]])
+    expect(() => links.message('ses_a', 'ses_b', 'Hi', false)).toThrow('turned off')
+    expect(() => links.askToRead('ses_a', 'ses_b')).toThrow('turned off')
+    links.setSettings({ start: 'never' })
+    expect(setup([], db).links.settings()).toEqual({ start: 'never', read: 'never', messages: 'never', allowedUntil: null })
+  })
+
+  it('takes back what may be read, one thread, all of one, or everything', () => {
+    const reading = (id: string, reads: 'all' | string[]) => thread(id, { links: { reads } })
+    const { links, get } = setup([reading('ses_a', ['ses_b', 'ses_c']), reading('ses_b', 'all'), reading('ses_c', ['ses_a'])])
+    links.revokeReads({ threadId: 'ses_a', readId: 'ses_b' })
+    expect([links.mayRead(get('ses_a'), get('ses_b')), links.mayRead(get('ses_a'), get('ses_c'))]).toEqual([false, true])
+    links.setSettings({ read: 'never' })
+    expect(links.mayRead(get('ses_b'), get('ses_a'))).toBe(false)
+    links.setSettings({ read: 'ask' })
+    links.revokeReads({ threadId: 'ses_b' })
+    expect(links.mayRead(get('ses_b'), get('ses_a'))).toBe(false)
+    expect(() => links.revokeReads({ readId: 'ses_a' })).toThrow()
+    links.revokeReads({})
+    expect(['ses_a', 'ses_b', 'ses_c'].map((id) => get(id).links)).toEqual([undefined, undefined, undefined])
+  })
+
+  it('leaves nothing of a deleted thread in others at once, but what was delivered', async () => {
+    const { links, get, recorder, look, world } = setup([
+      thread('ses_a', { links: { reads: ['ses_b', 'ses_c'] } }), thread('ses_b'), thread('ses_c', { status: 'working' }),
+    ])
+    links.message('ses_a', 'ses_b', 'To the deleted one', false)
+    links.setSettings({ messages: 'send' })
+    links.message('ses_b', 'ses_c', 'Not delivered', false)
+    links.message('ses_a', 'ses_c', 'Stays', false)
+    recorder.remove('ses_b')
+    links.sweep()
+    expect(get('ses_a').links).toEqual({ reads: ['ses_c'] })
+    expect(get('ses_c').links!.mail).toMatchObject([{ text: 'Stays' }])
+    await look()
+    expect(world.told).toEqual([])
+  })
+})
+
 describe('the tools', () => {
   const said: ChatMessage[] = [
     { kind: 'user', id: 'msg_1', time: START, text: 'Why?' },

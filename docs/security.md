@@ -999,6 +999,8 @@ place where something other than the window can ask the main process to act, so 
   - **Limits.** Ten messages a minute without asking; after five messages between agents in a row (counted along the
     chain, started threads included) the next is asked about. Five questions may wait in a thread and twenty messages for
     one, of at most 20,000 characters. Records read from disk are validated again; a malformed question or grant is dropped.
+  - **Turned off.** Settings → MDE MCP can refuse starting, reading and writing altogether; main checks it at each call.
+    What one thread may read stays allowed until one of the two is deleted or the person takes it back there.
   - **Parked threads** can be read with the same approval, but not written to or waited for (`canReachThread`).
   - **Sandboxes** are out of reach both ways.
 

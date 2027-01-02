@@ -241,7 +241,7 @@ function folderOf(id: string, directory: string, extra: Partial<InboxFolder> = {
   return { id, name: directory.split('/').at(-1) ?? id, directory, target: wsl, createdAt: 1, lastUsedAt: 1, ...extra }
 }
 
-function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; composer?: InboxComposerState; branch?: string | null; terminal?: 'running' | 'waiting' | 'none' | Error; reading?: TerminalReading | Error; owners?: Record<string, string | Error> } = {}) {
+function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; composer?: InboxComposerState; branch?: string | null; terminal?: 'running' | 'waiting' | 'none' | Error; reading?: TerminalReading | Error; owners?: Record<string, string | Error>; start?: 'allow' | 'never' } = {}) {
   let now = 100_000
   const threads = new Map((options.threads ?? []).map((item) => [item.id, item]))
   const folders = [...(options.folders ?? [folderOf('fld_app', '/home/me/app')])]
@@ -299,7 +299,7 @@ function tools(options: { threads?: InboxThread[]; folders?: InboxFolder[]; comp
     requests: async () => ({ permissions: [], forms: [] }),
     messages: async () => ({ messages: [], older: null, running: false }),
     isCalling: async () => true,
-    links: { mayRead: () => false, askToRead: () => {}, message: () => ({ outcome: 'sent' }), watch: (from, to) => { watched.push([from, to]); return true } },
+    links: { settings: () => ({ start: options.start ?? 'allow', read: 'ask', messages: 'ask', allowedUntil: null }), mayRead: () => false, askToRead: () => {}, message: () => ({ outcome: 'sent' }), watch: (from, to) => { watched.push([from, to]); return true } },
     now: () => now,
   }
   const instance = new MdeMcpTools(host)
@@ -544,6 +544,12 @@ describe('MDE MCP tools', () => {
     const { call } = tools({ threads: chain, composer: { model } })
     expect(await call({ prompt: 'Hi' }, { sessionId: 'ses_c' })).toMatchObject({ ok: true })
     expect(await call({ prompt: 'Hi' }, { sessionId: 'ses_d' })).toMatchObject({ ok: false, error: expect.stringContaining('levels deep') })
+  })
+
+  it('starts no thread once the person turned that off', async () => {
+    const { call, created } = tools({ composer: { model }, start: 'never' })
+    expect(await call({ prompt: 'Hi' })).toMatchObject({ ok: false, error: expect.stringContaining('turned off') })
+    expect(created).toEqual([])
   })
 
   it(`starts at most ${MDE_MCP_SPAWNS_PER_MINUTE} threads a minute`, async () => {

@@ -57,7 +57,8 @@ The database holds:
   conversations through the MDE MCP, the record also holds: which conversations you let it read, the ones it wants
   to be told about, how many agents' messages in a row led to it, and what it asked you or what waits to be
   delivered, with the other conversation's ID and title, the time and **the whole text of a message between agents**.
-  A message's text is deleted from the record once it is delivered, refused or taken back; OpenCode then keeps a
+  A message's text is deleted from the record once it is delivered, refused or taken back, or when the conversation
+  it comes from or the one it was meant for is deleted; OpenCode then keeps a
   delivered one in the conversation. Apart from that it never holds prompts,
   messages or tool data. MDE keeps at
   most 5,000 conversations; the one with the oldest activity drops out when another is started. Dropping out leaves OpenCode's conversation alone. So does deleting a thread, unless you tick **Also delete the conversation in OpenCode**; MDE then asks OpenCode's service to delete it with those of its subagents, which cannot be undone. Forks are conversations of their own and stay. OpenCode takes a deleted conversation out of its database at once, but its text can stay readable in OpenCode's files (`opencode.db` and `opencode.db-wal`) for a while; in a test it was gone once OpenCode had been started again. What a model provider received, or a share link shows, is not affected.
@@ -364,7 +365,8 @@ only when it asks for those. `read_thread` gives it the last messages of one (yo
 agents, not the tool calls) and, if that one waits for you, what it asks; you approve this once for each
 conversation, or for all of them, parked and future ones included. `message_thread` sends a text to another
 conversation's agent, never to a parked one, which you approve
-each time unless you allowed it for an hour or chose **Send without asking** in the settings. What an agent gets this
+each time unless you allowed it for an hour or chose **Send without asking** in the settings. Settings → MDE MCP
+shows which conversation may read which, takes that back, and can turn all three off. What an agent gets this
 way goes to **its** model provider, which may be another one than that of the conversation it came from, and OpenCode
 keeps it in the conversation. MDE sends none of it anywhere itself.
 When you drag a pane of the Inbox terminal into a message, the message holds a reference to it, and an agent

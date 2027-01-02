@@ -111,8 +111,13 @@ const PAGES: readonly Page[] = [
   { id: 'mcp', label: 'MDE MCP', only: 'opencode', settings: [
     { title: 'WSL distro', label: 'WSL distro of the MDE MCP', keywords: 'distribution', only: 'windows' },
     { title: 'MDE MCP server', label: 'MDE MCP server', keywords: 'install' },
+    { title: 'See your other threads', label: 'What agents see of other threads', keywords: 'mcp teamwork' },
+    { title: 'Start new threads', label: 'Agents starting threads', keywords: 'mcp teamwork permission' },
+    { title: 'Read other threads', label: 'Agents reading other threads', keywords: 'mcp teamwork permission approval' },
+    { title: 'Send messages to other threads', label: 'Agents sending messages to other threads', keywords: 'mcp teamwork permission approval' },
+    { title: 'Threads that may read others', keywords: 'mcp teamwork access revoke permission' },
+    { title: 'Limits on teamwork', keywords: 'mcp agents security rules' },
     { title: 'Commands in terminals agents open', keywords: 'mcp approval' },
-    { title: 'Messages agents send to other threads', keywords: 'mcp approval' },
   ] },
   { id: 'sandboxes', label: 'Sandboxes', keywords: 'docker containers', settings: [
     { title: 'Model endpoints', label: 'Sandbox model endpoints', keywords: 'llm provider openai' },

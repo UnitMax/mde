@@ -94,18 +94,33 @@ export interface ThreadLinkCancel {
   id: string
 }
 
-export type ThreadMessageMode = 'ask' | 'send'
+export type ThreadStartMode = 'allow' | 'never'
+export type ThreadReadMode = 'ask' | 'never'
+export type ThreadMessageMode = 'ask' | 'send' | 'never'
 
+/** What agents may do with other threads, for all threads; each thread's own approvals are in its record. */
 export interface ThreadMessageSettings {
+  /** Starting threads, by any agent that has the MDE MCP. */
+  start: ThreadStartMode
+  read: ThreadReadMode
   messages: ThreadMessageMode
   /** Until when messages go without asking although `messages` is `ask`; null if not. */
   allowedUntil: number | null
 }
 
-/** Changes the setting; `allowedUntil` may only be cleared from the settings, never extended. */
+/** Changes what is named; `allowedUntil` may only be cleared from the settings, never extended. */
 export interface ThreadMessageSettingsUpdate {
-  messages: ThreadMessageMode
+  start?: ThreadStartMode
+  read?: ThreadReadMode
+  messages?: ThreadMessageMode
   allowedUntil?: null
+}
+
+/** Takes back what the person let agents read: one thread from one, all of one's, or with neither named everyone's. */
+export interface ThreadReadsRevoke {
+  threadId?: string
+  /** One of the threads it may read. */
+  readId?: string
 }
 
 export function isThreadAskId(value: unknown): value is string {

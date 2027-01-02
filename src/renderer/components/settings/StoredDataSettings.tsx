@@ -246,8 +246,8 @@ export function StoredDataSettings({ onSection }: { onSection: (section: Setting
           testId="stored-threads"
           icon={icon(Inbox)}
           title="Thread details"
-          description={`Titles, previews and review decisions${data ? ` of ${plural(data.threads.count, 'thread')}` : ''}`}
-          keywords="inbox threads titles previews reviews stored data privacy"
+          description={`Titles, previews, review decisions and teamwork${data ? ` of ${plural(data.threads.count, 'thread')}` : ''}`}
+          keywords="inbox threads titles previews reviews messages agents access stored data privacy"
           control={<Amount size={size(data?.threads.bytes)} color={COLORS.other} />}
         />
         <SettingRow
