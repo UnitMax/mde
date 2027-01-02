@@ -3,6 +3,8 @@ import type { ChatImageScope } from '@/lib/chat-images'
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { AlertTriangle, ChevronRight, LoaderCircle, Lock, Search, Split } from 'lucide-react'
 import type { InboxThread } from '@shared/types'
+import { PermissionCard } from '@/components/inbox/ChatRequestCards'
+import { QuestionCard } from '@/components/inbox/ChatQuestionCard'
 import { ChatMessageView } from '@/components/inbox/ChatMessageView'
 import { TurnDuration, WorkingFor, useTurnFolding } from '@/components/inbox/ChatTurnTime'
 import { FileChangesOpenContext } from '@/components/inbox/chat-ui'
@@ -120,6 +122,33 @@ function SubagentHeader({ thread, trail, running }: { thread: InboxThread; trail
         </div>
       </div>
     </header>
+  )
+}
+
+/**
+ * What the thread's subagents ask, this one's first: the cards in the thread's own conversation are covered by this
+ * view. They stand below the conversation rather than at its end, so that opening its steps does not push them away.
+ */
+export function SubagentRequests({ threadId, sessionId }: { threadId: string; sessionId: string }): JSX.Element | null {
+  const requests = useInboxChat((state) => state.threads[threadId]?.requests)
+  const replyPermission = useInboxChat((state) => state.replyPermission)
+  const replyForm = useInboxChat((state) => state.replyForm)
+  const asked = <T extends { subagent?: { sessionId: string } }>(items: readonly T[] = []): T[] => [
+    ...items.filter((item) => item.subagent?.sessionId === sessionId),
+    ...items.filter((item) => item.subagent && item.subagent.sessionId !== sessionId),
+  ]
+  const permissions = asked(requests?.permissions)
+  const forms = asked(requests?.forms)
+  if (permissions.length + forms.length === 0) return null
+  return (
+    <div {...hoverScrollbar} className="hover-scrollbar mx-auto flex max-h-[50%] w-full max-w-3xl shrink-0 flex-col gap-3 overflow-y-auto px-6 pb-1 pt-2" data-testid="subagent-requests">
+      {permissions.map((permission) => (
+        <div key={permission.id} className="shrink-0"><PermissionCard permission={permission} onReply={(decision, revision) => replyPermission(threadId, permission.id, decision, revision)} /></div>
+      ))}
+      {forms.map((form) => (
+        <div key={form.id} className="shrink-0"><QuestionCard form={form} onReply={(answer) => replyForm(threadId, form.id, answer)} /></div>
+      ))}
+    </div>
   )
 }
 
@@ -290,6 +319,7 @@ export function SubagentView({ thread, trail }: { thread: InboxThread; trail: re
           )}
         </div>
       </div>
+      <SubagentRequests threadId={thread.id} sessionId={crumb.sessionId} />
       {/* In the message box's place, the same card, saying why there is none. */}
       <div className="mx-auto w-full max-w-3xl shrink-0 px-6 pb-5 pt-2">
         <p className="soft-card flex items-center justify-center gap-2 rounded-2xl border bg-elevated px-4 py-3 text-[12.5px] text-fg-muted" data-testid="subagent-read-only">
