@@ -155,6 +155,19 @@ describe('messages between threads', () => {
     expect(() => links.message('ses_box', 'ses_a', 'Hi', false)).toThrow('cannot be reached')
   })
 
+  it('wait while the thread they are for is parked', async () => {
+    const { links, look, world, recorder, get } = setup([thread('ses_a'), thread('ses_b')])
+    links.setSettings({ messages: 'send' })
+    links.message('ses_a', 'ses_b', 'Hello', false)
+    recorder.setArchived('ses_b', true)
+    await look()
+    expect(world.told).toEqual([])
+    expect(get('ses_b').archived).toBe(true)
+    recorder.setArchived('ses_b', false)
+    await look()
+    expect(world.told).toMatchObject([{ id: 'ses_b', note: { resume: true } }])
+  })
+
   it('do not start an agent the person stopped before they write again', async () => {
     const { links, look, ends, recorder, world, get } = setup([thread('ses_a'), thread('ses_b', { status: 'working' })])
     links.setSettings({ messages: 'send' })
@@ -306,6 +319,27 @@ describe('the tools', () => {
     expect(threads[0]).toMatchObject({ id: 'ses_b', title: 'Fix [it]', link: '[Fix  it](mde-thread:ses_b)', project: 'app' })
     expect(JSON.stringify(threads)).not.toContain('Because')
     await expect(call('list_threads', { all: true })).rejects.toThrow('Unknown argument')
+  })
+
+  it('count parked threads, list them when asked, and let them be read but not written to', async () => {
+    const gone = { archived: true, worktreeRemovedAt: 5, worktree: { repository: '/home/me/app', root: '/wt/1', branch: 'b', base: 'main' } }
+    const { call, links, ask, get } = host([
+      thread('ses_a'), thread('ses_b'), thread('ses_old', { archived: true, title: 'Fix the login page' }), thread('ses_gone', gone),
+      thread('ses_box', { archived: true, target: { kind: 'sandbox', id: 'sbx_1' } as never }),
+    ])
+    expect(await call('list_threads')).toMatchObject({ threads: [{ id: 'ses_b' }], parkedNotShown: 2 })
+    expect((await call('list_threads', { parked: true })).threads.map((item: { id: string }) => item.id).sort()).toEqual(['ses_gone', 'ses_old'])
+    expect(await call('list_threads', { title: 'LOGIN fix' })).toMatchObject({ threads: [], parkedNotShown: 1 })
+    expect((await call('list_threads', { title: 'LOGIN fix', parked: true })).threads).toMatchObject([{ id: 'ses_old', parked: true }])
+    await expect(call('message_thread', { thread: 'ses_old', text: 'Hi' })).rejects.toThrow('can only be read')
+    await expect(call('watch_thread', { thread: 'ses_old' })).rejects.toThrow('can only be read')
+    await expect(call('read_thread', { thread: 'ses_box' })).rejects.toThrow('must be an')
+    for (const id of ['ses_old', 'ses_gone']) {
+      expect((await call('read_thread', { thread: id })).status).toContain('Not read yet')
+      links.decide({ threadId: 'ses_a', askId: ask('ses_a').id, decision: 'allow' })
+      expect((await call('read_thread', { thread: id })).messages).toHaveLength(2)
+      expect(get(id).archived).toBe(true)
+    }
   })
 
   it('read a thread only after the person allowed it, which wakes the reader once', async () => {

@@ -450,13 +450,16 @@ other new thread, under Working, without taking focus; projects an agent adds re
 of agent-started threads. Security details are in `docs/security.md` under "MDE MCP boundary".
 
 **Threads and other threads** (`src/shared/thread-links.ts`, `src/main/inbox/thread-links.ts`,
-`src/main/mcp/thread-tools.ts`). Every Inbox thread's agent has four more tools; a thread reaches those of the same
-OpenCode that are not parked and still have their folder (`canReachThread`), so never a sandbox:
+`src/main/mcp/thread-tools.ts`). Every Inbox thread's agent has four more tools. A thread can read those of the same
+OpenCode (`canReadThread`), so never a sandbox, and write to or wait for the ones that are not parked and still have their
+folder (`canReachThread`). What already waits for a thread when it is parked waits until it is back in the Inbox:
 
-- `list_threads({ limit? })`: ID, title, project, branch, state and age of the others, and a link (`mde-thread:<id>`) that
-  opens the thread when the agent writes it in a reply.
+- `list_threads({ title?, parked?, limit? })`: ID, title, project, branch, state and age of the others, and a link (`mde-thread:<id>`) that
+  opens the thread when the agent writes it in a reply. Parked ones are only counted (`parkedNotShown`) unless `parked`
+  asks for them; `title` keeps those whose title has all its words.
 - `read_thread({ thread, messages? })`: its last messages that say something, without tool calls (at most 20, 3,000
-  characters each, 24,000 in all). The person allows each thread once, or all of them.
+  characters each, 24,000 in all). The person allows each thread once, or all of them,
+  parked and future ones included. Reading leaves a thread parked.
 - `message_thread({ thread, text, notify? })`: asks the person, or sends at once with **Send without asking** (Settings →
   MDE MCP, `thread-messages` in the settings table) or within an hour of **Send, and allow all for an hour** (in memory).
 - `watch_thread({ thread })`, and `notify` of the other tools: a new turn, once, when that thread is done, failed, was

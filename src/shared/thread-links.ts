@@ -67,7 +67,7 @@ export type ThreadMail =
 /** A thread's dealings with other threads, kept in its record. Each part is absent when empty. */
 export interface ThreadLinks {
   asks?: ThreadAsk[]
-  /** The threads its agent may read, or every thread of the same OpenCode. */
+  /** The threads its agent may read, or every thread of the same OpenCode, parked ones too. */
   reads?: string[] | 'all'
   watches?: ThreadWatch[]
   mail?: ThreadMail[]
@@ -127,10 +127,14 @@ export function waitsForSender(links: ThreadLinks, mail: ThreadMail): boolean {
 
 const sameTarget = (a: OpenCodeTarget, b: OpenCodeTarget): boolean => JSON.stringify(a) === JSON.stringify(b)
 
-/** Whether a thread's agent can reach another thread: it is in the same OpenCode, not parked, and its folder is there. */
+/** Whether a thread's agent can read another thread, if the person allows it: it is in the same OpenCode. Parked or not. */
+export function canReadThread(from: InboxThread, to: InboxThread): boolean {
+  return from.id !== to.id && from.target.kind !== 'sandbox' && sameTarget(from.target, to.target)
+}
+
+/** Whether it can also write to it and wait for it: then it is not parked either, and its folder is there. */
 export function canReachThread(from: InboxThread, to: InboxThread): boolean {
-  return from.id !== to.id && from.target.kind !== 'sandbox' && sameTarget(from.target, to.target) &&
-    !to.archived && to.worktreeRemovedAt === undefined
+  return canReadThread(from, to) && !to.archived && to.worktreeRemovedAt === undefined
 }
 
 /** What a mode lets go through without asking, from least to most; `default` depends on the configuration. */

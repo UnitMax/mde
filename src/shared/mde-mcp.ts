@@ -99,11 +99,16 @@ export const MDE_MCP_TOOLS: McpToolDefinition[] = [
     description: [
       'Lists the other threads in the MDE Inbox that this one can reach, newest first: id, title, project, branch, what',
       'state each is in, and a link to give the user. Each is an agent session of its own. Use it when the user asks about',
-      'their other threads, or to find one to read or write to.',
+      'their other threads, or to find one to read or write to. Threads the user parked (put away) are only counted; list',
+      'them with `parked` when what you look for may be older. They can be read, but not written to.',
     ].join(' '),
     inputSchema: {
       type: 'object',
-      properties: { limit: { type: 'integer', minimum: 1, description: 'The most threads to list, up to 100. Default 40.' } },
+      properties: {
+        title: { type: 'string', description: 'Only threads whose title has all of these words.' },
+        parked: { type: 'boolean', description: 'List the parked threads instead of the others. Default false.' },
+        limit: { type: 'integer', minimum: 1, description: 'The most threads to list, up to 100. Default 40.' },
+      },
       additionalProperties: false,
     },
   },

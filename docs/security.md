@@ -999,6 +999,7 @@ place where something other than the window can ask the main process to act, so 
   - **Limits.** Ten messages a minute without asking; after five messages between agents in a row (counted along the
     chain, started threads included) the next is asked about. Five questions may wait in a thread and twenty messages for
     one, of at most 20,000 characters. Records read from disk are validated again; a malformed question or grant is dropped.
+  - **Parked threads** can be read with the same approval, but not written to or waited for (`canReachThread`).
   - **Sandboxes** are out of reach both ways.
 
 - **Terminals agents open.** `open_terminal` can make a shell run a command, which OpenCode's own permission

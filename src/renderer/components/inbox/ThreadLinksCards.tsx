@@ -65,13 +65,14 @@ function ThreadAskCard({ thread, ask, above }: {
         {other
           ? <button type="button" className="min-w-0 cursor-pointer truncate text-[13px] font-medium text-fg hover:underline" title={`Open ${name}`} data-testid="thread-ask-open" onClick={() => useWorkspace.getState().selectInboxThread(other.id)}>{name}</button>
           : <span className="min-w-0 truncate text-[13px] font-medium text-fg">{name}</span>}
+        {other?.archived && <span className="shrink-0 text-[12px] text-fg-subtle" data-testid="thread-ask-parked">Parked</span>}
       </div>
       <div className="px-3.5 pb-3 pt-2">
         {ask.kind === 'message' && (
           <p className="chat-selectable max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line bg-bg px-2.5 py-2 text-[13px] leading-[19px] text-fg" data-testid="thread-ask-text">{ask.text}</p>
         )}
         <div className="mt-1.5 flex flex-col gap-0.5 text-[12px] text-fg-subtle">
-          {reads && <p>This agent and its model’s provider get what was said there, now and later. Tool calls are left out.</p>}
+          {reads && <p>This agent and its model’s provider get what was said there, now and later. Tool calls are left out. “All threads” includes parked and future ones.</p>}
           {ask.kind === 'message' && ask.always === 'permissions' && <p className="text-warn" data-testid="thread-ask-always">That thread may do things without asking that this one may not, so each message needs your approval.</p>}
           {ask.kind === 'message' && ask.always === 'chain' && <p className="text-warn" data-testid="thread-ask-always">Agents have written to each other several times in a row, so this one needs your approval.</p>}
           {!reads && busy && <p data-testid="thread-ask-busy">Its agent is busy and gets this when it is done.</p>}
@@ -128,7 +129,7 @@ export function ThreadLinksCards({ thread, links }: { thread: InboxThread; links
         <ul className="flex min-w-0 flex-col gap-1">
           {messages.map((mail) => (
             <Waiting key={mail.id} thread={thread} kind="mail" id={mail.id} title={mail.text}>
-              {`Message from “${mail.title}” ${links.held ? 'waits until you write here, as you stopped the agent' : waitsForSender(links, mail) ? 'waits until that thread is done' : 'waits until the agent is free'}`}
+              {`Message from “${mail.title}” ${links.held ? 'waits until you write here, as you stopped the agent' : thread.archived ? 'waits while this thread is parked' : waitsForSender(links, mail) ? 'waits until that thread is done' : 'waits until the agent is free'}`}
             </Waiting>
           ))}
           {watches.map((watch) => (

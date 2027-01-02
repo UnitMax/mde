@@ -359,10 +359,11 @@ optional pane title and an optional command line. MDE starts a shell there like 
 the command for your approval unless you chose otherwise, and stores none of it: the pane's title is kept only while
 MDE runs. The shell's output is not sent back to the agent.
 An agent can also see and write to your other conversations in the same OpenCode, never one in a sandbox.
-`list_threads` gives it, without asking you, the title, project name, branch, state and age of each one that is not
-parked. `read_thread` gives it the last messages of one (your words, the agent's replies and messages from other
+`list_threads` gives it, without asking you, the title, project name, branch, state and age of each one, parked ones
+only when it asks for those. `read_thread` gives it the last messages of one (your words, the agent's replies and messages from other
 agents, not the tool calls) and, if that one waits for you, what it asks; you approve this once for each
-conversation, or for all of them. `message_thread` sends a text to another conversation's agent, which you approve
+conversation, or for all of them, parked and future ones included. `message_thread` sends a text to another
+conversation's agent, never to a parked one, which you approve
 each time unless you allowed it for an hour or chose **Send without asking** in the settings. What an agent gets this
 way goes to **its** model provider, which may be another one than that of the conversation it came from, and OpenCode
 keeps it in the conversation. MDE sends none of it anywhere itself.

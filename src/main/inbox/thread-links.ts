@@ -3,6 +3,7 @@ import { HIDDEN_CHARACTER_CLASS } from '@shared/hidden-characters'
 import { cleanPromptText } from '@shared/prompt-text'
 import {
   canReachThread,
+  canReadThread,
   mailWakes,
   mayDoMore,
   quoteThreadMessage,
@@ -89,9 +90,13 @@ export function threadName(thread: InboxThread): string {
 
 const busy = (thread: InboxThread): boolean => thread.status === 'working' || thread.status === 'attention'
 
+/** Mail that is not delivered yet, however free the agent is: nobody writes to a thread while it is parked. */
+const waits = (thread: InboxThread, mail: ThreadMail): boolean =>
+  (mail.kind === 'message' && thread.archived) || waitsForSender(thread.links ?? {}, mail)
+
 /** Mail is about to start the thread's agent. What waits for another thread to stop is not: two could wait for each other. */
-const startsSoon = ({ links }: InboxThread): boolean =>
-  Boolean(links && !links.held && links.mail?.some((mail) => mailWakes(mail) && !waitsForSender(links, mail)))
+const startsSoon = (thread: InboxThread): boolean =>
+  Boolean(!thread.links?.held && thread.links?.mail?.some((mail) => mailWakes(mail) && !waits(thread, mail)))
 
 const STOPS: Record<ThreadStop, { agent: string; person: string }> = {
   finished: { agent: 'has finished', person: 'is done' },
@@ -197,12 +202,12 @@ export class ThreadLinksService {
 
   mayRead(from: InboxThread, to: InboxThread): boolean {
     const reads = from.links?.reads
-    return canReachThread(from, to) && (reads === 'all' || Boolean(reads?.includes(to.id)))
+    return canReadThread(from, to) && (reads === 'all' || Boolean(reads?.includes(to.id)))
   }
 
   /** Asks the person whether a thread's agent may read another thread. Throws with a reason the agent reads. */
   askToRead(fromId: string, toId: string): void {
-    const { from, to } = this.pair(fromId, toId)
+    const { from, to } = this.pair(fromId, toId, canReadThread)
     if (from.links?.asks?.some((ask) => ask.kind === 'read' && ask.threadId === to.id)) return
     this.ask(from, { kind: 'read', ...this.head(), threadId: to.id })
   }
@@ -259,7 +264,9 @@ export class ThreadLinksService {
     if (decision === 'allow-hour' && (ask.kind !== 'message' || ask.always)) throw new Error('This message can only be approved by itself.')
     const allowed = decision !== 'deny'
     const to = this.dependencies.thread(ask.threadId)
-    if (allowed && (!to || !canReachThread(from, to))) throw new Error('That thread was deleted, parked, or its folder is gone.')
+    if (allowed && (!to || !(ask.kind === 'read' ? canReadThread : canReachThread)(from, to))) {
+      throw new Error(ask.kind === 'read' ? 'That thread was deleted.' : 'That thread was deleted, parked, or its folder is gone.')
+    }
     // Reading every thread answers the other questions about reading too.
     const settled = decision === 'allow-all' ? asks.filter((item) => item.kind === 'read') : [ask]
     if (ask.kind === 'message' && allowed) {
@@ -307,11 +314,11 @@ export class ThreadLinksService {
   }
 
   /** Both threads as they are now. */
-  private pair(fromId: string, toId: string): { from: InboxThread; to: InboxThread } {
+  private pair(fromId: string, toId: string, reaches = canReachThread): { from: InboxThread; to: InboxThread } {
     const from = this.dependencies.thread(fromId)
     const to = this.dependencies.thread(toId)
     if (!from) throw new Error('This thread is not in MDE.')
-    if (!to || !canReachThread(from, to)) throw new Error('That thread cannot be reached from here.')
+    if (!to || !reaches(from, to)) throw new Error('That thread cannot be reached from here.')
     return { from, to }
   }
 
@@ -400,8 +407,7 @@ export class ThreadLinksService {
       return
     }
     this.retryAt.delete(id)
-    const { links: now } = thread
-    const mail = thread.links.mail.filter((item) => !waitsForSender(now, item))
+    const mail = thread.links.mail.filter((item) => !waits(thread, item))
     const order = (item: ThreadMail): number => !mailWakes(item) ? 0 : item.kind === 'stop' ? 1 : 2
     const sorted = [...mail].sort((a, b) => order(a) - order(b))
     // What starts no turn goes first, so that the turn the others start has it.

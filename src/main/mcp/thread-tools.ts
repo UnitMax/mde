@@ -1,5 +1,5 @@
 import type { MdeMcpRequest, MdeMcpResponse } from '@shared/mde-mcp'
-import { canReachThread, LIST_THREADS_TOOL, MESSAGE_THREAD_TOOL, READ_THREAD_TOOL, THREAD_LINK_SCHEME } from '@shared/thread-links'
+import { canReachThread, canReadThread, LIST_THREADS_TOOL, MESSAGE_THREAD_TOOL, READ_THREAD_TOOL, THREAD_LINK_SCHEME } from '@shared/thread-links'
 import type { ChatMessagesPage, ChatRequests, InboxFolder, InboxThread, OpenCodeTarget } from '@shared/types'
 import { threadName, type ThreadLinksService } from '../inbox/thread-links'
 import { ToolError } from './tool-error'
@@ -149,10 +149,11 @@ export class ThreadTools {
     return from
   }
 
-  private other(from: InboxThread, args: Record<string, unknown>): InboxThread {
+  private other(from: InboxThread, args: Record<string, unknown>, toRead = false): InboxThread {
     const thread = typeof args.thread === 'string' ? this.host.thread(args.thread) : undefined
     if (thread?.id === from.id) throw new ToolError('That is this thread itself.')
-    if (!thread || !canReachThread(from, thread)) throw new ToolError(`\`thread\` must be an \`id\` from ${LIST_THREADS_TOOL}.`)
+    if (!thread || !canReadThread(from, thread)) throw new ToolError(`\`thread\` must be an \`id\` from ${LIST_THREADS_TOOL}.`)
+    if (!toRead && !canReachThread(from, thread)) throw new ToolError('That thread is parked, so it can only be read. Only the user can take it back into the Inbox.')
     return thread
   }
 
@@ -170,6 +171,7 @@ export class ThreadTools {
       state: stateOf(thread),
       ...(thread.status === 'working' && thread.workingSince !== undefined ? { started: ago(thread.workingSince, now) } : { lastActivity: ago(thread.lastActivityAt, now) }),
       ...(thread.branch ? { branch: thread.branch } : {}),
+      ...(canReachThread(from, thread) ? {} : { parked: true }),
       ...(thread.pinned ? { pinned: true } : {}),
       ...(thread.snoozedUntil !== undefined ? { snoozed: true } : {}),
       ...(thread.spawnedBy?.threadId === from.id ? { startedByThisThread: true } : {}),
@@ -178,20 +180,25 @@ export class ThreadTools {
   }
 
   private list(from: InboxThread, args: Record<string, unknown>): Record<string, unknown> {
-    onlyKeys(args, ['limit'])
+    onlyKeys(args, ['limit', 'title', 'parked'])
+    if (args.title !== undefined && args.title !== null && typeof args.title !== 'string') throw new ToolError('`title` must be text.')
+    const words = (args.title ?? '').toLowerCase().split(/\s+/).filter(Boolean)
+    const parked = flagArgument(args.parked, 'parked')
     const limit = numberArgument(args.limit, 'limit', LIST_DEFAULT, LIST_LIMIT)
-    const all = this.host.threads().filter((thread) => canReachThread(from, thread)).sort((a, b) => b.lastActivityAt - a.lastActivityAt)
+    const found = this.host.threads().filter((thread) => canReadThread(from, thread) && words.every((word) => threadName(thread).toLowerCase().includes(word)))
+    const all = found.filter((thread) => canReachThread(from, thread) !== parked).sort((a, b) => b.lastActivityAt - a.lastActivityAt)
     return {
       note: `${DATA_NOTE} Threads marked \`readable\` can be read without asking the user again.`,
       threads: all.slice(0, limit).map((thread) => this.summary(from, thread)),
       ...(all.length > limit ? { notShown: all.length - limit } : {}),
+      ...(!parked && found.length > all.length ? { parkedNotShown: found.length - all.length } : {}),
     }
   }
 
   private async read(from: InboxThread, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     onlyKeys(args, ['thread', 'messages'])
     const count = numberArgument(args.messages, 'messages', READ_DEFAULT, READ_LIMIT)
-    const thread = this.other(from, args)
+    const thread = this.other(from, args, true)
     if (!this.host.links.mayRead(from, thread)) {
       told(() => this.host.links.askToRead(from.id, thread.id))
       return { status: 'Not read yet: it waits for the user, who was asked in MDE. You get a new turn when they have approved it, so go on with other work or end your turn. Do not call this again before that.' }

@@ -70,6 +70,14 @@ describe('what an agent asks about another thread', () => {
     expect(all('thread-ask-allow-all')).toHaveLength(1)
   })
 
+  it('says that a thread to read is parked, and that all threads means parked ones too', async () => {
+    await show({ asks: [read] }, [thread('ses_b', { archived: true })])
+    expect(all('thread-ask-parked')).toHaveLength(1)
+    expect(container.textContent).toContain('includes parked and future ones')
+    await show({ asks: [read] })
+    expect(all('thread-ask-parked')).toHaveLength(0)
+  })
+
   it('says why a decision failed, and lets only a refusal through once the thread is gone', async () => {
     decideThreadAsk.mockRejectedValueOnce(new Error('That thread was deleted, parked, or its folder is gone.'))
     await show({ asks: [read] })
